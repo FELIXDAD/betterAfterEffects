@@ -14,7 +14,8 @@ use bae_gpu::wgpu;
 use crate::compact::Part;
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 
-/// The GPU working format every [`GpuFrame`] uses.
+/// The GPU working format every [`GpuFrame`] uses, but those of
+/// [`FrameRequest::full_floats`].
 pub const WORKING_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Memory layout of a [`CpuFrame`]: four interleaved channels.
@@ -211,7 +212,8 @@ pub struct GpuFrame {
     /// Original auxiliary footage channels, before color or alpha conversion.
     pub channels: Option<std::sync::Arc<bae_gpu::channels::FootageChannels>>,
     /// `Rgba16Float`, usage `TEXTURE_BINDING | COPY_SRC | COPY_DST`. With
-    /// [`FrameRequest::compact`] it can be `Rgba8Unorm` or `Bgra8Unorm`.
+    /// [`FrameRequest::compact`] it can be `Rgba8Unorm` or `Bgra8Unorm`, with
+    /// [`FrameRequest::full_floats`] `Rgba32Float`.
     pub texture: wgpu::Texture,
     /// What of the picture the texture has ([`FrameRequest::compact`]); `None`:
     /// all of it, in the working format.
@@ -289,6 +291,11 @@ pub struct FrameRequest {
     /// ([`GpuFrame::part`]). The reader premultiplies [`AlphaMode::Straight`]
     /// texels. A frame that is scaled or whose alpha is changed comes as ever.
     pub compact: bool,
+    /// A picture whose file has 32-bit floats comes as those, on the GPU as
+    /// `Rgba32Float`: twice the memory, for projects of 32 bits per channel.
+    /// Half floats end at 65504 and have 11 bits, which a depth in millimetres
+    /// passes. Other files come as ever.
+    pub full_floats: bool,
 }
 
 impl FrameRequest {
@@ -302,6 +309,7 @@ impl FrameRequest {
             matte: None,
             downscale: 1,
             compact: false,
+            full_floats: false,
         }
     }
 

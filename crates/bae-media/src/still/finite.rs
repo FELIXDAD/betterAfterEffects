@@ -47,10 +47,13 @@ pub(super) fn halves(row: &mut [[u8; 8]]) {
     }
 }
 
-/// A pixel of a TIFF or PSD of 32-bit floats, by the rule of EXR files. The
-/// GPU makes it half floats, so the colours stay within those.
-pub(crate) fn floats(px: [f32; 4]) -> [f32; 4] {
+/// A pixel of 32-bit floats, by the rule of EXR files. Unless it stays `full`
+/// floats the GPU makes it half floats, so the colours stay within those.
+pub(crate) fn floats(px: [f32; 4], full: bool) -> [f32; 4] {
     let shown = if px.iter().all(|v| v.is_finite()) {
+        if full {
+            return px;
+        }
         px
     } else {
         repaired(px.map(half)).map(f16::to_f32)
@@ -144,9 +147,9 @@ mod tests {
         for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
             assert_eq!(*px, shown, "{file:?}");
             let shown = bytemuck::cast::<_, [[u8; 2]; 4]>(shown).map(f16::from_ne_bytes);
-            assert_eq!(floats(file), shown.map(f16::to_f32), "{file:?}");
+            assert_eq!(floats(file, false), shown.map(f16::to_f32), "{file:?}");
         }
-        assert_eq!(floats([0.1, 0.1, 0.1, 0.7]), [0.1, 0.1, 0.1, 0.7]);
+        assert_eq!(floats([0.1, 0.1, 0.1, 0.7], false), [0.1, 0.1, 0.1, 0.7]);
         assert_eq!(
             [f16::NAN, f16::INFINITY, f16::NEG_INFINITY, f16::ONE].map(tiff_half),
             [f16::ZERO, f16::MAX, f16::MIN, f16::ONE]

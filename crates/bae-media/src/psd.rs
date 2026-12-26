@@ -123,16 +123,19 @@ impl MediaSource for Source {
     fn info(&self) -> &MediaInfo {
         &self.info
     }
-    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
-        Some(self.decode_cpu(&FrameRequest::new(0)))
+    fn decode_picture(&mut self, full: bool) -> Option<Result<CpuFrame, MediaError>> {
+        Some(self.decode_cpu(&FrameRequest {
+            full_floats: full,
+            ..FrameRequest::new(0)
+        }))
     }
 
-    fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
+    fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let pixels =
             decode(&self.doc, self.layer).map_err(|e| MediaError::decode(&self.info.path, e))?;
         let mut rgba = pixels.rgba;
         for px in &mut rgba {
-            *px = crate::still::finite::floats(*px);
+            *px = crate::still::finite::floats(*px, request.full_floats);
         }
         let video = self.info.video.as_ref().expect("PSD video metadata");
         Ok(CpuFrame {

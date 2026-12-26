@@ -81,19 +81,20 @@ impl MediaSource for StillSource {
         &self.info
     }
 
-    fn decode_cpu(&mut self, _: &FrameRequest) -> Result<CpuFrame, MediaError> {
+    fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         // Every frame index shows the same picture.
+        let full = request.full_floats;
         let path = &self.info.path;
         let video = self.video();
         let (width, height, format, data) = match self.codec {
             StillCodec::Png => decode_png(path)?,
             StillCodec::Jpeg => return decode_jpeg(path),
             StillCodec::WebP => decode_webp(path, Input::open(path)?)?,
-            StillCodec::Tiff => decode_tiff(path, || Input::open(path))?,
+            StillCodec::Tiff => decode_tiff(path, || Input::open(path), full)?,
             StillCodec::Dpx(image) => image.decode(path, video)?,
-            StillCodec::Hdr => hdr::decode(path)?,
+            StillCodec::Hdr => hdr::decode(path, full)?,
             StillCodec::Exr => {
-                return decode_exr(path);
+                return decode_exr(path, full);
             }
         };
         Ok(CpuFrame {
@@ -107,9 +108,14 @@ impl MediaSource for StillSource {
         })
     }
 
-    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+    fn decode_picture(&mut self, full: bool) -> Option<Result<CpuFrame, MediaError>> {
         let exr = matches!(self.codec, StillCodec::Exr);
-        (!exr).then(|| self.decode_cpu(&FrameRequest::new(0)))
+        (!exr).then(|| {
+            self.decode_cpu(&FrameRequest {
+                full_floats: full,
+                ..FrameRequest::new(0)
+            })
+        })
     }
 
     fn decode_gpu(
@@ -198,7 +204,7 @@ pub fn rgba8(bytes: &[u8]) -> Option<Result<Rgba8, MediaError>> {
     } else if WebpFormat.sniff(bytes) {
         input().and_then(|input| decode_webp(path, input))
     } else if TiffFormat.sniff(bytes) {
-        decode_tiff(path, input)
+        decode_tiff(path, input, false)
     } else {
         return None;
     };
@@ -974,6 +980,7 @@ impl MediaFormat for TiffFormat {
 fn decode_tiff(
     path: &Path,
     input: impl Fn() -> Result<Input, MediaError>,
+    full: bool,
 ) -> Result<Decoded, MediaError> {
     use tiff::decoder::DecodingResult;
 
@@ -1024,7 +1031,7 @@ fn decode_tiff(
             check(buf.len())?;
             let mut data = Vec::with_capacity(pixels * 16);
             for px in buf.chunks_exact(channels).take(pixels) {
-                for v in finite::floats(expand_to_rgba(channels, |i| px[i], 1.0)) {
+                for v in finite::floats(expand_to_rgba(channels, |i| px[i], 1.0), full) {
                     data.extend_from_slice(&v.to_ne_bytes());
                 }
             }
@@ -1053,7 +1060,8 @@ fn decode_tiff(
 // ---- OpenEXR ---------------------------------------------------------------
 
 /// OpenEXR scanline / tiled, all compressions, half and float RGB(A) in the
-/// first layer. Decoded to half floats (the GPU working format); the data window
+/// first layer. Decoded to half floats (the GPU working format) or, where asked
+/// for ([`FrameRequest::full_floats`]), as the file has them; the data window
 /// is placed inside the display window. Alpha is premultiplied (EXR
 /// convention), color is scene-linear.
 #[derive(Debug, Default, Clone, Copy)]
@@ -1105,11 +1113,9 @@ fn exr_video<'a>(
     for part in headers {
         check_dimensions(path, part.layer_size.0 as u64, part.layer_size.1 as u64)?;
     }
-    let float = header
-        .channels
-        .list
-        .iter()
-        .any(|c| c.sample_type != exr::meta::attribute::SampleType::F16);
+    // Those of the picture: beside half floats there is often a depth of 32 bits.
+    let half = exr::meta::attribute::SampleType::F16;
+    let float = (ids.iter().flatten()).any(|&i| header.channels.list[i].sample_type != half);
     let mut video = still_video(
         display.size.0 as u32,
         display.size.1 as u32,
@@ -1143,8 +1149,8 @@ fn exr_video<'a>(
     Ok((video, attrs))
 }
 
-pub(crate) fn decode_exr(path: &Path) -> Result<CpuFrame, MediaError> {
-    openexr::decode(path, open_file(path)?, None, Vec::new()).map(|(frame, _)| frame)
+pub(crate) fn decode_exr(path: &Path, full: bool) -> Result<CpuFrame, MediaError> {
+    openexr::decode(path, open_file(path)?, None, Vec::new(), full).map(|(frame, _)| frame)
 }
 
 /// `still`: not one of a sequence ([`crate::MediaGpu::upload_still`]).
@@ -1166,7 +1172,8 @@ pub(crate) fn decode_exr_gpu_from(
     spare: &mut Vec<u8>,
     still: bool,
 ) -> Result<crate::GpuFrame, MediaError> {
-    let (pixels, channels) = openexr::decode(path, reader, Some(gpu), std::mem::take(spare))?;
+    let full = request.full_floats;
+    let (pixels, channels) = openexr::decode(path, reader, Some(gpu), std::mem::take(spare), full)?;
     let mut frame = match still {
         true => gpu.upload_still(&pixels, request)?,
         false => gpu.upload(&pixels, request)?,

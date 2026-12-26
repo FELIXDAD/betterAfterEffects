@@ -567,3 +567,97 @@ fn an_environment_light_keeps_what_is_above_white() {
         "masked: {got:?}, not {float:?}"
     );
 }
+
+/// A depth in millimetres as an EXR and a TIFF of 32-bit floats, in a project of 32
+/// bits per channel: the numbers AE 26.2.1 has in the comp (`sampleImage`), encoded for
+/// its working gamma of 2.4. Half floats end at 65504, which is 101.574 there, and have
+/// 60017 and 60033 as 60000 and 60032. In 16 bits all of it is white, as before.
+#[test]
+fn depths_past_half_floats_stay_in_projects_of_32_bits() {
+    const DEPTHS: [(f32, f64); 10] = [
+        (0.5, 0.749153),
+        (1.0, 1.0),
+        (60000.0, 97.926773),
+        (60017.0, 97.938332),
+        (60033.0, 97.949211),
+        (65504.0, 101.574196),
+        (70000.0, 104.422958),
+        (1475000.0, 371.823273),
+        (-1475000.0, -371.823273),
+        (3.0e9, 8888.133789),
+    ];
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let rate = FrameRate::FPS_30;
+    let size = [DEPTHS.len() as u32, 1];
+    let mut renderer = Renderer::new(gpu);
+    let full = renderer.work_format(&RenderRequest {
+        depth: BitDepth::Float32,
+        ..RenderRequest::full()
+    }) == bae_gpu::wgpu::TextureFormat::Rgba32Float;
+    for (name, codec, sequence) in [
+        ("still.exr", VideoCodec::Exr(ExrCompression::None), false),
+        ("still.tif", VideoCodec::Tiff(TiffCompression::None), false),
+        ("moving_0.exr", VideoCodec::Exr(ExrCompression::None), true),
+    ] {
+        let path = dir.path().join(name);
+        let mut settings = EncodeSettings::new(&path, codec, size[0], size[1], rate);
+        settings.bit_depth = 32;
+        settings.alpha = AlphaMode::Premultiplied;
+        let pixels = DEPTHS.iter().flat_map(|(v, _)| [*v, *v, *v, 1.0]);
+        let frame = CpuFrame {
+            width: size[0],
+            height: size[1],
+            format: PixelFormat::Rgba32Float,
+            data: pixels.flat_map(f32::to_ne_bytes).collect(),
+            alpha: AlphaMode::Premultiplied,
+            color: ColorInfo::linear_bt709(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        bae_media::export::write_image_file(&settings, &path, &frame).unwrap();
+        let mut scene = SceneBuilder::new();
+        let comp = scene
+            .comp("main", size[0], size[1], rate, rate.frame_to_time(1))
+            .unwrap();
+        let asset = scene
+            .footage_asset("source", &path, None, Some(size))
+            .unwrap();
+        if sequence {
+            for (attr, value) in [
+                ("kind", Value::Enum("sequence".into())),
+                ("frame_rate", Value::FrameRate(rate)),
+                ("duration", Value::Time(rate.frame_to_time(1))),
+                ("sequence:first_frame", Value::Int(0)),
+                ("sequence:pattern", Value::String("moving_#.exr".into())),
+            ] {
+                scene.set(&asset, attr, value).unwrap();
+            }
+        }
+        let project = scene.prim("/project", "Project").unwrap();
+        let gamma = Value::Float(2.4);
+        scene.set(&project, "ae:workingGamma", gamma).unwrap();
+        (scene.layer(&comp, "source", "footage", Some(&asset))).unwrap();
+        for (got, (depth, ae)) in shown(&mut renderer, &scene, &comp, BitDepth::Float32)
+            .iter()
+            .zip(DEPTHS)
+        {
+            let ae = if full {
+                ae
+            } else {
+                ae.clamp(-101.574, 101.574)
+            };
+            let near = if full { 3e-5 } else { 6e-4 };
+            let off = (f64::from(got[0]) - ae).abs();
+            assert!(off <= ae.abs() * near, "{name}, {depth}: {got:?}, AE {ae}");
+        }
+        for (got, (depth, _)) in shown(&mut renderer, &scene, &comp, BitDepth::Bpc16)
+            .iter()
+            .zip(DEPTHS)
+        {
+            let ae = [0.0, 0.7491, 1.0][usize::from(depth > 0.) + usize::from(depth > 0.5)];
+            assert!((got[0] - ae).abs() < 0.0015, "{name}, {depth}: {got:?}");
+        }
+    }
+}

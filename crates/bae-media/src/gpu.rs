@@ -437,6 +437,9 @@ pub struct MediaGpu {
     uint_layout: wgpu::BindGroupLayout,
     float_pipeline: wgpu::ComputePipeline,
     uint_pipeline: wgpu::ComputePipeline,
+    /// [`Self::float_pipeline`] into 32-bit floats ([`FrameRequest::full_floats`]),
+    /// created on first use.
+    full_float: OnceLock<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>,
     /// 4:2:0 conversion for unorm and uint planes, created on first use (on
     /// a decoder thread).
     yuv_pipelines: [OnceLock<YuvPipeline<wgpu::ComputePipeline>>; 2],
@@ -467,7 +470,85 @@ pub struct SourceTexture<'a> {
     pub pixel_aspect: PixelAspect,
 }
 
+/// The bindings of [`SHADER`]: a source of `sample_type` at `src_binding`, into a
+/// texture of `format`.
+fn convert_layout(
+    device: &wgpu::Device,
+    src_binding: u32,
+    sample_type: wgpu::TextureSampleType,
+    format: wgpu::TextureFormat,
+) -> wgpu::BindGroupLayout {
+    let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    };
+    let view_dimension = wgpu::TextureViewDimension::D2;
+    let source = wgpu::BindingType::Texture {
+        sample_type,
+        view_dimension,
+        multisampled: false,
+    };
+    let target = wgpu::BindingType::StorageTexture {
+        access: wgpu::StorageTextureAccess::WriteOnly,
+        format,
+        view_dimension,
+    };
+    let params = wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform,
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bae.media.convert"),
+        entries: &[
+            entry(src_binding, source),
+            entry(1, target),
+            entry(2, params),
+        ],
+    })
+}
+
+fn convert_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    entry: &str,
+) -> wgpu::ComputePipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("bae.media.convert"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("bae.media.convert"),
+        layout: Some(&layout),
+        module,
+        entry_point: Some(entry),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    })
+}
+
 impl MediaGpu {
+    /// [`Self::float_pipeline`] into 32-bit floats.
+    fn full_float(&self) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+        self.full_float.get_or_init(|| {
+            let device = self.ctx.device();
+            let shader = SHADER.replace("rgba16float", "rgba32float");
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("bae.media.convert.full"),
+                source: wgpu::ShaderSource::Wgsl(format!("{DISPLAY}{shader}").into()),
+            });
+            let float = wgpu::TextureSampleType::Float { filterable: false };
+            let full = wgpu::TextureFormat::Rgba32Float;
+            let layout = convert_layout(device, 0, float, full);
+            let pipeline = convert_pipeline(device, &module, &layout, "convert_float");
+            (layout, pipeline)
+        })
+    }
+
     /// Creates the pipelines on `ctx`'s device.
     pub fn new(ctx: Arc<GpuContext>) -> Self {
         #[cfg(windows)]
@@ -481,66 +562,12 @@ impl MediaGpu {
             label: Some("bae.media.convert"),
             source: wgpu::ShaderSource::Wgsl(format!("{DISPLAY}{SHADER}").into()),
         });
-        let layout = |label: &str, src_binding: u32, sample_type: wgpu::TextureSampleType| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some(label),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: src_binding,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::StorageTexture {
-                            access: wgpu::StorageTextureAccess::WriteOnly,
-                            format: WORKING_FORMAT,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 2,
-                        visibility: wgpu::ShaderStages::COMPUTE,
-                        ty: wgpu::BindingType::Buffer {
-                            ty: wgpu::BufferBindingType::Uniform,
-                            has_dynamic_offset: false,
-                            min_binding_size: None,
-                        },
-                        count: None,
-                    },
-                ],
-            })
-        };
-        let float_layout = layout(
-            "bae.media.convert.float",
-            0,
-            wgpu::TextureSampleType::Float { filterable: false },
-        );
-        let uint_layout = layout("bae.media.convert.uint", 3, wgpu::TextureSampleType::Uint);
-        let pipeline = |label: &str, bind_layout: &wgpu::BindGroupLayout, entry: &str| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(bind_layout)],
-                immediate_size: 0,
-            });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                cache: None,
-            })
-        };
-        let float_pipeline = pipeline("bae.media.convert.float", &float_layout, "convert_float");
-        let uint_pipeline = pipeline("bae.media.convert.uint", &uint_layout, "convert_uint");
+        let float = wgpu::TextureSampleType::Float { filterable: false };
+        let float_layout = convert_layout(device, 0, float, WORKING_FORMAT);
+        let uint = wgpu::TextureSampleType::Uint;
+        let uint_layout = convert_layout(device, 3, uint, WORKING_FORMAT);
+        let float_pipeline = convert_pipeline(device, &module, &float_layout, "convert_float");
+        let uint_pipeline = convert_pipeline(device, &module, &uint_layout, "convert_uint");
         MediaGpu {
             ctx,
             uploads: Arc::default(),
@@ -549,6 +576,7 @@ impl MediaGpu {
             uint_layout,
             float_pipeline,
             uint_pipeline,
+            full_float: OnceLock::new(),
             yuv_pipelines: Default::default(),
             yuv_draws: Default::default(),
         }
@@ -910,7 +938,16 @@ impl MediaGpu {
         let source_alpha = request.alpha_override.unwrap_or(frame.alpha);
         let (pass, alpha) = AlphaPass::new(request, source_alpha);
         let d = downscale_of(request);
-        let out = self.create_frame_texture(frame.width.div_ceil(d), frame.height.div_ceil(d))?;
+        let target = match request.full_floats && frame.format == PixelFormat::Rgba32Float {
+            true => wgpu::TextureFormat::Rgba32Float,
+            false => WORKING_FORMAT,
+        };
+        let out = self.texture(
+            frame.width.div_ceil(d),
+            frame.height.div_ceil(d),
+            target,
+            wgpu::TextureUsages::STORAGE_BINDING,
+        )?;
         let gpu_frame = GpuFrame {
             channels: None,
             ink: None,
@@ -921,8 +958,8 @@ impl MediaGpu {
             pixel_aspect: frame.pixel_aspect,
         };
         let full = transfer::TextureRegion::full(&gpu_frame.texture);
-        if frame.format == PixelFormat::Rgba16Float && pass.is_identity() && d == 1 {
-            // Already in the working format: one copy, no pass.
+        if frame.format.upload_format() == target && pass.is_identity() && d == 1 {
+            // Already in that format: one copy, no pass.
             transfer::upload_texture(&self.ctx, &gpu_frame.texture, full, &frame.data)?;
             return Ok(gpu_frame);
         }
@@ -1363,7 +1400,12 @@ impl MediaGpu {
         dst: &wgpu::Texture,
         pass: AlphaPass,
     ) -> Result<(), MediaError> {
+        let full = dst.format() == wgpu::TextureFormat::Rgba32Float;
         let (layout, pipeline, src_binding, scale) = match src_format.sample_type(None, None) {
+            Some(wgpu::TextureSampleType::Float { .. }) if full => {
+                let (layout, pipeline) = self.full_float();
+                (layout, pipeline, 0, 1.0)
+            }
             Some(wgpu::TextureSampleType::Float { .. }) => {
                 (&self.float_layout, &self.float_pipeline, 0, 1.0)
             }
@@ -1430,16 +1472,19 @@ impl MediaGpu {
     }
 
     /// Reads a frame back to the CPU (blocking): thumbnails, tests, Agent
-    /// screenshots. The result is [`PixelFormat::Rgba16Float`].
+    /// screenshots. The result is [`PixelFormat::Rgba16Float`], or
+    /// [`PixelFormat::Rgba32Float`] of a frame of those.
     pub fn read_back(&self, frame: &GpuFrame) -> Result<CpuFrame, MediaError> {
         let image = transfer::read_texture(&self.ctx, &frame.texture)?;
-        if image.format != WORKING_FORMAT {
-            return Err(GpuError::Unsupported(format!("read back {:?}", image.format)).into());
-        }
+        let format = match image.format {
+            WORKING_FORMAT => PixelFormat::Rgba16Float,
+            wgpu::TextureFormat::Rgba32Float => PixelFormat::Rgba32Float,
+            other => return Err(GpuError::Unsupported(format!("read back {other:?}")).into()),
+        };
         Ok(CpuFrame {
             width: image.width,
             height: image.height,
-            format: PixelFormat::Rgba16Float,
+            format,
             data: image.data,
             alpha: frame.alpha,
             color: frame.color.clone(),

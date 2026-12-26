@@ -2756,7 +2756,7 @@ fn export_continuous(
             return Ok(());
         }
         let start = job.times.first().map_or(Time::ZERO, |(_, time)| *time);
-        let coming = renderer.coming_footage(job.request.resolution, start);
+        let coming = renderer.coming_footage(job.request, start);
         let prepared = prepare::workers(scope, evaluator, job, depth, coming)?;
         let mut preview_target = None;
         let mut previewed: Option<Instant> = None;
