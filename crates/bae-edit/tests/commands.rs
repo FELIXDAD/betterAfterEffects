@@ -636,6 +636,70 @@ fn three_points_are_enough() {
     assert_eq!(go([Some(5.0), Some(2.0)], none), None);
 }
 
+/// As Premiere does it (PR-SOURCE-MONITOR-301 to 306), in frames at 25 a second. An out point
+/// is the frame that is still in it: what is written ends after that.
+#[test]
+fn three_points_as_in_premiere() {
+    let f = |frames: i64| Time::from_seconds(frames as f64 / 25.0);
+    let long = Some(f(3000));
+    let author = AuthorId::new("user:test").unwrap();
+    let source = (Some(f(250)), Some(f(300)));
+    let measured = [
+        (source, (Some(f(1250)), None), (1250, 1300)),
+        (source, (None, Some(f(1325))), (1275, 1325)),
+        (
+            (Some(f(250)), None),
+            (Some(f(1250)), Some(f(1325))),
+            (1250, 1325),
+        ),
+    ];
+    for mode in ["overwrite", "insert"] {
+        for (source, sequence, (from, to)) in measured {
+            let mut stage = film(&[(0.0, 80.0)]);
+            edit(&mut stage, |tx| {
+                set(tx, "/film", "duration", Value::Time(f(3000)))
+            });
+            let marks = json!({"sequence": SEQUENCE, "from": sequence.0, "to": sequence.1});
+            run(&mut stage, "sequence.mark", marks);
+            let points = bae_edit::three_points(source, long, sequence, Time::ZERO).unwrap();
+            assert_eq!(points.source_in, f(250));
+            let track = |name: &str| format!("{SEQUENCE}/{name}");
+            let before = read(&stage).duration();
+            run(
+                &mut stage,
+                "clip.place",
+                json!({
+                    "source": "/film", "at": points.at, "mode": mode, "clear_marks": true,
+                    "source_in": points.source_in, "source_out": points.source_out,
+                    "video": track("v1"), "audio": track("a1"),
+                }),
+            );
+            let t = read(&stage);
+            let new: Vec<_> = t
+                .clips()
+                .filter(|(_, c)| c.place.start() == f(from))
+                .collect();
+            let [(_, picture), (_, sound)] = new[..] else {
+                panic!("{new:?}");
+            };
+            assert_eq!((picture.place.end(), sound.place.end()), (f(to), f(to)));
+            assert_eq!(picture.place.clip_time(f(from)), f(250));
+            assert!(picture.link.is_some() && picture.link == sound.link);
+            let more = if mode == "insert" {
+                f(to - from)
+            } else {
+                Time::ZERO
+            };
+            assert_eq!(t.duration(), before + more);
+            assert_eq!((t.sequence.mark_in, t.sequence.mark_out), (None, None));
+            // One step back has the points again.
+            assert!(stage.undo(&author).is_some());
+            let t = read(&stage).sequence;
+            assert_eq!((t.mark_in, t.mark_out), sequence);
+        }
+    }
+}
+
 #[test]
 fn sliding() {
     let start = [(0.0, 3.0), (3.0, 5.0), (5.0, 8.0)];
