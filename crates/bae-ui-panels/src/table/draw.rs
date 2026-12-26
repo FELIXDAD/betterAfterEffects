@@ -293,6 +293,9 @@ impl Draw<'_, '_> {
             (Kind::Choice, Some(Value::Text(now))) => self.choice(ui, part, &now, mixed),
             (Kind::Radio | Kind::Icons, Some(Value::Text(now))) => {
                 let mut picked = None;
+                if part.kind == Kind::Icons {
+                    ui.spacing_mut().item_spacing.x = 1.0;
+                }
                 for option in &part.parts {
                     let on = !mixed && option.id == now;
                     let pressed = match part.kind {
