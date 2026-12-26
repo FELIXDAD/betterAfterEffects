@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Guest, Put, STILL, Trim, Way, part_of};
+use crate::edits::{Guest, Move, Put, STILL, Trim, Way, part_of};
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
@@ -291,6 +291,11 @@ fn one() -> u32 {
     1
 }
 
+fn kind_of(name: &str) -> Result<TrackKind, CommandError> {
+    let kind = TrackKind::parse(name).filter(|k| *k != TrackKind::Master);
+    kind.ok_or_else(|| CommandError::Failed(format!("no tracks of {name}")))
+}
+
 #[derive(Debug, Serialize)]
 pub struct NewTracks {
     pub tracks: Vec<PrimPath>,
@@ -310,9 +315,7 @@ impl Command for AddTracks {
                 p.sequence
             )));
         }
-        let kind = TrackKind::parse(&p.kind).filter(|k| *k != TrackKind::Master);
-        let kind = kind.ok_or_else(|| CommandError::Failed(format!("no tracks of {}", p.kind)))?;
-        let tracks = add_tracks(tx, &p.sequence, kind, p.count, p.after)?;
+        let tracks = add_tracks(tx, &p.sequence, kind_of(&p.kind)?, p.count, p.after)?;
         Ok(NewTracks { tracks })
     }
 }
@@ -531,6 +534,9 @@ pub struct MoveParams {
     /// How many tracks up, picture and sound each among their own.
     #[serde(default)]
     pub up: i32,
+    /// Only the "video" or only the "audio" of them changes its track; both when
+    /// left out.
+    pub up_only: Option<String>,
     #[serde(default)]
     pub mode: Way,
     /// Leave them and move copies.
@@ -549,9 +555,21 @@ impl Command for MoveClips {
     const DESCRIPTION: &'static str = "Move clips in time and to other tracks, or copies of them; what is in the way is covered or moves later.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: MoveParams) -> Result<Edited, CommandError> {
-        let (clips, by) = edit(tx, &first(&p.clips)?.clone(), |draft| {
-            draft.move_clips(&p.clips, p.linked, p.by, p.up, p.mode, p.copy)
-        })?;
+        let of = match &p.up_only {
+            Some(kind) => Some(kind_of(kind)?),
+            None => None,
+        };
+        let goes = Move {
+            clips: &p.clips,
+            linked: p.linked,
+            by: p.by,
+            up: p.up,
+            of,
+            way: p.mode,
+            copies: p.copy,
+        };
+        let first = first(&p.clips)?.clone();
+        let (clips, by) = edit(tx, &first, |draft| draft.move_clips(&goes))?;
         Ok(Edited {
             clips,
             by: Some(by),

@@ -5,12 +5,13 @@
 use std::collections::HashSet;
 
 use bae_edit::query::{Clip, TrackKind, Transition};
-use bae_edit::{Timeline, Track};
+use bae_edit::{Edge, Timeline, Track, Trim};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::scale::{ROW, Scale, step};
+use crate::session::Points;
 use crate::timecode::timecode;
 
 /// Premiere's own for picture and for sound, as numbers of the labels.
@@ -57,6 +58,36 @@ impl Look<'_> {
         if self.scale.area.x_range().contains(end) {
             let line = Stroke::new(1.0, colors::DIVIDER);
             p.vline(end, self.scale.area.y_range(), line);
+        }
+    }
+
+    /// Brackets at the ends that are selected: red, and yellow where the rest moves along.
+    pub fn points(&self, p: &Painter, t: &Timeline, rows: &[(usize, f32)], points: &Points) {
+        let color = match points.how {
+            Trim::Ripple => Color32::from_rgb(0xf2, 0xc2, 0x2e),
+            _ => Color32::from_rgb(0xf0, 0x3c, 0x3c),
+        };
+        for (clip, edge) in &points.ends {
+            let Some((track, clip)) = t.clip(clip) else {
+                continue;
+            };
+            let Some((_, y)) = rows.iter().find(|(i, _)| *i == track) else {
+                continue;
+            };
+            let row = self.row(*y).shrink2(vec2(0.0, 1.0));
+            // (Its arms point into the clip.)
+            let (x, into) = match edge {
+                Edge::In => (self.scale.x(clip.place.start()), 1.0),
+                Edge::Out => (self.scale.x(clip.place.end()), -1.0),
+            };
+            let bar = |long: f32, y: std::ops::RangeInclusive<f32>| {
+                let rect =
+                    Rect::from_x_y_ranges(x.min(x + long * into)..=x.max(x + long * into), y);
+                p.rect_filled(rect, 0.0, color);
+            };
+            bar(2.5, row.y_range().into());
+            bar(6.0, row.top()..=row.top() + 2.5);
+            bar(6.0, row.bottom() - 2.5..=row.bottom());
         }
     }
 

@@ -320,7 +320,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let all = session.timeline().into_iter().flat_map(|t| t.clips());
             session.selected = all.map(|(_, c)| c.path.clone()).collect();
         }
-        DESELECT => session.selected.clear(),
+        DESELECT => {
+            session.selected.clear();
+            session.points = None;
+        }
         SELECT_HERE => {
             let now = session.playhead();
             let all = session.timeline().into_iter().flat_map(|t| t.clips());

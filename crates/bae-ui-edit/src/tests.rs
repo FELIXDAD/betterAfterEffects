@@ -265,12 +265,9 @@ fn a_clip_is_moved_with_its_sound() {
     // One step back is where it was.
     assert!(b.stage.undo(&b.author).is_some());
     assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
-    // Up a track, the sound down one.
+    // Up a track; the sound stays on its own.
     b.drag(at("V1", 3.0), at("V2", 3.0));
-    assert_eq!(
-        b.picture(),
-        ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4", "A2 2-4@4"]
-    );
+    assert_eq!(b.picture(), ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4 2-4@4"]);
 }
 
 /// Items of the project: covered is what is there, with Ctrl it makes room.
@@ -405,6 +402,35 @@ fn ends_are_trimmed_as_the_tool_does_it() {
     assert_eq!(two(Tool::Roll, 1.98, 1.48), "V1 0-1.52@4 1.52-4@3.52");
     assert_eq!(two(Tool::Slip, 3.0, 2.48), "V1 0-2@4 2-4@4.52");
     assert_eq!(two(Tool::Slide, 3.0, 3.5), "V1 0-2.52@4 2.52-4.52@4");
+}
+
+/// Ctrl on a cut moves it for both; only pressed the ends are selected, with those of the sound.
+#[test]
+fn edit_points() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    b.click(at("V1", 3.0));
+    b.click(at("V1", 1.97));
+    let points = |b: &Bench| {
+        let session = b.session.lock();
+        session.points.as_ref().map(|p| (p.ends.len(), p.how))
+    };
+    assert_eq!(
+        (points(&b), b.selected()),
+        (Some((2, bae_edit::Trim::Regular)), 0)
+    );
+    b.keys = Modifiers::COMMAND;
+    b.click(at("V1", 2.03));
+    assert_eq!(points(&b), Some((4, bae_edit::Trim::Roll)));
+    b.drag(at("V1", 2.03), at("V1", 1.53));
+    assert_eq!(b.picture()[0], "V1 0-1.52@4 1.52-4@3.52");
+    assert_eq!(points(&b), None, "they do not stay after a drag");
+    b.keys = Modifiers::NONE;
+    b.click(at("V1", 1.5));
+    b.click(at("V2", 3.0));
+    assert_eq!(points(&b), None);
 }
 
 #[test]

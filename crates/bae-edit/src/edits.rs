@@ -36,6 +36,22 @@ pub enum Trim {
     Roll,
 }
 
+/// Where clips go.
+#[derive(Clone, Copy, Debug)]
+pub struct Move<'a> {
+    pub clips: &'a [PrimPath],
+    /// What they are linked with goes along.
+    pub linked: bool,
+    pub by: Time,
+    /// So many tracks up: to higher numbers, picture and sound each among their
+    /// own. With `of` only those of that kind, the others stay on their tracks.
+    pub up: i32,
+    pub of: Option<TrackKind>,
+    pub way: Way,
+    /// They stay, and copies go.
+    pub copies: bool,
+}
+
 /// A source put on tracks.
 #[derive(Clone, Debug)]
 pub struct Put<'a> {
@@ -158,29 +174,23 @@ impl Draft<'_> {
         Ok(out)
     }
 
-    /// Moves clips (or copies of them) by a time and so many tracks up: to
-    /// higher numbers, picture and sound each among their own. Together, not
-    /// before the sequence begins. How far they went.
-    pub fn move_clips(
-        &mut self,
-        clips: &[PrimPath],
-        linked: bool,
-        by: Time,
-        up: i32,
-        way: Way,
-        copies: bool,
-    ) -> Result<(Vec<PrimPath>, Time), Refused> {
-        let chosen = self.chosen(clips, linked)?;
+    /// Moves clips, or copies of them, together and not before the sequence
+    /// begins. How far they went.
+    pub fn move_clips(&mut self, m: &Move<'_>) -> Result<(Vec<PrimPath>, Time), Refused> {
+        let (by, way) = (m.by, m.way);
+        let chosen = self.chosen(m.clips, m.linked)?;
         let timeline = self.timeline();
         let place = |c: &(usize, usize)| timeline.clip_at(*c).place;
         let Some(first) = chosen.iter().map(|c| place(c).start()).min() else {
             return refuse("no clip");
         };
         let by = self.snap(first + by).max(Time::ZERO) - first;
-        // (A dragged picture takes its sound to the track as far from the middle.)
         let to = |track: usize| -> Result<usize, Refused> {
             let info = &timeline.tracks[track].info;
-            let number = info.number as i32 + up;
+            if m.of.is_some_and(|kind| kind != info.kind) {
+                return Ok(track);
+            }
+            let number = info.number as i32 + m.up;
             let mut all = timeline.tracks.iter();
             let found =
                 all.position(|t| t.info.kind == info.kind && t.info.number as i32 == number);
@@ -193,7 +203,7 @@ impl Draft<'_> {
         for track in &tracks {
             self.unlocked(*track)?;
         }
-        let mut pieces = if copies {
+        let mut pieces = if m.copies {
             let mut links: BTreeMap<&str, String> = BTreeMap::new();
             let mut out = Vec::new();
             for at in &chosen {
