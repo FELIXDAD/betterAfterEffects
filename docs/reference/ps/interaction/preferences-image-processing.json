@@ -1,0 +1,317 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESIMAGEPROCESSING-001",
+      "covers": [
+        "ps:menu/edit-2335"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 图像处理",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。四个下拉框纵向排列。主体和移除背景使用设备。选区、移除工具和增强细节的处理均为更快。没有启动处理。",
+      "screenshot": "preferences-image-processing.png"
+    },
+    {
+      "id": "PS-PREFERENCESIMAGEPROCESSING-002",
+      "covers": [
+        "ps:menu/edit-2335"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "主体与移除背景",
+          "rect": [
+            204.0,
+            70.67,
+            139.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "设备",
+          "rect": [
+            348.0,
+            67.33,
+            160.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "处理位置说明",
+          "rect": [
+            556.0,
+            62.0,
+            249.33,
+            28.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "选区",
+          "rect": [
+            272.0,
+            116.0,
+            71.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "更快",
+          "rect": [
+            348.0,
+            113.33,
+            160.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "选区提示",
+          "rect": [
+            556.0,
+            102.0,
+            232.67,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "移除工具",
+          "rect": [
+            244.67,
+            156.0,
+            98.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "更快",
+          "rect": [
+            348.0,
+            153.33,
+            160.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "增强细节",
+          "rect": [
+            244.67,
+            197.33,
+            98.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "更快",
+          "rect": [
+            348.0,
+            194.67,
+            160.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#4A4A4A",
+        "#262626",
+        "#3C3C3C",
+        "#ADADAD",
+        "#E1E1E1"
+      ],
+      "ink": [],
+      "screenshot": "preferences-image-processing.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1274571
+        },
+        {
+          "color": "#292929",
+          "pixels": 25163
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6453
+        },
+        {
+          "color": "#262626",
+          "pixels": 3947
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 2844
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2243
+        },
+        {
+          "color": "#313131",
+          "pixels": 1070
+        },
+        {
+          "color": "#474747",
+          "pixels": 1050
+        }
+      ]
+    }
+  ]
+}
