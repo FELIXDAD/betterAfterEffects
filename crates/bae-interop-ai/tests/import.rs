@@ -250,6 +250,7 @@ fn flatten(items: &[DrawItem]) -> Vec<Flat> {
                 blend: l.blend,
                 items: flatten(&l.items),
             },
+            DrawItem::Image(i) => panic!("{i:?} in a shape layer"),
         })
         .collect()
 }
