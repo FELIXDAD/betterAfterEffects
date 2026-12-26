@@ -11,8 +11,13 @@
 //!
 //! Users see "document"; in code that word is the open project.
 
+pub mod commands;
 pub mod look;
+pub mod place;
 pub mod query;
+pub mod shape;
+
+pub use commands::{DrawModule, register_commands};
 
 /// Where new drawings go. (They can be in any folder.)
 pub const DRAWINGS: &str = "/drawings";

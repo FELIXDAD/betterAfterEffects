@@ -24,6 +24,7 @@ impl AppModule for DrawUiModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
+        app.add_module(bae_draw::DrawModule);
         bae_ui::i18n::register(ZH);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         for (id, title) in PANELS {
@@ -77,7 +78,28 @@ fn keymap() -> Keymap {
     Keymap::new("Illustrator", keys)
 }
 
-const ZH: &[(&str, &str)] = &[(TITLE, "基本功能"), ("Canvas", "画布"), ("Layers", "图层")];
+const ZH: &[(&str, &str)] = &[
+    (TITLE, "基本功能"),
+    ("Canvas", "画布"),
+    ("Layers", "图层"),
+    // What a step to undo is called: the titles of the commands.
+    ("New Document", "新建文档"),
+    ("Document Setup", "文档设置"),
+    ("New Artboard", "新建画板"),
+    ("Artboard Options", "画板选项"),
+    ("Delete Artboards", "删除画板"),
+    ("Rearrange All Artboards", "重新排列所有画板"),
+    ("New Artwork Layer", "新建图层"),
+    ("Create Artwork", "新建图稿"),
+    ("Layer and Object Options", "图层和对象选项"),
+    ("Delete Artwork", "删除图稿"),
+    ("Transform Objects", "变换对象"),
+    ("Change Appearance", "更改外观"),
+    ("Edit Outline", "编辑路径"),
+    ("Arrange Objects", "排列对象"),
+    ("Group Objects", "编组"),
+    ("Ungroup Objects", "取消编组"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -98,6 +120,18 @@ mod tests {
         }
         assert!(bae_ui::i18n::has_translation(&preset.title));
         assert!(keymap().conflicts().is_empty());
+        let commands = app.registry::<dyn bae_model::DynCommand>().snapshot();
+        let own = |id: &str| {
+            ["drawing.", "artboard.", "art."]
+                .iter()
+                .any(|p| id.starts_with(p))
+        };
+        let titles = commands.iter().map(|c| c.item().info());
+        let titles: Vec<_> = titles.filter(|i| own(&i.id)).map(|i| &i.title).collect();
+        assert!(!titles.is_empty());
+        for title in titles {
+            assert!(bae_ui::i18n::has_translation(title), "{title}");
+        }
         // Nothing of the Motion workspace comes along.
         assert_eq!(
             app.registry::<WorkspacePreset>().snapshot().iter().count(),
