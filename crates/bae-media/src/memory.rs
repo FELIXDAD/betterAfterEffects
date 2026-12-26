@@ -103,6 +103,15 @@ pub fn moved_away() -> bool {
     AWAY.load(Ordering::Relaxed) >= 2
 }
 
+/// Whether graphics memory is asked for in small blocks ([`bae_gpu::small_memory_blocks`]):
+/// where BAE may have a fifth of the card or less, until it may have two fifths again. In
+/// large ones an export of 4K60 held 2.9 GB for the 1.5 it used, and a block Windows had
+/// moved out of the card stayed in use there. `now`: they are small already.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn small_blocks(now: bool, room: u64, total: u64) -> bool {
+    room <= (total / 5 * if now { 2 } else { 1 }).max(LEAST_ON_CARD)
+}
+
 /// Looks what other programs leave of the graphics card.
 fn look_at_the_card() {
     #[cfg(windows)]
@@ -131,6 +140,14 @@ fn look_at_the_card() {
             AWAY.store(0, Ordering::Relaxed);
         }
         ROOM_ON_CARD.store(room, Ordering::Relaxed);
+        static SMALL: AtomicBool = AtomicBool::new(false);
+        let was = SMALL.load(Ordering::Relaxed);
+        let small = card.is_some_and(|card| small_blocks(was, room, card.total));
+        if small != was {
+            SMALL.store(small, Ordering::Relaxed);
+            bae_gpu::small_memory_blocks(small);
+            tracing::debug!(small, room_mib = room >> 20, "blocks of GPU memory");
+        }
     }
 }
 
@@ -816,6 +833,19 @@ mod tests {
         // However full it is, a frame is drawn.
         assert_eq!(room_on_card(gib / 2, card(gib, 0)), LEAST_ON_CARD);
         assert_eq!(room_on_card(0, card(0, gib)), LEAST_ON_CARD);
+    }
+
+    /// Small blocks take longer to get: only where the card is nearly full, and not on and
+    /// off with every program that comes and goes.
+    #[test]
+    fn memory_comes_in_small_blocks_only_on_a_full_card() {
+        let gib = 1u64 << 30;
+        let small = |now, room| small_blocks(now, room * gib, 24 * gib);
+        assert!(!small(false, 15) && !small(false, 5));
+        assert!(small(false, 4) && small(true, 9));
+        assert!(!small(true, 10));
+        // A card of 4 GB, however little is left of it.
+        assert!(small_blocks(false, LEAST_ON_CARD, 4 * gib));
     }
 
     /// One test touches the process-wide state.
