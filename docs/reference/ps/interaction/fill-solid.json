@@ -1,0 +1,892 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FILLSOLID-001",
+      "covers": [
+        "ps:menu/layer-6300"
+      ],
+      "start": "RGB 8 位，无选区，像素层，前景色 #3669AD",
+      "action": "图层 → 新建填充图层 → 纯色",
+      "result": "窗口 823 × 612 物理像素，折算 548.67 × 408.0 px。保留新建图层初值按 Enter。拾色器标题含纯色。H 单选已选中。新色和当前色为 #3669AD，十六进制框文字全选。HSB 为 214°、69%、68%，Lab 为 43、0、−42，RGB 为 54、105、173，CMYK 为 82%、59%、12%、0%。只有 Web 颜色未勾。",
+      "screenshot": "fill-solid.png"
+    },
+    {
+      "id": "PS-FILLSOLID-002",
+      "covers": [
+        "ps:menu/layer-6300"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        823,
+        612
+      ],
+      "size": [
+        548.67,
+        408.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            17.33,
+            40.0,
+            286.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "只有 Web 颜色",
+          "rect": [
+            17.33,
+            328.0,
+            114.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "新的",
+          "rect": [
+            330.67,
+            61.33,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "当前",
+          "rect": [
+            330.67,
+            147.33,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            426.0,
+            40.0,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            426.0,
+            74.0,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加到色板",
+          "rect": [
+            426.0,
+            115.33,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜色库",
+          "rect": [
+            426.0,
+            157.33,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "H",
+          "rect": [
+            316.0,
+            200.67,
+            43.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "色相 214",
+          "rect": [
+            366.0,
+            202.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            402.0,
+            202.67,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "S",
+          "rect": [
+            316.0,
+            228.0,
+            42.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "饱和度 69",
+          "rect": [
+            364.67,
+            229.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            400.67,
+            230.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "B",
+          "rect": [
+            316.0,
+            254.67,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "亮度B 68",
+          "rect": [
+            364.67,
+            256.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            400.67,
+            256.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "R",
+          "rect": [
+            316.0,
+            286.0,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "红 54",
+          "rect": [
+            365.33,
+            287.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "G",
+          "rect": [
+            316.0,
+            312.67,
+            43.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "绿 105",
+          "rect": [
+            366.0,
+            314.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "B",
+          "rect": [
+            316.0,
+            340.0,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "蓝 173",
+          "rect": [
+            364.67,
+            341.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "#",
+          "rect": [
+            316.0,
+            372.67,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "十六进制",
+          "rect": [
+            336.67,
+            372.67,
+            74.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "L",
+          "rect": [
+            429.33,
+            200.67,
+            41.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "明度L 43",
+          "rect": [
+            478.0,
+            202.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "a",
+          "rect": [
+            428.67,
+            228.0,
+            41.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "a 0",
+          "rect": [
+            478.0,
+            229.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "b",
+          "rect": [
+            428.67,
+            254.67,
+            42.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "b -42",
+          "rect": [
+            478.0,
+            256.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "C",
+          "rect": [
+            454.0,
+            287.33,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "青 82",
+          "rect": [
+            478.0,
+            287.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            288.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "M",
+          "rect": [
+            452.0,
+            314.67,
+            18.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "洋红 59",
+          "rect": [
+            478.0,
+            314.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            314.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            454.67,
+            341.33,
+            16.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "黄 12",
+          "rect": [
+            478.0,
+            341.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            342.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "K",
+          "rect": [
+            454.0,
+            368.67,
+            16.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "黑 0",
+          "rect": [
+            478.0,
+            368.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            368.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3669AD",
+        "#474747",
+        "#3C3C3C",
+        "#2D2D2D"
+      ],
+      "ink": [
+        {
+          "label": "饱和度和亮度",
+          "rect": [
+            17.33,
+            61.33,
+            256.0,
+            256.0
+          ]
+        },
+        {
+          "label": "色相条",
+          "rect": [
+            282.0,
+            61.33,
+            26.0,
+            256.0
+          ]
+        },
+        {
+          "label": "色相左手柄",
+          "rect": [
+            276.0,
+            161.33,
+            7.33,
+            7.33
+          ]
+        },
+        {
+          "label": "色相右手柄",
+          "rect": [
+            306.67,
+            161.33,
+            7.33,
+            7.33
+          ]
+        },
+        {
+          "label": "新色和当前色",
+          "rect": [
+            316.0,
+            77.33,
+            60.67,
+            68.67
+          ]
+        },
+        {
+          "label": "网页颜色提示",
+          "rect": [
+            385.33,
+            116.0,
+            14.0,
+            28.67
+          ]
+        }
+      ],
+      "screenshot": "fill-solid.png",
+      "fields": [
+        {
+          "label": "色相",
+          "display": "214"
+        },
+        {
+          "label": "明度L",
+          "display": "43"
+        },
+        {
+          "label": "饱和度",
+          "display": "69"
+        },
+        {
+          "label": "a",
+          "display": "0"
+        },
+        {
+          "label": "亮度B",
+          "display": "68"
+        },
+        {
+          "label": "b",
+          "display": "-42"
+        },
+        {
+          "label": "红",
+          "display": "54"
+        },
+        {
+          "label": "青",
+          "display": "82"
+        },
+        {
+          "label": "绿",
+          "display": "105"
+        },
+        {
+          "label": "洋红",
+          "display": "59"
+        },
+        {
+          "label": "蓝",
+          "display": "173"
+        },
+        {
+          "label": "黄",
+          "display": "12"
+        },
+        {
+          "label": "黑",
+          "display": "0"
+        },
+        {
+          "label": "十六进制",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 227241
+        },
+        {
+          "color": "#292929",
+          "pixels": 21929
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 8989
+        },
+        {
+          "color": "#474747",
+          "pixels": 2264
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 1795
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1536
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 796
+        },
+        {
+          "color": "#616161",
+          "pixels": 785
+        }
+      ]
+    }
+  ]
+}
