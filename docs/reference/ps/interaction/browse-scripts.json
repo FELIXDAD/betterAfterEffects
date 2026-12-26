@@ -1,0 +1,599 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "Windows 文件窗口。已量打开、拉宽与最小状态。没有打开、置入或保存文件。未记录位置、文件名称和导航树内容。系统主题与其他显示缩放尚未核对。",
+  "cases": [
+    {
+      "id": "PS-BROWSESCRIPTS-001",
+      "covers": [
+        "ps:menu/file-1676"
+      ],
+      "start": "RGB 8 位测试文档，单个像素层位于背景上方",
+      "action": "文件 → 脚本 → 浏览",
+      "result": "实测 1800 × 1296 物理像素，即 1200.0 × 864.0 px。主按钮标作载入，旁边是取消。未选或执行脚本。",
+      "screenshot": "browse-scripts.png"
+    },
+    {
+      "id": "PS-BROWSESCRIPTS-002",
+      "covers": [
+        "ps:menu/file-1676"
+      ],
+      "start": "系统窗口已打开",
+      "action": "拖右下角向右 380、向下 220 物理像素",
+      "result": "实测 2180 × 1516 物理像素，即 1453.33 × 1010.67 px。文件列表仍在，文件名框和操作按钮在底部。",
+      "screenshot": "browse-scripts-wide.png"
+    },
+    {
+      "id": "PS-BROWSESCRIPTS-003",
+      "covers": [
+        "ps:menu/file-1676"
+      ],
+      "start": "系统窗口已打开",
+      "action": "拖右下角至最小",
+      "result": "实测 938 × 459 物理像素，即 625.33 × 306.0 px。文件列表仍在，文件名框和操作按钮在底部。",
+      "screenshot": "browse-scripts-min.png"
+    },
+    {
+      "id": "PS-BROWSESCRIPTS-004",
+      "covers": [
+        "ps:menu/file-1676"
+      ],
+      "start": "还未选择文件或提交",
+      "action": "按 Esc",
+      "result": "关闭系统窗口，返回文档。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1800,
+        1296
+      ],
+      "size": [
+        1200.0,
+        864.0
+      ],
+      "controls": [
+        {
+          "kind": "Address Band Root",
+          "label": "地址栏",
+          "rect": [
+            145.33,
+            30.0,
+            829.33,
+            46.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "UpBand",
+          "label": "上一级",
+          "rect": [
+            108.67,
+            34.67,
+            36.67,
+            36.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "TravelBand",
+          "label": "后退与前进",
+          "rect": [
+            7.33,
+            36.0,
+            101.33,
+            34.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Search Box",
+          "label": "搜索框",
+          "rect": [
+            981.33,
+            36.0,
+            204.0,
+            36.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SysTreeView32",
+          "label": "导航树",
+          "rect": [
+            9.33,
+            110.67,
+            154.0,
+            659.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SHELLDLL_DefView",
+          "label": "文件列表",
+          "rect": [
+            167.33,
+            110.67,
+            792.0,
+            659.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            942.0,
+            110.67,
+            17.33,
+            659.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件名",
+          "rect": [
+            205.33,
+            786.0,
+            769.33,
+            22.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件类型",
+          "rect": [
+            986.67,
+            786.0,
+            188.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名文本",
+          "rect": [
+            208.0,
+            788.67,
+            747.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入",
+          "rect": [
+            986.67,
+            813.33,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1086.67,
+            813.33,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            1175.33,
+            839.33,
+            17.33,
+            17.33
+          ],
+          "enabled": true
+        }
+      ],
+      "screenshot": "browse-scripts.png",
+      "bottomColors": [
+        "#383838",
+        "#FFFFFF"
+      ]
+    },
+    {
+      "sizePx": [
+        2180,
+        1516
+      ],
+      "size": [
+        1453.33,
+        1010.67
+      ],
+      "controls": [
+        {
+          "kind": "Address Band Root",
+          "label": "地址栏",
+          "rect": [
+            145.33,
+            30.0,
+            1082.67,
+            46.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "UpBand",
+          "label": "上一级",
+          "rect": [
+            108.67,
+            34.67,
+            36.67,
+            36.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "TravelBand",
+          "label": "后退与前进",
+          "rect": [
+            7.33,
+            36.0,
+            101.33,
+            34.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Search Box",
+          "label": "搜索框",
+          "rect": [
+            1234.67,
+            36.0,
+            204.0,
+            36.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SysTreeView32",
+          "label": "导航树",
+          "rect": [
+            9.33,
+            110.67,
+            154.0,
+            806.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SHELLDLL_DefView",
+          "label": "文件列表",
+          "rect": [
+            167.33,
+            110.67,
+            792.0,
+            806.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            942.0,
+            110.67,
+            17.33,
+            806.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件名",
+          "rect": [
+            205.33,
+            932.67,
+            1022.67,
+            22.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件类型",
+          "rect": [
+            1240.0,
+            932.67,
+            188.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名文本",
+          "rect": [
+            208.0,
+            935.33,
+            1000.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入",
+          "rect": [
+            1240.0,
+            960.0,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1340.0,
+            960.0,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            1428.67,
+            986.0,
+            17.33,
+            17.33
+          ],
+          "enabled": true
+        }
+      ],
+      "screenshot": "browse-scripts-wide.png",
+      "bottomColors": [
+        "#383838",
+        "#333333",
+        "#FFFFFF",
+        "#9B9B9B",
+        "#E5E5E5",
+        "#8B8B8B",
+        "#337FC1"
+      ]
+    },
+    {
+      "sizePx": [
+        938,
+        459
+      ],
+      "size": [
+        625.33,
+        306.0
+      ],
+      "controls": [
+        {
+          "kind": "Address Band Root",
+          "label": "地址栏",
+          "rect": [
+            145.33,
+            30.0,
+            254.67,
+            46.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "UpBand",
+          "label": "上一级",
+          "rect": [
+            108.67,
+            34.67,
+            36.67,
+            36.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "TravelBand",
+          "label": "后退与前进",
+          "rect": [
+            7.33,
+            36.0,
+            101.33,
+            34.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Search Box",
+          "label": "搜索框",
+          "rect": [
+            406.67,
+            36.0,
+            204.0,
+            36.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SysTreeView32",
+          "label": "导航树",
+          "rect": [
+            9.33,
+            110.67,
+            154.0,
+            101.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "SHELLDLL_DefView",
+          "label": "文件列表",
+          "rect": [
+            167.33,
+            110.67,
+            379.33,
+            101.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            529.33,
+            110.67,
+            17.33,
+            84.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            167.33,
+            194.67,
+            362.0,
+            17.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件名",
+          "rect": [
+            205.33,
+            228.0,
+            194.67,
+            22.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文件类型",
+          "rect": [
+            412.0,
+            228.0,
+            188.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名文本",
+          "rect": [
+            208.0,
+            230.67,
+            172.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入",
+          "rect": [
+            412.0,
+            255.33,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            512.0,
+            255.33,
+            88.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "滚动条或尺寸手柄",
+          "rect": [
+            600.67,
+            281.33,
+            17.33,
+            17.33
+          ],
+          "enabled": true
+        }
+      ],
+      "screenshot": "browse-scripts-min.png",
+      "bottomColors": [
+        "#383838",
+        "#333333",
+        "#FFFFFF",
+        "#9B9B9B",
+        "#E5E5E5",
+        "#8B8B8B",
+        "#337FC1"
+      ]
+    }
+  ]
+}
