@@ -51,8 +51,8 @@ jobs:
         run: |
           mkdir probe && cd probe
           printf '#[inline(never)]\nfn quiet(x: usize) -> usize { x * 3 + std::process::id() as usize }\nfn main() { println!("{}", quiet(std::env::args().count())); }\n' > p.rs
-          LINK="/MAP:$(cygpath -m "$PWD")/p.map" rustc -O -Clto=fat -Csymbol-mangling-version=v0 -Cstrip=none p.rs
-          grep -oE '\b_R[A-Za-z0-9_.$]+' p.map | grep quiet
+          LINK=/MAP rustc -O -Clto=fat -Csymbol-mangling-version=v0 -Cstrip=none p.rs
+          ls *.map; grep -ohE '\b_R[A-Za-z0-9_.$]+' *.map | grep quiet
       - name: Build
         run: tools/headless/build.sh ${{ matrix.try.options }} out
       - name: Numbers

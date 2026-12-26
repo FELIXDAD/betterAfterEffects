@@ -41,13 +41,15 @@ else
 fi
 
 build() { # <more flags> <folder>
-  mkdir -p "$2"
+  mkdir -p "$2"; touch "$2/began"
   local release=target/$host/release
   RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-aex-runner
-  # (link.exe reads LINK: its map has the names of all functions.)
+  # (link.exe reads LINK: a map with the names of all functions beside each program.)
   if [ -n "$windows" ]; then
-    LINK="/MAP:$root/link.map" RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
-    grep -oE '\b_R[A-Za-z0-9_.$]+' link.map | sort -u > "$2/names"
+    LINK=/MAP RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
+    local map; map=$(find "$release" -name 'bae?cli*.map' -newer "$2/began" | head -1)
+    [ -n "$map" ] || { echo "no map of bae-cli:"; find "$release" -name '*.map' | head; exit 1; }
+    grep -oE '\b_R[A-Za-z0-9_.$]+' "$map" | sort -u > "$2/names"
     cp "$release/bae_cli.pdb" "$2/"
   else
     RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
