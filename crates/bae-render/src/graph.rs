@@ -3781,6 +3781,7 @@ impl Builder<'_, '_> {
         motion_samples: &[crate::LayerSample],
         scale: f64,
         told: bool,
+        masked: bool,
     ) -> Result<IRect, RenderError> {
         let surface = units(&comp.rect(), scale);
         // An extruded one is drawn as a solid.
@@ -3800,7 +3801,7 @@ impl Builder<'_, '_> {
         if self.changes(layer) {
             let mut ink = IRect::EMPTY;
             for part in Self::exposures(comp, layer) {
-                let one = self.surface_ink(comp, &part, &[], scale, told)?;
+                let one = self.surface_ink(comp, &part, &[], scale, told, masked)?;
                 ink = match (ink.is_empty(), one.is_empty()) {
                     (true, _) => one,
                     (_, true) => ink,
@@ -3817,8 +3818,9 @@ impl Builder<'_, '_> {
             return Ok(surface);
         }
         let rect = source.bounds().to_rect();
-        let support =
-            MaskStack::new(&layer.masks).and_then(|masks| masks.support(mask_unit(layer, scale)));
+        let support = MaskStack::new(&layer.masks)
+            .filter(|_| masked)
+            .and_then(|masks| masks.support(mask_unit(layer, scale)));
         let visible = match support {
             Some(support) => crate::mask::intersect(&rect, &support),
             None => rect,
@@ -4213,8 +4215,14 @@ impl Builder<'_, '_> {
                 })
             };
         let told = effects.first().is_some_and(|(e, _)| e.gets_only_ink());
+        // An AE plug-in that asks for the colours under transparent pixels gets what the
+        // layer has without its masks, those drawn on it.
+        let under = |e: &Arc<dyn Effect>| e.gets_only_ink() && e.draws_beyond_masks();
         let ink = match support {
-            _ if surface => self.surface_ink(comp, layer, motion_samples, scale, told)?,
+            _ if surface => {
+                let masked = !effects.first().is_some_and(|(e, _)| under(e));
+                self.surface_ink(comp, layer, motion_samples, scale, told, masked)?
+            }
             Some(_) if !whole => units(&bounds_of(left, false), scale).intersect(&uncropped),
             _ => uncropped,
         };
@@ -4237,6 +4245,7 @@ impl Builder<'_, '_> {
                 parameter_keys: &keys,
                 document,
                 comp: facts.as_deref(),
+                input_all: Some(uncropped),
                 ..frame.params(instance)
             };
             let paths = effect_paths(&**effect, &params, comp, layer);
@@ -4255,9 +4264,10 @@ impl Builder<'_, '_> {
             let within = support.is_some()
                 && !effect.repeats_edges(instance)
                 && !effect.draws_beyond_masks();
-            let alone =
-                effect.gets_only_ink() || within && effect.ink_output(&params, *input).is_none();
-            let from_ink = if *input == uncropped {
+            let under = support.is_some() && under(effect);
+            let alone = effect.gets_only_ink() && !under
+                || within && effect.ink_output(&params, *input).is_none();
+            let from_ink = if *input == uncropped || under {
                 None
             } else if alone || within {
                 // (Without any pixels: a plug-in that makes its own picture still does.)

@@ -20,6 +20,8 @@ struct Stored {
     #[serde(default)]
     asks_keys: BTreeSet<String>,
     #[serde(default)]
+    whole_layers: BTreeSet<String>,
+    #[serde(default)]
     calls_effects: BTreeSet<String>,
     #[serde(default)]
     several: BTreeMap<String, Several>,
@@ -99,6 +101,20 @@ impl Learned {
         }
     }
 
+    /// Whether effect `match_name` asks for all of its layer, whatever masks leave of it
+    /// ([`bae_aex_host::ipc::PreRendered::whole`]).
+    pub fn whole(&self, match_name: &str) -> bool {
+        self.stored.lock().whole_layers.contains(match_name)
+    }
+
+    /// Effect `match_name` asks for all of its layer.
+    pub fn learn_whole(&self, match_name: &str) {
+        let mut stored = self.stored.lock();
+        if stored.whole_layers.insert(match_name.to_owned()) {
+            self.save(&stored);
+        }
+    }
+
     /// What was found out about several processes for effect `match_name`'s frames
     /// of `size`, `with` this plug-in file and graphics card.
     pub(crate) fn several(&self, match_name: &str, with: &str, size: u32) -> Option<Found> {
@@ -163,6 +179,10 @@ mod tests {
         let next = Learned::load(path.clone());
         assert!(next.layers("com.swarm.builder", trees));
         assert!(next.layers("PEDG2", facts) && !next.layers("PEDG2", trees));
+        // Which want all of a masked layer.
+        assert!(!next.whole("PEDG2"));
+        next.learn_whole("PEDG2");
+        assert!(next.whole("PEDG2") && Learned::load(path.clone()).whole("PEDG2"));
         // Several processes: until the plug-in or the card is another one.
         let found = Found {
             at_once: AtOnce::One,
