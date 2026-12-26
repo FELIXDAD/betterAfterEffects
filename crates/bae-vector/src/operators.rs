@@ -152,7 +152,7 @@ pub fn uncrossed(path: &BezPath, even_odd: bool) -> Option<BezPath> {
     (more > whole * 1e-6).then_some(if even_odd { once } else { twice })
 }
 
-pub(crate) fn merge(paths: &[BezPath], mode: MergeMode) -> BezPath {
+pub fn merge(paths: &[BezPath], mode: MergeMode) -> BezPath {
     let op = match mode {
         MergeMode::Merge => return merge_concat(paths),
         MergeMode::Add => BinaryOp::Union,

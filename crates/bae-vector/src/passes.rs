@@ -18,8 +18,8 @@ use kurbo::{Affine, Rect};
 use vello::peniko::{self, ImageBrush, ImageData, ImageQuality};
 
 use crate::paint::BlendMode;
-use crate::render::{VelloRenderer, encode_item, to_blend};
-use crate::scene::{DrawItem, VectorScene, needs_passes};
+use crate::render::{VelloRenderer, begin_layer, encode_item, end_layer};
+use crate::scene::{DrawItem, LayerDraw, VectorScene, needs_passes};
 
 /// Renders `vs` like [`VelloRenderer::render`] (a `width × height` straight
 /// alpha texture), in passes; `transform` maps layer space to texels and
@@ -85,7 +85,7 @@ impl Passes<'_> {
                         Some(t) if !over => t.clone(),
                         _ => self.flush(&scene)?,
                     };
-                    let src = self.isolated(&l.items)?;
+                    let src = self.isolated(l)?;
                     let out = self.blend(l.blend, l.opacity, &src, &dst)?;
                     scene = vello::Scene::new();
                     self.draw_texture(&mut scene, &out)?;
@@ -94,15 +94,9 @@ impl Passes<'_> {
                 }
                 DrawItem::Layer(l) if needs_passes(&l.items) => {
                     let content = self.list(&l.items)?;
-                    scene.push_layer(
-                        peniko::Fill::NonZero,
-                        to_blend(l.blend),
-                        l.opacity,
-                        Affine::IDENTITY,
-                        &self.viewport,
-                    );
+                    begin_layer(&mut scene, l, self.transform, self.viewport);
                     self.draw_texture(&mut scene, &content)?;
-                    scene.pop_layer();
+                    end_layer(&mut scene, l, self.transform, self.viewport);
                     over = true;
                 }
                 _ => {
@@ -117,15 +111,28 @@ impl Passes<'_> {
         }
     }
 
-    /// `items` drawn on their own (transparent below).
-    fn isolated(&mut self, items: &[DrawItem]) -> Result<wgpu::Texture, RenderError> {
-        if needs_passes(items) {
-            return self.list(items);
+    /// What is in `l` drawn on its own (transparent below), as that cuts it.
+    fn isolated(&mut self, l: &LayerDraw) -> Result<wgpu::Texture, RenderError> {
+        let plain = l.clip.is_none() && l.mask.is_none();
+        if plain && needs_passes(&l.items) {
+            return self.list(&l.items);
         }
         let mut scene = vello::Scene::new();
-        for item in items {
-            encode_item(&mut scene, item, self.transform, self.viewport);
+        if plain {
+            for item in &l.items {
+                encode_item(&mut scene, item, self.transform, self.viewport);
+            }
+            return self.flush(&scene);
         }
+        let content = self.list(&l.items)?;
+        let cut = LayerDraw {
+            clip: l.clip.clone(),
+            mask: l.mask.clone(),
+            ..LayerDraw::new(1.0, BlendMode::Normal, Vec::new())
+        };
+        begin_layer(&mut scene, &cut, self.transform, self.viewport);
+        self.draw_texture(&mut scene, &content)?;
+        end_layer(&mut scene, &cut, self.transform, self.viewport);
         self.flush(&scene)
     }
 

@@ -513,6 +513,7 @@ fn check(path: &AiPath, drawn: &Node) -> Result<(), String> {
                 DrawItem::Fill(f) => out.push(f.transform * f.path.clone()),
                 DrawItem::Stroke(s) => out.push(s.transform * s.path.clone()),
                 DrawItem::Layer(l) => outlines(&l.items, out),
+                DrawItem::Image(_) => {}
             }
         }
     }
