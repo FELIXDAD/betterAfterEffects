@@ -1,0 +1,30 @@
+name: tmp draw
+on: { push: { branches: ['tmp/draw-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 'false' }
+jobs:
+  all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: 'tmp-draw-all' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libasound2-dev libudev-dev libfontconfig1-dev libxkbcommon-dev libwayland-dev >/dev/null
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --keep-going --locked --no-deps -p bae-ui -p bae-ui-panels -p bae-ui-draw -p bae-draw -p bae-vector -p bae-model -p bae-motion -p bae-interop-ai --all-targets -- -D warnings
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --no-fail-fast -p bae-ui-panels --lib table
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --no-fail-fast -p bae-draw
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked --no-fail-fast -p bae-ui-draw --lib
+      - if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -p bae-ui --lib icons
