@@ -1,0 +1,15 @@
+[package]
+name = "bae-draw"
+description = "BAE drawings (Illustrator-style documents): artboards, artwork, appearance; commands and queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bae-model.workspace = true

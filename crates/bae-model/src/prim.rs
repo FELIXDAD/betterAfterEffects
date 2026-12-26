@@ -67,7 +67,30 @@ prim_types! {
     PAINT_STROKE = "PaintStroke";
     /// One pin under a Puppet effect (`ADBE FreePin3`).
     PUPPET_PIN = "PuppetPin";
+    /// Illustrator-style document (`docs/spec/draw-model.md`): artboards, layers of
+    /// artwork, swatches.
+    DRAWING = "Drawing";
+    /// Artboard of a drawing.
     ARTBOARD = "Artboard";
+    /// Layer of a drawing.
+    ART_LAYER = "ArtLayer";
+    ART_GROUP = "ArtGroup";
+    /// Path or compound path of a drawing, with its fills and strokes.
+    ART_PATH = "ArtPath";
+    ART_TEXT = "ArtText";
+    /// Placed picture of a drawing.
+    ART_IMAGE = "ArtImage";
+    /// Instance of a symbol.
+    ART_INSTANCE = "ArtInstance";
+    ART_MESH = "ArtMesh";
+    /// Opacity mask of what it is in.
+    ART_MASK = "ArtMask";
+    SYMBOL = "Symbol";
+    SWATCH = "Swatch";
+    PATTERN = "Pattern";
+    BRUSH = "Brush";
+    GRAPHIC_STYLE = "GraphicStyle";
+    TEXT_STYLE = "TextStyle";
     BOARD = "Board";
     PANEL = "Panel";
     SHOT = "Shot";

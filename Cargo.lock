@@ -742,6 +742,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-draw"
+version = "0.2.4"
+dependencies = [
+ "bae-model",
+]
+
+[[package]]
 name = "bae-effects"
 version = "0.2.4"
 dependencies = [
