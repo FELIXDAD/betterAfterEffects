@@ -4,10 +4,16 @@
 use super::*;
 use crate::outline::Outline;
 use crate::pieces::{self, Change, Edition, Pieces, Stamp};
+use crate::tiles::{self, TilesChange};
 use crate::value::base64_bytes;
 
-fn key(by: Stamp) -> String {
-    format!("{}{:x}.{:x}", pieces::KEY, by.edit, by.site)
+fn key(kind: &str, by: Stamp) -> String {
+    format!("{kind}{:x}.{:x}", by.edit, by.site)
+}
+
+/// The key is of an edition, of whichever kind of value.
+fn is_edition(key: &str) -> bool {
+    key.starts_with(pieces::KEY) || key.starts_with(tiles::KEY)
 }
 
 /// What `texts` of an attribute's map are editions, by their keys.
@@ -18,10 +24,22 @@ fn editions<'t, P: Pieces>(texts: impl Iterator<Item = (&'t str, &'t str)>) -> V
         .collect()
 }
 
+/// [`editions`] of tiles.
+fn of_tiles<'t>(texts: impl Iterator<Item = (&'t str, &'t str)>) -> Vec<tiles::Edition> {
+    let ours = texts.filter(|(key, _)| key.starts_with(tiles::KEY));
+    ours.filter_map(|(_, text)| tiles::decode(&base64_bytes::decode(text).ok()?))
+        .collect()
+}
+
 /// The value whose editions are among `texts`, the map of an attribute.
 pub(super) fn read<'t>(texts: impl Iterator<Item = (&'t str, &'t str)> + Clone) -> Option<Value> {
-    if !texts.clone().any(|(key, _)| key.starts_with(pieces::KEY)) {
-        return None;
+    let (first, _) = texts.clone().find(|(key, _)| is_edition(key))?;
+    if first.starts_with(tiles::KEY) {
+        let all = of_tiles(texts);
+        let (edition, left_out) = tiles::merge(&all)?;
+        let mut tiles = edition.value();
+        tiles.left_out = left_out;
+        return Some(Value::Tiles(Arc::new(tiles)));
     }
     let (edition, left_out) = pieces::merge(&editions::<Outline>(texts))?;
     let outline = Outline {
@@ -44,37 +62,46 @@ fn texts(am: &LoroMap) -> Vec<(String, String)> {
 
 /// Whether a value is kept in editions.
 pub(super) fn is_of_pieces(value: Option<&Value>) -> bool {
-    matches!(value, Some(Value::Outline(_)))
+    matches!(value, Some(Value::Outline(_) | Value::Tiles(_)))
 }
 
 /// Writes `value`, which is of pieces, as an edition of `site`; it is then as it is read again,
 /// with what others did that did not fit counted.
 pub(super) fn write(am: &LoroMap, value: &mut Value, site: u64) -> Result<()> {
-    let Value::Outline(outline) = value else {
-        return Ok(());
-    };
     let texts = texts(am);
-    let had = editions::<Outline>(texts.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    let written = pieces::edit(&had, &**outline, site);
-    for by in &written.taken {
-        am.delete(&key(*by))?;
+    let had = texts.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+    let (kind, by, taken, bytes) = match value {
+        Value::Outline(outline) => {
+            let written = pieces::edit(&editions::<Outline>(had), &**outline, site);
+            *outline = Arc::new(Outline {
+                left_out: written.left_out,
+                ..written.value
+            });
+            let bytes = pieces::encode(&written.new);
+            (pieces::KEY, written.new.by, written.taken, bytes)
+        }
+        Value::Tiles(tiles) => {
+            let written = tiles::edit(&of_tiles(had), tiles, site);
+            *tiles = Arc::new(written.value);
+            let bytes = tiles::encode(&written.new);
+            (tiles::KEY, written.new.by, written.taken, bytes)
+        }
+        _ => return Ok(()),
+    };
+    for by in taken {
+        am.delete(&key(kind, by))?;
     }
-    let bytes = pieces::encode(&written.new);
-    am.insert(&key(written.new.by), base64_bytes::encode(&bytes))?;
+    am.insert(&key(kind, by), base64_bytes::encode(&bytes))?;
     if am.get(K_VALUE).is_some() {
         am.delete(K_VALUE)?;
     }
-    *outline = Arc::new(Outline {
-        left_out: written.left_out,
-        ..written.value
-    });
     Ok(())
 }
 
 /// The attribute is something else, or nothing.
 pub(super) fn clear(am: &LoroMap) -> Result<()> {
     for (key, _) in texts(am) {
-        if key.starts_with(pieces::KEY) {
+        if is_edition(&key) {
             am.delete(&key)?;
         }
     }
@@ -93,8 +120,12 @@ pub(super) fn settle(spec: &mut PrimSpec, site: u64) {
 }
 
 pub(super) fn settle_value(value: Option<&mut Value>, site: u64) {
-    if let Some(Value::Outline(outline)) = value {
-        *outline = Arc::new(pieces::edit(&[], &**outline, site).value);
+    match value {
+        Some(Value::Outline(outline)) => {
+            *outline = Arc::new(pieces::edit(&[], &**outline, site).value);
+        }
+        Some(Value::Tiles(tiles)) => *tiles = Arc::new(tiles::edit(&[], tiles, site).value),
+        _ => {}
     }
 }
 
@@ -103,6 +134,9 @@ pub(super) fn change(from: Option<&Value>, to: Option<&Value>) -> Option<PiecesC
     match (from, to) {
         (Some(Value::Outline(from)), Some(Value::Outline(to))) => {
             Some(PiecesChange::Outline(Change::between(&**from, &**to)))
+        }
+        (Some(Value::Tiles(from)), Some(Value::Tiles(to))) => {
+            TilesChange::between(from, to).map(PiecesChange::Tiles)
         }
         _ => None,
     }
@@ -114,13 +148,16 @@ pub(super) fn changed(now: Option<&Value>, change: &PiecesChange) -> Option<Valu
         (Some(Value::Outline(now)), PiecesChange::Outline(change)) => {
             Some(Value::Outline(Arc::new(change.on(now))))
         }
+        (Some(Value::Tiles(now)), PiecesChange::Tiles(change)) => {
+            Some(Value::Tiles(Arc::new(change.on(now))))
+        }
         _ => None,
     }
 }
 
 impl Sublayer {
     /// What others made of `attr` that is not in its value, as it was replaced by another one while
-    /// they did ([`Outline::left_out`]).
+    /// they did ([`Outline::left_out`], [`Tiles::left_out`]).
     pub fn left_out(&self, path: &PrimPath, attr: &str) -> Vec<Value> {
         let map = || {
             let id = self.by_path.get(path)?;
@@ -135,8 +172,13 @@ impl Sublayer {
             }
         };
         let texts = map().unwrap_or_default();
-        let all = editions::<Outline>(texts.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        let texts = texts.iter().map(|(k, v)| (k.as_str(), v.as_str()));
+        let all = editions::<Outline>(texts.clone());
         let left = pieces::left_out(&all).into_iter();
-        left.map(|e| Value::Outline(Arc::new(e.value()))).collect()
+        let outlines = left.map(|e| Value::Outline(Arc::new(e.value())));
+        let all = of_tiles(texts);
+        let left = tiles::left_out(&all).into_iter();
+        let tiles = left.map(|e| Value::Tiles(Arc::new(e.value())));
+        outlines.chain(tiles).collect()
     }
 }
