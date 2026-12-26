@@ -152,6 +152,14 @@ fn what_is_wrong_in_a_table_is_said_with_its_line() {
             "a.txt:2: there is no icon `Nose`",
         ),
         (
+            "drawing a \"\" \"M0 0L9 0L3 3L0 9Z\"",
+            "a.txt:1: an outline that is filled may have no dent",
+        ),
+        (
+            "drawing a \"M0 0Q9 0 3 3\"",
+            "a.txt:1: `Q9 0 3 3` is no part of an outline",
+        ),
+        (
             "panel a \"A\"\n  check x \"never ends",
             "a.txt:2: a quote does not end",
         ),
@@ -562,10 +570,12 @@ fn a_menu_bar_has_all_its_lines_and_those_nobody_handles_are_grey() {
 }
 
 const TOOLS: &str = r#"
+drawing nib "M4 4L30 30" "M5 5L15 5C15 11 11 15 5 15Z"
+drawing add_pen "M29 25L29 34" on=Pen
 panel test.tools "Tools" "工具"
   slot
-    tool pen "Pen Tool" "钢笔工具" key=P
-    tool add "Add Tool" "添加工具" key=+
+    tool pen "Pen Tool" "钢笔工具" key=P icon=nib
+    tool add "Add Tool" "添加工具" key=+ icon=add_pen
   slot
     tool cut "Cut Tool" "剪切工具" opens=test.cut
 "#;
