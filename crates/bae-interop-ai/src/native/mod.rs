@@ -9,9 +9,11 @@
 //! a layer. An object's name follows it. Lowest object first. Effects are written as what they
 //! draw. How paths are painted: [`look`].
 
+pub(crate) mod drawing;
 mod image;
 mod look;
 pub(crate) mod mesh;
+mod parts;
 pub(crate) mod pattern;
 mod style;
 mod text;

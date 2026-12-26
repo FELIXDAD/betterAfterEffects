@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::place::{self, Placed};
-use crate::{LAYERS, query};
+use crate::{LAYERS, MASK, query};
 use bae_model::commands::{DeletePrim, DeletePrimParams};
 use bae_model::outline::{ContourJson, Outline};
 use bae_vector::kurbo::{Affine, Point, Rect, Shape as _};
@@ -113,6 +113,20 @@ pub struct NewArt {
     /// Without any it has no fill and no stroke.
     #[serde(default)]
     pub set: BTreeMap<String, Value>,
+    /// Its opacity mask, in the coordinates of what is in it: of a group its objects', of a path
+    /// about its own middle.
+    #[serde(default)]
+    pub mask: Option<Box<NewMask>>,
+}
+
+/// Artwork that says how much of another shows: as much as this is light.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct NewMask {
+    /// Topmost first.
+    pub objects: Vec<NewArt>,
+    /// `clip`, `inverted`, `enabled`, `linked`.
+    #[serde(default)]
+    pub set: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -132,16 +146,23 @@ pub enum NewKind {
     },
     /// Topmost first.
     Group { objects: Vec<NewArt> },
-    /// `at`: where its first line begins.
+    /// Topmost first; only in a layer.
+    Layer { objects: Vec<NewArt> },
+    /// `at`: where its first line begins. `along`: the path it runs along, from there.
     Text {
         at: [f64; 2],
         source: Box<bae_model::TextDocument>,
+        #[serde(default)]
+        #[schemars(with = "Option<Vec<ContourJson>>")]
+        along: Option<Outline>,
     },
     /// `source`: footage of the project; a pixel is a point. `at`: its top left corner.
     Image { source: PrimPath, at: [f64; 2] },
+    /// `source`: a symbol of the drawing. `at`: where its registration point is.
+    Instance { source: PrimPath, at: [f64; 2] },
 }
 
-fn add(
+pub(super) fn add(
     tx: &mut Transaction<'_>,
     within: &PrimPath,
     index: usize,
@@ -152,6 +173,8 @@ fn add(
         NewKind::Group { .. } => ("group", PrimType::ART_GROUP),
         NewKind::Text { .. } => ("text", PrimType::ART_TEXT),
         NewKind::Image { .. } => ("image", PrimType::ART_IMAGE),
+        NewKind::Instance { .. } => ("instance", PrimType::ART_INSTANCE),
+        NewKind::Layer { .. } => ("layer", PrimType::ART_LAYER),
     };
     let path = child(within, &new_name(prefix))?;
     create(tx, &path, prim_type, Some(index))?;
@@ -193,8 +216,14 @@ fn add(
             set(tx, &path, "transform:anchor_point", Value::Vec2(middle))?;
             middle
         }
-        NewKind::Text { at, source } => {
+        NewKind::Text { at, source, along } => {
             set(tx, &path, "text:source", Value::TextDocument(source))?;
+            if let Some(outline) = along {
+                let line = child(&path, "line")?;
+                create(tx, &line, PrimType::ART_PATH, None)?;
+                set(tx, &line, "path", Value::Outline(Arc::new(outline)))?;
+                set(tx, &path, "text:kind", Value::Enum("path".into()))?;
+            }
             at
         }
         NewKind::Image { source, at } => {
@@ -205,14 +234,45 @@ fn add(
             set(tx, &path, "source", Value::PrimRef(source))?;
             at
         }
+        NewKind::Instance { source, at } => {
+            let is = tx.stage().prim(&source);
+            if !is.is_some_and(|v| v.is_a(&PrimType::SYMBOL)) {
+                return Err(fail(format!("{source} is not a symbol")));
+            }
+            set(tx, &path, "source", Value::PrimRef(source))?;
+            at
+        }
+        NewKind::Layer { objects } => {
+            if !tx.stage().require_prim(within)?.is_a(&PrimType::ART_LAYER)
+                && within.name() != LAYERS
+            {
+                return Err(fail(format!("a layer cannot be in {within}")));
+            }
+            for (i, object) in objects.into_iter().enumerate() {
+                add(tx, &path, i, object)?;
+            }
+            [0.0; 2]
+        }
     };
     finite("the place of an object", &position)?;
-    set(tx, &path, place::POSITION, Value::Vec2(position))?;
+    if position != [0.0; 2] {
+        set(tx, &path, place::POSITION, Value::Vec2(position))?;
+    }
     if let Some(name) = new.name.filter(|n| !n.trim().is_empty()) {
         set(tx, &path, "name", Value::String(name))?;
     }
     for (attr, value) in new.set {
         set(tx, &path, &attr, value)?;
+    }
+    if let Some(new) = new.mask {
+        let mask = child(&path, MASK)?;
+        create(tx, &mask, PrimType::ART_MASK, None)?;
+        for (i, object) in new.objects.into_iter().enumerate() {
+            add(tx, &mask, i, object)?;
+        }
+        for (attr, value) in new.set {
+            set(tx, &mask, &attr, value)?;
+        }
     }
     Ok(path)
 }
@@ -311,6 +371,9 @@ impl Command for UpdateArt {
             let Some(prim_type) = view.prim_type().filter(|t| query::is_artwork(t)).cloned() else {
                 return Err(fail(format!("{path} is not artwork of a drawing")));
             };
+            if c.locked == Some(false) {
+                set(tx, path, "locked", Value::Bool(false))?;
+            }
             if edits {
                 require_art(tx.stage(), path)?;
             }
