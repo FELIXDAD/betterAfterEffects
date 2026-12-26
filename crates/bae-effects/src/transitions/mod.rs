@@ -21,7 +21,7 @@ use crate::gpu;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect, in_texel_space, on_texels};
 use crate::{Builtin, rust_builtin};
-use mix::{Mix, ease};
+use mix::{Mix, Tone, ease};
 use moves::{Move, Side};
 use newer::{Along, Newer, Push, Wipe, eased};
 
@@ -50,6 +50,7 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
 pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     let rt = gpu::runtime(gpu);
     mix::kernel(&rt, format)?;
+    mix::average_kernel(&rt, format)?;
     moves::kernel(&rt, format)?;
     newer::kernel(&rt, format).map(drop)
 }
@@ -68,6 +69,12 @@ enum Way {
     Dip(f64),
     /// In light, with `Dissolve Time` (7060).
     SoftDip(f64),
+    /// The same to a colour: one of the picture's (31) or the user's (7).
+    ColorDip,
+    /// Both blurred, more and more until they change.
+    Blurred,
+    /// The lighter one.
+    Lighter,
     /// Always the same way.
     Moves(Move),
     /// From a side the user chooses (8): the first is where a new one comes from.
@@ -176,7 +183,7 @@ enum Eased {
 struct Listed(&'static str, &'static str, &'static str, &'static str, Way);
 
 #[rustfmt::skip]
-const LIST: [Listed; 33] = [
+const LIST: [Listed; 36] = [
     Listed("AE_Impact_Dissolve", "cross-dissolve", "Cross Dissolve", "交叉溶解", Way::Eased(Eased::Dissolve, 34.0)),
     Listed("ADBE Cross Dissolve New", "cross-dissolve-legacy", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
     Listed("ADBE Cross Dissolve", "cross-dissolve-native", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
@@ -188,6 +195,9 @@ const LIST: [Listed; 33] = [
     Listed("ADBE Dip To Black", "dip-to-black-native", "Dip to Black (Legacy)", "渐隐为黑色（旧版）", Way::Dip(0.0)),
     Listed("AE_Impact_Dip_To_White", "dip-to-white", "Dip to White", "渐隐为白色", Way::SoftDip(1.0)),
     Listed("ADBE Dip To White", "dip-to-white-native", "Dip to White (Legacy)", "渐隐为白色（旧版）", Way::Dip(1.0)),
+    Listed("AE_Impact_Blur_To_Color", "dip-to-color", "Dip to Color", "渐隐为颜色", Way::ColorDip),
+    Listed("AE_Impact_Blur_dissolve", "blur-dissolve", "Blur Dissolve", "模糊溶解", Way::Blurred),
+    Listed("ADBE Non-Additive Dissolve", "non-additive-dissolve", "Non-Additive Dissolve", "非叠加溶解", Way::Lighter),
     Listed("AE_Impact_Push", "push", "Push", "推", Way::Pushes),
     Listed("AE_Impact_Roll", "roll", "Roll", "滚动", Way::Rolls),
     Listed("AE_Impact_Linear_Wipe", "linear-wipe", "Linear Wipe", "线性擦除", Way::Wipes(&LINEAR)),
@@ -215,6 +225,11 @@ const LIST: [Listed; 33] = [
 const EASE_IN: u32 = 16;
 const EASE_OUT: u32 = 17;
 const DISSOLVE_TIME: u32 = 7060;
+const BLUR_TIME: u32 = 7080;
+const BLUR: [u32; 2] = [5, 6];
+const BOTH_WAYS: u32 = 7;
+const TONE: u32 = 7;
+const AUTO_TONE: u32 = 31;
 /// Those of Premiere's own have no parameters in a project, `Direction` is beside them: a bit for
 /// each side, from the top on, in the order of [`Sides::All`]. Here all have the ones that some
 /// of them have.
@@ -292,6 +307,49 @@ impl Listed {
                     .slider(ROLLS, "Rolls", "圈数", 2.0, few, few, 0, "none")
                     .slider(PUSH_BLUR, blur, "模糊量", 30.0, whole, whole, 1, "percent")
             }
+            Way::ColorDip => {
+                let tone = Some(Value::Color([1.0, 1.0, 1.0, 1.0]));
+                let mut b = b.checkbox(AUTO_TONE, "Auto Color", "自动颜色", true);
+                b.push(TONE, "Tone", "色调", ParamKind::Color, tone);
+                let (some, name) = ([1.0, 100.0], "Dissolve Time");
+                b.slider(
+                    DISSOLVE_TIME,
+                    name,
+                    "溶解时间",
+                    10.0,
+                    some,
+                    some,
+                    1,
+                    "percent",
+                )
+            }
+            Way::Blurred => {
+                let (some, name) = ([1.0, 100.0], "Dissolve Time");
+                let (along, up) = ("Horizontal Blur", "Vertical Blur");
+                b.slider(BLUR[0], along, "水平模糊", 25.0, whole, whole, 1, "percent")
+                    .slider(BLUR[1], up, "垂直模糊", 25.0, whole, whole, 1, "percent")
+                    .checkbox(BOTH_WAYS, "Uniform Blur", "等量模糊", true)
+                    .slider(
+                        BLUR_TIME,
+                        "Blur Duration",
+                        "模糊时长",
+                        75.0,
+                        whole,
+                        whole,
+                        1,
+                        "percent",
+                    )
+                    .slider(
+                        DISSOLVE_TIME,
+                        name,
+                        "溶解时间",
+                        25.0,
+                        some,
+                        some,
+                        1,
+                        "percent",
+                    )
+            }
             Way::SoftDip(_) => {
                 let some = [1.0, 100.0];
                 let zh = "溶解时间";
@@ -306,7 +364,8 @@ impl Listed {
                     "percent",
                 )
             }
-            Way::Dissolve | Way::Film | Way::Additive | Way::Dip(_) | Way::Moves(_) => b,
+            Way::Dissolve | Way::Film | Way::Additive | Way::Dip(_) => b,
+            Way::Moves(_) | Way::Lighter => b,
         };
         let (def, names) = b.build();
         let mut builtin = rust_builtin(
@@ -471,7 +530,16 @@ impl Transition {
             Way::Film => Mix::film(p),
             Way::Additive => Mix::add(p),
             Way::Dip(color) => Mix::dip(p, color),
-            Way::SoftDip(color) => Mix::dip_softly(p, color, part(DISSOLVE_TIME), sides),
+            Way::SoftDip(grey) => Mix::dip_softly(p, Tone::Grey(grey), part(DISSOLVE_TIME), sides),
+            Way::ColorDip => {
+                let tone = match (of.b(AUTO_TONE), of.value(TONE)) {
+                    (false, Some(Value::Color([r, g, b, _]))) => Tone::Rgb([*r, *g, *b]),
+                    _ => Tone::OfPicture,
+                };
+                Mix::dip_softly(p, tone, part(DISSOLVE_TIME), sides)
+            }
+            Way::Blurred => Mix::short(p, part(DISSOLVE_TIME)),
+            Way::Lighter => Mix::lighter(),
             Way::Eased(what, _) => {
                 let p = ease(p, part(EASE_IN), part(EASE_OUT));
                 match what {
@@ -481,6 +549,28 @@ impl Transition {
                 }
             }
         })
+    }
+}
+
+impl Transition {
+    /// How blurred the one that goes is at `p`, sideways and up, and the one that comes; in
+    /// pixels. (Followed through Premiere 26.0.2's at 25 %: within 3 %.)
+    fn blur(&self, params: &EffectParams<'_>, p: f64, frame: IRect) -> [[f64; 2]; 2] {
+        let of = Params::new(&self.def, params);
+        let time = (of.f(BLUR_TIME) / 100.0).max(1e-3);
+        let begins = (1.0 - time) / 2.0;
+        let amount = |p: f64| {
+            let x = ((p - begins) / time).max(0.0);
+            4.35 * x + 15.0 * x * x * x
+        };
+        let along = of.f(BLUR[0]) / 25.0;
+        let up = if of.b(BOTH_WAYS) {
+            along
+        } else {
+            of.f(BLUR[1]) / 25.0
+        };
+        let size = f64::from(frame.width()) / 320.0;
+        [p, 1.0 - p].map(|p| [along, up].map(|v| v * size * amount(p)))
     }
 }
 
@@ -518,7 +608,14 @@ impl TargetEffect for Transition {
                 false => image_grid::layer_rect(params),
             };
             match self.done(params, p, at.sides, frame) {
-                Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, roi),
+                Done::Mix(mix) if matches!(self.way, Way::Blurred) => {
+                    let sigma = self.blur(params, p, frame);
+                    let [a, b] = [(goes, sigma[0]), (&comes, sigma[1])];
+                    let a = mix::in_light(target, a.0, a.1, roi)?;
+                    let b = mix::in_light(target, b.0, b.1, roi)?;
+                    mix::draw(target, params, [&a, &b], mix, frame, roi)
+                }
+                Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, frame, roi),
                 Done::Newer(what) => newer::draw(target, params, [goes, &comes], frame, what, roi),
                 Done::Move(how) => {
                     let how = (how, p, counted(at));
@@ -546,15 +643,22 @@ impl Effect for Transition {
         }
     }
 
-    /// All of it, for those that move it.
+    /// All of it, for those that move or blur it.
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
-        let moves = matches!(
+        let still = matches!(
             self.way,
-            Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Pushes | Way::Rolls
+            Way::Dissolve
+                | Way::Eased(..)
+                | Way::Film
+                | Way::Additive
+                | Way::Dip(_)
+                | Way::SoftDip(_)
+                | Way::Lighter
+                | Way::Wipes(_)
         );
-        match moves && !params.layer_bounds.is_empty() {
-            true => image_grid::layer_rect(params),
-            false => roi,
+        match still || params.layer_bounds.is_empty() {
+            true => roi,
+            false => image_grid::layer_rect(params),
         }
     }
 

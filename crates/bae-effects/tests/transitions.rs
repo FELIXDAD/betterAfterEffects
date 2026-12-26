@@ -173,6 +173,7 @@ fn they_are_premieres_to_a_level() {
 
 const MOVES: &str = include_str!("transitions/moves.txt");
 const NEWER: &str = include_str!("transitions/newer.txt");
+const HALVES: &str = include_str!("transitions/halves.txt");
 const PLACES: [(i32, i32); 8] = [
     (40, 20),
     (150, 20),
@@ -201,8 +202,7 @@ fn places(blue: f32) -> Given {
 }
 
 /// What a line of `moves.txt` or `newer.txt` says: the transition, its settings, the colours.
-fn compared(file: &str, (off_by, edges): (i32, i32)) {
-    let (a, b) = (places(0.2), places(0.8));
+fn compared(file: &str, [a, b]: [Given; 2], where_: [(i32, i32); 8], (off_by, edges): (i32, i32)) {
     let mut wrong = Vec::new();
     for line in file.lines().filter(|l| !l.starts_with('#')) {
         let of: Vec<_> = line.split('|').collect();
@@ -229,7 +229,7 @@ fn compared(file: &str, (off_by, edges): (i32, i32)) {
             let Some(got) = between_with(name, params.clone(), two, at, F16, LARGE) else {
                 return;
             };
-            for (i, (x, y)) in PLACES.into_iter().enumerate() {
+            for (i, (x, y)) in where_.into_iter().enumerate() {
                 let want: [i32; 3] = std::array::from_fn(|c| {
                     i32::from_str_radix(&want[6 * i + 2 * c..][..2], 16).unwrap()
                 });
@@ -261,20 +261,47 @@ fn compared(file: &str, (off_by, edges): (i32, i32)) {
 
 #[test]
 fn pictures_move_as_in_premiere() {
-    compared(MOVES, (2, 0));
+    compared(MOVES, [places(0.2), places(0.8)], PLACES, (2, 0));
 }
 
 /// Its newer ones have soft edges: some of the places are on one, less than a pixel from where
 /// Premiere has it.
 #[test]
 fn newer_ones_are_premieres_too() {
-    compared(NEWER, (6, 1));
+    compared(NEWER, [places(0.2), places(0.8)], PLACES, (6, 1));
+}
+
+/// Two pictures of two colours each: what is blurred, what is lighter, and the colour one dips
+/// to by itself (near it: how Premiere takes that from a picture is not known).
+#[test]
+fn pictures_with_edges_in_premiere() {
+    let level = |v: f32| (v * 255.0).round() / 255.0;
+    let of = |first: fn(i32, i32) -> bool, a: [f32; 3], b: [f32; 3]| {
+        Given::new(Pixels::new(LARGE, |x, y| {
+            let picked = if first(x, y) { a } else { b };
+            let [r, g, b] = picked.map(level);
+            [r, g, b, 1.0]
+        }))
+    };
+    let a = of(|x, _| x < 80, [0.9, 0.1, 0.2], [0.2, 0.5, 0.3]);
+    let b = of(|_, y| y < 45, [0.1, 0.8, 0.3], [0.6, 0.2, 0.7]);
+    let near = [
+        (20, 20),
+        (20, 100),
+        (78, 100),
+        (82, 100),
+        (200, 20),
+        (200, 43),
+        (200, 47),
+        (300, 150),
+    ];
+    compared(HALVES, [a, b], near, (8, 0));
 }
 
 #[test]
 fn every_transition_is_compared() {
     let of = |file: &'static str| file.lines().filter_map(|l| l.split('|').next());
-    let mut seen: Vec<_> = of(MOVES).chain(of(NEWER)).collect();
+    let mut seen: Vec<_> = of(MOVES).chain(of(NEWER)).chain(of(HALVES)).collect();
     seen.extend(PREMIERE.iter().map(|(name, _)| *name));
     for t in transitions::all() {
         let name = t.info.match_name.as_str();
