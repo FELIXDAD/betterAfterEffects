@@ -3982,6 +3982,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 ];
 
 /// Registers this module's Chinese strings and panel (`MotionUiModule::build`).
+/// The templates scripts read and write, without the panel.
+pub(crate) fn register_templates(app: &mut bae_app::AppBuilder) {
+    templates::register(app);
+}
+
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     #[cfg(windows)]
     probe_movie_formats();

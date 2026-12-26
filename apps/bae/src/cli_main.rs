@@ -122,8 +122,8 @@ fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     let global = invocation.global().clone();
     let dirs_ok = dirs.create_all();
     // Results go to stdout; stderr is quiet unless asked.
-    let quiet = std::env::var_os(logging::LOG_ENV).is_none()
-        && std::env::var_os("RUST_LOG").is_none();
+    let quiet =
+        std::env::var_os(logging::LOG_ENV).is_none() && std::env::var_os("RUST_LOG").is_none();
     let _log_guard = logging::init(&LogOptions {
         filter: global
             .log

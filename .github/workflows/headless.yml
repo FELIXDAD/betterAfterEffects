@@ -1,0 +1,129 @@
+# BAE without a window (docs/headless.md): both programs of this commit built as releases,
+# packaged and compared. Only on its own branch, when tools/headless/measure.txt changes. The
+# numbers go to a branch tmp/headless-<commit>.
+name: headless
+
+on:
+  push:
+    branches: [headless]
+    paths: ['tools/headless/measure.txt']
+
+concurrency:
+  group: headless
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  measure:
+    name: measure / ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac, os: macos-latest, target: aarch64-apple-darwin }
+          - { name: windows, os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.target }}-build
+          save-if: false
+      - name: bae-cli
+        # The packages together, as `cargo xtask dist` builds them: the same features.
+        run: cargo build --release --locked -p bae -p bae-aex-runner --bin bae-cli --bin bae-aex-runner
+      - name: bae
+        run: cargo build --release --locked -p bae -p bae-aex-runner --bin bae --bin bae-aex-runner
+      - name: Package
+        run: |
+          cargo xtask dist --no-build
+          mkdir -p out results
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            full="$(ls -d target/dist/*/BAE.app)"; archive="$(ls target/dist/*.dmg)"
+          else
+            full="$(ls -d target/dist/*-windows)"; archive="$(ls target/dist/*.zip)"
+          fi
+          python tools/headless/package.py target/release out --full "$full" --full-archive "$archive" || \
+            python3 tools/headless/package.py target/release out --full "$full" --full-archive "$archive"
+          cp out/sizes.md results/${{ matrix.name }}-sizes.md
+          cat out/sizes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bae-cli-${{ matrix.name }}
+          path: out/BAE-cli.zip
+          compression-level: 0
+          retention-days: 7
+      - name: The full version to compare with
+        run: |
+          mkdir -p full
+          if [[ "$RUNNER_OS" == macOS ]]; then cp target/release/bae target/release/bae-aex-runner full/
+          else cp -R target/dist/*-windows/. full/; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bae-full-${{ matrix.name }}
+          path: full
+          retention-days: 7
+      - name: Who takes how much
+        continue-on-error: true
+        run: |
+          (cd tools/tiny/symdump && cargo build --release --target-dir "$RUNNER_TEMP/symdump")
+          py="$(command -v python3 || command -v python)"
+          for p in bae bae-cli; do
+            if [[ "$RUNNER_OS" == macOS ]]; then
+              symbols="$(find target/release -maxdepth 1 -name "${p//-/?}.dSYM")"
+              symbols="$(ls "$symbols"/Contents/Resources/DWARF/* | head -1)"
+              "$RUNNER_TEMP/symdump/release/symdump" "$symbols" > $p.tsv
+              dwarfdump --debug-line "$symbols" | "$py" tools/headless/linked.py "$PWD" > results/${{ matrix.name }}-$p-linked.tsv
+            else
+              "$RUNNER_TEMP/symdump/release/symdump" target/release/$p.exe target/release/${p//-/_}.pdb > $p.tsv
+            fi
+            "$py" tools/tiny/sizemap.py $p.tsv --top 60 > results/${{ matrix.name }}-$p-map.md
+            gzip -9c $p.tsv > results/${{ matrix.name }}-$p.tsv.gz
+          done
+      - name: The same command line, tools, scripts and pictures
+        continue-on-error: true
+        run: |
+          py="$(command -v python3 || command -v python)"
+          exe=; [[ "$RUNNER_OS" == Windows ]] && exe=.exe
+          "$py" tools/tiny/compare.py full/bae$exe out/BAE-cli/bae-cli$exe > results/${{ matrix.name }}-compare.md 2>&1 || true
+          tail -50 results/${{ matrix.name }}-compare.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.name }}
+          path: results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  collect:
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p results && echo "${{ needs.measure.result }}" > results/result.txt
+          git checkout -q --orphan results && git rm -rfq --cached . && git add -f results
+          git commit -qm "headless: results of ${GITHUB_SHA:0:9}" -- results
+          git push -f origin HEAD:refs/heads/tmp/headless-${GITHUB_SHA:0:9}

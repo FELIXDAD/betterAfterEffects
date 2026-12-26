@@ -342,6 +342,12 @@ impl ScriptSave {
 }
 
 pub(crate) fn install(app: &mut bae_app::AppBuilder) {
+    let desktop = install_windowless(app);
+    actions::install(app, desktop);
+}
+
+/// [`install`] without what the window does for a script.
+pub(crate) fn install_windowless(app: &mut bae_app::AppBuilder) -> Desktop {
     let project = app
         .resource::<bae_ui::files::ProjectFile>()
         .cloned()
@@ -362,7 +368,7 @@ pub(crate) fn install(app: &mut bae_app::AppBuilder) {
     app.insert_resource::<Arc<dyn bae_script::ScriptApplication>>(Arc::new(desktop.clone()));
     // The app attaches its preferences (`Desktop::use_preferences`) once loaded.
     app.insert_resource(desktop.clone());
-    actions::install(app, desktop);
+    desktop
 }
 
 impl Desktop {

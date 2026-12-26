@@ -192,6 +192,47 @@ pub(crate) fn register_panel(app: &mut AppBuilder, id: &str, kind: PanelKind) {
 #[derive(Debug, Default)]
 pub struct MotionUiModule;
 
+/// What of this crate programs without a window need (`bae-cli`): the script services
+/// (`app.*` of scripts: files, footage, render queue, sampled pictures) and the words
+/// they answer with. No panels, menus or shortcuts.
+#[derive(Debug, Default)]
+pub struct WindowlessModule;
+
+impl AppModule for WindowlessModule {
+    fn name(&self) -> &str {
+        "bae-ui-motion-windowless"
+    }
+
+    fn build(&self, app: &mut AppBuilder) {
+        app.add_module(bae_motion::MotionModule);
+        app.add_module(bae_script::ScriptModule);
+        for table in [
+            scripts::ZH,
+            scriptui::ZH,
+            effects::ZH,
+            render_queue::ZH,
+            import::ZH,
+            dialogs::ZH,
+            dialogs::ae_import::ZH,
+            dialogs::photoshop_layers::ZH,
+        ] {
+            bae_ui::i18n::register(table);
+        }
+        bae_ui::i18n::register(catalog::menu_zh());
+        i18n::register(app);
+        effects::register_i18n();
+        app.insert_resource(SharedSession::default());
+        app.insert_resource(SharedRenderQueue::default());
+        let session = app.resource::<SharedSession>().expect("just inserted");
+        let view: std::sync::Arc<dyn bae_script::ScriptView> =
+            std::sync::Arc::new(session.downgrade());
+        app.insert_resource(view);
+        app.insert_resource(bae_script::ScriptWindows::default());
+        render_queue::register_templates(app);
+        script_services::install_windowless(app);
+    }
+}
+
 impl AppModule for MotionUiModule {
     fn name(&self) -> &str {
         "bae-ui-motion"

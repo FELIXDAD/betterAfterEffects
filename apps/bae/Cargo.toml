@@ -16,6 +16,12 @@ profile-sync = ["bae-sync/test-nas", "bae-ui/profile-panels"]
 name = "bae"
 path = "src/main.rs"
 
+# No window: the command line and MCP only (docs/headless.md).
+[[bin]]
+name = "bae-cli"
+path = "src/cli_main.rs"
+test = false
+
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
