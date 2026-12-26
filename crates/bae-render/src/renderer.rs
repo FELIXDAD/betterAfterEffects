@@ -1328,7 +1328,7 @@ impl Renderer {
                 let away = bae_media::memory::moved_away();
                 tracing::info!("XFRAME after {:.2} s, used {used} MiB, away {away}, idle {}", last.map_or(0.0, |t| t.elapsed().as_secs_f64()), self.gpu.device().poll(wgpu::PollType::Poll).is_ok_and(|s| s.is_queue_empty()));
                 *last = Some(Instant::now());
-                if away && REPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 && let Some(report) = self.gpu.device().generate_allocator_report() {
+                if away && REPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 2 && let Some(report) = self.gpu.device().generate_allocator_report() {
                     let mut by = std::collections::BTreeMap::<String, (u64, u32)>::new();
                     for a in &report.allocations {
                         let e = by.entry(a.name.clone()).or_default();

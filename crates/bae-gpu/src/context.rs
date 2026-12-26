@@ -104,7 +104,11 @@ impl Default for GpuContextDescriptor {
             required_features: wgpu::Features::empty(),
             optional_features: optional_features(),
             limits: LimitsPreference::default(),
-            memory_hints: MEMORY,
+            // (For the comparison; not for dev.)
+            memory_hints: match std::env::var_os("BAE_X_BLOCK") {
+                Some(_) => wgpu::MemoryHints::Performance,
+                None => MEMORY,
+            },
             validation: cfg!(debug_assertions),
             panic_on_uncaptured_error: cfg!(debug_assertions),
             load_edge_texels: None,
