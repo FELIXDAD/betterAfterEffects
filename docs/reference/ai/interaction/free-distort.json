@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "自由扭曲",
+  "english": "Free Distort",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "打开",
+      "screenshot": "free-distort.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [348.67, 347.33],
+      "colors": [
+        "#FFFFFF",
+        "#323232",
+        "#F3F3F3",
+        "#46A0F5",
+        "#000000",
+        "#B7B7B7"
+      ],
+      "edges": [
+        [261.33, "#000000"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [24.0, 53.33, 302.0, 208.0],
+        [22.0, 284.0, 92.67, 26.0],
+        [137.33, 284.0, 92.0, 26.0],
+        [234.0, 284.0, 92.67, 26.0]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "预览区",
+      "rect": [22.67, 52.0, 304.0, 210.0],
+      "value": "白底，黑色边线"
+    },
+    {
+      "label": "矩形轮廓",
+      "rect": [104.0, 112.67, 141.33, 88.67],
+      "value": "黑色，无填色"
+    },
+    {
+      "label": "左上",
+      "rect": [102.67, 110.67, 4.0, 4.67],
+      "value": "黑色方点"
+    },
+    {
+      "label": "右上",
+      "rect": [242.67, 110.67, 4.0, 4.67],
+      "value": "黑色方点"
+    },
+    {
+      "label": "左下",
+      "rect": [102.67, 198.67, 4.0, 4.67],
+      "value": "黑色方点"
+    },
+    {
+      "label": "右下",
+      "rect": [242.67, 198.67, 4.0, 4.67],
+      "value": "黑色方点"
+    },
+    {
+      "label": "重置",
+      "rect": [22.0, 284.0, 92.67, 26.0],
+      "value": "左侧"
+    },
+    {
+      "label": "确定",
+      "rect": [137.33, 284.0, 92.0, 26.0],
+      "value": "蓝色实心"
+    },
+    {
+      "label": "取消",
+      "rect": [234.0, 284.0, 92.67, 26.0],
+      "value": "细描边"
+    }
+  ],
+  "layout": [
+    "标题区高 30，底色 #F3F3F3，主体 #323232。中文可见字高约 12。",
+    "四角方点横向中心距 140，纵向约 88。底部三个按钮同高，重置与确定间隔约 22.67，确定与取消间隔 4.67。"
+  ],
+  "hasResizeStyle": false,
+  "cases": [
+    {
+      "id": "AI-FXFREEDISTORT-001",
+      "covers": [
+        "ai:menu/Live Free Distort",
+        "ai:effect/Live Free Distort"
+      ],
+      "before": "1200 × 720 pt RGB，画布 47.06%，选中红色矩形路径 A（160 × 100 pt）",
+      "action": "点效果 ▸ 扭曲和变换 ▸ 自由扭曲",
+      "result": "自由扭曲，外框 348.67 × 347.33。白色预览区出现矩形轮廓和四个黑色方点，未见预览复选框。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-FXFREEDISTORT-002",
+      "covers": [
+        "ai:menu/Live Free Distort",
+        "ai:effect/Live Free Distort"
+      ],
+      "before": "对话框打开",
+      "action": "按 Esc",
+      "result": "对话框关闭，回到同一文档。",
+      "status": "实测"
+    }
+  ]
+}
