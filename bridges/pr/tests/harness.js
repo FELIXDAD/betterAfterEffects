@@ -22,7 +22,7 @@ const call = (name, arg) => { const r = raw(name, arg); return r.startsWith('BAE
 // a name does not load. (node does not mind. Found out in a real Premiere.)
 const KEPT = ('abstract boolean byte char class const debugger double enum export extends final float goto implements import int ' +
     'interface long native package private protected public short static super synchronized throws transient volatile let yield').split(' ');
-for (const f of ['host.jsx', 'check/check.jsx', 'check/ae.jsx']) {
+for (const f of ['panel/host.jsx', 'check/check.jsx', 'check/ae.jsx']) {
     const text = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
         .replace(/\/\*[^]*?\*\/|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, ' ');
     same(`${f}: names that ExtendScript keeps`, KEPT.filter((w) => new RegExp('(^|[^.\\w$])' + w + '(?![\\w$])').test(text)), []);
