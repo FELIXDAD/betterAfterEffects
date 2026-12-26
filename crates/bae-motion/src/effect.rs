@@ -1234,6 +1234,9 @@ pub fn effect_commands(defs: Arc<Registry<EffectDef>>) -> Vec<Arc<dyn DynCommand
 
 /// Registers the effect commands into `r`.
 pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<EffectDef>>) {
+    let found = defs.clone();
+    let lookup: bae_interop_ae::Effects =
+        Arc::new(move |m: &str| find_def(&found, m).map(|d| (*d).clone()));
     let results = [
         r.register(ApplyEffect::new(defs.clone())),
         r.register(crate::roto::Stroke(defs.clone())),
@@ -1254,9 +1257,9 @@ pub fn register_effect_commands(r: &mut CommandRegistry, defs: Arc<Registry<Effe
         r.register(PasteEffects),
         // File ▸ Import ▸ AE Project: effects BAE has get their parameter
         // types; the others import as placeholders.
-        r.register(bae_interop_ae::ImportAe::new(Arc::new(move |m: &str| {
-            find_def(&defs, m).map(|d| (*d).clone())
-        }))),
+        r.register(bae_interop_ae::ImportAe::new(lookup.clone())),
+        // Import Adobe Premiere Project, Final Cut Pro XML, OpenTimelineIO.
+        r.register(bae_interop_edit::ImportTimeline { effects: lookup }),
     ];
     for res in results {
         res.expect("effect command IDs are unique");

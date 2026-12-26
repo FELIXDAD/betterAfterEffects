@@ -704,6 +704,13 @@ fn import_into(
     for project in projects {
         crate::dialogs::ae_import::import_path(cx, project);
     }
+    // Premiere projects, Final Cut Pro XML and OpenTimelineIO become comps.
+    let (timelines, paths): (Vec<&PathBuf>, Vec<&PathBuf>) = paths
+        .into_iter()
+        .partition(|p| p.is_file() && bae_interop_edit::is_timeline_file(p));
+    for timeline in timelines {
+        crate::dialogs::timeline_import::import_path(cx, timeline);
+    }
     let paths: Vec<PathBuf> = paths.into_iter().cloned().collect();
     if paths.is_empty() {
         return;

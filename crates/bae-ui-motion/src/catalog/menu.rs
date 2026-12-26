@@ -202,7 +202,7 @@ const FILE: &[Node] = &[
             it(9764865, "File...", "motion.file.import_file", "", E, Done),
             it(9764866, "Multiple Files...", "motion.file.import_multiple_files", "", E, Done),
             it(9764867, "From Libraries...", "motion.file.from_libraries", "", B, Adobe),
-            it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Adobe),
+            it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Done),
             // BAE: a project exported from AE with bridges/ae/bae-export.jsx.
             it(super::BAE_ONLY, "After Effects Project...", "motion.file.import_ae_project", "", E, Done),
             it(9764869, "Vanishing Point (.vpe)...", "motion.file.vanishing_point_vpe", "", B, Adobe),
@@ -220,7 +220,7 @@ const FILE: &[Node] = &[
         "Export",
         &[
             s(it(11665409, "Maxon Cinema 4D Exporter...", "motion.file.maxon_cinema_4d_exporter", "", B, Adobe)),
-            s(it(11665410, "Export Adobe Premiere Project...", "motion.file.export_adobe_premiere_project", "", B, Adobe)),
+            s(it(11665410, "Export Adobe Premiere Project...", "motion.file.export_adobe_premiere_project", "", B, Done)),
             s(it(11665411, "Add to Adobe Media Encoder Queue...", "motion.comp.add_to_adobe_media_encoder_queue", "", B, Adobe)),
             s(it(11665412, "Add to Render Queue", "motion.add_to_render_queue", "", B, Done)),
             it(super::BAE_ONLY, "AE Script (.jsx)...", "motion.file.export_ae_script", "", B, Done),
@@ -236,7 +236,7 @@ const FILE: &[Node] = &[
         "Adobe Dynamic Link",
         &[
             it(12845057, "New Premiere Sequence...", "motion.file.new_premiere_sequence", "", B, Adobe),
-            it(12845058, "Import Premiere Sequence...", "motion.file.import_premiere_sequence", "", B, Adobe),
+            it(12845058, "Import Premiere Sequence...", "motion.file.import_premiere_sequence", "", B, Done),
         ],
     ),
     SEP,

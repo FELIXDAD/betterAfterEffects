@@ -55,6 +55,7 @@ pub mod import;
 mod interop;
 mod item_keys;
 mod layer_panel;
+mod layer_render;
 mod layer_styles;
 mod live_preview;
 mod masks;

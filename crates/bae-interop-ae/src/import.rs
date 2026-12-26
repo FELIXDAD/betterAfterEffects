@@ -440,7 +440,7 @@ fn set(spec: &mut PrimSpec, attr: &str, value: Value) {
 
 /// A valid prim name from `name` (the exporter's rules: letters, digits,
 /// `_` and `-`, no leading `-`).
-pub(crate) fn sanitize(name: &str, fallback: &str) -> String {
+pub fn sanitize(name: &str, fallback: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_alphanumeric() || c == '_' || c == '-' {

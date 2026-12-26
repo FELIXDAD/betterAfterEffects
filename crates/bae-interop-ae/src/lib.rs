@@ -48,7 +48,7 @@ pub use format::{AssetEntry, ExportReport, Interchange, ReportItem};
 pub use import::{
     COMPARED_SETTINGS, EffectLookup, ImportOptions, ImportPlan, carried_definition,
     is_empty_project, open_document_into, open_project_into, param_value, plan_import,
-    preview_import,
+    preview_import, sanitize as prim_name,
 };
 pub use report::{Counts, EntryKind, ImportReport, ReportEntry};
 
