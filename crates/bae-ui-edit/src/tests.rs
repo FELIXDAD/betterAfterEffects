@@ -370,6 +370,17 @@ fn from_the_source_monitor() {
     assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
     assert_eq!(source.lock().playhead(), s(6.96));
     assert_eq!(b.selected(), 0);
+    // What was selected before still is, and nothing else (PR-SOURCE-MONITOR-312, 313).
+    b.click(at("V1", 0.5));
+    let before = b.session.lock().chosen();
+    assert_eq!(before.len(), 2);
+    b.session.lock().go_to(s(5.0));
+    for id in ["edit.insert", "edit.overwrite"] {
+        in_source(&mut b, id, Value::Null);
+        b.session.lock().sync(&b.stage);
+        assert_eq!(b.session.lock().chosen(), before);
+        assert!(b.stage.undo(&b.author).is_some());
+    }
     // Four points that do not agree: that is not decided here.
     let cut = b.timeline().sequence.path;
     let marks = json!({"sequence": cut, "from": s(0.0), "to": s(3.0)});
@@ -648,10 +659,10 @@ fn the_heads_of_the_tracks() {
     assert!(b.stage.undo(&b.author).is_some());
     b.click(head("V1", 74.0));
     b.click(head("V2", 74.0));
+    b.action("edit.target", json!({"of": "audio"}));
     b.action("edit.add_edit", Value::Null);
     assert_eq!(b.picture()[..2], ["V1 0-2@4 2-4@4", "V2 0-1@0 1-1.5@1"]);
     // The next cut is looked for on them too, or on any.
-    b.action("edit.target", json!({"of": "audio"}));
     b.action("edit.go", json!({"to": "next"}));
     assert_eq!(b.session.lock().playhead(), s(1.5));
     b.action("edit.go", json!({"to": "next", "all": true}));
@@ -733,4 +744,35 @@ fn markers_are_added_and_found() {
     b.action("edit.marker", json!({"what": "clear_all"}));
     assert!(times(&b, cut.as_str()).is_empty());
     assert_eq!(times(&b, "/film"), [6.0]);
+}
+
+/// Each half of what is cut has its own sound, with the razor and with the key
+/// (PR-TIMELINE-004).
+#[test]
+fn halves_go_with_their_own_sound() {
+    for razor in [true, false] {
+        let mut b = Bench::new();
+        b.film(0.0, 4.0);
+        b.plain();
+        if razor {
+            b.session.lock().tool = Tool::Razor;
+            b.click(at("V1", 2.0));
+            b.session.lock().tool = Tool::Selection;
+        } else {
+            b.session.lock().go_to(s(2.0));
+            b.action("edit.add_edit", Value::Null);
+        }
+        assert_eq!(b.picture(), ["V1 0-2@4 2-4@6", "A1 0-2@4 2-4@6"]);
+        for (place, start) in [(at("V1", 1.0), 0.0), (at("A1", 3.0), 2.0)] {
+            b.click(place);
+            let t = b.timeline();
+            let chosen = b.session.lock().chosen();
+            assert_eq!(chosen.len(), 2);
+            for clip in &chosen {
+                assert_eq!(t.clip(clip).unwrap().1.place.start(), s(start));
+            }
+        }
+        assert!(b.stage.undo(&b.author).is_some());
+        assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
+    }
 }
