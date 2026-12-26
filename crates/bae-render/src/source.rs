@@ -404,6 +404,12 @@ impl EncodeContext<'_> {
             .map(|(_, image)| image)
     }
 
+    /// For a transition: the picture that comes ([`crate::EffectParams::transition`]); `None`
+    /// where there is none.
+    pub fn transition_other(&self) -> Option<&GpuImage> {
+        self.effect_layer(&LayerDependency::comes())
+    }
+
     /// The image of exactly `dependency` when the effect may overwrite it: the
     /// frame drew it for this effect alone (no other node reads it, no cache
     /// keeps it, it is not the frame's output) into a texture of its own. The

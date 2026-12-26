@@ -797,6 +797,8 @@ pub struct EffectParams<'a> {
     /// has drawn. An effect whose settings ask for more makes do with these
     /// and says so ([`effect_short`]).
     pub pictures: usize,
+    /// For a transition: where it is.
+    pub transition: Option<TransitionAt>,
     /// It draws in parts, and this is one of them ([`Effect::layers_at_once`]).
     pub part: Option<EffectPart<'a>>,
 }
@@ -883,6 +885,7 @@ impl<'a> EffectParams<'a> {
             document: 0,
             comp: None,
             pictures: usize::MAX,
+            transition: None,
         }
     }
 }
@@ -1034,6 +1037,15 @@ impl LayerDependency {
         }
     }
 
+    /// The picture a transition leads to: whoever draws one gives it with this
+    /// ([`crate::EncodeContext::transition_other`]).
+    pub fn comes() -> Self {
+        Self::source(
+            PrimPath::new("/transition/comes").expect("a path"),
+            Time::ZERO,
+        )
+    }
+
     /// The comp `path` at the dependency's time, as an effect that reads this layer has
     /// it: its own layer goes on outside its in and out points.
     pub(crate) fn comp_from(
@@ -1093,6 +1105,35 @@ pub enum Colors {
     Kept,
     /// Each changed as if it were visible (a colour correction).
     PerPixel,
+}
+
+/// Where a transition is between its two pictures ([`Effect::is_transition`]). Both are as
+/// large as the frame, premultiplied, and have what is done to their clips: effects, motion,
+/// opacity. The one that goes is the effect's input, transparent where there is none; the one
+/// that comes is [`crate::EncodeContext::transition_other`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TransitionAt {
+    /// From 0, the picture that goes, to 1, the one that comes: evenly in time, by where the
+    /// transition starts and ends and which way it runs. Premiere's first frame is at 0, its
+    /// last a frame before 1. An effect with a curve of its own puts it on top.
+    pub progress: f64,
+    /// How much of it a frame is, less than nothing where it runs backwards: some of Premiere's
+    /// count their frames.
+    pub step: f64,
+    /// Which of the two there are.
+    pub sides: TransitionSides,
+}
+
+/// [`TransitionAt::sides`]: a transition at a cut has both, one at the end of a clip with
+/// nothing after it, or that is to take in one side only, has one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TransitionSides {
+    #[default]
+    Both,
+    /// Only the one that goes.
+    Goes,
+    /// Only the one that comes.
+    Comes,
 }
 
 /// How much of a referenced layer an effect reads (AE's layer popup).
@@ -1432,6 +1473,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// It leads from one picture to another ([`EffectParams::transition`]): a transition
+    /// between two clips, not an effect for one.
+    fn is_transition(&self) -> bool {
+        false
+    }
+
     /// What it does to the colours under transparent pixels. Default: they are
     /// lost, and it reveals none.
     fn transparency(&self, _params: &EffectParams<'_>) -> Transparency {
@@ -1726,6 +1773,12 @@ pub fn registry_id(match_name: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// The id of the transition `match_name` in the app's `Registry<dyn Effect>`: an effect can be
+/// called the same.
+pub fn transition_id(match_name: &str) -> String {
+    format!("transition/{}", registry_id(match_name))
+}
+
 /// Implementation-only registry entry for the two-frame Pixel Motion interpolator.
 pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 
@@ -1737,6 +1790,8 @@ pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
 #[derive(Default)]
 pub struct EffectLibrary {
     effects: FxHashMap<String, Arc<dyn Effect>>,
+    /// [`Effect::is_transition`]: by name too, but an effect can be called the same.
+    transitions: FxHashMap<String, Arc<dyn Effect>>,
     /// Frame interpolation for Pixel Motion frame blending (not a listed
     /// effect): params 1 = phase 0–1, 2 = the next frame's comp time (flicks,
     /// read through [`LayerDependency::source`] of the layer).
@@ -1754,7 +1809,10 @@ impl EffectLibrary {
     /// Registers (or replaces) an implementation; returns the previous one.
     pub fn register(&mut self, effect: Arc<dyn Effect>) -> Option<Arc<dyn Effect>> {
         let name = bae_model::effect::registered_name(&effect.def().match_name).to_owned();
-        self.effects.insert(name, effect)
+        match effect.is_transition() {
+            true => self.transitions.insert(name, effect),
+            false => self.effects.insert(name, effect),
+        }
     }
 
     /// Removes an implementation.
@@ -1776,6 +1834,12 @@ impl EffectLibrary {
     /// The implementation of `match_name`.
     pub fn get(&self, match_name: &str) -> Option<&Arc<dyn Effect>> {
         self.effects
+            .get(bae_model::effect::registered_name(match_name))
+    }
+
+    /// The transition `match_name`.
+    pub fn transition(&self, match_name: &str) -> Option<&Arc<dyn Effect>> {
+        self.transitions
             .get(bae_model::effect::registered_name(match_name))
     }
 
@@ -1801,6 +1865,7 @@ impl EffectLibrary {
         }
         self.synced = Some(generation);
         self.effects.clear();
+        self.transitions.clear();
         self.interpolator = None;
         for entry in registry.snapshot().iter() {
             let effect = entry.item().clone();

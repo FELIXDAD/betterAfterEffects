@@ -797,6 +797,8 @@ pub struct EffectFrame {
     pub input_opaque: bool,
     /// See [`crate::EffectParams::input_all`]. (Its bounds are in the key with it.)
     pub input_all: Option<IRect>,
+    /// See [`crate::EffectParams::transition`].
+    pub transition: Option<crate::effect::TransitionAt>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1135,6 +1137,7 @@ impl EffectFrame {
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
+            (self.transition).map(|t| (t.progress.to_bits(), t.step.to_bits(), t.sides)),
         )
             .hash(h);
     }
@@ -1193,6 +1196,7 @@ impl EffectFrame {
             layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
             input_opaque: self.input_opaque,
             input_all: self.input_all,
+            transition: self.transition,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -4124,6 +4128,7 @@ impl Builder<'_, '_> {
                 .map(|(_, first)| hash_of(&first.path)),
             input_opaque: false,
             input_all: None,
+            transition: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5486,6 +5491,7 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            transition: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5770,6 +5776,7 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            transition: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,

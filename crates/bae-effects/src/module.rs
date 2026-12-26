@@ -8,7 +8,10 @@
 //!   import), id = [`registry_id`] of the AE matchName;
 //! * `Registry<dyn bae_render::Effect>`: implementations (renderers), same id;
 //! * `Registry<EffectInfo>`: catalog entries (Chinese names, category,
-//!   keywords) for the Effect menu and the Effects & Presets panel.
+//!   keywords) for the Effect menu and the Effects & Presets panel;
+//! * `Registry<TransitionInfo>`: the same of the transitions between clips, which are no
+//!   effects for a layer and can be called like one; their implementations are among the
+//!   effects' under [`transition_id`].
 //!
 //! Renderers sync their [`bae_render::EffectLibrary`] from the registry
 //! ([`bae_render::EffectLibrary::sync`]), so effects loaded later (plugins)
@@ -19,9 +22,10 @@ use std::sync::Arc;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::EffectDef;
 use bae_render::Effect;
-use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, registry_id};
+use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, registry_id, transition_id};
 
 use crate::catalog::EffectInfo;
+use crate::transitions::{self, TransitionInfo};
 
 /// App module of the built-in effects.
 #[derive(Debug, Default)]
@@ -73,6 +77,7 @@ impl AppModule for EffectsModule {
         let defs = app.registry::<EffectDef>();
         let effects = app.registry::<dyn Effect>();
         let infos = app.registry::<EffectInfo>();
+        let between = app.registry::<TransitionInfo>();
         defs.batch(|tx| {
             for b in crate::builtins() {
                 if let Err(e) = tx.register(
@@ -102,6 +107,25 @@ impl AppModule for EffectsModule {
                     tx.register_arc(owner.clone(), registry_id(&b.info.match_name), b.effect())
                 {
                     tracing::warn!("effect not registered: {e}");
+                }
+            }
+            for t in transitions::all() {
+                let id = transition_id(&t.info.match_name);
+                // (Not what `ink` says of an effect of that name.)
+                if let Err(e) = tx.register_arc(owner.clone(), id, t.plain()) {
+                    tracing::warn!("transition not registered: {e}");
+                }
+            }
+        });
+        between.batch(|tx| {
+            for t in transitions::all() {
+                let id = registry_id(&t.info.match_name);
+                let entry = TransitionInfo {
+                    info: t.info.clone(),
+                    def: t.def().clone(),
+                };
+                if let Err(e) = tx.register(owner.clone(), id, entry) {
+                    tracing::warn!("transition not in the list: {e}");
                 }
             }
         });
@@ -137,7 +161,8 @@ mod tests {
         let effects = app.get_registry::<dyn Effect>().expect("effects");
         let infos = app.get_registry::<EffectInfo>().expect("infos");
         assert_eq!(defs.len(), n);
-        assert_eq!(effects.len(), n + 2);
+        let between = transitions::all();
+        assert_eq!(effects.len(), n + 2 + between.len());
         assert_eq!(infos.len(), n);
         let mut library = bae_render::EffectLibrary::new();
         assert!(library.sync(&effects));
@@ -150,6 +175,16 @@ mod tests {
             let id = registry_id(name);
             assert_eq!(defs.get(&id).expect("def").match_name, name);
             assert_eq!(effects.get(&id).expect("effect").def().match_name, name);
+        }
+        let listed = app.get_registry::<TransitionInfo>().expect("transitions");
+        assert_eq!(listed.len(), between.len());
+        for t in between {
+            let name = t.info.match_name.as_str();
+            assert_eq!(
+                listed.get(&registry_id(name)).expect("listed").def,
+                *t.def()
+            );
+            assert!(library.transition(name).is_some(), "{name}");
         }
     }
 }

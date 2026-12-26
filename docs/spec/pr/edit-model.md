@@ -297,7 +297,7 @@ Pr 每个视频片段都有"运动""不透明度""时间重映射"，音频片�
 
 | 属性 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `match_name` | string | | 过渡种类，注册在 `EffectRegistry` 里。用 Premiere 自己的名字，去掉开头的 `AE.`，和效果一个规矩：`AE_Impact_Dissolve`、`ADBE Cross Dissolve New`、`AE_Impact_Dip_To_Black`、`Constant Power` … |
+| `match_name` | string | | 过渡种类。用 Premiere 自己的名字，去掉开头的 `AE.`，和效果一个规矩：`AE_Impact_Dissolve`、`ADBE Cross Dissolve New`、`AE_Impact_Dip_To_Black`、`Constant Power` … 画面的过渡单独一张表，和同名的 AE 效果不混：列表和参数在 `Registry<TransitionInfo>`，画的在 `EffectLibrary::transition`；怎么给它两张图和进度见 `bae_render::effect::TransitionAt` |
 | `before` / `after` | time | 各一半，零头给后面 | 切点之前、之后各多长。界面上的“中心切入、起点切入、终点切入、自定义起点”由这两个数算出来 |
 | `sides` | enum `both \| own` | both | `both`：切点两边都参与。`own`：只作用于自己这个片段，另一边照常显示 |
 | `start_percent` / `end_percent` | float | 0 / 100 | 效果控件里的“开始”“结束” |

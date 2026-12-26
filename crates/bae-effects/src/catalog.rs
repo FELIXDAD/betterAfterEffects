@@ -75,6 +75,8 @@ pub fn category_zh(category: &str) -> &'static str {
         "Text" => "文本",
         "Time" => "时间",
         "Transition" => "过渡",
+        // Those of the transitions between clips (`crate::transitions`).
+        "Dissolve" => "溶解",
         "Utility" => "实用工具",
         _ => "其他",
     }
