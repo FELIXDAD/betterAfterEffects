@@ -1,0 +1,868 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "status": "清单共 52 项。47 项有实机记录，其余 5 项只查窗口菜单的可用状态。记录中的初值保留本机设置，不能据此推断出厂值。浮窗外框、内容和拖量均换算到系统 100%。截图只在采集机保留。",
+  "panels": [
+    {
+      "name": "新建窗口",
+      "ids": [
+        "ai:panel/newwindow",
+        "ai:menu/newwindow"
+      ],
+      "status": "实测视图命令",
+      "record": "new-window.md",
+      "screenshots": [
+        "new-window.png",
+        "new-window-zoom.png",
+        "new-window-one.png"
+      ],
+      "first": "AI-NEWWINDOW-001",
+      "last": "AI-NEWWINDOW-003"
+    },
+    {
+      "name": "查找有关 Exchange 的扩展功能...",
+      "ids": [
+        "ai:panel/Browse Add-Ons Menu",
+        "ai:menu/Browse Add-Ons Menu"
+      ],
+      "status": "只查菜单，未点",
+      "menuState": "可选",
+      "reason": "Adobe Exchange 入口",
+      "screenshots": []
+    },
+    {
+      "name": "上下文任务栏",
+      "ids": [
+        "ai:panel/上下文任务栏",
+        "ai:menu/#-2147483223"
+      ],
+      "status": "实测外观",
+      "record": "contextual-task-bar.md",
+      "screenshots": [
+        "contextual-task-bar.png",
+        "contextual-task-bar-multiple.png",
+        "contextual-task-bar-menu.png"
+      ],
+      "first": "AI-CONTEXT-001",
+      "last": "AI-CONTEXT-005"
+    },
+    {
+      "name": "帮助栏",
+      "ids": [
+        "ai:panel/帮助栏",
+        "ai:menu/#-2147483547"
+      ],
+      "status": "实测帮助栏",
+      "record": "help-bar.md",
+      "screenshots": [
+        "help-bar.png",
+        "help-bar-min.png",
+        "help-bar-wide.png",
+        "help-bar-hidden.png"
+      ],
+      "first": "AI-HELPBAR-001",
+      "last": "AI-HELPBAR-006"
+    },
+    {
+      "name": "控制",
+      "ids": [
+        "ai:panel/drover control palette plugin",
+        "ai:menu/drover control palette plugin"
+      ],
+      "status": "实测外观",
+      "record": "control.md",
+      "screenshots": [
+        "control-none.png",
+        "control-single.png",
+        "control-wide.png",
+        "control.png",
+        "control-min.png"
+      ],
+      "first": "AI-CONTROL-001",
+      "last": "AI-CONTROL-008"
+    },
+    {
+      "name": "隐藏生成式菜单",
+      "ids": [
+        "ai:panel/隐藏生成式菜单",
+        "ai:menu/#-2147483391"
+      ],
+      "status": "只查菜单，未点",
+      "menuState": "可选",
+      "reason": "会改变生成式菜单的显示状态",
+      "screenshots": []
+    },
+    {
+      "name": "3D 和材质",
+      "ids": [
+        "ai:panel/Adobe 3D Panel",
+        "ai:menu/Adobe 3D Panel"
+      ],
+      "status": "实测外观",
+      "record": "3d-and-materials.md",
+      "screenshots": [
+        "3d-and-materials.png",
+        "3d-and-materials-min.png",
+        "3d-and-materials-wide.png",
+        "3d-and-materials-fold.png"
+      ],
+      "first": "AI-3DMATERIALS-001",
+      "last": "AI-3DMATERIALS-005"
+    },
+    {
+      "name": "CSS 属性（已弃用）",
+      "ids": [
+        "ai:panel/CSS Menu Item",
+        "ai:menu/CSS Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "css-properties.md",
+      "screenshots": [
+        "css-properties.png",
+        "css-properties-min.png",
+        "css-properties-wide.png",
+        "css-properties-fold.png"
+      ],
+      "first": "AI-CSS-001",
+      "last": "AI-CSS-006"
+    },
+    {
+      "name": "Retype",
+      "ids": [
+        "ai:panel/ReTypeWindowMenu",
+        "ai:menu/ReTypeWindowMenu"
+      ],
+      "status": "实测外观",
+      "record": "retype.md",
+      "screenshots": [
+        "retype.png",
+        "retype-min.png",
+        "retype-wide.png",
+        "retype-fold.png"
+      ],
+      "first": "AI-RETYPE-001",
+      "last": "AI-RETYPE-006"
+    },
+    {
+      "name": "SVG 交互",
+      "ids": [
+        "ai:panel/Adobe SVG Interactivity Palette",
+        "ai:menu/Adobe SVG Interactivity Palette"
+      ],
+      "status": "实测外观",
+      "record": "svg-interactivity.md",
+      "screenshots": [
+        "svg-interactivity.png",
+        "svg-interactivity-min.png",
+        "svg-interactivity-wide.png",
+        "svg-interactivity-fold.png"
+      ],
+      "first": "AI-SVG-001",
+      "last": "AI-SVG-006"
+    },
+    {
+      "name": "信息",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-info",
+        "ai:menu/internal palettes posing as plug-in menus-info"
+      ],
+      "status": "实测外观",
+      "record": "info.md",
+      "screenshots": [
+        "info.png",
+        "info-min.png",
+        "info-wide.png",
+        "info-fold.png"
+      ],
+      "first": "AI-INFO-001",
+      "last": "AI-INFO-006"
+    },
+    {
+      "name": "分色预览",
+      "ids": [
+        "ai:panel/Adobe Separation Preview Panel",
+        "ai:menu/Adobe Separation Preview Panel"
+      ],
+      "status": "实测外观",
+      "record": "separations-preview.md",
+      "screenshots": [
+        "separations-preview.png",
+        "separations-preview-min.png",
+        "separations-preview-wide.png",
+        "separations-preview-fold.png"
+      ],
+      "first": "AI-SEPARATIONS-001",
+      "last": "AI-SEPARATIONS-005"
+    },
+    {
+      "name": "动作",
+      "ids": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "status": "实测外观",
+      "record": "actions.md",
+      "screenshots": [
+        "actions.png",
+        "actions-min.png",
+        "actions-wide.png",
+        "actions-fold.png"
+      ],
+      "first": "AI-ACTIONS-001",
+      "last": "AI-ACTIONS-006"
+    },
+    {
+      "name": "历史记录",
+      "ids": [
+        "ai:panel/Adobe History Panel Menu Item",
+        "ai:menu/Adobe History Panel Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "history.md",
+      "screenshots": [
+        "history.png",
+        "history-min.png",
+        "history-wide.png",
+        "history-fold.png"
+      ],
+      "first": "AI-HISTORY-001",
+      "last": "AI-HISTORY-006"
+    },
+    {
+      "name": "变换",
+      "ids": [
+        "ai:panel/AdobeTransformObjects1",
+        "ai:menu/AdobeTransformObjects1"
+      ],
+      "status": "实测外观",
+      "record": "transform.md",
+      "screenshots": [
+        "transform.png",
+        "transform-min.png",
+        "transform-wide.png",
+        "transform-fold.png"
+      ],
+      "first": "AI-TRANSFORM-001",
+      "last": "AI-TRANSFORM-006"
+    },
+    {
+      "name": "变量",
+      "ids": [
+        "ai:panel/Adobe Variables Palette Menu Item",
+        "ai:menu/Adobe Variables Palette Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "variables.md",
+      "screenshots": [
+        "variables.png",
+        "variables-min.png",
+        "variables-wide.png",
+        "variables-fold.png"
+      ],
+      "first": "AI-VARIABLES-001",
+      "last": "AI-VARIABLES-006"
+    },
+    {
+      "name": "图像描摹",
+      "ids": [
+        "ai:panel/Adobe Vectorize Panel",
+        "ai:menu/Adobe Vectorize Panel"
+      ],
+      "status": "实测外观",
+      "record": "image-trace.md",
+      "screenshots": [
+        "image-trace.png",
+        "image-trace-min.png",
+        "image-trace-wide.png",
+        "image-trace-fold.png"
+      ],
+      "first": "AI-IMAGETRACE-001",
+      "last": "AI-IMAGETRACE-005"
+    },
+    {
+      "name": "图层",
+      "ids": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "status": "实测外观",
+      "record": "layers.md",
+      "screenshots": [
+        "layers.png",
+        "layers-min.png",
+        "layers-wide.png",
+        "layers-fold.png"
+      ],
+      "first": "AI-LAYERS-001",
+      "last": "AI-LAYERS-006"
+    },
+    {
+      "name": "图形样式",
+      "ids": [
+        "ai:panel/Adobe Style Palette",
+        "ai:menu/Adobe Style Palette"
+      ],
+      "status": "实测外观",
+      "record": "graphic-styles.md",
+      "screenshots": [
+        "graphic-styles.png",
+        "graphic-styles-min.png",
+        "graphic-styles-wide.png",
+        "graphic-styles-fold.png"
+      ],
+      "first": "AI-GRAPHICSTYLES-001",
+      "last": "AI-GRAPHICSTYLES-006"
+    },
+    {
+      "name": "图案选项",
+      "ids": [
+        "ai:panel/Adobe Pattern Panel Toggle",
+        "ai:menu/Adobe Pattern Panel Toggle"
+      ],
+      "status": "实测外观",
+      "record": "pattern-options.md",
+      "screenshots": [
+        "pattern-options.png",
+        "pattern-options-min.png",
+        "pattern-options-wide.png",
+        "pattern-options-fold.png"
+      ],
+      "first": "AI-PATTERNOPTIONS-001",
+      "last": "AI-PATTERNOPTIONS-006"
+    },
+    {
+      "name": "外观",
+      "ids": [
+        "ai:panel/Style Palette",
+        "ai:menu/Style Palette"
+      ],
+      "status": "实测外观",
+      "record": "appearance.md",
+      "screenshots": [
+        "appearance.png",
+        "appearance-min.png",
+        "appearance-wide.png",
+        "appearance-fold.png"
+      ],
+      "first": "AI-APPEARANCE-001",
+      "last": "AI-APPEARANCE-006"
+    },
+    {
+      "name": "对齐",
+      "ids": [
+        "ai:panel/AdobeAlignObjects2",
+        "ai:menu/AdobeAlignObjects2"
+      ],
+      "status": "实测外观",
+      "record": "align.md",
+      "screenshots": [
+        "align.png",
+        "align-min.png",
+        "align-wide.png",
+        "align-fold.png"
+      ],
+      "first": "AI-ALIGN-001",
+      "last": "AI-ALIGN-006"
+    },
+    {
+      "name": "导航器",
+      "ids": [
+        "ai:panel/AdobeNavigator",
+        "ai:menu/AdobeNavigator"
+      ],
+      "status": "实测外观",
+      "record": "navigator.md",
+      "screenshots": [
+        "navigator.png",
+        "navigator-min.png",
+        "navigator-wide.png",
+        "navigator-fold.png"
+      ],
+      "first": "AI-NAVIGATOR-001",
+      "last": "AI-NAVIGATOR-006"
+    },
+    {
+      "name": "属性",
+      "ids": [
+        "ai:panel/Adobe Property Palette",
+        "ai:menu/Adobe Property Palette"
+      ],
+      "status": "实测外观",
+      "record": "properties.md",
+      "screenshots": [
+        "properties.png",
+        "properties-min.png",
+        "properties-wide.png",
+        "properties-fold.png"
+      ],
+      "first": "AI-PROPERTIES-001",
+      "last": "AI-PROPERTIES-005"
+    },
+    {
+      "name": "库",
+      "ids": [
+        "ai:panel/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries",
+        "ai:menu/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries"
+      ],
+      "status": "只查菜单，未点",
+      "menuState": "可选",
+      "reason": "云端资源库入口",
+      "screenshots": []
+    },
+    {
+      "name": "拼合器预览",
+      "ids": [
+        "ai:panel/Adobe Flattening Preview",
+        "ai:menu/Adobe Flattening Preview"
+      ],
+      "status": "实测外观",
+      "record": "flattener-preview.md",
+      "screenshots": [
+        "flattener-preview.png",
+        "flattener-preview-min.png",
+        "flattener-preview-wide.png",
+        "flattener-preview-fold.png"
+      ],
+      "first": "AI-FLATTENER-001",
+      "last": "AI-FLATTENER-006"
+    },
+    {
+      "name": "描边",
+      "ids": [
+        "ai:panel/Adobe Stroke Palette",
+        "ai:menu/Adobe Stroke Palette"
+      ],
+      "status": "实测外观",
+      "record": "stroke.md",
+      "screenshots": [
+        "stroke.png",
+        "stroke-min.png",
+        "stroke-wide.png",
+        "stroke-fold.png"
+      ],
+      "first": "AI-STROKE-001",
+      "last": "AI-STROKE-006"
+    },
+    {
+      "name": "OpenType",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-opentype",
+        "ai:menu/internal palettes posing as plug-in menus-opentype"
+      ],
+      "status": "实测外观",
+      "record": "opentype.md",
+      "screenshots": [
+        "opentype.png",
+        "opentype-min.png",
+        "opentype-wide.png",
+        "opentype-fold.png"
+      ],
+      "first": "AI-OPENTYPE-001",
+      "last": "AI-OPENTYPE-006"
+    },
+    {
+      "name": "Reflow 查看器",
+      "ids": [
+        "ai:panel/ReflowWindowMenu",
+        "ai:menu/ReflowWindowMenu"
+      ],
+      "status": "实测外观",
+      "record": "reflow-viewer.md",
+      "screenshots": [
+        "reflow-viewer.png",
+        "reflow-viewer-min.png",
+        "reflow-viewer-wide.png",
+        "reflow-viewer-fold.png"
+      ],
+      "first": "AI-REFLOW-001",
+      "last": "AI-REFLOW-005"
+    },
+    {
+      "name": "制表符",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-tab",
+        "ai:menu/internal palettes posing as plug-in menus-tab"
+      ],
+      "status": "实测外观",
+      "record": "tabs.md",
+      "screenshots": [
+        "tabs.png",
+        "tabs-min.png",
+        "tabs-wide.png",
+        "tabs-fold.png"
+      ],
+      "first": "AI-TABS-001",
+      "last": "AI-TABS-006"
+    },
+    {
+      "name": "字形",
+      "ids": [
+        "ai:panel/alternate glyph palette plugin 2",
+        "ai:menu/alternate glyph palette plugin 2"
+      ],
+      "status": "实测外观",
+      "record": "glyphs.md",
+      "screenshots": [
+        "glyphs.png",
+        "glyphs-min.png",
+        "glyphs-wide.png",
+        "glyphs-fold.png"
+      ],
+      "first": "AI-GLYPHS-001",
+      "last": "AI-GLYPHS-006"
+    },
+    {
+      "name": "字符",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-character",
+        "ai:menu/internal palettes posing as plug-in menus-character"
+      ],
+      "status": "实测外观",
+      "record": "character.md",
+      "screenshots": [
+        "character.png",
+        "character-min.png",
+        "character-wide.png",
+        "character-fold.png"
+      ],
+      "first": "AI-CHARACTER-001",
+      "last": "AI-CHARACTER-006"
+    },
+    {
+      "name": "字符样式",
+      "ids": [
+        "ai:panel/Character Styles",
+        "ai:menu/Character Styles"
+      ],
+      "status": "实测外观",
+      "record": "character-styles.md",
+      "screenshots": [
+        "character-styles.png",
+        "character-styles-min.png",
+        "character-styles-wide.png",
+        "character-styles-fold.png"
+      ],
+      "first": "AI-CHARSTYLES-001",
+      "last": "AI-CHARSTYLES-006"
+    },
+    {
+      "name": "段落",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-paragraph",
+        "ai:menu/internal palettes posing as plug-in menus-paragraph"
+      ],
+      "status": "实测外观",
+      "record": "paragraph.md",
+      "screenshots": [
+        "paragraph.png",
+        "paragraph-min.png",
+        "paragraph-wide.png",
+        "paragraph-fold.png"
+      ],
+      "first": "AI-PARAGRAPH-001",
+      "last": "AI-PARAGRAPH-006"
+    },
+    {
+      "name": "段落样式",
+      "ids": [
+        "ai:panel/Adobe Paragraph Styles Palette",
+        "ai:menu/Adobe Paragraph Styles Palette"
+      ],
+      "status": "实测外观",
+      "record": "paragraph-styles.md",
+      "screenshots": [
+        "paragraph-styles.png",
+        "paragraph-styles-min.png",
+        "paragraph-styles-wide.png",
+        "paragraph-styles-fold.png"
+      ],
+      "first": "AI-PARASTYLES-001",
+      "last": "AI-PARASTYLES-006"
+    },
+    {
+      "name": "文档信息",
+      "ids": [
+        "ai:panel/DocInfo1",
+        "ai:menu/DocInfo1"
+      ],
+      "status": "实测外观",
+      "record": "document-info.md",
+      "screenshots": [
+        "document-info.png",
+        "document-info-min.png",
+        "document-info-wide.png",
+        "document-info-fold.png"
+      ],
+      "first": "AI-DOCINFO-001",
+      "last": "AI-DOCINFO-006"
+    },
+    {
+      "name": "模型",
+      "ids": [
+        "ai:panel/Adobe Vector Edge Panel",
+        "ai:menu/Adobe Vector Edge Panel"
+      ],
+      "status": "实测外观",
+      "record": "mockup.md",
+      "screenshots": [
+        "mockup.png",
+        "mockup-min.png",
+        "mockup-wide.png",
+        "mockup-fold.png"
+      ],
+      "first": "AI-MOCKUP-001",
+      "last": "AI-MOCKUP-005"
+    },
+    {
+      "name": "注释",
+      "ids": [
+        "ai:panel/Adobe Commenting Palette",
+        "ai:menu/Adobe Commenting Palette"
+      ],
+      "status": "只查菜单，未点",
+      "menuState": "灰",
+      "reason": "协作服务入口",
+      "screenshots": []
+    },
+    {
+      "name": "渐变",
+      "ids": [
+        "ai:panel/Adobe Gradient Palette",
+        "ai:menu/Adobe Gradient Palette"
+      ],
+      "status": "实测外观",
+      "record": "gradient.md",
+      "screenshots": [
+        "gradient.png",
+        "gradient-min.png",
+        "gradient-wide.png",
+        "gradient-fold.png"
+      ],
+      "first": "AI-GRADIENT-001",
+      "last": "AI-GRADIENT-006"
+    },
+    {
+      "name": "版本历史记录",
+      "ids": [
+        "ai:panel/Adobe Version History File Menu Item",
+        "ai:menu/Adobe Version History File Menu Item"
+      ],
+      "status": "只查菜单，未点",
+      "menuState": "灰",
+      "reason": "云文档历史入口",
+      "screenshots": []
+    },
+    {
+      "name": "特性",
+      "ids": [
+        "ai:panel/internal palettes posing as plug-in menus-attributes",
+        "ai:menu/internal palettes posing as plug-in menus-attributes"
+      ],
+      "status": "实测外观",
+      "record": "attributes.md",
+      "screenshots": [
+        "attributes.png",
+        "attributes-min.png",
+        "attributes-wide.png",
+        "attributes-fold.png"
+      ],
+      "first": "AI-ATTRIBUTES-001",
+      "last": "AI-ATTRIBUTES-006"
+    },
+    {
+      "name": "画板",
+      "ids": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "status": "实测外观",
+      "record": "artboards.md",
+      "screenshots": [
+        "artboards.png",
+        "artboards-min.png",
+        "artboards-wide.png",
+        "artboards-fold.png"
+      ],
+      "first": "AI-ARTBOARDS-001",
+      "last": "AI-ARTBOARDS-006"
+    },
+    {
+      "name": "画笔",
+      "ids": [
+        "ai:panel/Adobe BrushManager Menu Item",
+        "ai:menu/Adobe BrushManager Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "brushes.md",
+      "screenshots": [
+        "brushes.png",
+        "brushes-min.png",
+        "brushes-wide.png",
+        "brushes-fold.png"
+      ],
+      "first": "AI-BRUSHES-001",
+      "last": "AI-BRUSHES-006"
+    },
+    {
+      "name": "符号",
+      "ids": [
+        "ai:panel/Adobe Symbol Palette",
+        "ai:menu/Adobe Symbol Palette"
+      ],
+      "status": "实测外观",
+      "record": "symbols.md",
+      "screenshots": [
+        "symbols.png",
+        "symbols-min.png",
+        "symbols-wide.png",
+        "symbols-fold.png"
+      ],
+      "first": "AI-SYMBOLS-001",
+      "last": "AI-SYMBOLS-006"
+    },
+    {
+      "name": "色板",
+      "ids": [
+        "ai:panel/Adobe Swatches Menu Item",
+        "ai:menu/Adobe Swatches Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "swatches.md",
+      "screenshots": [
+        "swatches.png",
+        "swatches-min.png",
+        "swatches-wide.png",
+        "swatches-fold.png"
+      ],
+      "first": "AI-SWATCHES-001",
+      "last": "AI-SWATCHES-006"
+    },
+    {
+      "name": "资源导出",
+      "ids": [
+        "ai:panel/Adobe SmartExport Panel Menu Item",
+        "ai:menu/Adobe SmartExport Panel Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "asset-export.md",
+      "screenshots": [
+        "asset-export.png",
+        "asset-export-min.png",
+        "asset-export-wide.png",
+        "asset-export-fold.png"
+      ],
+      "first": "AI-ASSETEXPORT-001",
+      "last": "AI-ASSETEXPORT-006"
+    },
+    {
+      "name": "路径查找器",
+      "ids": [
+        "ai:panel/AdobePathfinderPalette1",
+        "ai:menu/AdobePathfinderPalette1"
+      ],
+      "status": "实测外观",
+      "record": "pathfinder.md",
+      "screenshots": [
+        "pathfinder.png",
+        "pathfinder-min.png",
+        "pathfinder-wide.png",
+        "pathfinder-fold.png"
+      ],
+      "first": "AI-PATHFINDER-001",
+      "last": "AI-PATHFINDER-006"
+    },
+    {
+      "name": "透明度",
+      "ids": [
+        "ai:panel/Adobe Transparency Palette Menu Item",
+        "ai:menu/Adobe Transparency Palette Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "transparency.md",
+      "screenshots": [
+        "transparency.png",
+        "transparency-min.png",
+        "transparency-wide.png",
+        "transparency-fold.png"
+      ],
+      "first": "AI-TRANSPARENCY-001",
+      "last": "AI-TRANSPARENCY-006"
+    },
+    {
+      "name": "链接",
+      "ids": [
+        "ai:panel/Adobe LinkPalette Menu Item",
+        "ai:menu/Adobe LinkPalette Menu Item"
+      ],
+      "status": "实测外观",
+      "record": "links.md",
+      "screenshots": [
+        "links.png",
+        "links-min.png",
+        "links-wide.png",
+        "links-fold.png"
+      ],
+      "first": "AI-LINKS-001",
+      "last": "AI-LINKS-006"
+    },
+    {
+      "name": "颜色",
+      "ids": [
+        "ai:panel/Adobe Color Palette",
+        "ai:menu/Adobe Color Palette"
+      ],
+      "status": "实测外观",
+      "record": "color.md",
+      "screenshots": [
+        "color.png",
+        "color-min.png",
+        "color-wide.png",
+        "color-fold.png"
+      ],
+      "first": "AI-COLOR-001",
+      "last": "AI-COLOR-006"
+    },
+    {
+      "name": "颜色参考",
+      "ids": [
+        "ai:panel/Adobe Harmony Palette",
+        "ai:menu/Adobe Harmony Palette"
+      ],
+      "status": "实测外观",
+      "record": "color-guide.md",
+      "screenshots": [
+        "color-guide.png",
+        "color-guide-min.png",
+        "color-guide-wide.png",
+        "color-guide-fold.png"
+      ],
+      "first": "AI-COLORGUIDE-001",
+      "last": "AI-COLORGUIDE-006"
+    },
+    {
+      "name": "魔棒",
+      "ids": [
+        "ai:panel/AI Magic Wand",
+        "ai:menu/AI Magic Wand"
+      ],
+      "status": "实测外观",
+      "record": "magic-wand.md",
+      "screenshots": [
+        "magic-wand.png",
+        "magic-wand-min.png",
+        "magic-wand-wide.png",
+        "magic-wand-fold.png"
+      ],
+      "first": "AI-WAND-001",
+      "last": "AI-WAND-026"
+    }
+  ]
+}
