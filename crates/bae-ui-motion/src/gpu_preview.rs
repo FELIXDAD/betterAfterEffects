@@ -336,7 +336,7 @@ impl RenderEngine {
 
     /// What [`Self::render`] draws `rc` with at `resolution` (sampled on a
     /// display grid when the two factors differ).
-    fn request(
+    pub(super) fn request(
         stage: &Stage,
         rc: &bae_render::RenderComp,
         resolution: [u32; 2],

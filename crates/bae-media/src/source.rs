@@ -180,7 +180,8 @@ pub trait MediaSource: Send {
 
     /// The still picture as [`MediaGpu::upload`] takes it, for a source whose
     /// [`Self::decode_gpu`] does just that: it can be uploaded again without decoding it.
-    fn decode_picture(&mut self) -> Option<Result<CpuFrame, MediaError>> {
+    fn decode_picture(&mut self, full: bool) -> Option<Result<CpuFrame, MediaError>> {
+        let _ = full;
         None
     }
 

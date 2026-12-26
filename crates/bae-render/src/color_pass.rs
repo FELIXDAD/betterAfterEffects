@@ -370,8 +370,12 @@ impl ColorPasses {
         let device = ctx.gpu.device().clone();
         let mut key = Key {
             transform: None,
-            // What decoded frames are, whatever the project works in.
-            format: wgpu::TextureFormat::Rgba16Float,
+            // What decoded frames are, whatever the project works in, but those of
+            // 32-bit floats.
+            format: match image.texture.format() {
+                full @ wgpu::TextureFormat::Rgba32Float => full,
+                _ => wgpu::TextureFormat::Rgba16Float,
+            },
             premul: true,
             clips: false,
             kept: true,

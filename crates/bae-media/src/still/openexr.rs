@@ -216,11 +216,71 @@ fn run_workers(work: impl Fn() -> UnitResult + Sync) -> UnitResult {
     })
 }
 
+/// A value of a channel that is no half float.
+fn float(kind: ExrType, bytes: [u8; 4]) -> f32 {
+    match kind {
+        ExrType::F32 => f32::from_ne_bytes(bytes),
+        _ => u32::from_ne_bytes(bytes) as f32,
+    }
+}
+
+/// The pixels as 32-bit floats, for a file that has some
+/// ([`FrameRequest::full_floats`]).
+fn read_full<R: std::io::Read + std::io::Seek + Send>(
+    reader: exr::block::reader::Reader<R>,
+    path: &Path,
+    (part, ids): (usize, [Option<usize>; 4]),
+    size: [usize; 2],
+    mut data: Vec<u8>,
+) -> Result<Vec<u8>, MediaError> {
+    data.clear();
+    data.resize(size[0] * size[1] * 16, 0);
+    let rgba: &mut [[f32; 4]] = bytemuck::cast_slice_mut(&mut data);
+    if ids[3].is_none() {
+        rgba.fill([0., 0., 0., 1.]);
+    }
+    let chunks = reader.filter_chunks(false, |_, tile, block| {
+        tile.is_largest_resolution_level() && block.layer == part
+    });
+    let read = chunks.and_then(|chunks| {
+        unpack(chunks, size, |meta, block| {
+            let index = block.index;
+            if index.layer != part {
+                return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
+            }
+            visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
+                let Some(c) = ids.iter().position(|&i| i == Some(channel)) else {
+                    return;
+                };
+                let dest = &mut rgba[dst];
+                if kind == ExrType::F16 {
+                    for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                        px[c] = f16::from_ne_bytes(*b).to_f32();
+                    }
+                } else {
+                    for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                        px[c] = float(kind, *b);
+                    }
+                }
+            })?;
+            for row in rows(meta, index, size) {
+                for px in &mut rgba[row] {
+                    *px = finite::floats(*px, true);
+                }
+            }
+            Ok(())
+        })
+    });
+    read.map_err(|e| MediaError::decode(path, e))?;
+    Ok(data)
+}
+
 pub(super) fn decode(
     path: &Path,
     input: impl std::io::Read + std::io::Seek + Send,
     gpu: Option<&crate::MediaGpu>,
     mut data: Vec<u8>,
+    full: bool,
 ) -> Result<DecodedExr, MediaError> {
     let reader = exr::block::read(input, false).map_err(|e| MediaError::decode(path, e))?;
     let headers = reader.headers();
@@ -229,6 +289,23 @@ pub(super) fn decode(
     let size = [video.width as usize, video.height as usize];
     let (part, ids) =
         root_rgba(headers).ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
+    let request = FrameRequest {
+        full_floats: full,
+        ..FrameRequest::new(0)
+    };
+    let decoded = |format, data| CpuFrame {
+        width: video.width,
+        height: video.height,
+        format,
+        data,
+        alpha: video.alpha,
+        color: video.color.clone(),
+        pixel_aspect: video.pixel_aspect,
+    };
+    if crate::compact::full_floats(&video, &request) && ids.iter().any(Option::is_some) {
+        let data = read_full(reader, path, (part, ids), size, data)?;
+        return Ok((decoded(PixelFormat::Rgba32Float, data), channels));
+    }
     let zip = zip::supported(&headers[part], ids);
     let bytes = size[0] * size[1] * 8;
     if data.len() != bytes {
@@ -274,11 +351,7 @@ pub(super) fn decode(
                         }
                         kind => {
                             for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
-                                let v = if kind == ExrType::F32 {
-                                    f32::from_ne_bytes(*b)
-                                } else {
-                                    u32::from_ne_bytes(*b) as f32
-                                };
+                                let v = float(kind, *b);
                                 px[slot.clone()].copy_from_slice(&finite::half(v).to_ne_bytes());
                             }
                         }
@@ -292,18 +365,7 @@ pub(super) fn decode(
         }
         .map_err(|e| MediaError::decode(path, e))?;
     }
-    Ok((
-        CpuFrame {
-            width: video.width,
-            height: video.height,
-            format: PixelFormat::Rgba16Float,
-            data,
-            alpha: video.alpha,
-            color: video.color.clone(),
-            pixel_aspect: video.pixel_aspect,
-        },
-        channels,
-    ))
+    Ok((decoded(PixelFormat::Rgba16Float, data), channels))
 }
 
 #[test]
@@ -344,7 +406,7 @@ fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
         let bytes = std::fs::read(&path).unwrap();
         let old = vec![0xff; size.0 * size.1 * 8];
         let ptr = old.as_ptr();
-        let (frame, _) = decode(&path, Cursor::new(&bytes), None, old).unwrap();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, old, false).unwrap();
         assert_eq!(ptr, frame.data.as_ptr());
         for (i, pixel) in frame.data.as_chunks::<8>().0.iter().enumerate() {
             let (r, g, b, a) = sample(Vec2(i % size.0, i / size.0));
@@ -353,7 +415,7 @@ fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
         }
         let mut bad = bytes;
         bad.truncate(bad.len() - 1);
-        assert!(decode(&path, Cursor::new(bad), None, frame.data).is_err());
+        assert!(decode(&path, Cursor::new(bad), None, frame.data, false).is_err());
     }
 }
 
@@ -377,7 +439,7 @@ fn parallel_blocks_preserve_half_and_float_rows_and_reject_bad_data() {
         let layer = Layer::new((513, 517), LayerAttributes::default(), encoding, channels);
         Image::from_layer(layer).write().to_file(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        let (frame, _) = decode(&path, Cursor::new(&bytes), None, Vec::new()).unwrap();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, Vec::new(), false).unwrap();
         for y in 0..517 {
             for x in [0, 16, 127, 512] {
                 assert_eq!(frame.pixel_f32(x, y), [x as f32, y as f32, -1.5, 0.5]);
@@ -388,7 +450,8 @@ fn parallel_blocks_preserve_half_and_float_rows_and_reject_bad_data() {
                 &path,
                 Cursor::new(&bytes[..bytes.len() / 2]),
                 None,
-                Vec::new()
+                Vec::new(),
+                false
             )
             .is_err()
         );

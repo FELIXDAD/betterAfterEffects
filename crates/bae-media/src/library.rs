@@ -478,7 +478,11 @@ impl FrameJob {
     fn picture_bytes(&self) -> Option<u64> {
         let still = self.file.info.kind == MediaKind::Still;
         let v = self.file.info.video.as_ref().filter(|_| still)?;
-        let pixel = if v.bit_depth <= 8 { 4 } else { 8 };
+        let pixel = match v.bit_depth {
+            ..=8 => 4,
+            _ if crate::compact::full_floats(v, &self.request) => 16,
+            _ => 8,
+        };
         Some(u64::from(v.width) * u64::from(v.height) * pixel)
     }
 
@@ -515,7 +519,10 @@ impl FrameJob {
             && let Some(v) = &self.file.info.video
         {
             let stride = if self.file.info.format == "exr" {
-                16
+                match crate::compact::full_floats(v, &self.request) {
+                    true => 32,
+                    false => 16,
+                }
             } else {
                 4
             };
@@ -908,10 +915,13 @@ impl QueueState {
         if job.file.sequence.is_some()
             && job.file.info.format == "exr"
             && let Some(v) = &job.file.info.video
-            && let Some(index) = self
-                .spare_pixels
-                .iter()
-                .position(|p| p.capacity() as u64 == u64::from(v.width) * u64::from(v.height) * 8)
+            && let pixel = match crate::compact::full_floats(v, &job.request) {
+                true => 16,
+                false => 8,
+            }
+            && let Some(index) = self.spare_pixels.iter().position(|p| {
+                p.capacity() as u64 == u64::from(v.width) * u64::from(v.height) * pixel
+            })
         {
             job.pixels = self.spare_pixels.swap_remove(index);
         }
@@ -2856,7 +2866,7 @@ fn picture(
     if let Some(picture) = crate::pictures::get(key) {
         return Some(Ok(picture));
     }
-    let picture = decoder.decode_picture()?;
+    let picture = decoder.decode_picture(request.full_floats)?;
     let picture = picture.map(|frame| Arc::new(Compact::of(frame, request)));
     if let Ok(picture) = &picture {
         crate::pictures::keep(key, picture);
