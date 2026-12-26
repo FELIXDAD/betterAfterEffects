@@ -44,7 +44,7 @@ pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_so
 pub use curve::{Curve, CurveKind, progress};
 pub use effect_params::{EffectParams, curve_of, keyed_value, set_effect_params, value_range};
 pub use error::EvalError;
-pub use eval::{AttrOverride, Evaluator, assumed_end, layer_timing};
+pub use eval::{AttrOverride, Evaluator, MAX_NESTING, assumed_end, layer_timing};
 pub use evaluated::{
     AssetInfo, AttrError, Attrs, CameraState, DataRef, EvaluatedComp, EvaluatedEffect,
     EvaluatedLayer, EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality,

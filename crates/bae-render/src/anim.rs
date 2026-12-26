@@ -1124,7 +1124,11 @@ impl AnimEvaluator {
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
                 None => {
-                    self.warn(format!("{}: pre-comp {comp} is missing or cyclic", l.path));
+                    let why = match depth + 1 >= bae_anim::MAX_NESTING {
+                        true => format!("inside {} others, more than can be drawn", depth + 1),
+                        false => "missing or cyclic".to_owned(),
+                    };
+                    self.warn(format!("{}: pre-comp {comp} is {why}", l.path));
                     Ok(LayerContent::None)
                 }
             },

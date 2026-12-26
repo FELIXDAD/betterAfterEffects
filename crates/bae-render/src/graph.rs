@@ -2372,6 +2372,7 @@ impl Builder<'_, '_> {
     /// nothing splits. The planes of layers with effects, a track matte or layer
     /// styles and of mattes are drawn into one picture first
     /// ([`Self::parts_in_the_comp`]), and so are those that change in the shutter's time.
+    #[inline(never)]
     fn split_planes(&mut self, comp: &RenderComp, first_layer: usize) -> Option<RenderComp> {
         let mattes: Vec<usize> = comp
             .layers
@@ -2573,7 +2574,7 @@ impl Builder<'_, '_> {
         &mut self,
         comp: &RenderComp,
         first_layer: usize,
-        mut rect: IRect,
+        rect: IRect,
         scale: f64,
         depth: usize,
         cacheable: bool,
@@ -2586,14 +2587,8 @@ impl Builder<'_, '_> {
             });
         }
         // Per-character 3D text: its characters are planes of the 3D group.
-        let split;
-        let comp = match self.split_planes(comp, first_layer) {
-            Some(c) => {
-                split = c;
-                &split
-            }
-            None => comp,
-        };
+        let split = self.split_planes(comp, first_layer).map(Box::new);
+        let comp = split.as_deref().unwrap_or(comp);
         let mut ops = Vec::new();
         let region = self.adjusted_region(comp, first_layer, rect, scale);
         // Under an adjustment layer whose effects tell hairs apart.
@@ -2655,6 +2650,25 @@ impl Builder<'_, '_> {
             }
         }
         let opaque = depth > 0 && self.drawn_opaque(comp, cover.all, &ops, region, scale);
+        let from = (first_layer, depth);
+        Ok(self.composite_node(comp, from, ops, opaque, rect, scale, cacheable, drawn_only))
+    }
+
+    /// The node that draws `ops`, what the layers of `comp` from `first_layer` on are
+    /// (`from`: that one, and how deep the comp is nested).
+    #[allow(clippy::too_many_arguments)]
+    #[inline(never)]
+    fn composite_node(
+        &mut self,
+        comp: &RenderComp,
+        (first_layer, depth): (usize, usize),
+        ops: Vec<LayerOp>,
+        opaque: bool,
+        mut rect: IRect,
+        scale: f64,
+        cacheable: bool,
+        drawn_only: bool,
+    ) -> NodeId {
         // Nothing outside: each op's bounds include its soft edge.
         let drawn = ops.iter().fold(IRect::EMPTY, |r, op| r.union(&op.bounds));
         let drawn = drawn.intersect(&rect);
@@ -2693,7 +2707,7 @@ impl Builder<'_, '_> {
         if opaque {
             self.opaque_comps.insert(node);
         }
-        Ok(node)
+        node
     }
 
     /// Plans the 2D layer `index` of `comp`, no adjustment layer, over `ops`.
@@ -2739,6 +2753,7 @@ impl Builder<'_, '_> {
     /// layer seen through the camera, drawn back to front in depth order and cut
     /// where layers intersect (AE-CMP-404/405). Coplanar layers keep the stacking
     /// order.
+    #[inline(never)]
     fn group_3d(
         &mut self,
         comp: &RenderComp,
@@ -3420,6 +3435,7 @@ impl Builder<'_, '_> {
     /// A 3D model layer: its model drawn through the comp's camera
     /// ([`MeshNode`]), the image drawn in the layer's place. The frame is
     /// incomplete while the model loads.
+    #[inline(never)]
     fn plan_model(
         &mut self,
         comp: &RenderComp,
@@ -3642,6 +3658,7 @@ impl Builder<'_, '_> {
 
     /// AE's Background Visible: the first environment light that shows its
     /// picture draws it under every layer of the comp.
+    #[inline(never)]
     fn sky_op(
         &mut self,
         comp: &RenderComp,
@@ -5345,6 +5362,7 @@ impl Builder<'_, '_> {
     /// Whether the picture `layer` has after `effects` is worth keeping and never changes:
     /// nothing in it does ([`RenderLayer::pace`]), and no effect goes by the time itself or
     /// looks at other layers.
+    #[inline(never)]
     fn stays(
         &self,
         layer: &RenderLayer,
@@ -5449,6 +5467,7 @@ impl Builder<'_, '_> {
 
     /// `rect` and as much around it as the effects of the adjustment layers
     /// read for its pixels: the layers below them are drawn that far.
+    #[inline(never)]
     fn adjusted_region(
         &mut self,
         comp: &RenderComp,
@@ -5548,6 +5567,7 @@ impl Builder<'_, '_> {
         (frame, rois)
     }
 
+    #[inline(never)]
     #[allow(clippy::too_many_arguments)]
     fn plan_adjustment(
         &mut self,
