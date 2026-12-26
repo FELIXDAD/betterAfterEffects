@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 bae-app.workspace = true
 bae-gpu.workspace = true
+bae-import.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true
 bae-platform.workspace = true

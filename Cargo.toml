@@ -71,6 +71,7 @@ rust-motion-psd = { version = "1.1.0", default-features = false }
 # ---- internal crates (path deps; add one line per crate as it lands) ----
 bae-app = { path = "crates/bae-app" }
 bae-i18n = { path = "crates/bae-i18n" }
+bae-import = { path = "crates/bae-import" }
 bae-platform = { path = "crates/bae-platform" }
 bae-prefs = { path = "crates/bae-prefs" }
 bae-gpu = { path = "crates/bae-gpu" }
@@ -367,6 +368,8 @@ opt-level = "s"
 [profile.release.package.bae-ui-motion]
 opt-level = "s"
 [profile.release.package.bae-ui-panels]
+opt-level = "s"
+[profile.release.package.bae-import]
 opt-level = "s"
 [profile.release.package.bae-motion]
 opt-level = "s"

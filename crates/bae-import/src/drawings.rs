@@ -1,13 +1,13 @@
 //! What of an Illustrator or PDF file is not drawn as footage, said when it is imported.
 
+use bae_i18n::tr;
 use bae_interop_ai::Lack;
-use bae_ui::tr;
 
 /// The names said, up to so many.
 const NAMES: usize = 6;
 
 /// In a sentence each, after the file's name.
-pub(super) fn notice<'l>(name: &str, lacks: impl IntoIterator<Item = &'l Lack>) -> Option<String> {
+pub(crate) fn notice<'l>(name: &str, lacks: impl IntoIterator<Item = &'l Lack>) -> Option<String> {
     let (mut fonts, mut pictures, mut out) = (Vec::new(), Vec::new(), Vec::new());
     for lack in lacks {
         match lack {
@@ -34,7 +34,7 @@ const PICTURES: &str = "Pictures are missing: BAE cannot read how they are kept:
 const PATTERN: &str = "A pattern is missing: it has too many pieces.";
 const CONTENT: &str = "It was saved without PDF content, so only Illustrator’s note about that shows. Save it again with “Create PDF Compatible File” on.";
 
-pub(super) const ZH: &[(&str, &str)] = &[
+pub const ZH: &[(&str, &str)] = &[
     (
         FONTS,
         "少了一些字：这些字体没有嵌在文件里：{names}。请嵌入字体，或者把文字转成轮廓，再存一次。",

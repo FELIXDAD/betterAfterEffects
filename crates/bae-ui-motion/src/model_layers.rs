@@ -88,25 +88,4 @@ pub(crate) fn playing(stage: &Stage, layer: &PrimPath) -> Option<String> {
     name.or_else(|| (!clip.is_empty()).then(|| clip.to_owned()))
 }
 
-/// What of a 3D model file is not in the project, in a sentence.
-pub(crate) fn notice(name: &str, left: &model::LeftOut) -> Option<String> {
-    let mut parts = Vec::new();
-    for (count, what) in [
-        (left.cameras, "{n} camera(s)"),
-        (left.lights, "{n} light(s)"),
-        (left.curves, "{n} curve(s) or NURBS surface(s)"),
-    ] {
-        if count > 0 {
-            parts.push(tr(what).replace("{n}", &count.to_string()));
-        }
-    }
-    let mut out = String::new();
-    if !parts.is_empty() {
-        out = tr("Not imported: {parts}.").replace("{parts}", &parts.join(", "));
-    }
-    if !left.pictures.is_empty() {
-        let missing = tr("Pictures not found: {names}.");
-        out += &missing.replace("{names}", &left.pictures.join(", "));
-    }
-    (!out.is_empty()).then(|| format!("{name} — {out}"))
-}
+pub(crate) use bae_import::model_notice as notice;

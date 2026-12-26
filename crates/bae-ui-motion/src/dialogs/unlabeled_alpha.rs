@@ -65,7 +65,7 @@ impl UnlabeledAlpha {
             Outcome::Cancel => false,
             Outcome::Ok => {
                 let mut file = self.file.clone();
-                interpret(&mut file, self.alpha, self.invert);
+                bae_import::interpret(&mut file, self.alpha, self.invert);
                 let mut params = self.params.clone();
                 params["files"] = json!([file]);
                 cx.invoke_with("item.import", params);
@@ -130,7 +130,7 @@ impl UnlabeledAlpha {
         let spawned = std::thread::Builder::new()
             .name("bae-alpha-guess".into())
             .spawn(move || {
-                *guess.lock().unwrap() = Some(guess_file(&library, &path));
+                *guess.lock().unwrap() = Some(bae_import::guess_alpha(&library, &path));
                 ctx.request_repaint();
             });
         if spawned.is_err() {
@@ -148,33 +148,6 @@ impl UnlabeledAlpha {
             Some(AlphaMode::Straight) => self.alpha = "straight",
             _ => {}
         }
-    }
-}
-
-/// The alpha kind the first frame of `path` shows (`None`: its pixels do
-/// not tell).
-pub(crate) fn guess_file(library: &bae_media::MediaLibrary, path: &Path) -> Option<AlphaMode> {
-    let request = bae_media::FrameRequest {
-        alpha_output: bae_media::AlphaOutput::Straight,
-        alpha_override: Some(AlphaMode::Straight),
-        ..bae_media::FrameRequest::new(0)
-    };
-    library
-        .frame_cpu(path, &bae_media::OpenOptions::default(), &request)
-        .ok()
-        .and_then(|frame| frame.guess_alpha())
-}
-
-/// Sets `file`'s alpha interpretation (`alpha_mode` ignore, straight or
-/// premultiplied, with a black matte).
-pub(crate) fn interpret(file: &mut ImportFile, alpha: &str, invert: bool) {
-    file.attrs.insert(
-        "alpha_mode".into(),
-        bae_model::Value::Enum(alpha.to_owned()),
-    );
-    if invert && alpha != "ignore" {
-        file.attrs
-            .insert("invert_alpha".into(), bae_model::Value::Bool(true));
     }
 }
 
