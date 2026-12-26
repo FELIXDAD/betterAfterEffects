@@ -342,7 +342,7 @@ impl Placement {
         Ok(all)
     }
 
-    fn run(&mut self, id: &str, mut params: Json, run: Run<'_>) -> Result<Json, String> {
+    fn run(&self, id: &str, mut params: Json, run: Run<'_>) -> Result<Json, String> {
         params[UNDO_GROUP] = json!(self.target.undo_group);
         let made = run(&Invocation::with_params(id, params))?;
         Ok(made)

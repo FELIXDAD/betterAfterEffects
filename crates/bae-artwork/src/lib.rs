@@ -15,7 +15,7 @@ use bae_actions::work::Work;
 use bae_interop_ai::Copied;
 use bae_model::UndoGroup;
 
-pub use comps::{COMPS, Comps, NOTHING_CHANGED, Placement, Target};
+pub use comps::{COMPS, Comps, InComps, NOTHING_CHANGED, Placement, Target, take_back};
 pub use file::{connect, find};
 pub use job::{CANCELLED, Job, Progress, STACK, on_axes};
 pub use pictures::{Draw, Drawn, Packed, folder, trimmed};
