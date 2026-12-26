@@ -14,6 +14,10 @@ pub struct AepSource {
 
 pub type AeRead = (AepSource, ImportReport);
 
+/// What another program's project was read from, when it can be saved there again, and what
+/// of it BAE does not have.
+pub type ForeignRead = (Option<AepSource>, ImportReport);
+
 impl AepSource {
     /// The project's file.
     pub fn path(&self) -> &Path {
@@ -87,6 +91,22 @@ impl Document {
             },
             (source, report),
         ))
+    }
+
+    /// Reads a Premiere project as a new one with its sequences: untitled, as nothing is
+    /// saved back into it.
+    pub fn load_premiere(
+        path: &Path,
+        effects: EffectLookup<'_>,
+    ) -> anyhow::Result<(OpenedProject, ImportReport)> {
+        let mut project = Project::new();
+        let report = bae_interop_edit::open_into(path, &mut project.stage, effects)
+            .with_context(|| path.display().to_string())?;
+        for e in &report.entries {
+            tracing::info!("not read: {} — {}: {}", e.location, e.what, e.detail);
+        }
+        let assets = AssetLocator::default();
+        Ok((OpenedProject { project, assets }, report))
     }
 
     /// Before an AE project is saved as BAE's own: what BAE did not read of it

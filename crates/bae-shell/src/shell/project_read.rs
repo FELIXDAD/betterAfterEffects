@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use crate::document::{AeRead, ReadProject};
+use crate::document::{ForeignRead, ReadProject};
 
 use crate::i18n::tr;
 
-type Read = anyhow::Result<(ReadProject, Option<AeRead>)>;
+type Read = anyhow::Result<(ReadProject, Option<ForeignRead>)>;
 
 /// A project being read.
 pub(super) struct ProjectRead {

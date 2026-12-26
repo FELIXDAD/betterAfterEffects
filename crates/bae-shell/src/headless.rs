@@ -337,8 +337,9 @@ fn render_offscreen(
                 if let Some(crate::files::FileOutcome::Read(path)) = outcome {
                     let lookup = bae_ui_motion::ae_effect_lookup(resources);
                     match crate::files::read_project(&path, &lookup) {
-                        Ok((opened, Some((source, _)))) => document.replace_from_ae(opened, source),
-                        Ok((opened, None)) => document.replace(opened),
+                        Ok((opened, read)) => {
+                            document.replace_read(opened, read.and_then(|(source, _)| source));
+                        }
                         Err(error) => workspace.alert(crate::ui::PendingAlert::new(
                             bae_ui::dialog::Alert::ok(
                                 bae_ui::dialog::AlertKind::Error,
