@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -70,11 +70,19 @@ pub struct InstalledEffect {
 /// Lists every effect there is.
 pub type Effects = dyn Fn() -> Vec<InstalledEffect> + Send + Sync;
 
+/// A general plug-in's file.
+struct File {
+    path: PathBuf,
+    /// The names of suites in it ([`names_in`]): it is read once, when the first suite is
+    /// asked for that nobody has.
+    names: OnceLock<Vec<String>>,
+}
+
 /// The general plug-ins there are, and which of them offers what.
 pub struct General {
-    files: Vec<PathBuf>,
+    files: Vec<File>,
     effects: Box<Effects>,
-    /// The files that do not offer a suite: they do not have its name in them, or were
+    /// The files that do not offer a suite after all, though they have its name: they were
     /// started and did not.
     without: Mutex<HashMap<String, HashSet<PathBuf>>>,
     /// Those that crashed when they were started, or did not come back.
@@ -85,19 +93,31 @@ pub struct General {
 static INSTALLED: RwLock<Option<Arc<General>>> = RwLock::new(None);
 
 impl General {
-    /// Of the plug-in files `files`.
-    pub fn new(files: Vec<PathBuf>, effects: Box<Effects>) -> Self {
+    /// Of the plug-in files `files`, each with the names of suites in it if they are known
+    /// from an earlier session ([`General::names`]).
+    pub fn new(files: Vec<(PathBuf, Option<Vec<String>>)>, effects: Box<Effects>) -> Self {
+        let file = |(path, names): (PathBuf, Option<Vec<String>>)| File {
+            path,
+            names: names.map_or_else(OnceLock::new, OnceLock::from),
+        };
         General {
-            files,
+            files: files.into_iter().map(file).collect(),
             effects,
             without: Mutex::default(),
             failed: Mutex::default(),
         }
     }
 
+    /// The names of suites in the files that were read so far.
+    pub fn names(&self) -> impl Iterator<Item = (&Path, &[String])> {
+        self.files
+            .iter()
+            .filter_map(|file| Some((file.path.as_path(), file.names.get()?.as_slice())))
+    }
+
     /// From now on runners are answered by it.
-    pub fn install(self) {
-        *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(self));
+    pub fn install(self: &Arc<Self>) {
+        *INSTALLED.write().unwrap_or_else(PoisonError::into_inner) = Some(self.clone());
     }
 
     /// [`Self::install`]ed last.
@@ -120,27 +140,37 @@ impl General {
     }
 
     fn who_offers(&self, from: &Path, suite: &str, not: Option<&Path>) -> Option<PathBuf> {
-        let mut without = self.without.lock().unwrap_or_else(PoisonError::into_inner);
-        let without = without.entry(suite.to_owned()).or_default();
-        without.extend(not.map(Path::to_owned));
+        let without = |path: &Path| {
+            let without = self.without.lock().unwrap_or_else(PoisonError::into_inner);
+            without.get(suite).is_some_and(|files| files.contains(path))
+        };
+        if let Some(not) = not {
+            let mut without = self.without.lock().unwrap_or_else(PoisonError::into_inner);
+            let files = without.entry(suite.to_owned()).or_default();
+            files.insert(not.to_owned());
+        }
         // A maker's plug-ins are together: the nearest first, and no more are read than
         // it takes.
-        let near = |file: &&PathBuf| {
-            let both = file.components().zip(from.components());
+        let near = |file: &&File| {
+            let both = file.path.components().zip(from.components());
             std::cmp::Reverse(both.take_while(|(a, b)| a == b).count())
         };
-        let mut files: Vec<&PathBuf> = self.files.iter().collect();
+        let mut files: Vec<&File> = self.files.iter().collect();
         files.sort_by_key(near);
-        files.into_iter().find_map(|file| {
-            if without.contains(file) || self.has_failed(file) {
-                return None;
+        // (No lock is held while a file is read: others ask meanwhile.)
+        let offers = |file: &&File| {
+            if !suite.to_ascii_lowercase().contains("suite") {
+                return says(&file.path, suite);
             }
-            if says(file, suite) {
-                return Some(file.clone());
-            }
-            without.insert(file.clone());
-            None
-        })
+            let names = file.names.get_or_init(|| names_in(&file.path));
+            // (What is before it in the file can look like a part of it.)
+            names.iter().any(|name| name.ends_with(suite))
+        };
+        let file = files
+            .into_iter()
+            .filter(|file| !without(&file.path) && !self.has_failed(&file.path))
+            .find(offers)?;
+        Some(file.path.clone())
     }
 
     fn has_failed(&self, plugin: &Path) -> bool {
@@ -156,29 +186,69 @@ impl General {
     }
 }
 
-/// Whether the code of `plugin` has the name `suite` in it, as one that offers it must
-/// (so does another that asks for it: it turns out when it is started).
-fn says(plugin: &Path, suite: &str) -> bool {
-    let Some(library) = crate::binary::library(plugin) else {
-        return false;
-    };
-    let Ok(code) = std::fs::read(library) else {
-        return false;
-    };
-    let name = suite.as_bytes();
-    let Some(first) = name.first() else {
-        return false;
-    };
-    let mut rest = code.as_slice();
-    while let Some(at) = rest.iter().position(|b| b == first) {
-        rest = &rest[at..];
-        if rest.starts_with(name) {
-            return true;
-        }
-        rest = &rest[1..];
-    }
-    false
+/// The names of suites in the code of `plugin`: of one that offers a suite it is among them
+/// (and of another that asks for it, which turns out when it is started). They are all
+/// texts with "suite" in them; the few suites named otherwise are looked for by [`says`].
+fn names_in(plugin: &Path) -> Vec<String> {
+    let code = crate::binary::library(plugin).and_then(|library| std::fs::read(library).ok());
+    let mut names = suite_texts(&code.unwrap_or_default());
+    names.sort_unstable();
+    names.dedup();
+    names
 }
+
+/// Whether the code of `plugin` has `name` in it.
+fn says(plugin: &Path, name: &str) -> bool {
+    let code = crate::binary::library(plugin).and_then(|library| std::fs::read(library).ok());
+    let mut parts = code.as_deref().unwrap_or_default().split(|b| *b == 0);
+    parts.any(|text| text.ends_with(name.as_bytes()))
+}
+
+/// The texts of `code` (visible ASCII up to a zero, at most [`LONGEST`]) with "suite" in
+/// them, in small letters or large.
+fn suite_texts(code: &[u8]) -> Vec<String> {
+    /// How far the end of a window can go on when this is its last byte: none of them is
+    /// passed over.
+    const fn steps() -> [u8; 256] {
+        let word = b"suite";
+        let mut steps = [word.len() as u8; 256];
+        let mut i = 0;
+        while i < word.len() {
+            let left = (word.len() - 1 - i) as u8;
+            steps[word[i] as usize] = left;
+            steps[word[i].to_ascii_uppercase() as usize] = left;
+            i += 1;
+        }
+        steps
+    }
+    static STEPS: [u8; 256] = steps();
+    let mut texts = Vec::new();
+    let mut end = 4;
+    while let Some(last) = code.get(end) {
+        let step = STEPS[usize::from(*last)];
+        if step > 0 {
+            end += usize::from(step);
+            continue;
+        }
+        if !code[end - 4..=end].eq_ignore_ascii_case(b"suite") {
+            end += 5;
+            continue;
+        }
+        let visible = |b: &&u8| (b' '..=b'~').contains(b);
+        let before = code[..end].iter().rev().take(LONGEST).take_while(visible);
+        let from = end - before.count();
+        let after = code[end..].iter().take(LONGEST).take_while(visible).count();
+        let to = end + after;
+        if code.get(to) == Some(&0) {
+            texts.push(String::from_utf8_lossy(&code[from..to]).into_owned());
+        }
+        end = to + 5;
+    }
+    texts
+}
+
+/// Bytes of the longest name.
+const LONGEST: usize = 128;
 
 #[cfg(test)]
 mod tests {
@@ -198,17 +268,18 @@ mod tests {
         };
         let far = file("Another/Asks.aex", b"..V.Vendor Suite 1\0..");
         let near = file("Vendor/Offers.aex", b"\0Vendor Suite 1\0Other Suite\0");
-        let other = file("Vendor/Other.aex", b"\0Vendor Suit\0Third Suite\0");
+        let other = file(
+            "Vendor/Other.aex",
+            b"\0Vendor Suit\0Third Suite\0Vendor Cache\0",
+        );
         let effect = InstalledEffect {
             match_name: "Vendor Glow".into(),
             name: "Glow".into(),
             category: "Vendor".into(),
         };
         let told = vec![effect.clone()];
-        let general = General::new(
-            vec![far.clone(), near.clone(), other.clone()],
-            Box::new(move || told.clone()),
-        );
+        let files = [&far, &near, &other].map(|file| (file.clone(), None));
+        let general = General::new(files.into(), Box::new(move || told.clone()));
         let who = |suite: &str, not: Option<&PathBuf>| {
             let question = Question::WhoOffers {
                 from: root.join("Vendor/Glow.aex"),
@@ -229,10 +300,55 @@ mod tests {
         assert_eq!(who("Vendor Suite 1", None), None);
         assert_eq!(who("Third Suite", None).as_ref(), Some(&other));
         assert_eq!(who("Nobody's Suite", None), None);
+        assert_eq!(who("Vendor Cache", None).as_ref(), Some(&other));
+        assert_eq!(who("Vendor", None), None);
+        // Each was read once: what is in them is known the next time, without them.
+        let names: Vec<_> = general
+            .names()
+            .map(|(file, names)| (file.to_owned(), Some(names.to_vec())))
+            .collect();
+        assert_eq!(names.len(), 3);
+        std::fs::write(&near, b"nothing").unwrap();
+        let next = General::new(names, Box::new(Vec::new));
+        let question = Question::WhoOffers {
+            from: near.clone(),
+            suite: "Other Suite".into(),
+            not: None,
+        };
+        assert_eq!(next.answer(&question), Answer::Plugin(Some(near)));
         assert_eq!(
             general.answer(&Question::Effects),
             Answer::Effects(vec![effect])
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Texts with "suite" anywhere in them, whatever is around; none that are no C strings.
+    #[test]
+    fn the_names_of_suites_are_found_in_code() {
+        let long = format!("{} Suite", "x".repeat(200));
+        let code = [
+            &b"\x90\x90AEGP Vendor Suite 1\0"[..],
+            b"SUITE\0",
+            b"\xffsuites of suites\0suit",
+            b"\0ANonexistentSuite\0no end of this Suite\n\0",
+            long.as_bytes(),
+            b"\0last suite\0",
+        ]
+        .concat();
+        let mut found = suite_texts(&code);
+        // (A part of the long one, whose name it is not.)
+        found.retain(|name| !name.starts_with('x'));
+        let names = [
+            "AEGP Vendor Suite 1",
+            "SUITE",
+            "suites of suites",
+            "ANonexistentSuite",
+            "last suite",
+        ];
+        assert_eq!(found, names);
+        for short in [&b""[..], b"suit", b"suite", b"uite\0"] {
+            assert_eq!(suite_texts(short), Vec::<String>::new(), "{short:?}");
+        }
     }
 }

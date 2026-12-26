@@ -199,3 +199,65 @@ fn a_plugin_gets_the_suite_another_offers() {
     drop(other);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// What suites nobody has cost when BAE starts: eight plug-ins at once ask for fifteen each,
+/// with the general plug-ins of the After Effects installed here. (`--ignored --nocapture`;
+/// `bae-aex-host` built with optimizations.)
+#[test]
+#[ignore = "a measurement; needs After Effects"]
+fn what_suites_nobody_has_cost() {
+    use bae_aex_host::general::General;
+    use bae_aex_host::scan::{ae_folders, scan};
+
+    let folder = std::env::temp_dir().join(format!("bae-aex-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let asks = install(&folder, "asks_for_suites", false);
+    let files = scan(&ae_folders()).general;
+    let names: Vec<String> = (1..=15).map(|i| format!("Vendor {i} Suite")).collect();
+    let time = |asked: bool, general: &Arc<General>| {
+        general.install();
+        let asked = if asked {
+            names.join("|")
+        } else {
+            String::new()
+        };
+        // SAFETY: nothing else reads it now.
+        unsafe { std::env::set_var("BAE_ASKS_FOR", asked) };
+        let began = std::time::Instant::now();
+        std::thread::scope(|threads| {
+            for _ in 0..8 {
+                threads.spawn(|| {
+                    let mut runner = Runner::start_for(Path::new(RUNNER), &asks).unwrap();
+                    runner.describe(&asks).unwrap()
+                });
+            }
+        });
+        began.elapsed()
+    };
+    let new = |files: Vec<(PathBuf, Option<Vec<String>>)>| {
+        Arc::new(General::new(files, Box::new(Vec::new)))
+    };
+    let none = new(Vec::new());
+    time(false, &none);
+    let unread = new(files.iter().map(|f| (f.clone(), None)).collect());
+    let first = time(true, &unread);
+    let known = unread
+        .names()
+        .map(|(f, n)| (f.to_owned(), Some(n.to_vec())));
+    let known = new(known.collect());
+    let count: usize = known.names().map(|(_, n)| n.len()).sum();
+    for _ in 0..3 {
+        let nothing = time(false, &none);
+        let again = new(files.iter().map(|f| (f.clone(), None)).collect());
+        println!(
+            "without {nothing:.0?}, read {:.0?}, known {:.0?}",
+            time(true, &again),
+            time(true, &known)
+        );
+    }
+    println!(
+        "{} general plug-ins, {count} names; the first time {first:.0?}",
+        files.len()
+    );
+    let _ = std::fs::remove_dir_all(&folder);
+}

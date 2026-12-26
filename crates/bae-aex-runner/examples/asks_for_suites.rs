@@ -6,7 +6,7 @@
 // (The bindings' constants are signed on Windows.)
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use after_effects_sys as ae;
@@ -93,6 +93,12 @@ pub unsafe extern "C" fn EffectMain(
         let (i, o) = (&*in_data, &mut *out_data);
         if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
             o.my_version = 1 << 19;
+            // Names nobody knows, for a measurement.
+            for name in std::env::var("BAE_ASKS_FOR").unwrap_or_default().split('|') {
+                if let Some(name) = CString::new(name).ok().filter(|n| !n.is_empty()) {
+                    suite(i.pica_basicP, &name, 1);
+                }
+            }
             let doubles = suite(i.pica_basicP, c"BAE Doubling Suite 1", 1);
             let Some(double) = doubles
                 .cast::<unsafe extern "C" fn(i32, *mut i32) -> i32>()

@@ -68,36 +68,37 @@ impl Turn {
     }
 }
 
-/// Asks BAE; a runner started by hand looks itself.
-fn ask(question: Question) -> Answer {
+/// Asks BAE; a runner started by hand looks itself. No answer when BAE is not there for it
+/// (a thread of the plug-in's that goes on after its command).
+fn ask(question: Question) -> Option<Answer> {
     let mut turn = turn();
     let Line { pipes, works } = &mut *turn.0;
     let Some((output, input)) = pipes else {
         if cfg!(test) {
-            return question.unknown();
+            return None;
         }
         static OWN: std::sync::OnceLock<General> = std::sync::OnceLock::new();
-        let own = OWN.get_or_init(|| General::new(scan(&ae_folders()).general, Box::new(Vec::new)));
+        let own = OWN.get_or_init(|| {
+            let files = scan(&ae_folders()).general.into_iter();
+            General::new(files.map(|f| (f, None)).collect(), Box::new(Vec::new))
+        });
         drop(turn);
-        return own.answer(&question);
+        return Some(own.answer(&question));
     };
     if !*works {
-        return question.unknown();
+        return None;
     }
-    let answer = write_message(output, &Reply::Asks(question.clone()))
-        .ok()
-        .and_then(|()| read_message(input).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    match answer {
-        Some(Request::Answer(answer)) => answer,
-        _ => question.unknown(),
+    write_message(output, &Reply::Asks(question)).ok()?;
+    match serde_json::from_slice(&read_message(input).ok()?).ok()? {
+        Request::Answer(answer) => Some(answer),
+        _ => None,
     }
 }
 
 /// Every effect BAE has: match name, name and category.
 pub(crate) fn effects() -> Vec<[String; 3]> {
     match ask(Question::Effects) {
-        Answer::Effects(all) => all
+        Some(Answer::Effects(all)) => all
             .into_iter()
             .map(|e| [e.match_name, e.name, e.category])
             .collect(),
@@ -158,11 +159,15 @@ pub(crate) fn released(name: &CStr, version: i32) -> Option<ae::SPErr> {
     })
 }
 
+/// The suites asked for that no plug-in offers: BAE is asked once in a process.
+static NOBODYS: Mutex<Vec<CString>> = Mutex::new(Vec::new());
+
 /// [`offered`], from the general plug-in that has it: it is started first, as AE starts
 /// all of them before any effect.
 pub(crate) fn offered_by_another(name: &CStr, version: i32) -> Option<*const c_void> {
     // (AE has it, or its own plug-ins have: no other plug-in does.)
-    if crate::ae_suites::has(name.to_bytes()) {
+    let nobodys = || NOBODYS.lock().unwrap_or_else(PoisonError::into_inner);
+    if crate::ae_suites::has(name.to_bytes()) || nobodys().iter().any(|n| **n == *name) {
         return None;
     }
     let suite = name.to_str().ok()?;
@@ -173,7 +178,11 @@ pub(crate) fn offered_by_another(name: &CStr, version: i32) -> Option<*const c_v
             suite: suite.to_owned(),
             not,
         };
-        let Answer::Plugin(Some(plugin)) = ask(question) else {
+        let Answer::Plugin(plugin) = ask(question)? else {
+            return None;
+        };
+        let Some(plugin) = plugin else {
+            nobodys().push(name.to_owned());
             return None;
         };
         if let Err(e) = start(&plugin) {
