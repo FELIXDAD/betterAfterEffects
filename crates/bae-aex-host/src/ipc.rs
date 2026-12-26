@@ -978,6 +978,10 @@ pub struct PreRendered {
     /// What the plug-in mixed into what the frame is kept under (`GuidMixInPtr`).
     #[serde(default)]
     pub mixed: Option<u64>,
+    /// It asks for its layer with the colours under transparent pixels
+    /// (`preserve_rgb_of_zero_alpha`): AE tells it of all of a masked layer then.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in

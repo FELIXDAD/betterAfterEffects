@@ -1303,7 +1303,9 @@ pub trait Effect: Send + Sync {
     }
 
     /// On a masked layer the effect draws where it does on a comp with that layer in it: all
-    /// over the layer. `false`: only in the box of what the masks can leave.
+    /// over the layer. `false`: only in the box of what the masks can leave. (An AE plug-in
+    /// that asks for the colours under transparent pixels: AE 26.2.1 tells it of the layer
+    /// as if there were no masks.)
     fn draws_beyond_masks(&self) -> bool {
         false
     }
