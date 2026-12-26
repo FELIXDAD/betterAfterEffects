@@ -1,0 +1,3 @@
+101  cargo test -p bae-effects --test transitions
+0  cargo test -p bae-effects --lib
+0  cargo test -p bae-effects --test registry
