@@ -628,7 +628,7 @@ impl AnimEvaluator {
             // Each child samples its own shutter when converted.
             let reads = self.frame_reads.as_mut();
             let at = (self.inner)
-                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, reads)
+                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, &ec.outer, reads)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(

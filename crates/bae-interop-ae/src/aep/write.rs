@@ -25,7 +25,7 @@ mod text;
 
 use definitions::Definitions;
 
-pub use check::{NotWritable, Unwritable, unwritable};
+pub use check::{NotWritable, Unwritable, unread, unwritable};
 pub use effects::{EffectDefs, missing_ae_params};
 pub(super) use effects::{new_state, on_own_layer, with_aes_kind};
 pub use leave_out::without_unwritable;
