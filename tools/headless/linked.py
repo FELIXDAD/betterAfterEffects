@@ -4,7 +4,7 @@
     dwarfdump --debug-line <program>.dSYM | linked.py <repository root> > linked.tsv
 
 One line per file: path, how many of its lines made code."""
-import collections, re, sys
+import collections, os, re, sys
 
 root = sys.argv[1].rstrip("/") + "/"
 NAME = re.compile(r'^\s*(?:file_names|include_directories)\[\s*(\d+)\](?:\s*=\s*"(.*)")?')
@@ -31,9 +31,9 @@ for text in sys.stdin:
     elif current and text.lstrip().startswith("dir_index:"):
         name, folder = current[1], dirs.get(int(text.split(":")[1]), "")
         path = name if name.startswith("/") else (folder + "/" + name if folder else name)
-        if not path.startswith("/") and dirs.get(0):
-            path = dirs[0] + "/" + path
-        files[current[0]] = path[len(root):] if path.startswith(root) else None
+        # (Relative: to the folder cargo compiled in, for this workspace its root.)
+        if path.startswith(root): path = path[len(root):]
+        files[current[0]] = path if not path.startswith("/") and os.path.isfile(root + path) else None
         current = None
 for path in sorted(lines):
     print(f"{path}\t{len(lines[path])}")
