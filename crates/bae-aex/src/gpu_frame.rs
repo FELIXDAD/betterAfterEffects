@@ -1,5 +1,5 @@
 //! BAE's working pixels to and from the frames AE plug-ins render, on the GPU
-//! (spec 搂3.6, 搂6.4): compute passes write a texture as AE's ARGB pixels (8
+//! (spec §3.6, §6.4): compute passes write a texture as AE's ARGB pixels (8
 //! bits, 16 bits with white at 32768, or 32-bit float, straight colour as
 //! AE's worlds hold it) into a buffer, and read them back into a texture
 //! (premultiplied, as BAE's images are). The buffer is the runner's
@@ -190,10 +190,33 @@ impl FramePasses {
             },
             count: None,
         };
-        let by_depth = [PIXEL8, PIXEL16, PIXEL32].map(|pixel| {
+        let words = std::env::var_os("BAE_X_WORDS").is_some_and(|v| v == "1");
+        eprintln!("XPIXELS words={words}");
+        let by_depth = [(PIXEL8, 1), (PIXEL16, 2), (PIXEL32, 4)].map(|(pixel, n)| {
+            let by_words = |s: String| -> String {
+                if !words || n == 1 {
+                    return s;
+                }
+                let at = |k: usize| format!("(id.y * p.row + id.x) * {n}u + {k}u");
+                let put: String = (0..n)
+                    .map(|k| format!("dst[{}] = bitcast<u32>(v[{k}]);\n", at(k)))
+                    .collect();
+                let get: Vec<String> = (0..n).map(|k| format!("src[{}]", at(k))).collect();
+                let get = if n == 2 {
+                    format!("vec2<u32>({})", get.join(", "))
+                } else {
+                    format!("bitcast<vec4<f32>>(vec4<u32>({}))", get.join(", "))
+                };
+                s.replace("array<Pixel>", "array<u32>")
+                    .replace(
+                        "dst[id.y * p.row + id.x] = pack_pixel(argb);",
+                        &format!("let v = pack_pixel(argb);\n{put}"),
+                    )
+                    .replace("src[id.y * p.row + id.x]", &get)
+            };
             let to_ae = compile(
                 "bae.aex-to-ae",
-                format!("{COMMON}{pixel}{TO_AE}"),
+                by_words(format!("{COMMON}{pixel}{TO_AE}")),
                 &[texture, storage(1, false), uniform],
             );
             let from = |name: &str, format: wgpu::TextureFormat| {
@@ -209,7 +232,10 @@ impl FramePasses {
                 };
                 compile(
                     "bae.aex-from-ae",
-                    format!("{COMMON}{pixel}{}", FROM_AE.replace("FORMAT", name)),
+                    by_words(format!(
+                        "{COMMON}{pixel}{}",
+                        FROM_AE.replace("FORMAT", name)
+                    )),
                     &[storage(0, true), target, uniform],
                 )
             };
