@@ -1,0 +1,4735 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "新建填充图层 / New Fill Layer 与新建调整图层 / New Adjustment Layer。实测 3 个填充和 18 个调整入口。只对照第一步新建图层窗口，每次取消。开始与结束的文档编号、历史记录数和当前历史项一致。未测重名时的编号。",
+  "cases": [
+    {
+      "id": "PS-NEWADJUSTMENT-001",
+      "covers": [
+        "ps:menu/layer-6300"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建填充图层 → 纯色，观察后按 Esc",
+      "result": "名称预填“颜色填充 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-solid.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-002",
+      "covers": [
+        "ps:menu/layer-6301"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建填充图层 → 渐变，观察后按 Esc",
+      "result": "名称预填“渐变填充 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-gradient.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-003",
+      "covers": [
+        "ps:menu/layer-6302"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建填充图层 → 图案，观察后按 Esc",
+      "result": "名称预填“图案填充 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-pattern.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-004",
+      "covers": [
+        "ps:menu/layer-3085"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 颜色和自然饱和度，观察后按 Esc",
+      "result": "名称预填“颜色和自然饱和度 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-vibrance.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-005",
+      "covers": [
+        "ps:menu/layer-6651"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 清晰度和去除薄雾，观察后按 Esc",
+      "result": "名称预填“清晰度和去除薄雾 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-clarity.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-006",
+      "covers": [
+        "ps:menu/layer-6652"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 颗粒，观察后按 Esc",
+      "result": "名称预填“颗粒 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-grain.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-007",
+      "covers": [
+        "ps:menu/layer-6306"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 亮度/对比度，观察后按 Esc",
+      "result": "名称预填“亮度/对比度 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-brightness.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-008",
+      "covers": [
+        "ps:menu/layer-6303"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 色阶，观察后按 Esc",
+      "result": "名称预填“色阶 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-levels.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-009",
+      "covers": [
+        "ps:menu/layer-6304"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 曲线，观察后按 Esc",
+      "result": "名称预填“曲线 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-curves.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-010",
+      "covers": [
+        "ps:menu/layer-3083"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 曝光度，观察后按 Esc",
+      "result": "名称预填“曝光度 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-exposure.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-011",
+      "covers": [
+        "ps:menu/layer-6308"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 色相/饱和度，观察后按 Esc",
+      "result": "名称预填“色相/饱和度 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-hue.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-012",
+      "covers": [
+        "ps:menu/layer-6305"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 色彩平衡，观察后按 Esc",
+      "result": "名称预填“色彩平衡 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-color-balance.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-013",
+      "covers": [
+        "ps:menu/layer-6348"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 黑白，观察后按 Esc",
+      "result": "名称预填“黑白 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-black-white.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-014",
+      "covers": [
+        "ps:menu/layer-6312"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 照片滤镜，观察后按 Esc",
+      "result": "名称预填“照片滤镜 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-photo-filter.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-015",
+      "covers": [
+        "ps:menu/layer-6310"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 通道混合器，观察后按 Esc",
+      "result": "名称预填“通道混合器 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-channel-mixer.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-016",
+      "covers": [
+        "ps:menu/layer-6337"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 颜色查找，观察后按 Esc",
+      "result": "名称预填“颜色查找 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-lut.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-017",
+      "covers": [
+        "ps:menu/layer-6309"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 可选颜色，观察后按 Esc",
+      "result": "名称预填“选取颜色 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-selective-color.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-018",
+      "covers": [
+        "ps:menu/layer-6313"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 反相，观察后按 Esc",
+      "result": "名称预填“反相 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-invert.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-019",
+      "covers": [
+        "ps:menu/layer-6315"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 色调分离，观察后按 Esc",
+      "result": "名称预填“色调分离 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-posterize.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-020",
+      "covers": [
+        "ps:menu/layer-6314"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 阈值，观察后按 Esc",
+      "result": "名称预填“阈值 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-threshold.png"
+    },
+    {
+      "id": "PS-NEWADJUSTMENT-021",
+      "covers": [
+        "ps:menu/layer-6311"
+      ],
+      "start": "RGB 8 位，背景副本像素层，无选区",
+      "action": "图层 → 新建调整图层 → 渐变映射，观察后按 Esc",
+      "result": "名称预填“渐变映射 1”，文字全选。关闭后回到文档。",
+      "screenshot": "new-adjustment-gradient-map.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-solid.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "颜色填充 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1229
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": null
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-gradient.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "渐变填充 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1210
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        36,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-pattern.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "图案填充 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1202
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        36,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-vibrance.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "颜色和自然饱和度 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 7324
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 2219
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        151,
+        83,
+        119,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-clarity.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "清晰度和去除薄雾 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 7324
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 2164
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        155,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-grain.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "颗粒 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 645
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-brightness.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "亮度/对比度 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8380
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1616
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        107,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-levels.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "色阶 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 745
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-curves.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "曲线 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 699
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-exposure.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "曝光度 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9304
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 939
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-hue.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "色相/饱和度 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8380
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1566
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        107,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-color-balance.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "色彩平衡 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1271
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        72,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-black-white.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "黑白 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 741
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-photo-filter.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "照片滤镜 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1202
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        72,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-channel-mixer.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "通道混合器 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8512
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1484
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        101,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-lut.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "颜色查找 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1216
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        151,
+        86,
+        36,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-selective-color.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "选取颜色 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1216
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        72,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-invert.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "反相 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 721
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-posterize.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "色调分离 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1246
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        71,
+        17
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-threshold.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "阈值 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9700
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 648
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        83,
+        83,
+        22
+      ]
+    },
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#0078D4",
+        "#5A5A5A",
+        "#B7B7B7"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴蒙版",
+          "rect": [
+            67.33,
+            84.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "剪贴说明",
+          "rect": [
+            90.0,
+            87.33,
+            206.0,
+            11.33
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            29.33,
+            123.33,
+            28.67,
+            8.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            251.33,
+            123.33,
+            37.33,
+            11.33
+          ]
+        },
+        {
+          "label": "不透明度",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "new-adjustment-gradient-map.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": "渐变映射 1"
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 8908
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1164
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1063
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        }
+      ],
+      "differencePx": [
+        115,
+        86,
+        72,
+        17
+      ]
+    }
+  ],
+  "dpi": 144
+}
