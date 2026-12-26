@@ -52,7 +52,7 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
         Ok(gpu) => gpu,
         Err(error) => {
             tracing::error!("{error}");
-            eprintln!("{}: {error}", bae_platform::BINARY_NAME);
+            eprintln!("{}: {error}", bae_platform::product().binary);
             return ExitCode::FAILURE;
         }
     };
@@ -85,7 +85,7 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
             Err(error) => {
                 eprintln!(
                     "{}: {}",
-                    bae_platform::BINARY_NAME,
+                    bae_platform::product().binary,
                     crate::file_error::describe_open(path, &error)
                 );
                 ExitCode::FAILURE

@@ -140,6 +140,14 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     ".jsx",
     "Lottie",
     ".json",
+    // Exchange with Premiere, and a frame for Illustrator: 导出 Adobe Premiere 项目...,
+    // 当前帧为 PDF (.pdf)....
+    "Adobe Premiere",
+    "Premiere",
+    "PDF",
+    ".pdf",
+    "SVG",
+    ".svg",
 ];
 
 #[test]

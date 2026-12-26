@@ -104,6 +104,9 @@ impl AppModule for ShellModule {
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_gpu::GpuModule);
         app.add_module(bae_ui::UiModule);
+        if app.resource::<bae_ui::files::ProjectFile>().is_none() {
+            app.insert_resource(bae_ui::files::ProjectFile::default());
+        }
         script_bindings::install(app);
         // Agent panels: tool-call log and proposals (bae-agent, workstream 17).
         // The MCP endpoint agents connect to (started by the shell).
@@ -133,8 +136,11 @@ impl AppModule for ShellModule {
     }
 
     fn finish(&self, app: &mut AppBuilder) {
-        builtin_scripts::register(app);
-        crate::cep::install(app);
+        // After Effects' script panels and extensions work on compositions.
+        if app.resource::<bae_ui_motion::SharedSession>().is_some() {
+            builtin_scripts::register(app);
+            crate::cep::install(app);
+        }
         #[cfg(target_os = "macos")]
         let _ = app.register_arc::<dyn bae_gpu::WarmUp>(
             "bae.macos.notifications",
@@ -145,8 +151,14 @@ impl AppModule for ShellModule {
         // registered next to the AE menus the motion workspace contributes.
         let owner = app.current_owner();
         let menu = app.registry::<bae_ui::MenuItemSpec>();
+        let agent = app
+            .registry::<bae_ui::WorkspacePreset>()
+            .contains(bae_ui::presets::AGENT);
         menu.batch(|tx| {
             for (id, item) in menu::extra_items() {
+                if !agent && id == menu::AGENT_WORKSPACE {
+                    continue;
+                }
                 if !tx.contains(id) {
                     let _ = tx.register(owner.clone(), id, item);
                 }
@@ -323,7 +335,8 @@ const COMMIT_WAIT: Duration = Duration::from_millis(300);
 /// How often device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
 
-/// The single-instance lock and channel of the GUI.
+/// The single-instance lock and channel of the GUI, in the program's own state folder:
+/// each program runs once, and all of them at the same time.
 const INSTANCE: &str = "bae-gui";
 
 /// Runs the GUI until the window closes. Returns the process exit code.
@@ -354,7 +367,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                         let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
                         eprintln!(
                             "{} is already running{pid} and did not answer: {error}",
-                            bae_platform::APP_NAME
+                            bae_platform::product().name
                         );
                         ExitCode::FAILURE
                     }
@@ -380,7 +393,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             tracing::error!("cannot create the event loop: {error}");
             eprintln!(
                 "{}: cannot open a window: {error}",
-                bae_platform::BINARY_NAME
+                bae_platform::product().binary
             );
             return ExitCode::FAILURE;
         }
@@ -438,7 +451,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             )
         });
     let loaded = workbench_file.as_ref().map(|file| file.load());
-    let workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
+    let mut workbench_state = loaded.map(|l| l.value.0).unwrap_or_default();
+    // The first time: the program's own workspace.
+    let own = || bae_platform::product().workspace.to_owned();
+    workbench_state.active.get_or_insert_with(own);
     let mut document = Document::new(app.resource::<Arc<HistoryLog>>().cloned());
     document.add_module_commands(&app);
     {
@@ -517,7 +533,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             Err(error) if global.smoke_test.is_some() => {
                 eprintln!(
                     "{}: {}",
-                    bae_platform::BINARY_NAME,
+                    bae_platform::product().binary,
                     crate::file_error::describe_open(path, &error)
                 );
                 return ExitCode::FAILURE;
@@ -678,9 +694,19 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         .on_worker(Arc::new(move || {
             let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
         }));
-        crate::file_association::register_open_with();
+        // (BAI's and BPR's files are not registered yet.)
+        if *bae_platform::product() == bae_platform::BAE {
+            crate::file_association::register_open_with();
+        }
         shell.start_agent_endpoint();
-        shell.start_illustrator_link();
+        // Illustrator's panel puts artwork into a composition.
+        if shell
+            .app
+            .resource::<bae_ui_motion::SharedSession>()
+            .is_some()
+        {
+            shell.start_illustrator_link();
+        }
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
@@ -711,7 +737,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 .set_title(if safe {
                     tr("Start in Safe Mode...")
                 } else {
-                    bae_platform::APP_NAME
+                    bae_platform::product().name
                 })
                 .set_description(error.to_string())
                 .show();
@@ -962,7 +988,7 @@ impl Shell {
         // resizing, rounded corners and shadow.
         let attributes = egui_winit::create_winit_window_attributes(
             &egui::Context::default(),
-            bae_ui::titlebar::viewport_builder(bae_platform::APP_NAME),
+            bae_ui::titlebar::viewport_builder(bae_platform::product().name),
         );
         // Hidden until the accesskit adapter exists (it must be created before
         // the window is first shown); `resumed` shows it.
@@ -1182,7 +1208,7 @@ impl Shell {
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: &anyhow::Error) {
         tracing::error!("{error:#}");
-        eprintln!("{}: {error:#}", bae_platform::BINARY_NAME);
+        eprintln!("{}: {error:#}", bae_platform::product().binary);
         self.exit_code = ExitCode::FAILURE;
         event_loop.exit();
     }

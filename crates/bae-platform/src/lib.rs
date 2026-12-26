@@ -27,6 +27,7 @@ pub mod disk;
 pub mod logging;
 pub mod memory;
 pub mod process;
+mod product;
 pub mod registry;
 pub mod settings;
 pub mod single_instance;
@@ -37,13 +38,10 @@ pub use awake::KeepAwake;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};
 pub use dirs::{AppDirs, PluginDir, PluginScope};
+pub use product::{BAE, BAI, BPR, Product, product, set_product};
 pub use settings::{SettingsFile, VersionedSettings};
 pub use single_instance::SingleInstance;
 
-/// Product name shown to users.
-pub const APP_NAME: &str = "BAE";
-/// Executable / CLI name.
-pub const BINARY_NAME: &str = "bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -184,7 +182,7 @@ fn explorer_select_arg(path: &std::path::Path) -> String {
 /// One-line version string for logs and crash reports, e.g.
 /// `BAE 0.1.0 (aarch64-macos, release)`.
 pub fn version_line() -> String {
-    format!("{APP_NAME} {}", version_details())
+    format!("{} {}", product().name, version_details())
 }
 
 /// Version with build details, e.g. `0.1.0 (aarch64-macos, release)`; clap

@@ -348,8 +348,8 @@ impl Invocation {
 
 /// Builds the full clap command from the registered subcommands.
 pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> Command {
-    let mut cmd = Command::new(crate::BINARY_NAME)
-        .about("BAE — GPU-first motion graphics and compositing")
+    let mut cmd = Command::new(crate::product().binary)
+        .about(crate::product().about)
         .version(crate::VERSION)
         .long_version(crate::version_details())
         .arg(
@@ -460,11 +460,11 @@ pub fn dispatch(
 ) -> ExitCode {
     let registry = app.registry::<CliSubcommand>();
     let Some(subcommand) = registry.get(name) else {
-        eprintln!("{}: unknown subcommand `{name}`", crate::BINARY_NAME);
+        eprintln!("{}: unknown subcommand `{name}`", crate::product().binary);
         return ExitCode::from(2);
     };
     let Some(run) = subcommand.run.clone() else {
-        eprintln!("{} {name}: not implemented yet", crate::BINARY_NAME);
+        eprintln!("{} {name}: not implemented yet", crate::product().binary);
         return ExitCode::from(EXIT_NOT_IMPLEMENTED);
     };
     let mut ctx = SubcommandContext {
@@ -478,7 +478,7 @@ pub fn dispatch(
             // Printed once for the user; the log line only with --log / BAE_LOG /
             // RUST_LOG turned up (stderr already shows warnings by default).
             tracing::debug!(subcommand = name, "{error:#}");
-            eprintln!("{} {name}: error: {error:#}", crate::BINARY_NAME);
+            eprintln!("{} {name}: error: {error:#}", crate::product().binary);
             ExitCode::FAILURE
         }
     }

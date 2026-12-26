@@ -82,7 +82,7 @@ fn about_version() -> String {
     };
     format!(
         "{} {} ({}-{}, {build})",
-        bae_platform::APP_NAME,
+        bae_platform::product().name,
         bae_platform::VERSION,
         std::env::consts::ARCH,
         std::env::consts::OS
@@ -258,14 +258,14 @@ pub fn plugin_notice(notice: &bae_plugin::Notice) -> String {
 #[derive(Debug, Clone, Copy)]
 pub struct PlaceholderViewer(pub ViewportTextureId);
 
-/// Registers the shell's composition viewer unless a workspace crate registered a
-/// real one (it replaces `bae-ui`'s "not implemented" placeholder).
+/// Registers the shell's composition viewer where a workspace shows one and no crate
+/// registered it (it replaces `bae-ui`'s "not implemented" placeholder).
 pub fn register_panels(app: &mut bae_app::AppBuilder) {
     let registry = app.registry::<PanelKind>();
     let placeholder = registry
         .snapshot()
         .entry("composition")
-        .is_none_or(|e| e.owner() == &bae_app::Owner::module("bae-ui"));
+        .is_some_and(|e| e.owner() == &bae_app::Owner::module("bae-ui"));
     if placeholder {
         let kind = PanelKind::new("Composition", |_| Box::new(CompositionViewer));
         let _ = registry.replace(app.current_owner(), "composition", Arc::new(kind));
@@ -1027,7 +1027,7 @@ impl Workspace {
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.heading(bae_platform::APP_NAME);
+                    ui.heading(bae_platform::product().name);
                     ui.label(about_version());
                     ui.label(tr("GPU-first motion graphics and compositing."));
                     ui.label(tr("License: {license}").replace("{license}", "Apache-2.0"));

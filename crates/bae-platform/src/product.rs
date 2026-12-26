@@ -1,0 +1,55 @@
+//! Which of the programs made of these crates runs: BAE, or one of its packs
+//! opened on its own (docs/packs.md).
+
+use std::sync::OnceLock;
+
+/// One of the programs made of these crates. They open the same projects and
+/// differ in what they are called and which workspaces they have.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Product {
+    /// Shown to users; also the name of its folders ([`crate::AppDirs`]).
+    pub name: &'static str,
+    /// Executable / CLI name.
+    pub binary: &'static str,
+    /// The line under its name in `--help`.
+    pub about: &'static str,
+    /// The workspace it shows the first time.
+    pub workspace: &'static str,
+}
+
+/// Motion graphics and compositing.
+pub static BAE: Product = Product {
+    name: "BAE",
+    binary: "bae",
+    about: "BAE — GPU-first motion graphics and compositing",
+    workspace: "motion",
+};
+
+/// Drawing: the pack BAI on its own.
+pub static BAI: Product = Product {
+    name: "BAI",
+    binary: "bai",
+    about: "BAI — GPU-first vector drawing",
+    workspace: "draw",
+};
+
+/// Editing: the pack BPR on its own.
+pub static BPR: Product = Product {
+    name: "BPR",
+    binary: "bpr",
+    about: "BPR — GPU-first video editing",
+    workspace: "edit",
+};
+
+static CURRENT: OnceLock<&'static Product> = OnceLock::new();
+
+/// The program that runs; BAE when nothing said so (tests, helper programs).
+pub fn product() -> &'static Product {
+    CURRENT.get().copied().unwrap_or(&BAE)
+}
+
+/// Says which program this process is, before anything asks for its folders.
+/// The first call counts.
+pub fn set_product(product: &'static Product) {
+    let _ = CURRENT.set(product);
+}

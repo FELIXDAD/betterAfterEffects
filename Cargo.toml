@@ -81,6 +81,8 @@ bae-media = { path = "crates/bae-media" }
 bae-sync = { path = "crates/bae-sync" }
 bae-ui-collab = { path = "crates/bae-ui-collab" }
 bae-shell = { path = "crates/bae-shell" }
+bae-ui-draw = { path = "crates/bae-ui-draw" }
+bae-ui-edit = { path = "crates/bae-ui-edit" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
@@ -345,7 +347,18 @@ strip = true
 # What was in that crate until it became the shell of three programs: as before.
 [profile.release.package.bae-shell]
 opt-level = 2
+# BAI and BPR on their own: as `bae`, whose shell they have.
+[profile.release.package.bai]
+opt-level = 2
+strip = true
+[profile.release.package.bpr]
+opt-level = 2
+strip = true
 [profile.release.package.bae-ui]
+opt-level = "s"
+[profile.release.package.bae-ui-draw]
+opt-level = "s"
+[profile.release.package.bae-ui-edit]
 opt-level = "s"
 [profile.release.package.bae-agent]
 opt-level = "s"

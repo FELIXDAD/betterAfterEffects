@@ -54,7 +54,10 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     let _log_guard = match logging::init(&log_options) {
         Ok(guard) => Some(guard),
         Err(error) => {
-            eprintln!("{}: logging disabled: {error}", bae_platform::BINARY_NAME);
+            eprintln!(
+                "{}: logging disabled: {error}",
+                bae_platform::product().binary
+            );
             None
         }
     };

@@ -1,11 +1,13 @@
 //! What the desktop programs have in common: window, menus, shortcuts, files
 //! (new, open, save, auto-save, recovery), the document and working on it
 //! together, history, exports, MCP, preferences, updates and crash reports. A
-//! program (`apps/bae`) is a `main` that calls [`main`].
+//! program (`apps/bae`, `apps/bai`, `apps/bpr`) is a [`Program`]: what it is
+//! called and the modules with its own panels, menus and workspaces.
 //!
-//! Every feature lives in a crate that contributes an [`bae_app::AppModule`];
-//! adding a feature means adding one `add_module` line below (or, better, adding
-//! it as a dependency of an existing module). The shell itself (window, GPU,
+//! Every feature lives in a crate that contributes an [`bae_app::AppModule`].
+//! One that every program needs (drawing a project takes effects, text and
+//! shapes, whoever made it) is an `add_module` line below; one with panels
+//! belongs to a program. The shell itself (window, GPU,
 //! egui, menus) is in [`shell`]; startup (logging, crash reports, command line)
 //! in [`startup`]. See `docs/spec/app-shell.md`.
 
@@ -57,9 +59,20 @@ mod windowless;
 use std::process::ExitCode;
 
 use bae_app::AppBuilder;
+use bae_platform::Product;
 
-/// The program: runs until its window closes or its command is done.
-pub fn main() -> ExitCode {
+/// One of the desktop programs.
+#[derive(Debug, Clone, Copy)]
+pub struct Program {
+    pub product: &'static Product,
+    /// Adds the modules only this program has: its panels, tools, menus,
+    /// shortcuts and workspaces.
+    pub modules: fn(&mut AppBuilder),
+}
+
+/// Runs `program` until its window closes or its command is done.
+pub fn main(program: Program) -> ExitCode {
+    bae_platform::set_product(program.product);
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
@@ -80,15 +93,16 @@ pub fn main() -> ExitCode {
     let dirs = match bae_platform::AppDirs::resolve() {
         Ok(dirs) => dirs,
         Err(error) => {
-            eprintln!("{}: {error}", bae_platform::BINARY_NAME);
+            eprintln!("{}: {error}", bae_platform::product().binary);
             return ExitCode::FAILURE;
         }
     };
-    // Where footage is on this computer, which projects do not say.
-    bae_model::asset::keep_in(&dirs.state.join("footage-places"));
+    // Where footage is on this computer, which projects do not say. The same project
+    // may be open in two of the programs.
+    bae_model::asset::keep_in(&dirs.common_state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
-    startup::run(assemble_modules(builder).build(), dirs)
+    startup::run(assemble(program, builder).build(), dirs)
 }
 
 /// Packaging runs the same shader generators and FXC path as the desktop app. One
@@ -172,14 +186,28 @@ impl bae_gpu::WarmUp for ScriptPrelude {
     }
 }
 
-/// Every module of the app, in order. Tests assemble the same app from it (so they
-/// see the same commands, panels and translation tables).
+/// BAE as `apps/bae` has it, for the tests here: they see the same commands,
+/// panels and translation tables.
+#[cfg(test)]
+const BAE: Program = Program {
+    product: &bae_platform::BAE,
+    modules: |app| {
+        app.add_module(bae_ui_motion::MotionUiModule);
+    },
+};
+
 #[cfg(test)]
 fn app_builder() -> AppBuilder {
     assemble_modules(AppBuilder::new())
 }
 
-fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
+#[cfg(test)]
+fn assemble_modules(builder: AppBuilder) -> AppBuilder {
+    assemble(BAE, builder)
+}
+
+/// Every module of `program`, in order.
+fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
     builder
         .add_module(bae_platform::PlatformModule)
         .add_module(bae_gpu::GpuModule)
@@ -195,9 +223,10 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         // `script.run`: AE-style scripts (File > Scripts, `bae --headless`, MCP).
         // Plugin host: `bae plugin check|list`; plugin effects in the app registries.
         .add_module(bae_plugin::PluginModule)
-        .add_module(shell::ShellModule)
-        // Motion workspace panels (project, composition, timeline …).
-        .add_module(bae_ui_motion::MotionUiModule)
+        .add_module(shell::ShellModule);
+    (program.modules)(&mut builder);
+    builder
+        .add_module(bae_script::ScriptModule)
         // Window ▸ Version History, File ▸ Save Version….
         .add_module(bae_ui_collab::CollabUiModule);
     // Layer sources drawn by other workstreams (05: shape and text layers), used by the
