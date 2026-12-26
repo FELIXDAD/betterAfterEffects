@@ -1,0 +1,22 @@
+name: tmp fxk sg
+on: { push: { branches: ['tmp/win-build-fxk-sg'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0 }
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-fxk, save-if: true }
+      - run: |
+          set +e; : > ../sum.txt; i=0
+          while read -r c; do [ -z "$c" ] && continue; i=$((i+1)); eval "$c" > ../log$i.txt 2>&1 < /dev/null; r=$?; echo "$r  $c" >> ../sum.txt; done <<'C'
+          cargo clippy --keep-going --no-deps -p bae-aex-host -p bae-aex-runner -p bae-render -p bae-aex --all-targets -- -D warnings
+          cargo test -p bae-aex-runner --lib
+          C
+          mkdir ../out; cp ../sum.txt ../log*.txt ../out/; cp ../out_* ../out/ 2>/dev/null; cd ../out; git init -q; git config user.email bot@example.invalid; git config user.name bot; git add -A; git commit -qm out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:refs/heads/tmp/out-fxk-sg; cat sum.txt
