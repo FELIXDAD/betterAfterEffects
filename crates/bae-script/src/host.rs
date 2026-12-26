@@ -2240,6 +2240,18 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                 })
             }))
         }
+        // A layer's motion trackers, and the points of one.
+        "trackers" | "trackPoints" => {
+            let (stage, of) = (s.stage(), path(args, "path")?);
+            let all = match method {
+                "trackers" => bae_motion::tracker::trackers(stage, &of),
+                _ => bae_motion::tracker::points(stage, &of),
+            };
+            Ok(parts(args, &all, |p| p, |p| {
+                let name = stage.prim(p).map(|v| query::display_name(&v));
+                json!({ "path": p, "name": name })
+            }))
+        }
         "effect" => s.effect(&path(args, "path")?),
         "set" => s.set(args),
         "aeItems" => {
