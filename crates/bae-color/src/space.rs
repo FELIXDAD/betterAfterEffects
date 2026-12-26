@@ -594,8 +594,9 @@ pub mod builtin {
         }
     }
 
-    /// Every constant built-in space.
-    pub const ALL: [ColorSpace; 27] = [
+    /// The built-in spaces, but [`REC2100_HLG_SCENE`]. (An effect's menu goes by their
+    /// order, and projects keep the number: a new one goes to the end.)
+    pub const ALL: [ColorSpace; 26] = [
         SRGB,
         SRGB_LINEAR,
         REC709,
@@ -610,7 +611,6 @@ pub mod builtin {
         REC2020_GAMMA24,
         REC2100_PQ,
         REC2100_HLG,
-        REC2100_HLG_SCENE,
         ACESCG,
         ACES2065_1,
         ACESCCT,
@@ -652,7 +652,9 @@ pub mod builtin {
         if id == "cie-xyz-d65" {
             return Some(cie_xyz_d65());
         }
-        ALL.into_iter().find(|s| s.id == id)
+        ALL.into_iter()
+            .chain([REC2100_HLG_SCENE])
+            .find(|s| s.id == id)
     }
 }
 
