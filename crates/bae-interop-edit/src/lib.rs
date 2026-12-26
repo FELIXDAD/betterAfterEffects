@@ -30,7 +30,9 @@ pub mod timeline;
 mod to_comp;
 pub mod xmeml;
 
-pub use command::{ImportTimeline, ImportTimelineParams, Imported, plan, register_commands};
+pub use command::{
+    ImportTimeline, ImportTimelineParams, Imported, plan, preview, read_once, register_commands,
+};
 pub use timeline::Timeline;
 pub use to_comp::{Choice, to_comps};
 

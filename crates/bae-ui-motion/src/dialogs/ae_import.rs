@@ -52,21 +52,7 @@ pub(crate) fn import(cx: &mut PanelContext<'_>) {
 /// Imports the AE project at `file` (see [`bae_interop_ae::is_project_file`]).
 pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
     let file = file.to_owned();
-    // Footage paths are also written relative to the saved project.
-    let project_dir = cx
-        .resources
-        .get::<bae_ui::files::ProjectFile>()
-        .and_then(|f| f.get())
-        .and_then(|loc| {
-            let packaged = loc
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("baez"));
-            if packaged {
-                loc.parent().map(std::path::Path::to_owned)
-            } else {
-                Some(loc)
-            }
-        });
+    let project_dir = project_dir(cx);
     let mut params = json!({ "file": file });
     if let Some(dir) = &project_dir {
         params["project_dir"] = json!(dir);
@@ -106,6 +92,20 @@ pub(crate) fn import_path(cx: &mut PanelContext<'_>, file: &Path) {
         });
     if spawned.is_err() {
         dialogs.lock().ae_report = None;
+    }
+}
+
+/// The folder the project is saved in: footage paths are also written
+/// relative to it.
+pub(super) fn project_dir(cx: &PanelContext<'_>) -> Option<std::path::PathBuf> {
+    let file = cx.resources.get::<bae_ui::files::ProjectFile>()?.get()?;
+    let packaged = file
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("baez"));
+    if packaged {
+        file.parent().map(Path::to_owned)
+    } else {
+        Some(file)
     }
 }
 
@@ -223,9 +223,11 @@ pub(super) fn ready(pending: &mut Option<Pending>) -> Option<Dialog> {
     }
 }
 
-/// Section titles, in the report's order.
-fn section(kind: EntryKind) -> &'static str {
+/// Section titles, in the report's order (`timeline`: of an editing
+/// application's project, not of After Effects').
+fn section(kind: EntryKind, timeline: bool) -> &'static str {
     match kind {
+        EntryKind::Export if timeline => "Not brought over",
         EntryKind::Footage => "Footage not found",
         EntryKind::Effect => "Effects BAE does not have (kept as placeholders)",
         EntryKind::Property => "Properties and values",
@@ -252,7 +254,11 @@ pub fn text(report: &ImportReport) -> String {
         .replace("{folder}", report.folder.name());
     if report.is_clean() {
         out.push_str("\n\n");
-        out.push_str(tr("Everything in the After Effects project came over."));
+        out.push_str(tr(if report.timeline {
+            "Everything in the project came over."
+        } else {
+            "Everything in the After Effects project came over."
+        }));
         return out;
     }
     for kind in [
@@ -267,7 +273,7 @@ pub fn text(report: &ImportReport) -> String {
             continue;
         }
         out.push_str("\n\n");
-        out.push_str(tr(section(kind)));
+        out.push_str(tr(section(kind, report.timeline)));
         for e in entries {
             out.push_str("\n• ");
             if !e.location.is_empty() {
@@ -289,6 +295,8 @@ pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
     let body = text(report);
     let title = if report.folder.is_root() {
         "Open Project"
+    } else if report.timeline {
+        "Import Project"
     } else {
         "Import AE Project"
     };

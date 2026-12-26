@@ -1,7 +1,7 @@
 //! Final Cut Pro XML (`xmeml`, versions 1–5): what Final Cut Pro 7, Premiere
 //! and DaVinci Resolve exchange timelines in. Apple documents the elements
 //! (*Final Cut Pro XML Interchange Format*, archived); how Premiere fills them
-//! is in `docs/interop/pr-xmeml.md`.
+//! is noted where it matters.
 
 use std::collections::HashMap;
 
@@ -589,17 +589,14 @@ pub(crate) fn each_param(clip: &mut Clip, mut f: impl FnMut(&mut Param)) {
 pub(crate) fn path_of(url: &str) -> String {
     let rest = url.strip_prefix("file://").unwrap_or(url);
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    let mut bytes = Vec::with_capacity(rest.len());
-    let mut all = rest.bytes();
-    while let Some(b) = all.next() {
-        let two = all.next_byte();
-        bytes.push(match (b, two) {
-            (b'%', Some(v)) => {
-                all.nth(1);
-                v
-            }
-            _ => b,
-        });
+    let all = rest.as_bytes();
+    let digit = |i: usize| char::from(*all.get(i)?).to_digit(16);
+    let mut bytes = Vec::with_capacity(all.len());
+    let mut i = 0;
+    while let Some(b) = all.get(i) {
+        let written = digit(i + 1).zip(digit(i + 2)).filter(|_| *b == b'%');
+        bytes.push(written.map_or(*b, |(high, low)| (high * 16 + low) as u8));
+        i += if written.is_some() { 3 } else { 1 };
     }
     let path = String::from_utf8_lossy(&bytes).into_owned();
     // `/C:/…` is a Windows path; `//server/…` a share.
@@ -608,20 +605,6 @@ pub(crate) fn path_of(url: &str) -> String {
         return path[1..].to_owned();
     }
     path
-}
-
-trait Hex {
-    /// The byte the next two characters write.
-    fn next_byte(&self) -> Option<u8>;
-}
-
-impl Hex for std::str::Bytes<'_> {
-    fn next_byte(&self) -> Option<u8> {
-        let mut next = self.clone();
-        let digit = |b: Option<u8>| char::from(b?).to_digit(16);
-        let (a, b) = (digit(next.next())?, digit(next.next())?);
-        u8::try_from(a * 16 + b).ok()
-    }
 }
 
 fn blend_mode(name: &str) -> &'static str {

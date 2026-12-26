@@ -1,9 +1,11 @@
 //! `timeline.import`: sequences of a Premiere project, a Final Cut Pro XML or
 //! an OpenTimelineIO file as comps, for File ▸ Import, scripts and agents.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
-use bae_interop_ae::{Effects, ImportOptions, ImportPlan, ImportReport};
+use bae_interop_ae::{EffectLookup, Effects, ImportOptions, ImportPlan, ImportReport};
 use bae_model::{Command, CommandError, CommandRegistry, Op, Stage, Transaction};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,10 @@ pub struct ImportTimelineParams {
     /// ones they show come too, as pre-comps.
     #[serde(default)]
     pub sequences: Option<Vec<String>>,
+    /// The same by their place in the file, the first one 0 (names can be
+    /// there twice).
+    #[serde(default)]
+    pub indexes: Option<Vec<usize>>,
     /// Import the sound tracks (default true).
     #[serde(default = "yes")]
     pub audio: bool,
@@ -61,7 +67,7 @@ impl Command for ImportTimeline {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<Imported, CommandError> {
         let path = Path::new(&p.file);
-        let timeline = crate::read(path)?;
+        let timeline = read_once(path)?;
         let names: Vec<String> = timeline.sequences.iter().map(|s| s.name.clone()).collect();
         let chosen = match p.sequences {
             None => None,
@@ -82,7 +88,7 @@ impl Command for ImportTimeline {
             }
         };
         let choice = Choice {
-            sequences: chosen,
+            sequences: p.indexes.or(chosen),
             audio: p.audio,
         };
         let options = ImportOptions {
@@ -119,8 +125,53 @@ pub fn plan(
     effects: &Effects,
     options: &ImportOptions,
 ) -> Result<ImportPlan, Error> {
+    plan_with(timeline, file, choice, stage, &|m| effects(m), options)
+}
+
+fn plan_with(
+    timeline: &Timeline,
+    file: &Path,
+    choice: &Choice,
+    stage: &Stage,
+    effects: EffectLookup<'_>,
+    options: &ImportOptions,
+) -> Result<ImportPlan, Error> {
     let doc = to_comps(timeline, file, choice);
-    let lookup = |m: &str| effects(m);
-    bae_interop_ae::plan_import(&doc, file, stage, &lookup, options)
-        .map_err(|e| Error::Format(e.to_string()))
+    let mut made = bae_interop_ae::plan_import(&doc, file, stage, effects, options)
+        .map_err(|e| Error::Format(e.to_string()))?;
+    made.report.timeline = true;
+    Ok(made)
+}
+
+/// The report of an import, worked out without the open project (off the UI
+/// thread).
+pub fn preview(
+    timeline: &Timeline,
+    file: &Path,
+    choice: &Choice,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, Error> {
+    let options = ImportOptions::default();
+    let made = plan_with(timeline, file, choice, &Stage::new(), effects, &options)?;
+    Ok(made.report)
+}
+
+/// [`crate::read`], kept until it is asked for again: the dialog reads a file
+/// on a thread, and the import that follows need not read it a second time.
+pub fn read_once(file: &Path) -> Result<Arc<Timeline>, Error> {
+    type Seen = (PathBuf, Option<SystemTime>, u64);
+    static LAST: Mutex<Option<(Seen, Arc<Timeline>)>> = Mutex::new(None);
+    let about = std::fs::metadata(file).ok();
+    let seen: Seen = (
+        file.to_owned(),
+        about.as_ref().and_then(|m| m.modified().ok()),
+        about.map_or(0, |m| m.len()),
+    );
+    let last = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, t)) = last().take_if(|(of, _)| *of == seen) {
+        return Ok(t);
+    }
+    let read = Arc::new(crate::read(file)?);
+    *last() = Some((seen, read.clone()));
+    Ok(read)
 }

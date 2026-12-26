@@ -202,7 +202,7 @@ const FILE: &[Node] = &[
             it(9764865, "File...", "motion.file.import_file", "", E, Done),
             it(9764866, "Multiple Files...", "motion.file.import_multiple_files", "", E, Done),
             it(9764867, "From Libraries...", "motion.file.from_libraries", "", B, Adobe),
-            it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Adobe),
+            it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Done),
             // BAE: a project exported from AE with bridges/ae/bae-export.jsx.
             it(super::BAE_ONLY, "After Effects Project...", "motion.file.import_ae_project", "", E, Done),
             it(9764869, "Vanishing Point (.vpe)...", "motion.file.vanishing_point_vpe", "", B, Adobe),
@@ -234,7 +234,7 @@ const FILE: &[Node] = &[
         "Adobe Dynamic Link",
         &[
             it(12845057, "New Premiere Sequence...", "motion.file.new_premiere_sequence", "", B, Adobe),
-            it(12845058, "Import Premiere Sequence...", "motion.file.import_premiere_sequence", "", B, Adobe),
+            it(12845058, "Import Premiere Sequence...", "motion.file.import_premiere_sequence", "", B, Done),
         ],
     ),
     SEP,

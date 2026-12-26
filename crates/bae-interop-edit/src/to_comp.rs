@@ -694,14 +694,12 @@ impl<'t> Maker<'t> {
         {
             return false;
         }
+        // The smallest it gets.
         let part = |p: &Param| {
-            let mut all: Vec<f64> = p.keys.iter().filter_map(|k| k.value.number()).collect();
-            all.push(
-                p.keys
-                    .first()
-                    .map_or(sample(p, Time::ZERO, 100.0), |_| f64::MAX),
-            );
-            all.into_iter().fold(f64::MAX, f64::min) / 100.0
+            let keys = p.keys.iter().filter_map(|k| k.value.number());
+            let least = keys.fold(f64::MAX, f64::min);
+            let still = || sample(p, Time::ZERO, 100.0);
+            (if p.keys.is_empty() { still() } else { least }) / 100.0
         };
         let fit = fit(clip, source, s);
         let high = part(&m.scale) * fit;
@@ -1169,16 +1167,8 @@ impl<'t> Maker<'t> {
                     edit::Value::Point(_) => point(size)(v),
                     edit::Value::Path(_) | edit::Value::Text(_) => None,
                 };
-                let height = match p.param.value {
-                    Some(edit::Value::Point(_)) => f64::from(size.1),
-                    _ => 1.0,
-                };
-                let mut keyed = clock.param(&p.param);
-                for k in &mut keyed.keys {
-                    k.ease_in.speed *= height;
-                    k.ease_out.speed *= height;
-                }
-                let a = spec(&keyed, |t| clock.comp(t), value, 1.0);
+                let own = clock.param(&p.param);
+                let a = attr(&own, |t| clock.comp(t), value);
                 if a.value.is_some() || !a.keyframes.is_empty() {
                     put(&mut t, format!("param:{id:04}"), a);
                 }
@@ -1358,22 +1348,13 @@ fn place(size: (u32, u32)) -> impl Fn(&edit::Value) -> Option<Value> {
     }
 }
 
-/// A parameter in the layer's time as an attribute, keyed in the comp's.
+/// A parameter in the layer's time as an attribute, keyed in the comp's. A
+/// point's tangents are fractions too, of what its value is multiplied by;
+/// its speed is one of the height.
 fn attr(
     p: &Param,
     time: impl Fn(Time) -> Time,
     value: impl Fn(&edit::Value) -> Option<Value>,
-) -> AttrSpec {
-    // A point's tangents and speed are fractions too: of what its value is
-    // multiplied by, the speed of the height.
-    spec(p, time, value, 1.0)
-}
-
-fn spec(
-    p: &Param,
-    time: impl Fn(Time) -> Time,
-    value: impl Fn(&edit::Value) -> Option<Value>,
-    rate: f64,
 ) -> AttrSpec {
     let one = value(&edit::Value::Point([1.0; 2])).and_then(|v| match v {
         Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some([x, y]),
@@ -1391,7 +1372,7 @@ fn spec(
         let Some(v) = value(&k.value) else { continue };
         let is_point = matches!(k.value, edit::Value::Point(_));
         let size = one.unwrap_or([1.0; 2]);
-        let rate = if is_point { rate * size[1] } else { rate };
+        let rate = if is_point { size[1] } else { 1.0 };
         let ease = |e: edit::Ease| {
             vec![Ease {
                 speed: e.speed * rate,

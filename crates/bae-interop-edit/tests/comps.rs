@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bae_interop_ae::{ImportOptions, ImportReport};
 use bae_interop_edit::{Choice, plan, read_bytes};
 use bae_model::{AuthorId, FrameRate, Interpolation, Op, PrimPath, PrimTree, Stage, Time, Value};
-use common::{Item, linear, number, project, seconds};
+use common::{Item, linear, mask_path, number, project};
 
 struct Made {
     stage: Stage,
@@ -240,6 +240,51 @@ fn motion_and_opacity() {
         "{:?}",
         m.report.entries
     );
+}
+
+const ARBITRARY: &str = "ArbVideoComponentParam";
+
+#[test]
+fn masks_of_the_opacity() {
+    let square = [[0.25, 0.25], [0.75, 0.25], [0.75, 0.75], [0.25, 0.75]];
+    let path = mask_path(&square);
+    let wide = mask_path(&square.map(|[x, y]| [if x > 0.5 { 1.0 } else { x }, y]));
+    let start = format!("<StartKeyframeValue Encoding=\"base64\">{path}</StartKeyframeValue>");
+    let second = 254_016_000_000i64;
+    let keys = format!("<Keyframes>0,{path};{second},{wide};</Keyframes>");
+    let point = |x: f64| {
+        format!("<StartKeyframe>-91445760000000000,{x}:0.5,0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>")
+    };
+    let inverted = "<StartKeyframe>-91445760000000000,true,0,0,0,0,0,0</StartKeyframe>";
+    let m = import(&project(|p| {
+        let a = p.media("a.mp4", 10.0);
+        p.video(&[Item::clip(a, 0.0, 4.0, 0.0)
+            .intrinsic("AE.ADBE Opacity", &[(1, FLOAT, &number(100.0))])
+            .mask(&[
+                (7, ARBITRARY, &start),
+                // Moved a tenth of the picture to the right.
+                (9, POINT, &point(0.6)),
+                (10, POINT, &point(0.5)),
+                (14, FLOAT, &number(30.0)),
+                (15, FLOAT, &number(50.0)),
+                (17, FLOAT, inverted),
+            ])
+            .mask(&[(7, ARBITRARY, &keys)])]);
+    }));
+    let layer = &m.layers("/Edit")[0];
+    let masks = m.stage.children(&layer.child("masks").unwrap());
+    let value = |i: usize, a: &str| m.value(&masks[i], a);
+    let corner = |v: Option<Value>, i: usize| match v {
+        Some(Value::Bezier(p)) => p.vertices[i].map(f64::round),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(corner(value(0, "path"), 0), [672.0, 270.0]);
+    assert_eq!(value(0, "feather"), Some(Value::Vec2([30.0, 30.0])));
+    assert_eq!(value(0, "opacity"), Some(Value::Float(50.0)));
+    assert_eq!(value(0, "inverted"), Some(Value::Bool(true)));
+    let keys = m.keys(&masks[1], "path");
+    assert_eq!((keys.len(), keys[1].0), (2, 1.0));
+    assert_eq!(corner(Some(keys[1].1.clone()), 1), [1920.0, 270.0]);
 }
 
 const DISSOLVE: &str = "AE.ADBE Cross Dissolve New";
@@ -554,5 +599,4 @@ fn a_thousand_clips() {
     assert_eq!(m.report.counts.layers, 1000);
     eprintln!("1000 clips in {took:?}");
     assert!(took.as_secs() < 5, "{took:?}");
-    let _ = seconds(0.0);
 }

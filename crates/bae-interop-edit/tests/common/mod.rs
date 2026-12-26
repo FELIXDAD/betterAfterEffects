@@ -30,6 +30,7 @@ pub struct Item {
     item: String,
     remap: Vec<(f64, f64, u8)>,
     components: Vec<String>,
+    masks: Vec<(usize, String)>,
     transition: Option<(String, String, bool, bool)>,
 }
 
@@ -108,6 +109,16 @@ impl Item {
         self.component(match_name, params, "<DisplayName>An Effect</DisplayName>")
     }
 
+    /// A mask of the last component.
+    pub fn mask(mut self, params: &[(u32, &str, &str)]) -> Self {
+        let mut c = String::from("AE.ADBE AEMask2\n<InstanceName>01</InstanceName>");
+        for (id, element, xml) in params {
+            write!(c, "\n{id}\t{element}\t{xml}").unwrap();
+        }
+        self.masks.push((self.components.len() - 1, c));
+        self
+    }
+
     fn component(mut self, match_name: &str, params: &[(u32, &str, &str)], more: &str) -> Self {
         let mut c = format!("{match_name}\n{more}");
         for (id, element, xml) in params {
@@ -142,6 +153,20 @@ pub fn linear(keys: &[(f64, f64)]) -> String {
         .unwrap();
     }
     out + "</Keyframes>"
+}
+
+/// A mask's path as Premiere writes it, corners only.
+pub fn mask_path(points: &[[f32; 2]]) -> String {
+    let mut b = vec![2, 0, 0, 0, 1, 0, 0, 0, 0x56, 0x79, 0, 0, 0, 2, 0, 0, 0];
+    b.extend((points.len() as u32).to_le_bytes());
+    for p in points {
+        b.extend(0u32.to_le_bytes());
+        for v in [p, p, p].into_iter().flatten() {
+            b.extend(v.to_le_bytes());
+        }
+    }
+    b.push(1);
+    base64(&b)
 }
 
 pub struct Project {
@@ -339,6 +364,42 @@ impl Project {
         id
     }
 
+    /// A component from what [`Item`] keeps of it; its number.
+    fn filter(&mut self, kind: &str, c: &str, inner: &str) -> usize {
+        let component = self.id();
+        let mut lines = c.split('\n');
+        let (match_name, more) = (lines.next().unwrap(), lines.next().unwrap());
+        let mut params = String::new();
+        for (n, line) in lines.enumerate() {
+            let param = self.id();
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [number, element, xml] = fields[..] else {
+                panic!("{line}");
+            };
+            let (element, class) = element.split_once(' ').unwrap_or((element, ""));
+            writeln!(
+                self.objects,
+                "<{element} ObjectID=\"{param}\" ClassID=\"{class}\">\
+                 <ParameterID>{number}</ParameterID>{xml}</{element}>"
+            )
+            .unwrap();
+            write!(params, "<Param Index=\"{n}\" ObjectRef=\"{param}\"/>").unwrap();
+        }
+        let (open, close, name) = if kind == "Audio" {
+            ("<AudioComponent>", "</AudioComponent>", "FilterMatchName")
+        } else {
+            ("", "", "MatchName")
+        };
+        writeln!(
+            self.objects,
+            "<{kind}FilterComponent ObjectID=\"{component}\">{open}<Component>\
+             <Params>{params}</Params>{more}</Component>{close}{inner}<{name}>{match_name}</{name}>\
+             </{kind}FilterComponent>"
+        )
+        .unwrap();
+        component
+    }
+
     fn clip(&mut self, kind: &str, item: &Item, id: usize, place: &str) {
         let (sub, clip, chain) = (self.id(), self.id(), self.id());
         let source = self.sources[item.source].0.clone();
@@ -364,37 +425,17 @@ impl Project {
         }
         let mut components = String::new();
         for (i, c) in item.components.iter().enumerate() {
-            let component = self.id();
-            let mut lines = c.split('\n');
-            let (match_name, more) = (lines.next().unwrap(), lines.next().unwrap());
-            let mut params = String::new();
-            for (n, line) in lines.enumerate() {
-                let param = self.id();
-                let fields: Vec<&str> = line.split('\t').collect();
-                let [number, element, xml] = fields[..] else {
-                    panic!("{line}");
-                };
-                let (element, class) = element.split_once(' ').unwrap_or((element, ""));
-                writeln!(
-                    self.objects,
-                    "<{element} ObjectID=\"{param}\" ClassID=\"{class}\">\
-                     <ParameterID>{number}</ParameterID>{xml}</{element}>"
-                )
-                .unwrap();
-                write!(params, "<Param Index=\"{n}\" ObjectRef=\"{param}\"/>").unwrap();
+            let masks: Vec<&str> = (item.masks.iter())
+                .filter(|m| m.0 == i)
+                .map(|m| m.1.as_str())
+                .collect();
+            let mut inner = String::new();
+            for (n, m) in masks.into_iter().enumerate() {
+                let id = self.filter(kind, m, "");
+                write!(inner, "<SubComponent Index=\"{n}\" ObjectRef=\"{id}\"/>").unwrap();
             }
-            let (open, close, name) = if kind == "Audio" {
-                ("<AudioComponent>", "</AudioComponent>", "FilterMatchName")
-            } else {
-                ("", "", "MatchName")
-            };
-            writeln!(
-                self.objects,
-                "<{kind}FilterComponent ObjectID=\"{component}\">{open}<Component>\
-                 <Params>{params}</Params>{more}</Component>{close}<{name}>{match_name}</{name}>\
-                 </{kind}FilterComponent>"
-            )
-            .unwrap();
+            let inner = format!("<SubComponents>{inner}</SubComponents>");
+            let component = self.filter(kind, c, &inner);
             write!(
                 components,
                 "<Component Index=\"{i}\" ObjectRef=\"{component}\"/>"

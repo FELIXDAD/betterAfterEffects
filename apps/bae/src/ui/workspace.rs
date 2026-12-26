@@ -637,7 +637,10 @@ impl Workspace {
                 | motion::IMPORT_FILE
                 | motion::IMPORT_MULTIPLE
                 | motion::IMPORT_AE_PROJECT
+                | motion::IMPORT_PREMIERE_PROJECT
+                | motion::IMPORT_PREMIERE_SEQUENCE
                 | "ae.import"
+                | "timeline.import"
                 | "item.import"
         )
     }

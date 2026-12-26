@@ -579,7 +579,9 @@ impl<'a, 'x> Reader<'a, 'x> {
                 ..Mask::default()
             };
             let newer = text(m, "MatchName") == Some("AE.ADBE AEMask2");
-            for p in self.params(m, false) {
+            let params = self.params(m, false);
+            let moved = newer.then(|| moved_mask(&params)).flatten();
+            for p in params {
                 let on = p.param.value.as_ref().and_then(Value::number) == Some(1.0);
                 match (p.id, newer) {
                     (Some(7), true) | (Some(6), false) => mask.path = p.param,
@@ -589,6 +591,12 @@ impl<'a, 'x> Reader<'a, 'x> {
                     (Some(17), true) | (Some(10), false) => mask.inverted = on,
                     _ => {}
                 }
+            }
+            if let Some(to) = moved {
+                mask.path = mask.path.map(1.0, |v| match v {
+                    Value::Path(p) => Value::Path(to.path(p)),
+                    v => v.clone(),
+                });
             }
             out.push(mask);
         }
@@ -647,20 +655,17 @@ impl<'a, 'x> Reader<'a, 'x> {
         match n.tag_name().name() {
             "PointComponentParam" => keyed(n, point_key),
             "ArbVideoComponentParam" => {
-                let path = |n: Node<'a, 'x>| path(&self.binary(n)?).map(Value::Path);
-                let keys = child(n, "Keyframes").map(|k| {
-                    k.children()
-                        .filter(Node::is_element)
-                        .filter_map(|k| {
-                            let at = text(k, "Time").or_else(|| text(k, "Position"))?;
-                            let value = k.children().find_map(path)?;
-                            Some(Key::linear(time(at)?, value))
-                        })
-                        .collect()
+                let value = child(n, "StartKeyframeValue").and_then(|n| self.binary(n));
+                // `time,base64;`
+                let keys = text(n, "Keyframes").unwrap_or_default().split(';');
+                let keys = keys.filter_map(|k| {
+                    let (at, data) = k.split_once(',')?;
+                    let shape = path(&base64(data)?)?;
+                    Some(Key::linear(time(at)?, Value::Path(shape)))
                 });
                 Param {
-                    value: child(n, "StartKeyframeValue").and_then(path),
-                    keys: keys.unwrap_or_default(),
+                    value: value.and_then(|v| path(&v)).map(Value::Path),
+                    keys: keys.collect(),
                 }
             }
             _ => keyed(n, |f| number_key(f, class)),
@@ -1010,16 +1015,16 @@ fn blend_mode(entry: f64) -> Option<&'static str> {
     MODES.get(entry as usize).copied()
 }
 
-/// A mask's path: a version, paths, and for each its vertices as a type and
-/// three points (vertex, in, out) in fractions of the picture, then whether
-/// it is closed.
+/// A mask's path: a version, how many paths, five bytes, 2, the number of
+/// vertices, and each as a type and three points (vertex, in, out) in
+/// fractions of the picture, then whether it is closed.
 fn path(bytes: &[u8]) -> Option<Path> {
     let word = |i: usize| -> Option<[u8; 4]> { bytes.get(i..i + 4)?.try_into().ok() };
     if u32::from_le_bytes(word(4)?) == 0 {
         return None;
     }
-    let count = u32::from_le_bytes(word(16)?) as usize;
-    let first = 20;
+    let count = u32::from_le_bytes(word(17)?) as usize;
+    let first = 21;
     const VERTEX: usize = 28;
     if count > bytes.len() / VERTEX {
         return None;
@@ -1036,6 +1041,63 @@ fn path(bytes: &[u8]) -> Option<Path> {
     }
     let closed = bytes.get(first + count * VERTEX).is_none_or(|c| *c != 0);
     Some(Path { closed, points })
+}
+
+/// Where a mask was moved, scaled and turned to about its anchor point.
+struct Moved {
+    anchor: [f64; 2],
+    position: [f64; 2],
+    scale: [f64; 2],
+    turn: f64,
+}
+
+/// (Its keys, a tracked mask's, are not followed: the first one counts.)
+fn moved_mask(params: &[EffectParam]) -> Option<Moved> {
+    let value = |id: u32| {
+        params
+            .iter()
+            .find(|p| p.id == Some(id))?
+            .param
+            .value
+            .as_ref()
+    };
+    let number = |id: u32, usual: f64| value(id).and_then(Value::number).unwrap_or(usual);
+    let (position, anchor) = (value(9)?.point()?, value(10)?.point()?);
+    let high = number(26, 100.0) / 100.0;
+    let uniform = number(28, 0.0) == 1.0;
+    let wide = if uniform {
+        high
+    } else {
+        number(27, 100.0) / 100.0
+    };
+    let m = Moved {
+        anchor,
+        position,
+        scale: [wide, high],
+        turn: number(12, 0.0).to_radians(),
+    };
+    let still = m.anchor == m.position && m.scale == [1.0; 2] && m.turn == 0.0;
+    (!still).then_some(m)
+}
+
+impl Moved {
+    fn path(&self, p: &Path) -> Path {
+        // (Turned as if the picture were square: its size is not known here.)
+        let (sin, cos) = self.turn.sin_cos();
+        let turned = |[x, y]: [f64; 2]| {
+            let (x, y) = (x * self.scale[0], y * self.scale[1]);
+            [x * cos - y * sin, x * sin + y * cos]
+        };
+        let point = |[v, i, o]: &[[f64; 2]; 3]| {
+            let at = turned([v[0] - self.anchor[0], v[1] - self.anchor[1]]);
+            let v = [at[0] + self.position[0], at[1] + self.position[1]];
+            [v, turned(*i), turned(*o)]
+        };
+        Path {
+            closed: p.closed,
+            points: p.points.iter().map(point).collect(),
+        }
+    }
 }
 
 /// `{"DVAMarker":{…}}`.

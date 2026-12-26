@@ -22,6 +22,9 @@ pub struct ImportReport {
     /// again once its window is active, and the item takes the file's size.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub changed_footage: Vec<PrimPath>,
+    /// It is of an editing application's project (`bae-interop-edit`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timeline: bool,
 }
 
 /// How much was imported.
@@ -75,6 +78,7 @@ impl ImportReport {
             counts: Counts::default(),
             entries: Vec::new(),
             changed_footage: Vec::new(),
+            timeline: false,
         }
     }
 
