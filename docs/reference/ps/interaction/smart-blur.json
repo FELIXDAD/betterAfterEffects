@@ -1,0 +1,292 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SMARTBLUR-001",
+      "covers": [
+        "ps:menu/filter-d522",
+        "ps:filter/filter-d522"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 模糊 → 特殊模糊",
+      "result": "窗口 637 × 755 物理像素，折算 424.67 × 503.33 px。半径 3.0，阈值 25.0，品质低，模式正常。品质和模式位于滑轨下方。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "smart-blur.png"
+    },
+    {
+      "id": "PS-SMARTBLUR-002",
+      "covers": [
+        "ps:menu/filter-d522",
+        "ps:filter/filter-d522"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        637,
+        755
+      ],
+      "size": [
+        424.67,
+        503.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "半径 3.0",
+          "rect": [
+            214.0,
+            323.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "阈值 25.0",
+          "rect": [
+            214.0,
+            373.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "低",
+          "rect": [
+            83.33,
+            420.0,
+            202.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "正常",
+          "rect": [
+            83.33,
+            458.0,
+            202.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            305.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            305.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#292929",
+        "#3669AD",
+        "#262626",
+        "#3E3E3E"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        },
+        {
+          "label": "半径标签",
+          "rect": [
+            30.67,
+            324.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "阈值标签",
+          "rect": [
+            30.67,
+            374.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "低标签",
+          "rect": [
+            42.67,
+            424.67,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "正常标签",
+          "rect": [
+            42.0,
+            462.67,
+            28.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "smart-blur.png",
+      "fields": [
+        {
+          "label": "半径",
+          "display": "3.0"
+        },
+        {
+          "label": "阈值",
+          "display": "25.0"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 224578
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 114544
+        },
+        {
+          "color": "#292929",
+          "pixels": 19587
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 16132
+        },
+        {
+          "color": "#262626",
+          "pixels": 10684
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 6080
+        },
+        {
+          "color": "#575757",
+          "pixels": 2925
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 1341
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            29.33,
+            347.33,
+            250.67,
+            3.33
+          ],
+          "colors": [
+            "#474747",
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            29.33,
+            397.33,
+            250.67,
+            3.33
+          ],
+          "colors": [
+            "#474747",
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
