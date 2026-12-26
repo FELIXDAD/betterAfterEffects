@@ -18,6 +18,9 @@ use crate::timeline::{
     Value,
 };
 
+mod write;
+pub use write::write;
+
 /// Premiere counts 254016000000 ticks a second, 360 to a flick.
 const TICKS_PER_FLICK: i64 = 360;
 
@@ -605,8 +608,6 @@ impl<'a, 'x> Reader<'a, 'x> {
 
     /// Volume, Channel Volume and the effects of a sound clip.
     fn sound(&self, chain: Node<'a, 'x>, clip: &mut Clip) {
-        /// A clip's volume of 1 is the most Premiere goes to, +15 dB.
-        const MOST: f64 = 5.623_413_251_903_491;
         for c in self.components(chain).into_iter().rev() {
             let name = text(c, "FilterMatchName").unwrap_or_default();
             let params = self.params(c);
@@ -912,6 +913,9 @@ fn number_key(text: &str, class: &str) -> Option<Key> {
 }
 
 /// The class ids of the parameters whose values would read as numbers.
+/// A clip's volume of 1 is the most Premiere goes to, +15 dB.
+const MOST: f64 = 5.623_413_251_903_491;
+
 const CHOICE: &str = "6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8";
 const COLOR: &str = "0fde4e9f-f895-4ba3-b0fe-9a6feafda583";
 
@@ -983,37 +987,49 @@ fn remap_keys(text: &str) -> Vec<RemapKey> {
 }
 
 /// Opacity's Blend Mode menu, in Premiere's order.
+const BLEND_MODES: [&str; 27] = [
+    "color",
+    "color_burn",
+    "color_dodge",
+    "darken",
+    "darker_color",
+    "difference",
+    "dissolve",
+    "exclusion",
+    "hard_light",
+    "hard_mix",
+    "hue",
+    "lighten",
+    "lighter_color",
+    "linear_burn",
+    "linear_dodge",
+    "linear_light",
+    "luminosity",
+    "multiply",
+    "",
+    "overlay",
+    "pin_light",
+    "saturation",
+    "screen",
+    "soft_light",
+    "vivid_light",
+    "subtract",
+    "divide",
+];
+
+/// BAE's modes that have an entry there: Add is its Linear Dodge (Add).
+pub const MODES: &[&str] = &{
+    let mut all = ["add"; BLEND_MODES.len() + 1];
+    let mut i = 0;
+    while i < BLEND_MODES.len() {
+        all[i] = BLEND_MODES[i];
+        i += 1;
+    }
+    all
+};
+
 fn blend_mode(entry: f64) -> Option<&'static str> {
-    const MODES: [&str; 27] = [
-        "color",
-        "color_burn",
-        "color_dodge",
-        "darken",
-        "darker_color",
-        "difference",
-        "dissolve",
-        "exclusion",
-        "hard_light",
-        "hard_mix",
-        "hue",
-        "lighten",
-        "lighter_color",
-        "linear_burn",
-        "linear_dodge",
-        "linear_light",
-        "luminosity",
-        "multiply",
-        "",
-        "overlay",
-        "pin_light",
-        "saturation",
-        "screen",
-        "soft_light",
-        "vivid_light",
-        "subtract",
-        "divide",
-    ];
-    MODES.get(entry as usize).copied()
+    BLEND_MODES.get(entry as usize).copied()
 }
 
 /// A mask's path: a version, how many paths, five bytes, 2, the number of

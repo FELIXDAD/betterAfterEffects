@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use bae_interop_edit::{Abilities, Exported, OTIO, OTIO_CAN, XML, XML_CAN, from_comp, otio, xmeml};
+use bae_interop_edit::{
+    Abilities, Exported, OTIO, OTIO_CAN, PRPROJ, PRPROJ_CAN, XML, XML_CAN, from_comp, otio, prproj,
+    xmeml,
+};
 use bae_model::PrimPath;
 use bae_model::asset::AssetFile;
 use bae_ui::dialog::{self, Outcome};
@@ -71,6 +74,8 @@ pub(crate) fn run(cx: &PanelContext<'_>, session: &SharedSession, params: &serde
     };
     let can = if has_extension(&path, OTIO) {
         OTIO_CAN
+    } else if has_extension(&path, PRPROJ) {
+        PRPROJ_CAN
     } else {
         XML_CAN
     };
@@ -100,6 +105,7 @@ fn target(cx: &PanelContext<'_>, params: &serde_json::Value, name: &str) -> Opti
         filters: vec![
             filter("Final Cut Pro XML", XML),
             filter("OpenTimelineIO", OTIO),
+            filter("Adobe Premiere Project", PRPROJ),
         ],
         directory: project
             .as_deref()
@@ -261,12 +267,15 @@ fn stem_of(name: &str) -> &str {
 }
 
 fn write(path: &Path, made: &Exported) -> Result<(), String> {
-    let text = if has_extension(path, OTIO) {
-        otio::write(&made.timeline)
+    let t = &made.timeline;
+    let file = if has_extension(path, OTIO) {
+        otio::write(t).into_bytes()
+    } else if has_extension(path, PRPROJ) {
+        prproj::write(t)
     } else {
-        xmeml::write(&made.timeline)
+        xmeml::write(t).into_bytes()
     };
-    std::fs::write(path, text).map_err(|e| {
+    std::fs::write(path, file).map_err(|e| {
         tr("Could not write {path}: {error}")
             .replace("{path}", &path.display().to_string())
             .replace("{error}", &e.to_string())

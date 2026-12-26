@@ -328,6 +328,23 @@ impl Param {
         self
     }
 
+    /// Of a point in fractions of `size`: its tangents and speeds, which are
+    /// still in pixels, as well.
+    pub(crate) fn in_fractions(&mut self, size: [f64; 2]) {
+        for t in self
+            .keys
+            .iter_mut()
+            .flat_map(|k| [&mut k.spatial_in, &mut k.spatial_out])
+        {
+            *t = [t[0] / size[0], t[1] / size[1]];
+        }
+        for i in 0..self.keys.len() {
+            let [a, b] = [false, true].map(|out| stretch(&self.keys, i, out, size));
+            self.keys[i].ease_in.speed /= a;
+            self.keys[i].ease_out.speed /= b;
+        }
+    }
+
     /// Its number, when it has no keys.
     pub fn number(&self) -> Option<f64> {
         if self.keys.is_empty() {

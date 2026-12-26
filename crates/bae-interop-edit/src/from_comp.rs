@@ -13,8 +13,8 @@ use bae_model::schema;
 use bae_model::{AttrSpec, FrameRate, Interpolation, PrimPath, PrimView, Stage, Time, Value as Of};
 
 use crate::timeline::{
-    Clip, FrameBlending, Interp, Key, Marker, Note, Param, Sequence, Source, SourceKind, Timeline,
-    Track, Value,
+    Clip, Ease, FrameBlending, Interp, Key, Marker, Note, Param, Sequence, Source, SourceKind,
+    Timeline, Track, Value,
 };
 
 /// What a format can say about a clip. What it cannot is rendered.
@@ -22,6 +22,8 @@ use crate::timeline::{
 pub struct Abilities {
     /// Position, scale, rotation and opacity, and linear keys of them.
     pub motion: bool,
+    /// Keys with eases and curved paths, and a scale for each side.
+    pub eases: bool,
     /// The sound's level.
     pub volume: bool,
     /// Blending modes (BAE's tokens).
@@ -441,7 +443,7 @@ impl<'s> Maker<'s> {
                 continue;
             }
             keyed = true;
-            if !own.keyframes.values().all(is_straight) {
+            if !self.can.eases && !own.keyframes.values().all(is_straight) {
                 return false;
             }
         }
@@ -454,16 +456,18 @@ impl<'s> Maker<'s> {
             vector(v.attr("transform:anchor_point")),
             v.attr("transform:scale"),
         );
-        // One scale for both sides is all there is.
-        let even = |v: &Of| match v {
-            Of::Vec3([x, y, _]) | Of::Vec2([x, y]) => (x - y).abs() < 1e-6 && *x >= 0.0,
+        // One scale for both sides is all there is, and no mirroring.
+        let fits = |v: &Of| match v {
+            Of::Vec3([x, y, _]) | Of::Vec2([x, y]) => {
+                (self.can.eases || (x - y).abs() < 1e-6) && *x >= 0.0 && *y >= 0.0
+            }
             _ => true,
         };
         if scale.is_some_and(|a| {
             !a.value
                 .iter()
                 .chain(a.keyframes.values().map(|k| &k.value))
-                .all(even)
+                .all(fits)
         }) {
             return false;
         }
@@ -657,9 +661,11 @@ impl<'s> Maker<'s> {
             _ => FrameBlending::Off,
         };
         if self.can.motion {
-            let param = |a: &str, value: &dyn Fn(&Of) -> Option<Value>| {
-                l.view.attr(a).map(|a| param(a, value)).unwrap_or_default()
+            let of = |a: &str, side: usize, value: &dyn Fn(&Of) -> Option<Value>| {
+                let own = l.view.attr(a).map(|a| param(a, side, value));
+                own.unwrap_or_default()
             };
+            let param = |a: &str, value: &dyn Fn(&Of) -> Option<Value>| of(a, 0, value);
             let part = |of: (u32, u32)| {
                 move |v: &Of| match v {
                     Of::Vec3([x, y, _]) | Of::Vec2([x, y]) => {
@@ -670,7 +676,8 @@ impl<'s> Maker<'s> {
             };
             // (Not set, it is the corner.)
             let place = |a: &str, of: (u32, u32)| {
-                let own = param(a, &part(of));
+                let mut own = param(a, &part(of));
+                own.in_fractions([of.0, of.1].map(f64::from));
                 if own.is_default() {
                     Param::of(Value::Point([0.0; 2]))
                 } else {
@@ -678,9 +685,11 @@ impl<'s> Maker<'s> {
                 }
             };
             let number = |v: &Of| v.as_f64().map(Value::Number);
-            let side = |v: &Of| match v {
-                Of::Vec3([x, ..]) | Of::Vec2([x, _]) => Some(Value::Number(*x)),
-                _ => None,
+            let side = |i: usize| {
+                move |v: &Of| match v {
+                    Of::Vec3([x, y, _]) | Of::Vec2([x, y]) => Some(Value::Number([*x, *y][i])),
+                    _ => None,
+                }
             };
             let centered = |p: Param| {
                 let near = |v: &Value| {
@@ -693,7 +702,12 @@ impl<'s> Maker<'s> {
             let m = &mut clip.motion;
             m.position = centered(place("transform:position", frame.size));
             m.anchor = centered(place("transform:anchor_point", size));
-            m.scale = param("transform:scale", &side).unless(100.0);
+            let [wide, high] = [0, 1].map(|i| of("transform:scale", i, &side(i)));
+            m.scale_width = (wide != high).then_some(wide);
+            m.scale = match m.scale_width {
+                None => high.unless(100.0),
+                Some(_) => high,
+            };
             m.rotation = param("transform:rotation", &number).unless(0.0);
             clip.opacity = param("transform:opacity", &number).unless(100.0);
         }
@@ -726,7 +740,7 @@ impl<'s> Maker<'s> {
                         _ => None,
                     }
                 };
-                let [left, right] = [0, 1].map(|i| param(a, &side(i)).unless(0.0));
+                let [left, right] = [0, 1].map(|i| param(a, i, &side(i)).unless(0.0));
                 if self.can.volume {
                     if left != right {
                         let what = l.name.clone();
@@ -921,17 +935,34 @@ fn is_straight(k: &bae_model::Keyframe) -> bool {
         && flat(k.spatial_out)
 }
 
-fn param(a: &AttrSpec, value: &dyn Fn(&Of) -> Option<Value>) -> Param {
+/// `side`: which of its eases, for a value that has one for each side.
+fn param(a: &AttrSpec, side: usize, value: &dyn Fn(&Of) -> Option<Value>) -> Param {
     let interp = |i: Interpolation| match i {
         Interpolation::Linear => Interp::Linear,
         Interpolation::Bezier => Interp::Bezier,
         Interpolation::Hold => Interp::Hold,
     };
+    let ease = |all: &[bae_model::Ease], i: Interpolation| {
+        if i != Interpolation::Bezier {
+            return Ease::default();
+        }
+        let own = all.get(side).or(all.last()).copied().unwrap_or_default();
+        Ease {
+            speed: own.speed,
+            influence: own.influence / 100.0,
+        }
+    };
+    let tangent = |t: Option<[f64; 3]>| t.map_or([0.0; 2], |[x, y, _]| [x, y]);
     let key = |(t, k): (&Time, &bae_model::Keyframe)| {
         Some(Key {
+            time: *t,
+            value: value(&k.value)?,
             interp_in: interp(k.interp_in),
             interp_out: interp(k.interp_out),
-            ..Key::linear(*t, value(&k.value)?)
+            ease_in: ease(&k.ease_in, k.interp_in),
+            ease_out: ease(&k.ease_out, k.interp_out),
+            spatial_in: tangent(k.spatial_in),
+            spatial_out: tangent(k.spatial_out),
         })
     };
     let keys: Vec<Key> = a.keyframes.iter().filter_map(key).collect();

@@ -112,12 +112,21 @@ pub fn is_timeline_file(path: &std::path::Path) -> bool {
 /// What Final Cut Pro XML says about clips, for [`from_comp`].
 pub const XML_CAN: Abilities = Abilities {
     motion: true,
+    eases: false,
     volume: true,
     modes: xmeml::MODES,
+};
+/// The same of a Premiere project.
+pub const PRPROJ_CAN: Abilities = Abilities {
+    motion: true,
+    eases: true,
+    volume: true,
+    modes: prproj::MODES,
 };
 /// The same of OpenTimelineIO: only where they are and how fast.
 pub const OTIO_CAN: Abilities = Abilities {
     motion: false,
+    eases: false,
     volume: false,
     modes: &[],
 };

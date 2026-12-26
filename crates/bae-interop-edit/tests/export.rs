@@ -3,8 +3,10 @@
 
 mod common;
 
-use bae_interop_edit::timeline::{Clip, Param, SourceKind, Timeline, Value};
-use bae_interop_edit::{Choice, Exported, OTIO_CAN, XML_CAN, from_comp, otio, read_bytes, xmeml};
+use bae_interop_edit::timeline::{Clip, Interp, Param, Sequence, SourceKind, Timeline, Value};
+use bae_interop_edit::{
+    Choice, Exported, OTIO_CAN, PRPROJ_CAN, XML_CAN, from_comp, otio, prproj, read_bytes, xmeml,
+};
 use bae_model::{
     AttrSpec, AuthorId, Interpolation, Keyframe, Op, PrimPath, PrimSpec, PrimType, Stage, Time,
 };
@@ -402,8 +404,13 @@ fn nested_comps() {
     let outer = |name: &str| from_comp(&stage, &PrimPath::new(name).unwrap(), XML_CAN).unwrap();
     let made = outer("/Outer");
     assert!(made.renders.is_empty());
-    for text in [xmeml::write(&made.timeline), otio::write(&made.timeline)] {
-        let back = read_bytes(text.as_bytes()).unwrap();
+    let t = &made.timeline;
+    for file in [
+        xmeml::write(t).into_bytes(),
+        otio::write(t).into_bytes(),
+        prproj::write(t),
+    ] {
+        let back = read_bytes(&file).unwrap();
         let top = back.sequences.iter().find(|s| s.name == "Outer").unwrap();
         let clip = &top.video[0].clips[0];
         assert_eq!(
@@ -421,4 +428,247 @@ fn nested_comps() {
         );
     }
     assert_eq!(outer("/Wrapped").renders.len(), 1);
+}
+
+/// `edit()` with an eased and bent path, a scale of its own for each side
+/// with an ease on one, and a mode only Premiere has.
+fn moving() -> Stage {
+    let mut stage = edit();
+    let layers = PrimPath::new("/Edit/layers").unwrap();
+    let layer = |file: &str| {
+        let of = |p: &&PrimPath| {
+            let view = stage.prim(p).unwrap();
+            let Some(bae_model::Value::PrimRef(source)) = view.value("source") else {
+                return false;
+            };
+            let source = stage.prim(source).unwrap();
+            source.value("name").and_then(|v| v.as_str()) == Some(file)
+        };
+        stage.children(&layers).iter().find(of).unwrap().clone()
+    };
+    let (movie, still) = (layer("s.mov"), layer("s.png"));
+    change(&mut stage, |tx| {
+        let path = movie.clone();
+        let ease = |speed: f64, influence: f64| bae_model::Ease { speed, influence };
+        let bent = |v: [f64; 3], ease_in, ease_out| Keyframe {
+            interp_in: Interpolation::Bezier,
+            interp_out: Interpolation::Bezier,
+            ease_in,
+            ease_out,
+            ..Keyframe::linear(v)
+        };
+        let mut set = |attr: &str, t: f64, keyframe: Keyframe| {
+            tx.apply(Op::SetKeyframe {
+                path: path.clone(),
+                attr: attr.into(),
+                time: Time::from_seconds(t),
+                keyframe,
+            })
+            .unwrap();
+        };
+        let slow = || vec![ease(0.0, 75.0)];
+        let leaves = Keyframe {
+            spatial_out: Some([192.0, 0.0, 0.0]),
+            ..bent([480.0, 540.0, 0.0], slow(), vec![ease(576.0, 30.0)])
+        };
+        let arrives = Keyframe {
+            spatial_in: Some([0.0, -108.0, 0.0]),
+            ..bent([960.0, 810.0, 0.0], vec![ease(216.0, 40.0)], slow())
+        };
+        set("transform:position", 1.5, leaves);
+        set("transform:position", 3.0, arrives);
+        set("transform:position", 3.5, Keyframe::linear([0.0; 3]));
+        let sides = |w: f64, h: f64| vec![ease(w, 50.0), ease(h, 20.0), ease(0.0, 20.0)];
+        set(
+            "transform:scale",
+            1.0,
+            Keyframe::linear([50.0, 60.0, 100.0]),
+        );
+        let end = bent([100.0, 90.0, 100.0], sides(10.0, 0.0), sides(10.0, 0.0));
+        set("transform:scale", 2.0, end);
+        for (path, mode) in [(movie, "vivid_light"), (still, "add")] {
+            tx.apply(Op::SetAttr {
+                path,
+                attr: "blend_mode".into(),
+                spec: Some(AttrSpec::with_value(kind(mode))),
+            })
+            .unwrap();
+        }
+    });
+    stage
+}
+
+fn near(a: &Param, b: &Param) {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let same = |a: &Value, b: &Value| match (a, b) {
+        (Value::Point(a), Value::Point(b)) => close(a[0], b[0]) && close(a[1], b[1]),
+        _ => close(a.number().unwrap(), b.number().unwrap()),
+    };
+    assert_eq!(a.keys.len(), b.keys.len(), "{a:#?}\n{b:#?}");
+    match (&a.value, &b.value) {
+        (Some(a), Some(b)) => assert!(same(a, b), "{a:?} {b:?}"),
+        (a, b) => assert_eq!(a, b),
+    }
+    for (a, b) in a.keys.iter().zip(&b.keys) {
+        let bent = |k: &bae_interop_edit::timeline::Key| {
+            // (A key has one type: an ease on one side is one on both.)
+            [k.interp_in, k.interp_out].contains(&Interp::Bezier)
+        };
+        assert_eq!((a.time, bent(a)), (b.time, bent(b)));
+        assert!(same(&a.value, &b.value), "{a:?} {b:?}");
+        for i in 0..2 {
+            assert!(close(a.spatial_in[i], b.spatial_in[i]), "{a:?} {b:?}");
+            assert!(close(a.spatial_out[i], b.spatial_out[i]), "{a:?} {b:?}");
+        }
+        for (interp, a, b) in [
+            (a.interp_in, a.ease_in, b.ease_in),
+            (a.interp_out, a.ease_out, b.ease_out),
+        ] {
+            if interp == Interp::Bezier {
+                assert!(close(a.speed, b.speed), "{a:?} {b:?}");
+                assert!(close(a.influence, b.influence), "{a:?} {b:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_premiere_project_says_the_same_when_it_is_read_again() {
+    let made = export(&moving(), PRPROJ_CAN);
+    assert!(made.renders.is_empty(), "{:?}", made.renders);
+    let back = read_bytes(&prproj::write(&made.timeline)).unwrap();
+    assert_eq!(all(&back), all(&made.timeline));
+    let (s, wanted) = (&back.sequences[0], &made.timeline.sequences[0]);
+    assert_eq!((s.size, s.frame_rate), (wanted.size, wanted.frame_rate));
+    assert_eq!(
+        (back.sequences.len(), s.markers.len()),
+        (1, wanted.markers.len())
+    );
+    let clips = |s: &Sequence| s.clips().cloned().collect::<Vec<_>>();
+    for (a, b) in clips(wanted).iter().zip(&clips(s)) {
+        assert_eq!((a.reverse, a.enabled), (b.reverse, b.enabled));
+        let of = |t: &Timeline, c: &Clip| {
+            let s = &t.sources[c.source.unwrap()];
+            (
+                s.name.clone(),
+                s.kind.clone(),
+                s.path.clone(),
+                s.size,
+                s.duration,
+            )
+        };
+        assert_eq!(of(&made.timeline, a), of(&back, b));
+        near(&a.motion.position, &b.motion.position);
+        near(&a.motion.scale, &b.motion.scale);
+        assert_eq!(
+            a.motion.scale_width.is_some(),
+            b.motion.scale_width.is_some()
+        );
+        if let (Some(a), Some(b)) = (&a.motion.scale_width, &b.motion.scale_width) {
+            near(a, b);
+        }
+        near(&a.motion.rotation, &b.motion.rotation);
+        near(&a.opacity, &b.opacity);
+        // Add is Premiere's Linear Dodge (Add).
+        let mode = if a.blend_mode == "add" {
+            "linear_dodge"
+        } else {
+            a.blend_mode
+        };
+        assert_eq!(mode, b.blend_mode);
+        match (a.level.number(), b.level.number()) {
+            (Some(a), Some(b)) => assert!((a - b).abs() < 1e-3),
+            (a, b) => assert_eq!(a, b),
+        }
+        assert_eq!(a.link.is_some(), b.link.is_some());
+    }
+    // 576 pixels a second to the right are 0.3 of the frame.
+    let first = &clips(s)[4].motion.position.keys[0];
+    assert!((first.ease_out.speed - 0.3).abs() < 1e-9, "{first:?}");
+    assert_eq!(first.spatial_out, [0.1, 0.0]);
+}
+
+/// Every object of a project has a class, a version and elements that a
+/// project After Effects wrote has too: Premiere opens those.
+#[test]
+fn a_premiere_project_is_made_of_what_after_effects_writes() {
+    use std::collections::{BTreeSet, HashMap};
+    type Known = HashMap<String, (BTreeSet<(String, String)>, BTreeSet<String>)>;
+    fn read(bytes: &[u8]) -> (Known, String) {
+        let mut text = String::new();
+        let mut unpacked = flate2::read::GzDecoder::new(bytes);
+        std::io::Read::read_to_string(&mut unpacked, &mut text).unwrap();
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        let mut known = Known::new();
+        for o in doc
+            .root_element()
+            .children()
+            .filter(|n| n.has_attribute("ClassID"))
+        {
+            let of = known.entry(o.tag_name().name().to_owned()).or_default();
+            let attr = |a: &str| o.attribute(a).unwrap_or_default().to_owned();
+            of.0.insert((attr("ClassID"), attr("Version")));
+            for e in o.descendants().filter(|n| n.is_element() && *n != o) {
+                let inside = e.ancestors().take_while(|n| *n != o);
+                let mut path: Vec<&str> = inside.map(|n| n.tag_name().name()).collect();
+                path.reverse();
+                let mut path = path.join("/");
+                if let Some(v) = e.attribute("Version") {
+                    path.push_str(" version ");
+                    path.push_str(v);
+                }
+                of.1.insert(path);
+            }
+        }
+        (known, text)
+    }
+    let (theirs, _) = read(include_bytes!("data/ae_main.prproj"));
+    // In projects Premiere saved.
+    const PREMIERES: [&str; 14] = [
+        "VideoStream AlphaType",
+        "VideoClip TimeInterpolationType",
+        "VideoComponentParam Name",
+        "PointComponentParam Name",
+        "VideoFilterComponent Component/DisplayName",
+        "VideoClipTrack ClipTrack/Track/IsMuted",
+        "VideoClipTrack ClipTrack/Track/IsLocked",
+        "AudioClipTrack ClipTrack/Track/IsMuted",
+        "AudioClipTrack ClipTrack/Track/IsLocked",
+        "Sequence PersistentGroupContainer/LinkContainer/Links version 1",
+        "Sequence PersistentGroupContainer/LinkContainer/Links/Link",
+        "Link TrackItemGroup version 1",
+        "Link TrackItemGroup/TrackItems version 1",
+        "Link TrackItemGroup/TrackItems/TrackItem",
+    ];
+    let made = export(&moving(), PRPROJ_CAN);
+    let (ours, text) = read(&prproj::write(&made.timeline));
+    let mut new = Vec::new();
+    for (object, (classes, paths)) in &ours {
+        if object == "Link" {
+            let class = "149d4ea5-a7d4-4b34-9bb7-16d783904bf2".to_owned();
+            assert_eq!(classes, &BTreeSet::from([(class, "1".to_owned())]));
+        } else {
+            let (known, _) = theirs.get(object).expect(object);
+            assert!(classes.is_subset(known), "{object}: {classes:?}");
+        }
+        let known = theirs.get(object).map(|t| &t.1);
+        let of = |p: &&String| !known.is_some_and(|k| k.contains(*p));
+        new.extend(paths.iter().filter(of).map(|p| format!("{object} {p}")));
+    }
+    new.retain(|n| !PREMIERES.contains(&n.as_str()));
+    assert!(new.is_empty(), "{new:#?}");
+    assert!(ours.len() > 40, "{}", ours.len());
+    // Every object that is named is there, once.
+    let doc = roxmltree::Document::parse(&text).unwrap();
+    let all = |a: &str| -> Vec<String> {
+        let with = doc.descendants().filter_map(|n| n.attribute(a));
+        with.map(str::to_owned).collect()
+    };
+    for (id, reference) in [("ObjectID", "ObjectRef"), ("ObjectUID", "ObjectURef")] {
+        let ids = all(id);
+        let once: BTreeSet<_> = ids.iter().cloned().collect();
+        assert_eq!(ids.len(), once.len());
+        let named: BTreeSet<_> = all(reference).into_iter().collect();
+        assert!(named.is_subset(&once), "{:?}", named.difference(&once));
+    }
 }
