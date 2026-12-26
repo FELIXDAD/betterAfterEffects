@@ -5,8 +5,10 @@
 #
 #   plain   as every release is built
 #   std     the standard library compiled with the program
-#   hot     everything for size but the functions the time goes to (hot.txt here and in tools/tiny). Their
+#   hot     everything for size but the functions the time goes to (hot.txt, made by sample.py). Their
 #           names are taken from a build without it, which is left in <output folder>/before
+#   fresh   the list is made anew from that build before it is used (on a Mac)
+#   anyway  a list that is out of date does not stop the build
 #
 # Leaves the two programs, their symbols and sizes.tsv.
 set -euo pipefail
@@ -58,7 +60,12 @@ rustup component add llvm-tools
 symdump=$root/target/tools/release/symdump
 if has hot; then
   build "" "$out/before"
-  "$py" tools/headless/hot.py "$out/before/names" "$symdump" tools/tiny/hot.txt tools/headless/hot.txt > hot.rsp
+  if has fresh; then
+    "$py" tools/headless/sample.py "$out/before/bae-cli" "$out/before/symbols.tsv.gz" --write || has anyway
+  fi
+  cp tools/headless/hot.txt "$out/"
+  anyway=; if has anyway; then anyway=--anyway; fi
+  "$py" tools/headless/hot.py "$out/before/names" "$symdump" tools/headless/hot.txt $anyway ${windows:+--system windows} > hot.rsp
   build "-Cllvm-args=@$root/hot.rsp" "$out"
 else
   build "" "$out"

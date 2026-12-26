@@ -5,7 +5,8 @@
 #   tools/headless/selftest.sh <options of build.sh>
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
-options=$1
+# (There is nothing to sample in it, and the list has to be able to stop it.)
+options=$(echo "$1" | tr , '\n' | grep -vx 'fresh\|anyway' | paste -sd, -)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p tools/tiny apps/bae/src crates/bae-aex-runner/src
@@ -35,7 +36,7 @@ fn main() {
     println!("{a:?}");
 }
 T
-echo 'bae_cli::hot' > tools/tiny/hot.txt; : > tools/headless/hot.txt
+printf '# made up\nstart\t90.00\tbae_cli::hot\n' > tools/headless/hot.txt
 cargo generate-lockfile -q
 git init -q . && git add -A . && git -c user.name=x -c user.email=x@example.com commit -qm x
 bash tools/headless/build.sh "$options" out > log.txt 2>&1 || { tail -30 log.txt; echo "build.sh does not work"; exit 1; }
@@ -49,5 +50,9 @@ if [[ ",$options," == *,hot,* ]]; then
   before=$(size out/before/sizes.tsv '^bae-cli') after=$(size out/sizes.tsv '^bae-cli')
   echo "$before bytes before, $after after"
   grep -q "force-remove-attribute=.*3hot:minsize" hot.rsp
+  # A function that is gone stops the build.
+  printf 'start\t5.00\tbae_cli::was_here\n' >> tools/headless/hot.txt
+  if bash tools/headless/build.sh "$options" again > log.txt 2>&1; then echo "a list that is out of date was taken"; exit 1; fi
+  grep "out of date" log.txt
 fi
 echo "build.sh works ($options)"

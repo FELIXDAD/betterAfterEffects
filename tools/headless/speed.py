@@ -76,7 +76,8 @@ def script(program, home, project, source):
     call = {"id": 1, "method": "tools/call", "params": {"name": "script_run", "arguments": {"source": source}}}
     p = subprocess.run(["bae", "--safe-mode", "mcp", "--permission", "any-layer", "--create", str(project)], executable=program, env=environment(home), input=requests(call), capture_output=True, timeout=120)
     answer = [json.loads(l) for l in p.stdout.splitlines()][-1]
-    if '"error"' in json.dumps(answer) or not project.exists(): sys.exit(f"the scene was not made: {answer} {p.stderr[-300:]}")
+    said = answer.get("result", {}).get("structuredContent", {}).get("output", answer)
+    if "error" in said or not project.exists(): sys.exit(f"{project.name} was not made: {said.get('error', said)} {p.stderr[-300:]}")
 
 
 def answers(program, home, call=None):

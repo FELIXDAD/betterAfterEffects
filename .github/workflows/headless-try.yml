@@ -71,7 +71,7 @@ jobs:
           retention-days: 7
       - name: Programs
         run: |
-          mkdir programs && cp out/bae-cli* out/bae-aex-runner* out/symbols.tsv.gz programs/ 2>/dev/null || true
+          mkdir programs && cp out/bae-cli* out/bae-aex-runner* out/symbols.tsv.gz out/hot.txt programs/ 2>/dev/null || true
           rm -rf programs/*.dSYM programs/*.pdb
       - uses: actions/upload-artifact@v4
         with:
