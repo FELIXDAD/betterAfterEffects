@@ -1,0 +1,44 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: ${{ matrix.os }} / ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, what: panel }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}-build
+          save-if: false
+      - run: cargo check --workspace --all-targets --keep-going
+      - if: always()
+        run: cargo test --no-fail-fast -p bae-ui-panels
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib -- project item rename drag drop delete reveal missing context_menu import enter empty next_previous folder
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- project item rename drag menus:: startup:: i18n import dialogs:: panel
