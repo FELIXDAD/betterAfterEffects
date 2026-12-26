@@ -302,13 +302,19 @@ fn settings_of_transitions() {
     let named = |v: &str, name: &str| format!("<Name>{name}</Name>{}", key(v));
     let (off, on) = (key("false"), key("true"));
     let push = [
+        (2, NUMBER, key("20")),
+        (3, NUMBER, key("100")),
         (5, CHOICE, key("0")),
         (6, NUMBER, key("26")),
         (38, NUMBER, named("40", "Stretch")),
         (36, NUMBER, named("0", "Chromatic Aberration")),
         (33, NUMBER, key("250000")),
     ];
+    // (Where a push has its start and its end a wipe has its angle and its way.)
     let wipe = [
+        (8122, NUMBER, key("10")),
+        (8123, NUMBER, key("90")),
+        (2, NUMBER, key("60")),
         (3, NUMBER, on),
         (4, "PointComponentParam", key("0.25:0.75")),
         (11, NUMBER, off),
@@ -342,6 +348,11 @@ fn settings_of_transitions() {
     let clips = t.tracks[0].clips();
     let at = |i: usize| clips[i].path.child("transition_in").unwrap();
     let value = |i: usize, id: &str| m.stage.prim(&at(i)).unwrap().value(id).cloned();
+    assert_eq!(value(1, "start_percent"), Some(Value::Float(20.0)));
+    assert_eq!(value(1, "param:0002"), None);
+    assert_eq!(value(2, "start_percent"), Some(Value::Float(10.0)));
+    assert_eq!(value(2, "end_percent"), Some(Value::Float(90.0)));
+    assert_eq!(value(2, "param:0002"), Some(Value::Float(60.0)));
     // An option counts from 1 here.
     assert_eq!(value(1, "param:0005"), Some(Value::Float(1.0)));
     assert_eq!(value(1, "param:0006"), Some(Value::Float(26.0)));

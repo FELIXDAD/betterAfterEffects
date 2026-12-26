@@ -529,23 +529,25 @@ impl<'a, 'x> Reader<'a, 'x> {
         };
         let filter = self.to(n, &["VideoFilterComponent"]);
         let mut params = filter.map_or_else(Vec::new, |f| self.params(f));
-        let of = |ids: [u32; 2]| {
-            let is = |p: &&EffectParam| p.id.is_some_and(|id| ids.contains(&id));
-            params.iter().find(is)?.param.number()
-        };
+        let of = |id: u32| params.iter().find(|p| p.id == Some(id))?.param.number();
         let mut ease = (0.0, 0.0);
         if match_name == "AE.AE_Impact_Dissolve" {
-            let part = |id: u32| of([id, id]).map_or(0.0, |v| v / 100.0);
+            let part = |id: u32| of(id).map_or(0.0, |v| v / 100.0);
             ease = (part(16), part(17));
         }
         // Those of Premiere 26 have it among their parameters, the older ones beside
         // their name and as a part of one.
         let newer = match_name.trim_start_matches("AE.");
-        let newer = newer.starts_with("AE_Impact_") || newer.starts_with("Impact_");
-        let percent = if newer {
-            const PLACES: [[u32; 2]; 2] = [[2, 8122], [3, 8123]];
-            let percent = (of(PLACES[0]), of(PLACES[1]));
-            params.retain(|p| !p.id.is_some_and(|id| PLACES.as_flattened().contains(&id)));
+        let percent = if newer.starts_with("AE_Impact_") || newer.starts_with("Impact_") {
+            // (Where they are not the second and the third, those are something else: a wipe's
+            // angle.)
+            let [start, end] = match newer {
+                "AE_Impact_Light_Sweep" | "AE_Impact_PanelWipe" => [3, 4],
+                _ if params.iter().any(|p| p.id == Some(8122)) => [8122, 8123],
+                _ => [2, 3],
+            };
+            let percent = (of(start), of(end));
+            params.retain(|p| p.id != Some(start) && p.id != Some(end));
             percent
         } else {
             let of = |name: &str| number(t, name).map(|v| v * 100.0);
