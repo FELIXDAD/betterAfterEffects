@@ -145,11 +145,13 @@
             return {version: app.version, build: app.build, language: $.locale};
         },
         lists: function () { return {effects: names("getVideoEffectList"), transitions: names("getVideoTransitionList")}; },
+        // (Again when Premiere was started anew: with what was added before.)
         open: function () {
-            var k, all = [];
-            app.openDocument(onDisk(ROOT + "/files/effects.prproj"), true, true, true, true);
+            var k, all = [], ours = OUT + "/effects.prproj", again = new File(ours).exists;
+            app.openDocument(onDisk(again ? ours : ROOT + "/files/effects.prproj"), true, true, true, true);
             for (k = 0; k < 100 && !(app.project && app.project.sequences.numSequences > 4); k += 1) { wait(200); }
             for (k = 0; k < app.project.sequences.numSequences; k += 1) { all.push(app.project.sequences[k].name); }
+            if (!again) { app.project.saveAs(onDisk(ours)); }
             return all;
         }
     }, k, n;
@@ -163,7 +165,7 @@
     part("alone_out_", 3, function (n) { return closely("Alone", 2 * n * PART, "out"); });
     steps.mixed = mixed;
     steps.save = function () {
-        app.project.saveAs(onDisk(OUT + "/effects.prproj"));
+        app.project.save();
         return new File(OUT + "/effects.prproj").length;
     };
 
@@ -179,6 +181,7 @@
             var started = new Date().getTime(), out = {step: name};
             folder(OUT);
             try { out.result = steps[name](); } catch (e) { out.error = say(e); }
+            if (/^(effects|places|tones|alone)_|^mixed$/.test(name)) { attempt(function () { app.project.save(); }); }
             out.seconds = (new Date().getTime() - started) / 1000;
             return json(out);
         }
