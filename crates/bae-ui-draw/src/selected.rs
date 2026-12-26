@@ -143,8 +143,8 @@ fn painted(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
 fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
     let mut all = objects.iter().take(MOST).map(|o| {
         let view = stage.prim(o)?;
-        let value = view.value(attr).cloned();
-        // (An empty list of dashes is a list that is not there.)
+        let value = view.static_value(attr);
+        // (No dashes at all are none of them.)
         value.or_else(|| (attr == DASHES).then(|| Value::FloatList(Vec::new())))
     });
     let first = all.next()?;
@@ -600,3 +600,185 @@ pub const ZH: &[(&str, &str)] = &[
     ("No Selection", "未选择对象"),
     ("{n} objects", "{n} 个对象"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use bae_draw::{NewArt, NewKind, build};
+    use bae_model::{AuthorId, CommandRegistry};
+    use bae_ui::{PanelId, PanelRequests};
+
+    use super::*;
+
+    struct Desk {
+        stage: Stage,
+        commands: CommandRegistry,
+        resources: bae_app::Resources,
+        side: Selected,
+        objects: Vec<PrimPath>,
+    }
+
+    fn me() -> AuthorId {
+        AuthorId::new("user:me").unwrap()
+    }
+
+    /// Two squares of 10 points, one of them with a stroke, and both selected.
+    fn desk() -> Desk {
+        let one = |x: f64, stroke: &str| NewArt {
+            kind: NewKind::Shape {
+                shape: "rectangle".into(),
+                at: [x, 20.0],
+                size: [10.0; 2],
+            },
+            name: None,
+            set: [("stroke:kind".to_owned(), Value::Enum(stroke.into()))].into(),
+            mask: None,
+        };
+        let mut stage = Stage::new();
+        let make = |tx: &mut bae_model::Transaction<'_>| {
+            let made = build::drawing(tx, build::NewDrawing::default())?;
+            build::artwork(tx, &made.layer, vec![one(5.0, "color"), one(45.0, "color")])
+        };
+        let (objects, _) = stage.transact(&me(), "New", make).unwrap();
+        let mut commands = CommandRegistry::with_builtins();
+        bae_draw::register_commands(&mut commands).unwrap();
+        let state = SharedDraw::default();
+        state.lock().select(objects.clone());
+        let mut resources = bae_app::Resources::new();
+        resources.insert(state.clone());
+        Desk {
+            stage,
+            commands,
+            resources,
+            side: Selected {
+                state,
+                seen: Seen::default(),
+                shown: None,
+                before: None,
+                linked: false,
+                to_artboard: false,
+            },
+            objects,
+        }
+    }
+
+    impl Desk {
+        /// Does `work` in a panel, and then what it asked for.
+        fn go<T>(&mut self, work: impl FnOnce(&mut Selected, &mut PanelContext<'_>) -> T) -> T {
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("test");
+            let author = me();
+            let mut cx = PanelContext::new(
+                &id,
+                "Test",
+                &self.stage,
+                &author,
+                &self.resources,
+                &mut requests,
+            );
+            self.side.look(&cx);
+            let out = work(&mut self.side, &mut cx);
+            // (As the shell does.)
+            for mut does in requests.invocations {
+                if does.id == REVERT_PREVIEW {
+                    self.stage.end_preview();
+                } else if bae_model::take_preview(&mut does.params) {
+                    let command = self.commands.get(&does.id).unwrap().clone();
+                    let run = |tx: &mut _| command.run_json(tx, does.params);
+                    self.stage.preview(&author, &|_| true, run).unwrap();
+                } else {
+                    let stage = &mut self.stage;
+                    let run = self.commands.execute(stage, &author, &does.id, does.params);
+                    run.unwrap_or_else(|e| panic!("{}: {e}", does.id));
+                }
+            }
+            out
+        }
+
+        fn is(&mut self, window: &str, id: &str) -> Is {
+            let window = crate::windows::tables().get(window).unwrap();
+            let part = window.part(id).unwrap_or_else(|| panic!("no {id}"));
+            self.go(|side, cx| side.is(cx, part))
+        }
+
+        fn set(&mut self, window: &str, id: &str, value: Shown, step: Step) {
+            let window = crate::windows::tables().get(window).unwrap();
+            let part = window.part(id).unwrap();
+            self.go(|side, cx| side.set(cx, part, value, step));
+        }
+
+        fn number(&mut self, id: &str) -> f64 {
+            match self.is(crate::PROPERTIES, id) {
+                Is::Now(Shown::Number(v)) => (v * 1e6).round() / 1e6,
+                other => panic!("{id}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_dragged_place_goes_on_from_where_it_was() {
+        let mut desk = desk();
+        assert_eq!([desk.number("x"), desk.number("w")], [25.0, 50.0]);
+        for to in [30.0, 41.0, 35.0] {
+            let step = if to == 35.0 { Step::Done } else { Step::Going };
+            desk.set(crate::PROPERTIES, "x", Shown::Number(to), step);
+            assert_eq!(desk.number("x"), to);
+        }
+        // All of it is one step.
+        desk.stage.undo(&me()).unwrap();
+        assert_eq!(desk.number("x"), 25.0);
+        desk.set(crate::PROPERTIES, "x", Shown::Number(35.0), Step::Done);
+        // Twice as wide, both about the middle.
+        desk.set(crate::PROPERTIES, "w", Shown::Number(100.0), Step::Done);
+        assert_eq!([desk.number("w"), desk.number("h")], [100.0, 10.0]);
+        assert_eq!(desk.number("x"), 35.0);
+        // About the left edge, and height with it.
+        desk.side.state.lock().reference = [0.0, 0.5];
+        desk.side.linked = true;
+        assert_eq!(desk.number("x"), -15.0);
+        desk.set("ai.transform", "w", Shown::Number(50.0), Step::Done);
+        assert_eq!([desk.number("x"), desk.number("h")], [-15.0, 5.0]);
+        desk.set("ai.transform", "rotate", Shown::Number(30.0), Step::Done);
+        desk.side.state.lock().select(vec![desk.objects[0].clone()]);
+        assert_eq!(desk.number("rotate"), 30.0);
+    }
+
+    #[test]
+    fn a_stroke_is_as_all_of_them_have_it() {
+        let mut desk = desk();
+        let stroke = "ai.stroke";
+        assert_eq!(desk.is(stroke, "weight"), Is::Now(Shown::Number(1.0)));
+        let first = desk.objects[0].clone();
+        desk.side.state.lock().select(vec![first]);
+        desk.set(stroke, "weight", Shown::Number(4.0), Step::Done);
+        desk.set(stroke, "cap", Shown::Text("round".into()), Step::Done);
+        desk.set(stroke, "dashed", Shown::On(true), Step::Done);
+        desk.set(stroke, "gap_1", Shown::Number(3.0), Step::Done);
+        let dashes = ["dash_1", "gap_1", "dash_2"].map(|d| desk.is(stroke, d));
+        let number = |v| Is::Now(Shown::Number(v));
+        assert_eq!(dashes, [number(12.0), number(3.0), Is::Mixed]);
+        let all = desk.objects.clone();
+        desk.side.state.lock().select(all);
+        assert_eq!(desk.is(stroke, "weight"), Is::Mixed);
+        assert_eq!(
+            desk.is(stroke, "join"),
+            Is::Now(Shown::Text("miter".into()))
+        );
+        assert_eq!(desk.is(stroke, "arrow_start"), Is::NotDone);
+        // Without a stroke there is nothing to be wider.
+        let window = crate::windows::tables().get(crate::PROPERTIES).unwrap();
+        let none = window.part("stroke_none").unwrap();
+        desk.go(|side, cx| side.press(cx, none));
+        assert_eq!(desk.is(stroke, "weight"), Is::Idle(None));
+        desk.side.state.lock().select(Vec::new());
+        assert_eq!(desk.is(crate::PROPERTIES, "opacity"), Is::Idle(None));
+    }
+
+    #[test]
+    fn they_line_up() {
+        let mut desk = desk();
+        let window = crate::windows::tables().get("ai.align").unwrap();
+        let left = window.part("left").unwrap();
+        desk.go(|side, cx| side.press(cx, left));
+        assert_eq!([desk.number("x"), desk.number("w")], [5.0, 10.0]);
+    }
+}
