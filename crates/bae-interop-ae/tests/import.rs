@@ -5715,6 +5715,40 @@ fn stroke_dashes_import_animate_and_round_trip() {
     assert_fresh_aep_round_trip("t37");
 }
 
+/// Issue 2191: of a Photoshop and a TIFF file AE records the size of the picture,
+/// one layer's for each layer, where it has the length of other files. By that
+/// every layer of an unchanged file had changed. The file's time tells.
+#[test]
+fn unchanged_photoshop_and_tiff_files_are_not_found_changed() {
+    let dir = tempdir();
+    for (fixture, name, items, modified) in [
+        ("t29", "layers.psd", 7, 1_797_742_033),
+        ("formats", "still.tif", 1, 1_797_956_520),
+    ] {
+        let project = dir.join("project.aep");
+        std::fs::write(&project, fixture_bytes(fixture)).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, b"another length").unwrap();
+        for later in [0, 60] {
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(500);
+            let time = time + std::time::Duration::from_secs(modified + later);
+            let open = std::fs::File::options().write(true).open(&file).unwrap();
+            open.set_modified(time).unwrap();
+            let mut r = Run::new();
+            let report = r.import(&project);
+            assert_eq!(report.counts.footage_found, items, "{name}");
+            let changed = if later == 0 { 0 } else { items };
+            assert_eq!(report.changed_footage.len(), changed, "{name} {later}");
+            // One that changed keeps the time the project knew.
+            for item in &report.changed_footage {
+                let known = r.value(item.as_str(), "file:mtime");
+                assert_eq!(known, Some(Value::Int(modified as i64 * 1000)));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
 /// cropped to the layer, a grouped layer among them) is read as BAE's
 /// layer of the file (by its index, as AE finds it) and comes back from

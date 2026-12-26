@@ -952,6 +952,9 @@ impl HostCalls {
         if let Some(op) = path.strip_prefix("fs/") {
             return Some(bae_cep::fs::call(op, &args));
         }
+        if let Some(op) = path.strip_prefix("files/") {
+            return Some(bae_cep::files::call(op, &args));
+        }
         if let Some(op) = path.strip_prefix("process/") {
             return Some(self.process(panel, op, &args));
         }

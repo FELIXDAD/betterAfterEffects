@@ -205,16 +205,24 @@ pub(crate) fn relink(
             // A file of another length is another file: the item keeps what the
             // project knew of it, so that it is found changed and read again
             // (as AE does, which reloads no sequences by itself). Its time
-            // alone also changes when it is copied.
-            let recorded = match seen[0].as_ref().and_then(|a| a.value.as_ref()) {
-                Some(Value::Int(length)) => Some(*length),
+            // alone also changes when it is copied: it counts where the
+            // project has no length (Photoshop and TIFF files).
+            let number = |a: &Option<AttrSpec>| match a.as_ref()?.value {
+                Some(Value::Int(n)) => Some(n),
                 _ => None,
             };
+            let (recorded, time) = (number(&seen[0]), number(&seen[1]));
             let length = size.and_then(|s| i64::try_from(s).ok()).or(recorded);
-            let changed = kind == "footage" && length != i64::try_from(file.size).ok();
-            if changed && let Some(length) = length {
-                let length = AttrSpec::with_value(Value::Int(length));
-                t.spec.attrs.insert(SIZE.into(), length);
+            let other = match length {
+                Some(length) => i64::try_from(file.size) != Ok(length),
+                None => !bae_model::asset::same_second(time, file.mtime_ms),
+            };
+            let changed = kind == "footage" && other;
+            if changed && (length.is_some() || time.is_some()) {
+                if let Some(length) = length {
+                    let length = AttrSpec::with_value(Value::Int(length));
+                    t.spec.attrs.insert(SIZE.into(), length);
+                }
                 match &seen[1] {
                     Some(time) => t.spec.attrs.insert(MTIME.into(), time.clone()),
                     None => t.spec.attrs.remove(MTIME),
