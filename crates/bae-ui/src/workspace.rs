@@ -28,6 +28,10 @@ pub struct WorkspacePreset {
 
 /// The craft of a workspace that does not say: BAE's own.
 pub const MOTION: &str = "motion";
+/// The craft of BAI's workspaces.
+pub const DRAW: &str = "draw";
+/// The craft of BPR's workspaces.
+pub const EDIT: &str = "edit";
 
 impl WorkspacePreset {
     pub fn new(title: impl Into<String>, keymap: impl Into<String>, root: Node) -> Self {

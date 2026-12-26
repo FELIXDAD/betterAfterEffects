@@ -201,21 +201,49 @@ pub fn file_menu_titles() -> Vec<String> {
         .collect()
 }
 
-/// What the user has selected, for agents (`selection_get`).
-fn agent_selection(s: &bae_ui_motion::Session) -> bae_agent::Selection {
-    bae_agent::Selection {
-        comp: s.active_comp.clone(),
-        time: s.active_comp.as_ref().map(|c| s.time(c)),
-        layers: s.selected_layers.clone(),
-        properties: s.selected_props.clone(),
-        keyframes: s
-            .selected_keys
-            .iter()
-            .map(|k| (k.path.clone(), k.attr.clone(), k.time))
-            .collect(),
-        effects: s.selected_effects.clone(),
-        project_items: s.selected_items.clone(),
+/// What the user has selected in the workspaces of `craft`, for agents (`selection_get`).
+fn agent_selection(craft: &str, s: bae_ui::Selection) -> bae_agent::Selection {
+    use bae_ui::Part;
+    let mut out = bae_agent::Selection {
+        time: s.time,
+        ..Default::default()
+    };
+    let mut drawing = bae_agent::DrawingSelection::default();
+    let mut sequence = bae_agent::SequenceSelection::default();
+    for part in s.parts {
+        match part {
+            Part::Item(p) => out.project_items.push(p),
+            Part::Effect(p) => out.effects.push(p),
+            Part::Property(p, attr) => out.properties.push((p, attr)),
+            Part::Keyframe(p, attr, time) => out.keyframes.push((p, attr, time)),
+            Part::Layer(p) => out.layers.push(p),
+            Part::Object(p) => drawing.objects.push(p),
+            Part::Artboard(p) => drawing.artboards.push(p),
+            Part::Anchor {
+                path,
+                outline,
+                point,
+            } => drawing.anchors.push((path, outline, point)),
+            Part::Clip(p) => sequence.clips.push(p),
+            Part::Edit { clip, end } => sequence.edits.push((clip, end == bae_ui::ClipEnd::Out)),
+            Part::Transition(p) => sequence.transitions.push(p),
+            Part::Track(p) => sequence.tracks.push(p),
+            // Agents have no name for it yet.
+            _ => {}
+        }
     }
+    match craft {
+        bae_ui::workspace::DRAW => {
+            drawing.path = s.open;
+            out.drawing = Some(drawing);
+        }
+        bae_ui::workspace::EDIT => {
+            sequence.path = s.open;
+            out.sequence = Some(sequence);
+        }
+        _ => out.comp = s.open,
+    }
+    out
 }
 
 /// Events delivered to the event loop from other threads.
@@ -661,6 +689,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         prefs,
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
+        menu_craft: String::new(),
         autosave: crate::autosave::AutoSave::default(),
         saving: None,
         after_save: None,
@@ -871,6 +900,8 @@ struct Shell {
     /// The UI language the menu bar was built in.
     menu_lang: bae_ui::Lang,
     menu_registry_generation: u64,
+    /// Whose menus the menu bar shows ([`bae_ui::Craft`]'s id).
+    menu_craft: String,
     workspace: Workspace,
     workbench_file: Option<SettingsFile<WorkbenchSettings>>,
     document: Document,
@@ -1918,11 +1949,11 @@ impl Shell {
             self.summarize_merge(merge);
         }
         let outcome = pumped.outcome;
-        if !outcome.events.is_empty()
-            && let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>()
-        {
-            s.lock()
-                .peer_edits(self.document.stage(), &outcome.events, Instant::now());
+        if !outcome.events.is_empty() {
+            for e in self.workspace.crafts().snapshot().iter() {
+                e.item()
+                    .others_edited(self.document.stage(), &outcome.events, Instant::now());
+            }
         }
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
@@ -2040,7 +2071,7 @@ impl Shell {
             self.document.author(),
             &name,
             crate::collab::color_of(&client),
-            self.app.resource::<bae_ui_motion::SharedSession>(),
+            self.workspace.craft().as_deref(),
             self.document.edited(EDITING_SHOWN_FOR),
             self.document.edited(crate::collab::EDITING_NOW),
             self.workspace.focused_kind(),
@@ -2050,9 +2081,7 @@ impl Shell {
         let presence = bae_sync::PresenceState {
             line: self.document.line().branch().cloned(),
             pointer: share_pointer
-                .then(|| {
-                    crate::collab::pointer_of(self.app.resource::<bae_ui_motion::SharedSession>())
-                })
+                .then(|| crate::collab::pointer_of(self.workspace.craft().as_deref()))
                 .flatten(),
             // The agents working here, for the others too.
             agents: self
@@ -2127,18 +2156,17 @@ impl Shell {
             .map(bae_sync::Connection::presence)
             .unwrap_or_default();
         let versions = self.document.versions().lock();
-        if let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>() {
-            let samples = peers
-                .iter()
-                .filter(|p| p.state.line.as_ref() == versions.line.branch())
-                .filter_map(|p| p.state.extra.get("preview")?.as_array())
-                .flatten()
-                .take(64)
-                .filter_map(|v| {
-                    serde_json::from_value::<bae_ui_motion::DragSample>(v.clone()).ok()
-                });
-            s.lock()
-                .peer_drags(self.document.stage(), samples, Instant::now());
+        let drags: Vec<serde_json::Value> = peers
+            .iter()
+            .filter(|p| p.state.line.as_ref() == versions.line.branch())
+            .filter_map(|p| p.state.extra.get("preview")?.as_array())
+            .flatten()
+            .take(64)
+            .cloned()
+            .collect();
+        for e in self.workspace.crafts().snapshot().iter() {
+            e.item()
+                .others_drag(self.document.stage(), &drags, Instant::now());
         }
         if let Some(pointers) = self.app.resource::<bae_ui::pointers::Pointers>() {
             let show = self.prefs.current().bool(bae_prefs::keys::SHOW_POINTERS);
@@ -2374,10 +2402,12 @@ impl Shell {
         if jobs.is_empty() {
             return;
         }
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let craft = self.workspace.craft();
+        let id = self.workspace.craft_id();
         let selection = || {
-            session
-                .map(|s| agent_selection(&s.lock()))
+            craft
+                .as_ref()
+                .map(|c| agent_selection(id, c.selection()))
                 .unwrap_or_default()
         };
         let app = &self.app;
@@ -2389,12 +2419,7 @@ impl Shell {
         });
         // The agent's pointer goes to what it changed last.
         if let Some(touch) = self.document.take_agent_touch() {
-            let time = session
-                .and_then(|s| {
-                    let s = s.lock();
-                    s.active_comp.as_ref().map(|c| s.time(c))
-                })
-                .unwrap_or_default();
+            let time = craft.and_then(|c| c.selection().time).unwrap_or_default();
             for pointer in crate::collab::agent_pointer(
                 self.document.stage(),
                 &touch,
@@ -2444,7 +2469,8 @@ impl Shell {
             .app
             .get_registry::<bae_ui::MenuItemSpec>()
             .map_or(0, |r| r.generation());
-        if lang == self.menu_lang && generation == self.menu_registry_generation {
+        let other_craft = self.menu_craft != self.workspace.craft_id();
+        if lang == self.menu_lang && generation == self.menu_registry_generation && !other_craft {
             return;
         }
         let language_changed = self.menu_lang != lang;
@@ -2492,6 +2518,7 @@ impl Shell {
             .app
             .get_registry::<bae_ui::MenuItemSpec>()
             .map_or(0, |r| r.generation());
+        self.menu_craft = self.workspace.craft_id().to_owned();
         let contributed = self.workspace.contributed_menus(&self.app);
         let actions = self.workspace.handled_actions(&self.app);
         #[cfg(windows)]
@@ -2512,7 +2539,7 @@ impl Shell {
                 }
                 menu.attach(&view.window);
                 #[cfg(windows)]
-                menu.sync_preview_visibility(&view.window, self.app.resources());
+                menu.sync_preview_visibility(&view.window, self.workspace.playback().full_screen);
                 #[cfg(target_os = "macos")]
                 mac_panels::system_shortcuts(
                     self.prefs
@@ -2760,6 +2787,22 @@ impl Shell {
         }
     }
 
+    /// Memory is short: what the workspaces in the back keep goes first.
+    fn free_memory(&self) {
+        if !bae_media::memory::tight() {
+            return;
+        }
+        let crafts = self.workspace.crafts().snapshot();
+        let front = |e: &&bae_app::Entry<dyn bae_ui::Craft>| &**e.id() == self.workspace.craft_id();
+        let (front, back): (Vec<_>, Vec<_>) = crafts.iter().partition(front);
+        let freed: u64 = back.iter().map(|e| e.item().free_memory()).sum();
+        if freed == 0 {
+            for e in front {
+                e.item().free_memory();
+            }
+        }
+    }
+
     /// Named versions or branches of the open project that cannot be read
     /// (they are not saved meanwhile), or a save that wrote the project
     /// without them, or once they could be read again.
@@ -2803,10 +2846,7 @@ impl Shell {
         let (Some(view), Some(last)) = (&self.view, self.last_present) else {
             return Duration::ZERO;
         };
-        let playing = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing());
+        let playing = self.workspace.playback().playing;
         if playing || self.smoke.is_some() {
             return Duration::ZERO;
         }
@@ -3636,6 +3676,7 @@ impl Shell {
             locks.set_caps_lock(caps_lock::on());
         }
         self.show_plugin_notices();
+        self.free_memory();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
         let Some(view) = self.view.as_mut() else {
@@ -3699,10 +3740,9 @@ impl Shell {
             view.renderer.sync_viewports(&view.gpu, registry);
         }
         if self.smoke.is_none()
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(craft) = self.workspace.craft()
         {
-            let ordered = session.lock().ordered_preview();
-            let refresh = if ordered {
+            let refresh = if craft.playback().every_picture {
                 view.surface
                     .set_present_mode(PresentModePreference::Ordered);
                 view.refresh_rate()
@@ -3711,7 +3751,7 @@ impl Shell {
                     .set_present_mode(PresentModePreference::LowLatency);
                 None
             };
-            session.lock().set_preview_refresh(refresh);
+            craft.set_refresh(refresh);
         }
         let workspace = &mut self.workspace;
         let status = &view.status;
@@ -3779,7 +3819,7 @@ impl Shell {
                 self.lines_menu = Some(key);
             }
             #[cfg(windows)]
-            menu.sync_preview_visibility(&view.window, resources);
+            menu.sync_preview_visibility(&view.window, workspace.playback().full_screen);
         }
         let alone = copies(&output.platform_output).then(clipboard::alone);
         view.egui_state.handle_platform_output_with_event_loop(
@@ -3890,7 +3930,7 @@ impl Shell {
             textures_delta: main_textures,
             pixels_per_point: output.pixels_per_point,
         };
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let craft = self.workspace.craft();
         let (width, height) = view.surface.size();
         let background = view.egui_ctx.global_style().visuals.panel_fill;
 
@@ -3916,8 +3956,8 @@ impl Shell {
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
                 frame.present();
-                if let Some(session) = session {
-                    session.lock().frame_presented(Instant::now());
+                if let Some(craft) = craft {
+                    craft.frame_presented(Instant::now());
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -4981,10 +5021,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.redrawn = false;
         // Playing counts as busy too (#1110).
-        let playing = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing());
+        let playing = self.workspace.playback().playing;
         if playing {
             self.document.note_activity();
         }
@@ -5092,11 +5129,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             let at = at + SHOWN_WITHIN;
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
-        if let Some(at) = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .and_then(|s| s.lock().playback_deadline())
-        {
+        if let Some(at) = self.workspace.playback().next {
             if at <= now {
                 self.request_redraw();
             } else {

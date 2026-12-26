@@ -1077,7 +1077,7 @@ impl Workspace {
             // Entries AE sorts by name follow the display language.
             Some(registry) => bae_ui::menu::build_menus_localized(
                 &registry.snapshot(),
-                self.workbench.active_workspace(),
+                self.workbench.craft_id(),
                 &|t| bae_ui::tr(t).to_owned(),
             ),
             None => bae_ui::MenuTree::default(),
@@ -1092,7 +1092,8 @@ impl Workspace {
         let panels = app.get_registry::<bae_ui::PanelKind>();
         match (handlers, infos, panels) {
             (Some(h), Some(i), Some(p)) => {
-                bae_ui::menu::handled_actions(&h.snapshot(), &i.snapshot(), &p.snapshot())
+                let craft = self.workbench.craft_id();
+                bae_ui::menu::handled_actions(craft, &h.snapshot(), &i.snapshot(), &p.snapshot())
             }
             _ => Default::default(),
         }
@@ -1164,6 +1165,26 @@ impl Workspace {
     /// Id of the active workspace.
     pub fn active_workspace(&self) -> &str {
         self.workbench.active_workspace()
+    }
+
+    /// Whose the active workspace is.
+    pub fn craft(&self) -> Option<Arc<dyn bae_ui::Craft>> {
+        self.workbench.craft()
+    }
+
+    /// Its id.
+    pub fn craft_id(&self) -> &str {
+        self.workbench.craft_id()
+    }
+
+    /// Every craft in the program.
+    pub fn crafts(&self) -> &bae_app::Registry<dyn bae_ui::Craft> {
+        self.workbench.crafts()
+    }
+
+    /// What plays in the active workspace.
+    pub fn playback(&self) -> bae_ui::Playback {
+        self.craft().map(|c| c.playback()).unwrap_or_default()
     }
 
     /// English title of the active workspace.

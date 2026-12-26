@@ -99,6 +99,10 @@ pub mod ids {
     pub const REVEAL_PROJECT: &str = "file.reveal_project";
     /// Switch workspace; params `{"id": "<workspace id>"}`.
     pub const SWITCH_WORKSPACE: &str = "workspace.switch";
+    /// Open what is at `{"path": "<prim>"}` (a composition, a drawing, a sequence, or
+    /// something in one) and bring its workspace to the front; `"time"`: the playhead
+    /// goes there (flicks). See `bae_ui::Craft::show`.
+    pub const SHOW: &str = "view.show";
     /// Restore the active workspace's saved layout.
     pub const RESET_WORKSPACE: &str = "workspace.reset";
     /// Save the current layout as the active workspace's saved layout.

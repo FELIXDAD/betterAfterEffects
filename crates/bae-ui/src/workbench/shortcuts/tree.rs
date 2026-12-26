@@ -191,7 +191,7 @@ impl Workbench {
             b.row(e.clone(), self.command_title(&e.id, &e.params));
         }
         let menus =
-            crate::menu::build_menus_localized(&self.menus.snapshot(), &self.active, &|t| {
+            crate::menu::build_menus_localized(&self.menus.snapshot(), self.craft_id(), &|t| {
                 tr(t).to_owned()
             });
         fn walk(b: &mut Builder, key: &str, entries: &[MenuEntry]) {

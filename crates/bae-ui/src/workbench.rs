@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::a11y::Accessible as _;
 use crate::action::{ActionHandler, ActionInfo, Invocation, ids};
+use crate::craft::Craft;
 use crate::dock::{Dock, DocumentTab, DocumentTabAction, Layout, PanelHost, PanelId, TabInfo};
 use crate::i18n::tr;
 use crate::icons::{self, Icon};
@@ -84,6 +85,17 @@ pub struct CustomWorkspace {
     pub title: String,
     pub keymap: String,
     pub layout: Layout,
+    /// Whose workspace it was made from ([`WorkspacePreset::craft`]).
+    #[serde(default = "motion", skip_serializing_if = "is_motion")]
+    pub craft: String,
+}
+
+fn motion() -> String {
+    crate::workspace::MOTION.to_owned()
+}
+
+fn is_motion(craft: &str) -> bool {
+    craft == crate::workspace::MOTION
 }
 
 /// What the workbench needs from the shell for one frame.
@@ -145,6 +157,9 @@ pub struct Workbench {
     handlers_gen: u64,
     /// Module dialogs, drawn over the dock (`crate::dialog`).
     dialog_hosts: Arc<Registry<dyn crate::dialog::DialogHost>>,
+    crafts: Arc<Registry<dyn Craft>>,
+    /// The craft that was told it is in front.
+    front: Option<String>,
     handler_conflicts: Vec<String>,
     keymap_conflicts: Vec<String>,
     /// Model commands `(id, English title)` for the shortcut editor.
@@ -199,6 +214,7 @@ impl Workbench {
         .with_command_variants(app.registry::<crate::action::CommandVariant>())
         .with_toolbars(app.registry::<dyn Toolbar>())
         .with_dialog_hosts(app.registry::<dyn crate::dialog::DialogHost>())
+        .with_crafts(app.registry::<dyn Craft>())
         .with_menus(app.registry::<crate::menu::MenuItemSpec>())
     }
 
@@ -239,6 +255,61 @@ impl Workbench {
     ) -> Self {
         self.dialog_hosts = hosts;
         self
+    }
+
+    /// Whose the workspaces are (`Registry<dyn Craft>`).
+    pub fn with_crafts(mut self, crafts: Arc<Registry<dyn Craft>>) -> Self {
+        self.crafts = crafts;
+        self.tell_crafts();
+        self
+    }
+
+    /// Id of the active workspace's craft.
+    pub fn craft_id(&self) -> &str {
+        self.preset(&self.active)
+            .map_or(crate::workspace::MOTION, |p| p.craft.as_str())
+    }
+
+    /// The craft of the active workspace.
+    pub fn craft(&self) -> Option<Arc<dyn Craft>> {
+        self.crafts.get(self.craft_id())
+    }
+
+    /// Every craft in the program.
+    pub fn crafts(&self) -> &Arc<Registry<dyn Craft>> {
+        &self.crafts
+    }
+
+    /// Tells the crafts which is in front, when another one is.
+    fn tell_crafts(&mut self) {
+        let front = self.craft_id().to_owned();
+        if self.front.as_ref() == Some(&front) {
+            return;
+        }
+        let before = self.front.replace(front.clone());
+        for (id, now) in [(before, false), (Some(front), true)] {
+            if let Some(craft) = id.and_then(|id| self.crafts.get(&id)) {
+                craft.in_front(now);
+            }
+        }
+    }
+
+    /// Opens what is at `path` in the workspace that shows it, brought to the front
+    /// ([`ids::SHOW`]). `false`: no craft here has it.
+    pub fn show(
+        &mut self,
+        stage: &Stage,
+        path: &bae_model::PrimPath,
+        time: Option<bae_model::Time>,
+    ) -> bool {
+        let all = self.crafts.snapshot();
+        let Some(e) = all.iter().find(|e| e.item().show(stage, path, time)) else {
+            return false;
+        };
+        if &**e.id() != self.craft_id() {
+            self.switch_workspace(e.item().workspace());
+        }
+        true
     }
 
     /// Whether a modal dialog is open (naming or editing workspaces, a module
@@ -303,16 +374,18 @@ impl Workbench {
         &self.keymap_conflicts
     }
 
-    /// Module handlers in priority order: the active workspace's first, then
-    /// registration order.
+    /// Module handlers in priority order: those of the craft in front, then those that
+    /// are nobody's, each in registration order.
     fn ordered_handlers(&self) -> Vec<Arc<dyn ActionHandler>> {
         let snapshot = self.handlers.snapshot();
+        let craft = self.craft_id();
         let mut v: Vec<(usize, Arc<dyn ActionHandler>)> = snapshot
             .iter()
             .enumerate()
+            .filter(|(_, e)| crate::craft::has(e.item().workspace(), craft))
             .map(|(i, e)| (i, e.item().clone()))
             .collect();
-        v.cold_sort_by_key(|(i, h)| (h.workspace() != Some(self.active.as_str()), *i));
+        v.cold_sort_by_key(|(i, h)| (h.workspace() != Some(craft), *i));
         v.into_iter().map(|(_, h)| h).collect()
     }
 
@@ -343,6 +416,8 @@ impl Workbench {
             handlers: Arc::new(Registry::new()),
             handlers_gen: u64::MAX,
             dialog_hosts: Arc::new(Registry::new()),
+            crafts: Arc::new(Registry::new()),
+            front: None,
             handler_conflicts: Vec::new(),
             keymap_conflicts: Vec::new(),
             extra_commands: Vec::new(),
@@ -531,6 +606,7 @@ impl Workbench {
             .unwrap_or_else(|| self.saved_layout(id));
         self.set_layout(layout);
         self.rebuild_keymap();
+        self.tell_crafts();
     }
 
     /// Replace the dock layout, dropping instances of panels it no longer shows
@@ -592,19 +668,26 @@ impl Workbench {
         if generation != self.handlers_gen {
             self.handlers_gen = generation;
             let snapshot = self.handlers.snapshot();
-            let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            let mut owners: BTreeMap<String, Vec<(&str, Option<&str>)>> = BTreeMap::new();
             for e in snapshot.iter() {
                 for a in e.item().actions() {
-                    owners.entry(a).or_default().push(e.id().to_string());
+                    let of = e.item().workspace();
+                    owners.entry(a).or_default().push((&**e.id(), of));
                 }
             }
+            // (Each craft may have its own Copy.)
+            let meet = |a: Option<&str>, b: Option<&str>| a.is_none() || b.is_none() || a == b;
             self.handler_conflicts = owners
                 .into_iter()
-                .filter(|(_, o)| o.len() > 1)
+                .filter(|(_, o)| {
+                    let mut pairs = o.iter().enumerate();
+                    pairs.any(|(i, (_, a))| o[i + 1..].iter().any(|(_, b)| meet(*a, *b)))
+                })
                 .map(|(a, o)| {
+                    let names: Vec<&str> = o.iter().map(|(id, _)| *id).collect();
                     let m = format!(
                         "action `{a}` is claimed by several modules: {}",
-                        o.join(", ")
+                        names.join(", ")
                     );
                     tracing::warn!("{m}");
                     m
@@ -673,8 +756,8 @@ impl Workbench {
         base
     }
 
-    /// The extensions of keymap `id` in priority order: modules of the active
-    /// workspace first, then registration order (the first binding of a chord wins).
+    /// The extensions of keymap `id` in priority order: modules of the craft in front
+    /// first, then registration order (the first binding of a chord wins).
     fn keymap_extensions_for(&self, id: &str) -> Vec<(usize, String, Arc<KeymapBindings>)> {
         let extensions = self.keymap_extensions.snapshot();
         let mut ext: Vec<(usize, String, Arc<KeymapBindings>)> = extensions
@@ -683,9 +766,8 @@ impl Workbench {
             .filter(|(_, e)| e.item().keymap == id)
             .map(|(i, e)| (i, e.id().to_string(), e.item().clone()))
             .collect();
-        ext.cold_sort_by_key(|(i, _, k)| {
-            (k.workspace.as_deref() != Some(self.active.as_str()), *i)
-        });
+        let craft = self.craft_id();
+        ext.cold_sort_by_key(|(i, _, k)| (k.workspace.as_deref() != Some(craft), *i));
         ext
     }
 
@@ -1284,6 +1366,12 @@ impl Workbench {
                 }
                 true
             }
+            ids::SHOW => {
+                let path = inv.params.get("path").and_then(|v| v.as_str());
+                let time = inv.params.get("time").and_then(|v| v.as_i64());
+                path.and_then(|p| p.parse().ok())
+                    .is_some_and(|p| self.show(cx.stage, &p, time.map(bae_model::Time)))
+            }
             ids::RESET_WORKSPACE => {
                 self.reset_workspace();
                 true
@@ -1769,14 +1857,17 @@ mod tests {
                     "One",
                     "km",
                     Node::row(vec![(1.0, Node::tabs(&["a"])), (1.0, Node::tabs(&["b"]))]),
-                ),
+                )
+                .craft("one"),
             )
             .unwrap();
         presets
             .register(
                 owner.clone(),
                 "two",
-                WorkspacePreset::new("Two", "other", Node::tabs(&["c"])).order(1),
+                WorkspacePreset::new("Two", "other", Node::tabs(&["c"]))
+                    .order(1)
+                    .craft("two"),
             )
             .unwrap();
         let keymaps = Arc::new(Registry::<Keymap>::new());
@@ -2539,7 +2630,7 @@ mod tests {
             title: "",
             dirty: false,
         };
-        // Workspace "one": no preference, registration order → a.
+        // Workspace "one": b is another craft's → a.
         assert!(wb.handle(&Invocation::new("mod.go"), &cx));
         // Workspace "two": b belongs to it and goes first.
         wb.switch_workspace("two");
@@ -2547,6 +2638,98 @@ mod tests {
         assert_eq!(*log.lock().unwrap(), ["a", "b"]);
         // Ids nobody claims fall through to the shell.
         assert!(!wb.handle(&Invocation::new("model.command"), &cx));
+    }
+
+    /// What a craft was told and asked.
+    struct Told {
+        id: &'static str,
+        log: Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl Craft for Told {
+        fn workspace(&self) -> &str {
+            self.id
+        }
+        fn selection(&self) -> crate::Selection {
+            Default::default()
+        }
+        fn open(&self) -> Vec<bae_model::PrimPath> {
+            Vec::new()
+        }
+        fn show(
+            &self,
+            _: &Stage,
+            what: &bae_model::PrimPath,
+            time: Option<bae_model::Time>,
+        ) -> bool {
+            let own = what.as_str().starts_with(&format!("/{}", self.id));
+            if own {
+                let line = format!("{} shows {what} at {time:?}", self.id);
+                self.log.lock().unwrap().push(line);
+            }
+            own
+        }
+        fn in_front(&self, front: bool) {
+            let line = format!("{} in front: {front}", self.id);
+            self.log.lock().unwrap().push(line);
+        }
+        fn project_opened(&self, _: &crate::Opened<'_>) {}
+        fn save_view(&self, _: &mut serde_json::Map<String, serde_json::Value>) {}
+        fn name_of(&self, _: &Stage, _: &bae_model::PrimPath, _: &str) -> Option<(String, String)> {
+            None
+        }
+    }
+
+    /// `view.show` opens what it names with the craft it belongs to, whose workspace
+    /// comes to the front; each is told when that changes, and only then.
+    #[test]
+    fn what_is_shown_brings_its_craft_to_the_front() {
+        let (kinds, presets, keymaps, actions) = registries();
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let crafts = Arc::new(Registry::<dyn Craft>::new());
+        for id in ["one", "two"] {
+            let craft = Arc::new(Told {
+                id,
+                log: log.clone(),
+            });
+            crafts.register_arc(Owner::module(id), id, craft).unwrap();
+        }
+        let mut wb =
+            Workbench::with_registries(kinds, presets, keymaps, actions, WorkbenchState::default())
+                .with_crafts(crafts);
+        let resources = Resources::new();
+        let stage = Stage::new();
+        let author = AuthorId::system();
+        let cx = WorkbenchContext {
+            stage: &stage,
+            author: &author,
+            resources: &resources,
+            title: "",
+            dirty: false,
+        };
+        let mut show = |path: &str| {
+            let params = serde_json::json!({ "path": path, "time": 7 });
+            wb.handle(&Invocation::with_params(ids::SHOW, params), &cx)
+        };
+        assert!(show("/one/A"));
+        assert!(show("/two/B"));
+        assert!(!show("/nobody/C"));
+        assert_eq!(wb.active_workspace(), "two");
+        let told = [
+            "one in front: true",
+            "one shows /one/A at Some(Time(7))",
+            "two shows /two/B at Some(Time(7))",
+            "one in front: false",
+            "two in front: true",
+        ];
+        assert_eq!(*log.lock().unwrap(), told);
+        // A workspace of the user's own is the craft's it was made from.
+        let own = wb.save_as_new_workspace("Mine").unwrap();
+        assert_eq!(
+            (wb.active_workspace(), wb.craft_id()),
+            (own.as_str(), "two")
+        );
+        assert_eq!(log.lock().unwrap().len(), told.len());
     }
 
     /// A module dialog: open until OK (runs `ask.ok`) or Cancel.

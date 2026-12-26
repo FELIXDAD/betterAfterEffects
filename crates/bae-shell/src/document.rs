@@ -4918,7 +4918,7 @@ mod tests {
                 pos: [320.5, 180.25],
             },
         ));
-        let pointer = crate::collab::pointer_of(Some(&session));
+        let pointer = crate::collab::pointer_of(Some(&*session.craft()));
         assert_eq!(pointer.as_ref().and_then(|p| p.at), Some([320.5, 180.25]));
         let check = |alice: &mut Document, bob: &mut Document| {
             let state = bae_sync::PresenceState {
@@ -5106,7 +5106,7 @@ mod tests {
                 alice.author(),
                 "小林",
                 egui::Color32::from_rgb(200, 60, 40),
-                Some(session),
+                Some(&*session.craft()),
                 None,
                 None,
                 Some("composition".to_owned()),

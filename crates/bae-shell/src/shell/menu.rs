@@ -579,15 +579,8 @@ impl AppMenu {
     /// A full-screen video preview uses the whole client area. Muda keeps
     /// the attached menu, its theme and its accelerator table while hidden.
     #[cfg(windows)]
-    pub fn sync_preview_visibility(
-        &mut self,
-        window: &winit::window::Window,
-        resources: &bae_app::Resources,
-    ) {
+    pub fn sync_preview_visibility(&mut self, window: &winit::window::Window, hide: bool) {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let hide = resources
-            .get::<bae_ui_motion::SharedSession>()
-            .is_some_and(|session| session.lock().fullscreen_preview());
         if hide == self.hidden_for_preview {
             return;
         }

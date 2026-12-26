@@ -11,6 +11,11 @@
 //! *Asked* methods go to the craft of the workspace in front, *told* ones to every craft in
 //! the program: a composition changed by someone else matters to the sequence that shows it.
 //! All are called on the UI thread, some every frame: no disk, no waiting, no project walk.
+//!
+//! Whoever wants something shown (a double-click on the clip of a composition, a click on
+//! a collaborator's face, an agent) asks the shell for it with [`crate::action::ids::SHOW`];
+//! the shell asks each craft whether it is its own ([`Craft::show`]) and brings that
+//! workspace to the front.
 
 use std::time::{Duration, Instant};
 
@@ -22,12 +27,23 @@ use crate::pointers::PointerAt;
 /// What the user works on now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Selection {
-    /// What is open in front: a composition, a document, a sequence.
+    /// What is open in front: a composition, a drawing, a sequence.
     pub open: Option<PrimPath>,
-    /// Its playhead, in its own time. `None`: it has none (a document).
+    /// Its playhead, in its own time. `None`: it has none (a drawing).
     pub time: Option<Time>,
-    /// In the order they were selected.
+    /// Kind by kind, each kind in the order it was selected.
     pub parts: Vec<Part>,
+}
+
+/// A project that was just opened ([`Craft::project_opened`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Opened<'a> {
+    pub stage: &'a Stage,
+    /// What [`Craft::save_view`] wrote when it was saved, by this program or another.
+    pub view: &'a Map<String, Value>,
+    /// The After Effects or Illustrator file it was read from, when it is not one of
+    /// BAE's.
+    pub from: Option<&'a std::path::Path>,
 }
 
 /// One selected thing. Whatever has a prim is named by it; what is only a place in a prim
@@ -35,7 +51,7 @@ pub struct Selection {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Part {
-    /// An item of the Project panel: footage, a folder, a composition, a document, a sequence.
+    /// An item of the Project panel: footage, a folder, a composition, a drawing, a sequence.
     Item(PrimPath),
     /// An effect, of whatever it is on.
     Effect(PrimPath),
@@ -49,7 +65,7 @@ pub enum Part {
     /// A layer of a composition.
     Layer(PrimPath),
 
-    /// An object of a document: path, group, text, image, instance, mesh, or a whole layer
+    /// An object of a drawing: path, group, text, image, instance, mesh, or a whole layer
     /// (`ArtLayer`).
     Object(PrimPath),
     /// An artboard.
@@ -113,16 +129,19 @@ pub struct Playback {
 }
 
 /// See the module's description.
-pub trait Craft: Send + Sync {
+pub trait Craft: Send + Sync + 'static {
+    /// The workspace [`Craft::show`] opens in when none of the craft's is in front.
+    fn workspace(&self) -> &str;
+
     // ---- asked, of the craft in front -------------------------------------------------
 
     /// For agents (`selection_get`), the others on the project, and commands of the shell.
     fn selection(&self) -> Selection;
 
-    /// The compositions, documents or sequences open in tabs, in their order.
+    /// The compositions, drawings or sequences open in tabs, in their order.
     fn open(&self) -> Vec<PrimPath>;
 
-    /// Where the user's mouse pointer is, for the others. Over a document or a sequence's
+    /// Where the user's mouse pointer is, for the others. Over a drawing or a sequence's
     /// picture it is [`PointerAt::Viewer`]; on a sequence's timeline
     /// [`PointerAt::Timeline`] with the clip or track as its layer.
     fn pointer(&self) -> Option<PointerAt> {
@@ -157,12 +176,32 @@ pub trait Craft: Send + Sync {
         let _ = at;
     }
 
+    // ---- to one of them ---------------------------------------------------------------
+
+    /// Opens `what` and selects it if it is this craft's: a composition, a drawing, a
+    /// sequence, or something in one (then what it is in opens). `time`: where the
+    /// playhead goes, in the time of what opens. `false`: not one of this craft's, and
+    /// nothing happened. The shell brings the workspace to the front.
+    fn show(&self, stage: &Stage, what: &PrimPath, time: Option<Time>) -> bool;
+
+    /// One of the craft's workspaces came to the front, or none is any more. In the back:
+    /// stop playing, and stop rendering what only the own panels show.
+    fn in_front(&self, front: bool) {
+        let _ = front;
+    }
+
+    /// Memory is short: give up what can be made again (pictures of frames, thumbnails).
+    /// The shell asks the crafts in the back first, the one in front only when that was
+    /// not enough. Returns about how many bytes that is, 0: nothing left to give.
+    fn free_memory(&self) -> u64 {
+        0
+    }
+
     // ---- told, every craft ------------------------------------------------------------
 
-    /// Another project is open. `view` is what [`Craft::save_view`] wrote when it was
-    /// saved, by this program or another. Forget the old project's selection, stop
-    /// playing.
-    fn project_opened(&self, stage: &Stage, view: &Map<String, Value>);
+    /// Another project is open. Forget the old one's selection, stop playing, and open
+    /// what was open when it was saved.
+    fn project_opened(&self, project: &Opened<'_>);
 
     /// Before the project is saved or closed: what is open and where the playheads are.
     /// Written under the craft's own keys of the project's `view` (motion's are `comps`
@@ -182,6 +221,31 @@ pub trait Craft: Send + Sync {
     }
 
     /// `attr` of `prim` in the user's words, for notices: what it is on (“Shape Layer 1”,
-    /// “Path”, “clip.mov”) and its name (“Position”). `None`: not one of this craft's prims.
+    /// “Path”, “clip.mov”) and its name (“Position”). `None`: not one of this craft's
+    /// prims. Motion is asked last: it has a name for whatever the others do not know.
     fn name_of(&self, stage: &Stage, prim: &PrimPath, attr: &str) -> Option<(String, String)>;
+}
+
+/// Whether something of `of` (a menu item, a handler, shortcuts; `None`: everybody's)
+/// belongs in the workspaces of `craft`.
+pub fn has(of: Option<&str>, craft: &str) -> bool {
+    of.is_none_or(|of| of == craft)
+}
+
+/// `attr` of `prim` in the user's words ([`Craft::name_of`]), whichever craft knows it.
+pub fn name_of(
+    crafts: &bae_app::Registry<dyn Craft>,
+    stage: &Stage,
+    prim: &PrimPath,
+    attr: &str,
+) -> (String, String) {
+    let all = crafts.snapshot();
+    let (last, first): (Vec<_>, Vec<_>) = all
+        .iter()
+        .partition(|e| &**e.id() == crate::workspace::MOTION);
+    first
+        .into_iter()
+        .chain(last)
+        .find_map(|e| e.item().name_of(stage, prim, attr))
+        .unwrap_or_else(|| (prim.to_string(), attr.to_owned()))
 }

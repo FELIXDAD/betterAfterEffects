@@ -161,6 +161,34 @@ pub struct Selection {
     pub effects: Vec<PrimPath>,
     /// Items selected in the Project panel.
     pub project_items: Vec<PrimPath>,
+    /// What is selected in BAI.
+    pub drawing: Option<DrawingSelection>,
+    /// What is selected in BPR.
+    pub sequence: Option<SequenceSelection>,
+}
+
+/// The selection in a drawing (`selection.get` lists what there is of it).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DrawingSelection {
+    /// The drawing in front.
+    pub path: Option<PrimPath>,
+    /// Paths, groups, text … and whole layers.
+    pub objects: Vec<PrimPath>,
+    pub artboards: Vec<PrimPath>,
+    /// Anchor points: the path, which of its outlines, which point of that.
+    pub anchors: Vec<(PrimPath, u32, u32)>,
+}
+
+/// The selection in a sequence.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SequenceSelection {
+    /// The sequence in front.
+    pub path: Option<PrimPath>,
+    pub clips: Vec<PrimPath>,
+    /// Edit points: the clip, and whether it is its end (else its start).
+    pub edits: Vec<(PrimPath, bool)>,
+    pub transitions: Vec<PrimPath>,
+    pub tracks: Vec<PrimPath>,
 }
 
 impl WorkspaceMut<'_> {
