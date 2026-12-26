@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use super::{R, list, method};
 use crate::heap::*;
 use crate::number::shortest_to_string;
-use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm};
+use crate::vm::{ErrorKind, MAX_NESTED, NativeCall, NativeFn, Vm};
 
 /// The hidden names: globals, and members of particular objects
 /// (constructors for statics, prototypes for methods).
@@ -721,12 +721,6 @@ impl JsonParser<'_> {
     }
 }
 
-/// `v` as JSON text; none for undefined and functions.
-pub fn json_text(vm: &mut Vm, v: &Value) -> Result<Option<String>, Value> {
-    let mut out = Vec::new();
-    Ok(stringify(vm, v, &mut out, &mut Vec::new())?.then(|| String::from_utf16_lossy(&out)))
-}
-
 fn json_stringify(vm: &mut Vm, c: &NativeCall) -> R {
     let mut out = Vec::new();
     Ok(if stringify(vm, &c.arg(0), &mut out, &mut Vec::new())? {
@@ -805,6 +799,9 @@ fn write_json(
                     return stringify(vm, &Value::Bool(b), out, seen);
                 }
                 _ => {}
+            }
+            if seen.len() >= MAX_NESTED {
+                return vm.throw(ErrorKind::Internal, "Stack overrun");
             }
             seen.push(o);
             if matches!(vm.heap.get(o).kind, Kind::Array { .. }) {

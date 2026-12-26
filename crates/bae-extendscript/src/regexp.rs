@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use rquickjs_sys as q;
 
-use crate::heap::Str;
+use crate::heap::{Counted, Str};
 
 unsafe extern "C" {
     fn lre_compile(
@@ -105,6 +105,7 @@ pub struct Regex {
     slots: usize,
     pub source: Str,
     pub flags: Flags,
+    _counted: Counted,
 }
 
 /// Each capture's range in the text (`None`: it took no part).
@@ -187,6 +188,7 @@ impl Regexps {
             let captures = lre_get_capture_count(bytecode.as_ptr()) as usize;
             let slots = lre_get_alloc_count(bytecode.as_ptr()) as usize;
             Ok(Regex {
+                _counted: Counted::new(size_of::<Regex>() + bytecode.len()),
                 bytecode,
                 captures,
                 slots,

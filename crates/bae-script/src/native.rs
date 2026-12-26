@@ -105,61 +105,74 @@ fn flush_output(vm: &mut Vm) -> Result<(), String> {
     Ok(())
 }
 
-fn host_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
-    if vm.stops() {
-        return vm.halt();
-    }
-    let method = vm.to_str(&c.arg(0))?.to_rust();
-    let args = vm.to_str(&c.arg(1))?.to_rust();
-    let args = serde_json::from_str(&args).unwrap_or(Json::Null);
-    let out = call_host(vm, &method, args);
-    answer(vm, out.map(|out| text(&out.to_string())))
-}
-
-/// `__hostValue(method, args)`: the same call with values, no JSON text.
+/// `__hostValue(method, args)`: QuickJS's `__host` with values, no JSON text.
 fn host_value_function(vm: &mut Vm, c: &NativeCall) -> Result<Value, Value> {
     if vm.stops() {
         return vm.halt();
     }
     let method = vm.to_str(&c.arg(0))?.to_rust();
-    let args = to_json(vm, &c.arg(1))?;
-    let out = call_host(vm, &method, args).map(|out| from_json(vm, &out));
+    // The host's copy counts until the host is done with it.
+    let lent = vm.set_lent(0);
+    let args = to_json(vm, &c.arg(1), 0);
+    let out = args.map(|args| call_host(vm, &method, args));
+    vm.set_lent(lent);
+    let out = out?.map(|out| from_json(vm, &out));
     answer(vm, out)
 }
 
-/// A value as JSON (as `JSON.stringify` would write it).
-fn to_json(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
+/// How many lists and objects deep in each other the host takes (as much as
+/// `serde_json` reads). One that is in itself is deeper than that.
+const MAX_NESTED: usize = 128;
+
+/// A value as JSON (as `JSON.stringify` would write it), `depth` lists and
+/// objects deep.
+fn to_json(vm: &mut Vm, v: &Value, depth: usize) -> Result<Json, Value> {
+    // The host has a copy, of a list that is in there many times as many: it
+    // has to fit in the memory a script is given.
+    vm.lend(size_of::<Json>())?;
     match vm.to_json_value(v)? {
-        Some(v) => json_of(vm, &v),
-        None => json_of(vm, v),
+        Some(v) => json_of(vm, &v, depth),
+        None => json_of(vm, v, depth),
     }
 }
 
-fn json_of(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
+fn json_text(vm: &mut Vm, s: &JsString) -> Result<Json, Value> {
+    vm.lend(s.units.len())?;
+    Ok(Json::String(s.to_rust()))
+}
+
+fn json_of(vm: &mut Vm, v: &Value, depth: usize) -> Result<Json, Value> {
     Ok(match v {
         Value::Undefined | Value::Hole | Value::Null => Json::Null,
         Value::Bool(b) => Json::Bool(*b),
         Value::Number(n) => number(*n),
-        Value::String(s) => Json::String(s.to_rust()),
+        Value::String(s) => json_text(vm, s)?,
         Value::Object(o) => {
             let o = *o;
             if vm.is_callable(v) {
                 return Ok(Json::Null);
+            }
+            if depth == MAX_NESTED {
+                let why = "a list or an object goes too deep to be passed on, or is in itself";
+                return vm.throw(ErrorKind::Type, why);
             }
             match &vm.heap.get(o).kind {
                 Kind::Array { .. } => {
                     let length = Key::Atom(vm.names.length);
                     let n = vm.get(o, length)?;
                     let n = vm.to_uint32(&n)?;
-                    let mut items = Vec::with_capacity(n as usize);
+                    let mut items = Vec::new();
                     for i in 0..n {
                         let item = vm.get(o, Key::Index(i))?;
-                        items.push(to_json(vm, &item)?);
+                        items.push(to_json(vm, &item, depth + 1)?);
                     }
                     Json::Array(items)
                 }
                 Kind::Number(n) => number(*n),
-                Kind::String(s) => Json::String(s.to_rust()),
+                Kind::String(s) => {
+                    let s = s.clone();
+                    json_text(vm, &s)?
+                }
                 Kind::Boolean(b) => Json::Bool(*b),
                 _ => {
                     let mut map = serde_json::Map::new();
@@ -170,7 +183,8 @@ fn json_of(vm: &mut Vm, v: &Value) -> Result<Json, Value> {
                             continue;
                         }
                         let name = vm.to_str(&k)?.to_rust();
-                        map.insert(name, to_json(vm, &item)?);
+                        vm.lend(2 * size_of::<String>() + name.len())?;
+                        map.insert(name, to_json(vm, &item, depth + 1)?);
                     }
                     Json::Object(map)
                 }
@@ -339,9 +353,10 @@ fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, Stri
     let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
     e.vm.interrupt = interrupt;
+    // (More than the report of a run takes.)
+    e.vm.output_most = 1 << 20;
     e.vm.heap.always = COLLECT_ALWAYS.load(std::sync::atomic::Ordering::Relaxed);
     e.vm.host = Some(Box::new(bridge));
-    e.define_function("__host", 2, host_function);
     e.define_function("__hostValue", 2, host_value_function);
     e.define_function("__generation", 0, generation);
     e.define_function("__lists", 0, lists);
@@ -403,10 +418,13 @@ fn finish(
     if !objects && matches!(v, Value::Object(_)) {
         return Ok(Json::Null);
     }
-    let text = e.json(&v).map_err(|err| describe(&err, None))?;
-    Ok(text
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or(Json::Null))
+    let result = e.with(|vm| {
+        vm.set_lent(0);
+        let result = to_json(vm, &v, 0);
+        vm.set_lent(0);
+        result
+    });
+    result.map_err(|err| describe(&err, None))
 }
 
 thread_local! {

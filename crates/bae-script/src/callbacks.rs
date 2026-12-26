@@ -588,3 +588,36 @@ fn a_script_may_use_much_memory() {
     let report = Desk::new(false).run(json!({"source": source, "interactive": true}));
     assert_eq!((report.error, report.result), (None, json!("160|1048579")));
 }
+
+/// What a script gives a command, and its result, the host has as a copy: that
+/// counts, too. A list of the same list again and again takes no memory in the
+/// script and any amount as a copy, and one in itself had ended the program.
+#[test]
+fn what_a_script_hands_over_is_limited() {
+    let give = |list: &str| format!("{list} bae.commands.invoke('comp.create', {{name: a}}); 1");
+    let shared = "var a = [1, 2, 3, 4]; for (var i = 0; i < 20; i++) a = [a, a, a, a];";
+    let sparse = "var a = new Array(4294967295);";
+    let inside = "var a = []; a[0] = {of: a};";
+    let deep = "var a = 1; for (var i = 0; i < 100000; i++) a = [a];";
+    for (list, why) in [
+        (shared, "Out of memory"),
+        (sparse, "Out of memory"),
+        (inside, "is in itself"),
+        (deep, "too deep"),
+    ] {
+        for source in [give(list), format!("{list} a")] {
+            let report = Desk::new(false).run(json!({"source": source}));
+            let error = report.error.unwrap_or_default();
+            assert!(error.contains(why), "{source}: {error}");
+        }
+    }
+    // A large ordinary one: as many values as a million points have.
+    let points = "var a = []; for (var i = 0; i < 1000000; i++) a.push([i, i / 2]);";
+    let report = Desk::new(false).run(json!({"source": give(points)}));
+    let error = report.error.unwrap();
+    assert!(error.contains("expected a string"), "{error}");
+    let report = Desk::new(false).run(json!({"source": format!("{points} a")}));
+    assert_eq!(report.error, None);
+    assert_eq!(report.result.as_array().map(Vec::len), Some(1_000_000));
+    assert_eq!(report.result[3], json!([3, 1.5]));
+}

@@ -17,7 +17,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::ast::*;
-use crate::heap::{Atom, Atoms, JsString, Str};
+use crate::heap::{Atom, Atoms, Counted, JsString, Str};
 use crate::parser::SyntaxError;
 
 pub type Reg = u16;
@@ -223,6 +223,8 @@ pub struct Code {
     /// Registers `0..local_regs` hold variables (which start undefined); the
     /// ones above, numbers and temporaries, are written before they are read.
     pub local_regs: u16,
+    /// The memory it takes.
+    pub(crate) counted: Option<Counted>,
 }
 
 /// Where a property read found its property: an inherited one in `holder`
@@ -808,6 +810,7 @@ fn compile_function(
             locals: Vec::new(),
             text: source.cloned().zip(f.text.clone()),
             host,
+            counted: None,
         },
         source: source.cloned(),
         host,
@@ -972,6 +975,12 @@ fn compile_function(
         && code.declared.is_empty()
         && code.params.iter().all(|s| matches!(s, Slot::Reg(_)))
         && code.callee.is_none_or(|s| matches!(s, Slot::Reg(_)));
+    // (Its strings and functions are counted on their own.)
+    let source = source.filter(|_| outer.is_empty()).map_or(0, |s| s.len());
+    let step = size_of::<Op>() + size_of::<u32>() + size_of::<PropCache>();
+    let lines = size_of_val(&c.code.lines[..]);
+    let bytes = size_of::<Code>() + c.code.ops.len() * step + lines + source;
+    c.code.counted = Some(Counted::new(bytes));
     Ok(Rc::new(c.code))
 }
 
