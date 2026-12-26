@@ -5670,6 +5670,11 @@ fn layers_of(effects: &[PrimPath]) -> Vec<PrimPath> {
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Import Adobe Premiere Project...",
+        "导入 Adobe Premiere 项目...",
+    ),
+    ("Import Premiere Sequence...", "导入 Premiere 序列..."),
     ("Interpret Footage: Main...", "解释素材：主要..."),
     ("Interpret Footage: Proxy...", "解释素材：代理..."),
     // Expression and keyframe commands (AE 26's Chinese menus).
