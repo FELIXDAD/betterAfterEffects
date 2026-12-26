@@ -632,10 +632,10 @@ fn the_heads_of_the_tracks() {
     assert!(b.stage.undo(&b.author).is_some());
     b.click(head("V1", 74.0));
     b.click(head("V2", 74.0));
+    b.action("edit.target", json!({"of": "audio"}));
     b.action("edit.add_edit", Value::Null);
     assert_eq!(b.picture()[..2], ["V1 0-2@4 2-4@4", "V2 0-1@0 1-1.5@1"]);
     // The next cut is looked for on them too, or on any.
-    b.action("edit.target", json!({"of": "audio"}));
     b.action("edit.go", json!({"to": "next"}));
     assert_eq!(b.session.lock().playhead(), s(1.5));
     b.action("edit.go", json!({"to": "next", "all": true}));
