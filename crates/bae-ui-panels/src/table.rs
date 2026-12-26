@@ -21,21 +21,25 @@
 
 mod dialogs;
 mod draw;
+mod drawing;
 mod menus;
 mod panel;
 mod read;
 #[cfg(test)]
 mod tests;
+mod tools;
 
+use bae_ui::PanelContext;
 use bae_ui::i18n::{Lang, lang};
-use bae_ui::{Icon, PanelContext};
 use egui::Ui;
 use serde_json::{Value as Json, json};
 
 pub use dialogs::{DialogSide, TableDialogs, Values};
 pub use draw::{menu, show};
+pub use drawing::{Drawing, Picture};
 pub use menus::Menus;
 pub use panel::TablePanel;
+pub use tools::tool_keys;
 
 /// A name in both languages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,17 +106,17 @@ pub struct Part {
     pub shown: Option<When>,
     /// What it is before somebody changes it (a dialog's).
     pub is: Option<Value>,
-    pub icon: Option<Icon>,
+    pub icon: Option<Picture>,
     /// Its width, if it is not as the others'.
     pub wide: f32,
-    /// What a line of the menu bar does.
+    /// What a line of the menu bar does, or a tool.
     pub runs: Runs,
     /// What is in it; the choices of one.
     pub parts: Vec<Part>,
 }
 
-/// What a line of the menu bar does: it opens one of the table's windows, or runs an action. With
-/// neither it is an action of the craft's own.
+/// What a line of the menu bar does, or a tool that is clicked twice: it opens one of the table's
+/// windows, or runs an action. With neither a line is an action of the craft's own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Runs {
     /// `panel:history`: a panel that is not in the tables.
@@ -140,6 +144,8 @@ pub enum Kind {
     Tab,
     /// The menu of a panel, or one in it.
     Menu,
+    /// A button for the tools in it, of which one is seen.
+    Slot,
     // What is only seen.
     Line,
     Space,
@@ -161,6 +167,9 @@ pub enum Kind {
     Text,
     /// A line of a menu.
     Item,
+    /// One of the tools: [`Side::is`] says whether it is the one in use, [`Side::press`] chooses
+    /// it.
+    Tool,
     /// Something a choice can be.
     Option,
     /// The craft draws it: a list, a picture. So high; 0: as much as there is.
@@ -261,7 +270,7 @@ pub trait Side {
     /// Not called for [`Is::NotDone`] and [`Is::Idle`].
     fn set(&mut self, cx: &mut PanelContext<'_>, control: &Part, value: Value, step: Step);
 
-    /// A button or a line of a menu.
+    /// A button, a line of a menu, a tool.
     fn press(&mut self, _: &mut PanelContext<'_>, _: &Part) {}
 
     /// Draws a [`Kind::Own`]. `false`: nobody does yet.
@@ -305,9 +314,13 @@ pub struct Tables {
 impl Tables {
     /// Out of the texts of files, each with its name for what is wrong in it.
     pub fn read(files: &[(&str, &'static str)]) -> Result<Self, String> {
+        let mut drawn = read::Drawings::new();
+        for (name, text) in files {
+            read::drawings(text, &mut drawn).map_err(|e| format!("{name}:{e}"))?;
+        }
         let mut windows: Vec<Window> = Vec::new();
         for (name, text) in files {
-            for window in read::windows(text).map_err(|e| format!("{name}:{e}"))? {
+            for window in read::windows(text, &drawn).map_err(|e| format!("{name}:{e}"))? {
                 if windows.iter().any(|w| w.id == window.id) {
                     return Err(format!("{name}: there are two windows `{}`", window.id));
                 }

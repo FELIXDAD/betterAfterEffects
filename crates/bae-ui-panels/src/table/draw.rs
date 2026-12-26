@@ -6,9 +6,9 @@ use bae_ui::i18n::tr;
 use bae_ui::theme::{self, color, metrics};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, dialog, form, icons};
-use egui::{Align2, Id, PointerButton, Response, Sense, Ui, WidgetType, vec2};
+use egui::{Align2, Color32, Id, PointerButton, Response, Sense, Ui, Vec2, WidgetType, vec2};
 
-use super::{Is, Kind, Number, Part, Place, Side, Step, Unit, Value, When, Window};
+use super::{Is, Kind, Number, Part, Picture, Place, Side, Step, Unit, Value, When, Window};
 
 /// Space between a name and its control, and between controls side by side.
 const GAP: f32 = 6.0;
@@ -59,10 +59,10 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
     }
 }
 
-struct Draw<'d, 'c> {
+pub(super) struct Draw<'d, 'c> {
     window: &'d Window,
-    cx: &'d mut PanelContext<'c>,
-    side: &'d mut dyn Side,
+    pub cx: &'d mut PanelContext<'c>,
+    pub side: &'d mut dyn Side,
 }
 
 /// Whether its name is before it.
@@ -92,11 +92,14 @@ impl Draw<'_, '_> {
         while let Some((part, more)) = rest.split_first() {
             rest = more;
             match part.kind {
-                Kind::Column => {
-                    let n = more.iter().take_while(|p| p.kind == Kind::Column).count();
-                    let columns = &parts[parts.len() - more.len() - 1..][..n + 1];
+                Kind::Column | Kind::Slot => {
+                    let n = more.iter().take_while(|p| p.kind == part.kind).count();
+                    let these = &parts[parts.len() - more.len() - 1..][..n + 1];
                     rest = &more[n..];
-                    self.columns(ui, columns, can);
+                    match part.kind {
+                        Kind::Column => self.columns(ui, these, can),
+                        _ => self.slots(ui, these),
+                    }
                 }
                 _ => _ = ui.push_id(place_of(part, more), |ui| self.part(ui, part, names, can)),
             }
@@ -129,7 +132,7 @@ impl Draw<'_, '_> {
         }
         let can = can && self.is_so(part.when);
         match part.kind {
-            Kind::Menu | Kind::Option | Kind::Item => {}
+            Kind::Menu | Kind::Option | Kind::Item | Kind::Tool => {}
             Kind::Line => _ = ui.separator(),
             Kind::Space => ui.add_space(8.0),
             Kind::Note => {
@@ -515,14 +518,23 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
 /// A button with an icon; without one, with its name.
 fn icon_button(ui: &mut Ui, part: &Part, on: bool) -> Response {
     let name = part.name.get();
-    match part.icon {
-        Some(icon) => {
-            let button = icons::button(ui, icon, 22.0, on);
-            let button = button.labeled_toggle(WidgetType::Button, name, on);
-            button.on_hover_text(name)
+    let button = match &part.icon {
+        Some(Picture::Icon(icon)) => icons::button(ui, *icon, 22.0, on),
+        Some(picture) => {
+            let (rect, button) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            let back = match (on, button.hovered()) {
+                (true, _) => color::ROW_SELECTED,
+                (false, true) => color::HOVER,
+                _ => Color32::TRANSPARENT,
+            };
+            ui.painter().rect_filled(rect, 3.0, back);
+            picture.paint(ui.painter(), rect.shrink(3.0), color::ICON);
+            button
         }
-        None => ui.add(egui::Button::selectable(on, name)),
-    }
+        None => return ui.add(egui::Button::selectable(on, name)),
+    };
+    let button = button.labeled_toggle(WidgetType::Button, name, on);
+    button.on_hover_text(name)
 }
 
 /// A field for text: what is typed is seen at once, and stays with Enter or a click elsewhere.

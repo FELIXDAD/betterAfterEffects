@@ -51,7 +51,16 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 
 谁都能加：`is=` 一开始的值；`wide=` 宽度；`bare` 名字不画出来，只给读屏和悬停用；`when=joins:miter` 只在那时能用，否则变灰；几个值写成 `joins:miter|round`；`when=dashed` 那个开着时，`when=!dashed` 关着时。`shown=` 写法一样，不是那时就不画出来。
 
-写错了，测试会报文件名和行号。图标只能用 `bae_ui::Icon` 里有的；没有的先不写 `icon=`，会显示名字。
+写错了，测试会报文件名和行号。
+
+**图标**：`icon=Pickwhip` 用 `bae_ui::Icon` 里现成的。只有自己这个包要的，在表里画，不加到公用的图标里，别的程序就不会变大：
+
+```
+drawing lasso "M12 24.5C6.5 23 4 19.5 4 15.5"
+drawing add_pen "M24 29L34 29M29 24L29 34" on=Pen
+```
+
+画在 36 × 36 的格子里，写法和 SVG 的路径一样，只用大写的 `M L C Z`。第一段是线，第二段（可以没有）是涂满的块，块不能有凹进去的地方。`on=` 是画在哪个现成的图标上面。用的时候写 `icon=lasso`。没有图标就先不写 `icon=`，会显示名字。只能自己画，不照抄 Adobe 的。
 
 **菜单栏**：`menubar 编号 "…" "…"`，里面写 `menu`、`item`、`line`、`note`（灰色的小标题）。空的 `menu` 是运行时才填的（最近打开的文件）。
 
@@ -66,6 +75,19 @@ menubar ai.menus "Menu Bar" "菜单栏"
 - `key=` 快捷键，`Cmd` 在 Windows 上是 Ctrl。`on=mac`、`on=windows`：只在那个系统上有。
 - 没人处理的菜单项自动变灰（`MenuItemSpec::needs_handler`），所以原软件的菜单可以一次写全。
 - 代码里建一个 `Menus`：`register` 登记菜单，`bindings` 给快捷键表，`check` 在测试里查打不开的窗口和重复的键。
+
+**工具栏**：在一个 `panel` 里写 `slot`，每个 `slot` 是一格，里面的 `tool` 是藏在同一格后面的几个工具。面板多宽就排几列。
+
+```
+panel ai.tools "Tools" "工具"
+  slot
+    tool rotate "Rotate Tool" "旋转工具" key=R icon=Rotate opens=ai.rotate
+    tool reflect "Reflect Tool" "镜像工具" key=O opens=ai.reflect
+```
+
+- 单击选工具，长按、右键或点右下角的小三角列出这一格的全部，按住 Alt 单击换下一个；双击打开 `opens=` 的窗口（面板写 `opens=panel:编号`），或运行 `runs=` 的动作。
+- `Side::is` 对正在用的工具给 `Now(On(true))`，别的给 `Now(On(false))`，没做的给 `NotDone`：变灰、选不了，但双击照样能看它的选项。选中了走 `Side::press`。
+- `key=` 由 `tool_keys(窗口, 动作)` 变成快捷键表，动作收到 `{"id": 工具编号}`。
 
 ## 接上功能
 
