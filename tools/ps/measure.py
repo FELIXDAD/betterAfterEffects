@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from PIL import ImageGrab
+from PIL import ImageChops, ImageGrab
 from PIL.Image import Image
 
 user = c.WinDLL("user32")
@@ -101,6 +101,21 @@ def project(rows, image: Image, dpi, labels):
     colors = sorted(image.convert("RGB").getcolors(1 << 24), reverse=True)
     return dict(sizePx=list(image.size), size=list(map(scale, image.size)), controls=controls,
                 frequentColors=["#%02X%02X%02X" % rgb for count, rgb in colors[:7]])
+
+
+def ink_bounds(image: Image, roi, dpi, *, background=50, threshold=10):
+    """Find the visible extent of a reviewed control inside a clear margin."""
+    left, top, right, bottom = roi
+    if not (0 <= left < right <= image.width and 0 <= top < bottom <= image.height):
+        raise ValueError(f"Region outside screenshot: {roi}")
+    bands = image.crop(roi).convert("RGB").split()
+    lut = [255 if abs(i - background) >= threshold else 0 for i in range(256)]
+    r, g, b = [band.point(lut) for band in bands]
+    bounds = ImageChops.lighter(r, ImageChops.lighter(g, b)).getbbox()
+    if bounds is None:
+        return None
+    x, y, end_x, end_y = bounds
+    return [round(n * 96 / dpi, 2) for n in (left+x, top+y, end_x-x, end_y-y)]
 
 
 if __name__ == "__main__":
