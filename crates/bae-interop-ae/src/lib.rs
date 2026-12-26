@@ -40,6 +40,7 @@ mod relink;
 mod report;
 pub mod time;
 
+pub use aep::{base64, color_profile, illustrator_text_data};
 pub use aep_text::{IllustratorText, TextOnPath, Unread, font_on_axes, illustrator_texts};
 pub use command::{Effects, ImportAe, ImportAeParams, register_commands};
 pub use error::Error;

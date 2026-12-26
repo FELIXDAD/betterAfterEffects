@@ -35,6 +35,7 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+pub use write::illustrator_text_data;
 /// The number of the animation a layer of a 3D model plays (1 is the first),
 /// in the interchange.
 pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
@@ -46,6 +47,7 @@ pub use write::{
 };
 pub(crate) mod arbitrary_map;
 mod color;
+pub use color::{base64, made as color_profile};
 mod ffx;
 mod font_records;
 mod footage_colors;

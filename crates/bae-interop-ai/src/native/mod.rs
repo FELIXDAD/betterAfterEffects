@@ -15,6 +15,7 @@ mod mesh;
 pub(crate) mod pattern;
 mod style;
 mod text;
+mod write;
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -28,10 +29,13 @@ use crate::doc::{
     AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, Artboard,
 };
 use crate::unlike::{Difference, Unlike};
+pub(crate) use look::place_gradient;
 use look::{Look, Setup, numbers};
 use pattern::{Pattern, Tiling};
 use style::Styles;
 use text::Texts;
+pub(crate) use write::{Ids, number};
+pub use write::write_native;
 
 /// Coordinates here are y down, as everywhere in this crate.
 #[derive(Debug, Default)]
@@ -1494,6 +1498,11 @@ fn sheet(area: Rect, color: [f32; 4]) -> AiPath {
         composite: Composite::Below,
     });
     path
+}
+
+/// Whether Illustrator has this blending mode.
+pub(crate) fn blends_in_illustrator(mode: BlendMode) -> bool {
+    look::BLENDS.contains(&mode)
 }
 
 /// A line of an object that is in comments, or one that is not.

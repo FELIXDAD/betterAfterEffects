@@ -22,6 +22,7 @@ mod property;
 mod puppet;
 mod streams;
 mod text;
+pub use text::illustrator_text_data;
 
 use definitions::Definitions;
 

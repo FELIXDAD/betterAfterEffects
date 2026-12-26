@@ -23,6 +23,7 @@ pub(crate) mod file;
 mod font;
 pub(crate) mod icc;
 mod lexer;
+mod write;
 
 use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
@@ -38,6 +39,7 @@ use crate::unlike::{Difference, Unlike};
 use content::{Clip, Drawn, DrawnKind, Interp, Warnings};
 use file::PdfFile;
 use lexer::{Dict, Obj, text_string};
+pub use write::write_pdf;
 
 /// Gap between artboards in the reconstructed layout (PDF does not record
 /// where the artboards sit in the Illustrator document).
