@@ -320,6 +320,7 @@ crates/
   bae-i18n/              中英文对照表，有没有界面都用它
   bae-ui/                界面外壳、主题、通用控件、快捷键
   bae-ui-motion/ bae-ui-design/ bae-ui-edit/   三个工作区的界面
+  bae-ui-panels/      几个工作区共用的面板；工种自己的事由各工种回答（项目面板：ProjectSide、ItemKind）
   bae-interop-ae/ bae-interop-ai/              AE / Ai 互转
   bae-agent/             MCP 服务器与 Agent 会话
   bae-plugin/            插件宿主：清单、发现、加载、注册、能力协商
