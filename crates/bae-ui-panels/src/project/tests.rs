@@ -384,6 +384,8 @@ fn many_items_are_listed_once() {
             Ok::<_, bae_model::ModelError>(())
         })
         .unwrap();
+    // (The stage keeps its changes from the first time that it is asked for them.)
+    fx.frame(Vec::new());
     fx.frame(Vec::new());
     let rows = |fx: &Fx| {
         fx.panel
