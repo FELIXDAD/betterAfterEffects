@@ -32,12 +32,15 @@
 #[cfg(feature = "render")]
 pub mod batch;
 pub mod content;
+#[cfg(feature = "render")]
+mod load;
 pub mod operators;
 pub mod ops;
 pub mod paint;
 #[cfg(feature = "render")]
 pub mod passes;
 pub mod path;
+pub mod picture;
 pub mod primitive;
 #[cfg(feature = "render")]
 pub mod render;
@@ -55,8 +58,11 @@ pub use paint::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
     Paint, PaintKind, Rgba, StrokeStyle,
 };
+pub use picture::Picture;
 pub use primitive::{Direction, EllipseShape, RectShape, StarShape, StarType};
-pub use scene::{DrawItem, FillDraw, LayerDraw, StrokeDraw, VectorScene};
+pub use scene::{
+    ClipDraw, DrawItem, FillDraw, ImageDraw, LayerDraw, MaskBy, MaskDraw, StrokeDraw, VectorScene,
+};
 
 use bae_anim::EvaluatedLayer;
 

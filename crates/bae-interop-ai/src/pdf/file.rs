@@ -29,6 +29,8 @@ pub(crate) struct PdfFile<'a> {
     obj_streams: RefCell<HashMap<u32, Rc<ObjStream>>>,
     /// CMYK profiles by object number, read once (every colour operator names one).
     profiles: RefCell<HashMap<u32, Option<super::icc::Cmyk>>>,
+    /// It is drawn as After Effects draws it, not read for layers.
+    pub footage: bool,
 }
 
 const MAX_RESOLVE: usize = 32;
@@ -37,6 +39,14 @@ const MAX_RESOLVE: usize = 32;
 type ObjStream = (Vec<u8>, Vec<(u32, usize)>);
 
 impl<'a> PdfFile<'a> {
+    /// Inks without a profile.
+    pub fn device_cmyk(&self) -> super::color::ColorSpace {
+        match self.footage {
+            true => super::color::ColorSpace::Inks,
+            false => super::color::ColorSpace::Cmyk,
+        }
+    }
+
     /// The CMYK profile `obj` refers to.
     pub fn cmyk_profile(&self, obj: &Obj) -> Option<super::icc::Cmyk> {
         let read = || super::icc::Cmyk::read(&self.stream_data(obj).ok()?);
@@ -58,6 +68,7 @@ impl<'a> PdfFile<'a> {
             cache: RefCell::new(HashMap::new()),
             obj_streams: RefCell::new(HashMap::new()),
             profiles: RefCell::default(),
+            footage: false,
         };
         let parsed = file.read_xref_chain();
         file.find_key()?;
@@ -453,6 +464,11 @@ impl<'a> PdfFile<'a> {
 
     /// Decoded data of a stream object (references resolved).
     pub fn stream_data(&self, obj: &Obj) -> Result<Vec<u8>, Error> {
+        whole(self.unfiltered(obj)?)
+    }
+
+    /// [`Self::stream_data`], but for the filter of a picture that is still on it.
+    pub fn unfiltered(&self, obj: &Obj) -> Result<Unfiltered, Error> {
         match self.resolve(obj) {
             Obj::Stream(s) => {
                 // Resolve indirect /Filter and /DecodeParms.
@@ -468,7 +484,7 @@ impl<'a> PdfFile<'a> {
                     }
                 }
                 s2.data = s.data.clone();
-                decode_stream(&s2)
+                unfilter(&s2)
             }
             _ => Err(Error::Malformed("expected a stream".into())),
         }
@@ -498,8 +514,26 @@ fn find_startxref(data: &[u8]) -> Option<usize> {
     }
 }
 
+/// A stream's data, and the filter that is left on them.
+pub(crate) type Unfiltered = (Vec<u8>, Option<Vec<u8>>);
+
 /// Applies a stream's filters.
 pub(crate) fn decode_stream(s: &Stream) -> Result<Vec<u8>, Error> {
+    whole(unfilter(s)?)
+}
+
+fn whole((data, filter): Unfiltered) -> Result<Vec<u8>, Error> {
+    match filter {
+        None => Ok(data),
+        Some(name) => {
+            let name = String::from_utf8_lossy(&name);
+            Err(Error::Unsupported(format!("PDF stream filter {name}")))
+        }
+    }
+}
+
+/// Applies a stream's filters up to one that makes a picture.
+fn unfilter(s: &Stream) -> Result<Unfiltered, Error> {
     let filters: Vec<Vec<u8>> = match s.dict.get(b"Filter") {
         Some(Obj::Name(n)) => vec![n.clone()],
         Some(Obj::Array(a)) => a
@@ -522,15 +556,10 @@ pub(crate) fn decode_stream(s: &Stream) -> Result<Vec<u8>, Error> {
             b"ASCIIHexDecode" | b"AHx" => ascii_hex(&data),
             b"RunLengthDecode" | b"RL" => run_length(&data),
             b"LZWDecode" | b"LZW" => predict(lzw(&data, parm.as_ref()), parm.as_ref())?,
-            other => {
-                return Err(Error::Unsupported(format!(
-                    "PDF stream filter {}",
-                    String::from_utf8_lossy(other)
-                )));
-            }
+            other => return Ok((data, Some(other.to_vec()))),
         };
     }
-    Ok(data)
+    Ok((data, None))
 }
 
 /// zlib inflate, keeping whatever decodes before a corruption.

@@ -80,6 +80,13 @@ pub struct AssetFile {
     pub trim_start: Option<Time>,
 }
 
+/// Whether two modification times (ms) are one: After Effects keeps them in
+/// whole seconds. Unknown ones are not.
+pub fn same_second(a: Option<i64>, b: Option<i64>) -> bool {
+    let second = |ms: Option<i64>| ms.map(|ms| ms.div_euclid(1000));
+    a.is_some() && second(a) == second(b)
+}
+
 impl AssetFile {
     /// Fingerprint a file on disk. `base_dir` is the project's base directory.
     pub fn from_path(

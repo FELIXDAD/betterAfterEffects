@@ -1,7 +1,8 @@
 //! AEGP layer renders (Layer Render Options, Render and World suites): a
 //! plug-in asks for a layer of its comp with its masks and first effects at
-//! a comp time. While BAE only asks a frame's bounds the render is noted and
-//! its receipt has no world; BAE renders it and sends it with the frame.
+//! a comp time. A render BAE has not sent is noted and its receipt has no
+//! world; BAE renders it and sends it with the frame, which is drawn again if
+//! the plug-in asked while it drew it.
 
 use std::hash::{DefaultHasher, Hasher as _};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,39 +15,6 @@ use crate::host::{
     ARGB32, ARGB64, ARGB128, OtherEffect, When, free_world, load_pixel, make_world, pixel_bytes,
     running, store_pixel, unsupported, world_format,
 };
-
-/// Whether the plug-in took the Layer Render Options suite, which a layer
-/// render cannot do without, for a frame. (Sapphire takes every suite there is
-/// when it starts and renders no layers.)
-#[cfg(not(test))]
-static MAY_RENDER_LAYERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-// Tests run plug-ins side by side, which a runner never does.
-#[cfg(test)]
-thread_local! {
-    static MAY_RENDER_LAYERS: std::sync::atomic::AtomicBool =
-        const { std::sync::atomic::AtomicBool::new(false) };
-}
-
-/// The plug-in takes the Layer Render Options suite.
-pub(super) fn options_taken() {
-    // SAFETY: called while the plug-in runs a command.
-    if unsafe { running() }.is_none_or(|call| call.frame.is_none()) {
-        return;
-    }
-    #[cfg(not(test))]
-    MAY_RENDER_LAYERS.store(true, Ordering::Relaxed);
-    #[cfg(test)]
-    MAY_RENDER_LAYERS.with(|may| may.store(true, Ordering::Relaxed));
-}
-
-/// Whether it did.
-pub(crate) fn renders_layers() -> bool {
-    #[cfg(not(test))]
-    return MAY_RENDER_LAYERS.load(Ordering::Relaxed);
-    #[cfg(test)]
-    MAY_RENDER_LAYERS.with(|may| may.load(Ordering::Relaxed))
-}
 
 /// What a layer render options handle holds.
 #[derive(Clone, Copy)]
@@ -169,7 +137,7 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
         return ok();
     }
     let made = call.frame.as_ref().map(|f| {
-        f.other_effects
+        call.other_effects
             .iter()
             .find(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()))
             .map(|e| options(&f.when, &f.input, e.layer, e.index + u32::from(DOWN)))
@@ -318,8 +286,8 @@ unsafe extern "C" fn render_layer_v4(
     unsafe { render_layer(options, cancel, context, receipt) }
 }
 
-/// AEGP_RenderAndCheckoutLayerFrame: the render BAE sent; while BAE only
-/// asks the bounds, a receipt without a world (the render is noted).
+/// AEGP_RenderAndCheckoutLayerFrame: the render BAE sent, else a receipt
+/// without a world (the render is noted).
 unsafe extern "C" fn render_layer(
     options: ae::AEGP_LayerRenderOptionsH,
     _: ae::AEGP_RenderSuiteCheckForCancel,
@@ -389,6 +357,9 @@ unsafe extern "C" fn render_layer(
         },
     };
     let straight = o.matte == ae::AEGP_MatteMode_STRAIGHT as ae::AEGP_MatteMode;
+    if frame.rendering && !frame.renders_read.contains(&r) {
+        frame.renders_read.push(r);
+    }
     let made = match frame.rendered(&r) {
         Some(pixels) => Receipt {
             world: world_from(pixels, false, format, straight),
@@ -399,7 +370,7 @@ unsafe extern "C" fn render_layer(
                 bottom: pixels.origin_y + pixels.height,
             },
         },
-        None if !frame.rendering => {
+        None => {
             if !frame.renders_wanted.contains(&r) {
                 frame.renders_wanted.push(r);
             }
@@ -413,7 +384,6 @@ unsafe extern "C" fn render_layer(
                 },
             }
         }
-        None => return unsupported(call, "a layer render BAE did not send"),
     };
     *out = Box::into_raw(Box::new(made)).cast();
     ok()
@@ -1094,11 +1064,14 @@ mod tests {
             assert!(!others[i + 1..].contains(a));
         }
 
-        let failed =
+        // While it draws it is noted too, and the frame is drawn again with it.
+        let noted =
             Call::running_frame(WHEN, &mut world(&mut input), &mut [], &comp, true, |call| {
                 capture(call);
-                call.unsupported().map(str::to_owned)
+                let frame = call.frame.as_ref().unwrap();
+                assert_eq!(frame.renders_wanted, frame.renders_read);
+                (call.unsupported().is_some(), frame.renders_read.len())
             });
-        assert_eq!(failed.as_deref(), Some("a layer render BAE did not send"));
+        assert_eq!(noted, (false, 1));
     }
 }

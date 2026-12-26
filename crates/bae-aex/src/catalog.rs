@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
+use bae_aex_host::general::{General, InstalledEffect};
 pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
@@ -77,6 +78,18 @@ struct Cache {
     /// user allows it).
     #[serde(default)]
     blocked: BTreeMap<PathBuf, String>,
+    /// The general plug-ins there were: an effect that did not start for want of a suite is
+    /// read again when they are others.
+    #[serde(default)]
+    general: BTreeMap<PathBuf, GeneralFile>,
+}
+
+/// A general plug-in's file.
+#[derive(Clone, Serialize, Deserialize)]
+struct GeneralFile {
+    stamp: (u64, u64),
+    /// The names of suites in it, once it was read ([`General::names`]).
+    names: Option<Vec<String>>,
 }
 
 /// A `com.apple.quarantine` value macOS does not let run: the user has
@@ -231,6 +244,13 @@ impl CacheFile {
         };
         // Describing a file releases this lock. Never join a runner at exit.
         let mut cache = scan.cache.lock();
+        for (path, names) in scan.general.names() {
+            let file = cache.general.get_mut(path);
+            if let Some(file) = file.filter(|f| f.names.is_none()) {
+                file.names = Some(names.to_vec());
+                cache.changed = true;
+            }
+        }
         if !cache.changed {
             return;
         }
@@ -317,6 +337,7 @@ fn register_with(
         effects: mut found,
         skipped,
         unread,
+        general,
     } = found;
     let mut done = Registered {
         problems: skipped,
@@ -348,9 +369,33 @@ fn register_with(
                 files: BTreeMap::new(),
                 crashes,
                 blocked,
+                general: BTreeMap::new(),
             }
         }
     };
+    let others = general.len() != cache.general.len();
+    let known = |path: PathBuf| {
+        let stamp = stamp(&path);
+        let known = cache.general.get(&path).filter(|f| f.stamp == stamp);
+        let names = known.and_then(|f| f.names.clone());
+        (known.is_some(), path, GeneralFile { stamp, names })
+    };
+    let general: Vec<_> = general.into_iter().map(known).collect();
+    if others || general.iter().any(|(same, ..)| !same) {
+        let lacks =
+            |e: &Result<EffectInfo, String>| e.as_ref().is_err_and(|e| e.contains(NOT_PROVIDED));
+        cache
+            .files
+            .retain(|_, file| !file.effects.iter().any(lacks));
+        cache.changed = true;
+    }
+    let files = general
+        .iter()
+        .map(|(_, path, f)| (path.clone(), f.names.clone()));
+    let effects = installed_effects(registries, &found);
+    let plugins = Arc::new(General::new(files.collect(), effects));
+    plugins.install();
+    cache.general = general.into_iter().map(|(_, path, f)| (path, f)).collect();
     for (path, in_ae) in unread {
         match says_itself(&path, in_ae, &mut cache, &describe) {
             // (BAE has Adobe's own effects itself.)
@@ -387,6 +432,7 @@ fn register_with(
         describe,
         cache: Mutex::new(cache),
         learned,
+        general: plugins,
         done: Mutex::new(done),
     });
     cache_file
@@ -413,6 +459,38 @@ fn register_with(
     });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
+}
+
+/// Lists the effects there are for a plug-in that asks for all: BAE's own and those of the
+/// plug-ins found, which AE has all before it starts any.
+fn installed_effects(
+    registries: &AppEffectRegistries,
+    found: &[Installed],
+) -> Box<bae_aex_host::general::Effects> {
+    let registries = registries.clone();
+    let of_files: Vec<InstalledEffect> = found
+        .iter()
+        .map(|f| InstalledEffect {
+            match_name: f.descriptor.match_name.as_str().to_owned(),
+            name: f.descriptor.name.clone(),
+            category: category(&f.descriptor.category).to_owned(),
+        })
+        .collect();
+    Box::new(move || {
+        let own = registries.definitions.snapshot();
+        let own = own.iter().map(|entry| InstalledEffect {
+            match_name: entry.item().match_name.clone(),
+            name: entry.item().name.clone(),
+            category: entry.item().category.clone(),
+        });
+        let mut all: BTreeMap<String, InstalledEffect> = of_files
+            .iter()
+            .cloned()
+            .map(|e| (e.match_name.clone(), e))
+            .collect();
+        all.extend(own.map(|e| (e.match_name.clone(), e)));
+        all.into_values().collect()
+    })
 }
 
 /// The effects of a file without a PiPL that can be read: it is asked, in a
@@ -465,6 +543,7 @@ struct Scan {
     describe: Describe,
     cache: Mutex<Cache>,
     learned: Arc<crate::learned::Learned>,
+    general: Arc<General>,
     done: Mutex<Registered>,
 }
 
@@ -625,29 +704,69 @@ impl Scan {
 /// Opacity Map to draw, and BAE draws it ([`Effect::stand_in`]).
 const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 
-/// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
-/// Everything's Deep Glow 2 and Deep Glow, in any version.
+/// Plug-ins' effects BAE draws itself where the plug-in is installed: alike to the eye, and
+/// much faster than a plug-in can be made (docs/spec/aex-compat.md §3.17 says when one may be
+/// here). The project keeps the plug-in's effect, with its parameters and its own data.
+pub const REPLACEMENTS: &[Replacement] = &[
+    Replacement {
+        name: "Deep Glow",
+        is: is_deep_glow,
+        by: bae_render::effect::DEEP_GLOW_ID,
+        setting: "previews.deep_glow_by_bae",
+    },
+    Replacement {
+        name: "LaForge Crates Long Shadow",
+        is: |effect| effect.match_name == "PC_CratesLongShadow",
+        by: bae_render::effect::LONG_SHADOW_ID,
+        setting: "previews.laforge_by_bae",
+    },
+];
+
+/// One of [`REPLACEMENTS`].
+pub struct Replacement {
+    /// The plug-in, for people.
+    pub name: &'static str,
+    /// Whether an effect is it, in any version.
+    is: fn(&bae_model::EffectDef) -> bool,
+    /// What draws it, in the registry of effects. It says itself which of its controls is
+    /// which of the plug-in's ([`bae_render::Effect::stand_in`]) and what it does not draw,
+    /// which the plug-in does then ([`bae_render::Effect::resolve_alias_by_keys`]).
+    by: &'static str,
+    /// The setting that leaves it to the plug-in when it is off; one for a maker's effects.
+    pub setting: &'static str,
+}
+
+/// Plugin Everything's Deep Glow 2 and Deep Glow.
 fn is_deep_glow(effect: &bae_model::EffectDef) -> bool {
     // (The first one's match name is not known here for sure; its name is.)
     effect.match_name == "PEDG2"
         || (effect.category == "Plugin Everything" && effect.name.starts_with("Deep Glow"))
 }
 
-/// Whether it does so ([`draw_glows`]).
-static DRAWS_GLOWS: Mutex<bool> = Mutex::new(true);
+fn replacement(effect: &bae_model::EffectDef) -> Option<&'static Replacement> {
+    REPLACEMENTS.iter().find(|r| (r.is)(effect))
+}
 
-/// Whether BAE draws the glow of Deep Glow itself where that is installed (Preferences
-/// > Previews), or the plug-in does. Also while they are being used.
-pub fn draw_glows(on: bool) {
-    let mut now = DRAWS_GLOWS.lock();
-    if std::mem::replace(&mut *now, on) == on {
+/// The settings of [`REPLACEMENTS`] that are off.
+pub(crate) type Off = Vec<&'static str>;
+static OFF: Mutex<Off> = Mutex::new(Vec::new());
+
+/// Whether BAE draws what `replacement` is for, or the plug-in does (its setting). Also
+/// while they are being used.
+pub fn draw(replacement: &Replacement, on: bool) {
+    let mut off = OFF.lock();
+    if off.contains(&replacement.setting) != on {
         return;
     }
+    match on {
+        true => off.retain(|setting| *setting != replacement.setting),
+        false => off.push(replacement.setting),
+    }
     for effect in crate::effect::dialog::all() {
-        if is_deep_glow(&effect.def)
+        if self::replacement(&effect.def).is_some_and(|r| r.setting == replacement.setting)
             && let Some(registries) = &effect.registries
         {
-            effect.again(drawn_by_bae(registries, &effect.def, on));
+            effect.again(drawn_by_bae(registries, &effect.def, &off));
         }
     }
 }
@@ -657,10 +776,11 @@ pub fn draw_glows(on: bool) {
 pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     // (Not when Preferences just changed that, nor once more for each frame of an export,
     // which goes on with the effects it began with.)
-    let draws = DRAWS_GLOWS.lock();
+    let off = OFF.lock();
     let now = crate::effect::dialog::find(&effect.def.match_name);
     let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
-    if (*draws || !is_deep_glow(&effect.def)) && !known {
+    let left = replacement(&effect.def).is_some_and(|r| off.contains(&r.setting));
+    if !left && !known {
         effect.again(Some(Ours {
             plugin_too: true,
             ..ours.clone()
@@ -672,14 +792,12 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
 pub(crate) fn drawn_by_bae(
     registries: &AppEffectRegistries,
     effect: &bae_model::EffectDef,
-    on: bool,
+    off: &Off,
 ) -> Option<Ours> {
-    if !on || !is_deep_glow(effect) {
-        return None;
-    }
-    let glow = registries.effects.get(bae_render::effect::DEEP_GLOW_ID)?;
+    let replacement = replacement(effect).filter(|r| !off.contains(&r.setting))?;
+    let ours = registries.effects.get(replacement.by)?;
     Some(Ours {
-        effect: glow.stand_in(effect)?,
+        effect: ours.stand_in(effect)?,
         plugin_too: false,
     })
 }
@@ -728,8 +846,8 @@ fn register(
     effect.own = own;
     effect.registries = Some(registries.clone());
     // (Not changed until it is registered.)
-    let draws = DRAWS_GLOWS.lock();
-    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, *draws));
+    let off = OFF.lock();
+    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, &off));
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);
@@ -936,6 +1054,7 @@ mod tests {
                 },
             )]),
             blocked: BTreeMap::new(),
+            general: BTreeMap::new(),
         };
         std::fs::write(&cache, serde_json::to_vec(&noted).unwrap()).unwrap();
         let notices = Notices::default();
@@ -1036,6 +1155,9 @@ mod tests {
             bae_aex_host::binary::registers_itself(&folder.join("Other.aex")),
             None
         );
+        // One for AE 27 may have the newest of the functions only.
+        std::fs::write(folder.join("New.aex"), b"\0PluginDataEntryFunction3\0").unwrap();
+        assert!(bae_aex_host::binary::registers_itself(&folder.join("New.aex")).is_some());
         let runner = root.join("runner");
         std::fs::write(&runner, "1").unwrap();
         let reads = Arc::new(AtomicUsize::new(0));

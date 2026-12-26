@@ -59,13 +59,19 @@ fn idle_cache_waits_and_fills_the_selected_range_in_the_viewer() {
     await_spans(&mut h, &[(0, 1)]);
     std::thread::sleep(Duration::from_millis(350));
     frame(&mut h);
-    assert_eq!(
-        h.state()
-            .session()
-            .lock()
-            .cached_frames(&comp, h.state().stage().revision()),
-        &[TimeRange::new(at(0), at(1))]
-    );
+    let beyond: Vec<_> = h
+        .state()
+        .session()
+        .lock()
+        .cached_frames(&comp, h.state().stage().revision())
+        .iter()
+        .filter(|span| span.end > at(1))
+        .copied()
+        .collect();
+    assert!(beyond.is_empty(), "cached before the delay: {beyond:?}");
+    // The frame itself may have gone meanwhile (the viewers of all tests share
+    // the memory for frames): then it is drawn again, and still alone.
+    await_spans(&mut h, &[(0, 1)]);
     let menu = h
         .state()
         .menu_items()

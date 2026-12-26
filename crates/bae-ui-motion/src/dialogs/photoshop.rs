@@ -26,7 +26,7 @@ pub struct PhotoshopDialog {
     comp: Option<PrimPath>,
     folder: Option<String>,
     defaults: ImportDefaults,
-    replace: Option<(PrimPath, Option<LayerImage>, Option<String>, bool)>,
+    replace: Option<(PrimPath, Option<LayerImage>, Option<String>)>,
     loaded: Option<Arc<OnceLock<Result<Prepared, String>>>>,
     kind: ImportKind,
     single: bool,
@@ -58,7 +58,7 @@ impl PhotoshopDialog {
             ignore: false,
         }
     }
-    pub(crate) fn replace(&mut self, item: PrimPath, view: &bae_model::PrimView<'_>, reload: bool) {
+    pub(crate) fn replace(&mut self, item: PrimPath, view: &bae_model::PrimView<'_>) {
         self.ignore = view
             .value("psd:ignore_styles")
             .and_then(|v| v.as_bool())
@@ -69,7 +69,6 @@ impl PhotoshopDialog {
             view.value("psd:layer_name")
                 .and_then(|v| v.as_str())
                 .map(str::to_owned),
-            reload,
         ));
     }
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
@@ -125,7 +124,7 @@ impl PhotoshopDialog {
             }
         };
         let doc = &prepared.document;
-        if let Some((item, sel, name, reload)) = &self.replace {
+        if let Some((item, sel, name)) = &self.replace {
             let mut selected = *sel;
             if let Some(s) = &mut selected {
                 let Some(key) = doc.replacement(s.key, name.as_deref()) else {
@@ -143,7 +142,7 @@ impl PhotoshopDialog {
                 s.key = key;
             }
             bae_media::psd::keep_for_open(prepared.source.clone());
-            self.commit(cx, doc, selected, Some(item), *reload);
+            self.commit(cx, doc, selected, Some(item));
             return false;
         }
         let layers = doc.leaves();
@@ -237,7 +236,7 @@ impl PhotoshopDialog {
                 None
             };
             bae_media::psd::keep_for_open(prepared.source.clone());
-            self.commit(cx, doc, selection, None, false);
+            self.commit(cx, doc, selection, None);
             return false;
         }
         true
@@ -248,15 +247,14 @@ impl PhotoshopDialog {
         doc: &Document,
         selection: Option<LayerImage>,
         replace: Option<&PrimPath>,
-        reload: bool,
     ) {
         let prefs = crate::prefs::current(cx.resources);
-        let keep = reload || prefs.str("import.footage_interpretation_on_replace") == "remember";
+        let keep = prefs.str("import.footage_interpretation_on_replace") == "remember";
         let folder_label = prefs.int("labels.label_default_folder");
         cx.invoke_with("item.import_photoshop", serde_json::json!({
             "folder_label": folder_label,
             "file": self.path, "document": doc, "kind": self.kind, "selection": selection,
-            "parent": self.parent, "comp": self.comp, "folder": self.folder, "replace": replace, "keep_name": reload, "keep_interpretation": keep,
+            "parent": self.parent, "comp": self.comp, "folder": self.folder, "replace": replace, "keep_interpretation": keep,
             "editable": self.editable, "ignore_styles": self.kind == ImportKind::Footage && self.ignore,
             "fps": self.defaults.sequence_fps, "duration": self.defaults.still_duration,
             "label": self.defaults.labels.map(|labels| labels[0])

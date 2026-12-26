@@ -102,6 +102,18 @@ pub struct SceneLayer {
     pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
     /// A nested comp's own layers, for effects that walk layers.
     pub nested: Option<Arc<NestedScene>>,
+    /// Its effects with what they are set to, in stack order, for effects that call the
+    /// others on their layer ([`LayerDetail::Effects`]).
+    pub given: Option<Arc<[GivenEffect]>>,
+}
+
+/// An effect of a layer as its own frame gets it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GivenEffect {
+    /// Which it is, and its values at the frame's time.
+    pub effect: crate::input::RenderEffect,
+    /// Its controls' keyframes ([`EffectParams::parameter_keys`]).
+    pub keys: Vec<ParameterKeys>,
 }
 
 /// How much of the comp's layers an effect reads ([`Effect::layer_detail`]):
@@ -120,6 +132,9 @@ pub enum LayerDetail {
     /// And their prims and properties ([`SceneLayer::tree`]), those of nested
     /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
     Trees,
+    /// And all their effects are set to ([`SceneLayer::given`]): AE plug-ins that call
+    /// others on their layer (AEGP_EffectCallGeneric).
+    Effects,
 }
 
 /// The comp a layer shows, for effects that walk into it.
@@ -605,6 +620,8 @@ pub struct CompFacts {
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
+    /// The file the project is in, once it was saved.
+    pub project: Option<std::path::PathBuf>,
 }
 
 impl NestedScene {
@@ -617,7 +634,12 @@ impl NestedScene {
 impl CompFacts {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        format!("{self:?}").hash(h);
+        // (Frames stay when the project is saved somewhere else.)
+        let facts = CompFacts {
+            project: None,
+            ..self.clone()
+        };
+        format!("{facts:?}").hash(h);
     }
 }
 
@@ -1281,7 +1303,9 @@ pub trait Effect: Send + Sync {
     }
 
     /// On a masked layer the effect draws where it does on a comp with that layer in it: all
-    /// over the layer. `false`: only in the box of what the masks can leave.
+    /// over the layer. `false`: only in the box of what the masks can leave. (An AE plug-in
+    /// that asks for the colours under transparent pixels: AE 26.2.1 tells it of the layer
+    /// as if there were no masks.)
     fn draws_beyond_masks(&self) -> bool {
         false
     }
@@ -1354,6 +1378,13 @@ pub trait Effect: Send + Sync {
     /// that read the time themselves must say so. Default: they do not.
     fn varies_with_time(&self, _params: &EffectParams<'_>) -> bool {
         false
+    }
+
+    /// [`Self::varies_with_time`] of this very frame, asked after its
+    /// [`Self::output_bounds`], and what else its picture is kept under: a number that
+    /// changes when the picture does for a reason BAE does not know of.
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        (self.varies_with_time(params), 0)
     }
 
     /// Other layers this instance reads (scheduled before it). Default: none.
@@ -1718,6 +1749,9 @@ pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 /// Registry id of what BAE draws for Plugin Everything's Deep Glow and Deep Glow 2
 /// where one is installed ([`Effect::stand_in`]); not an effect of its own.
 pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
+
+/// The same for LaForge's Crates Long Shadow.
+pub const LONG_SHADOW_ID: &str = "bae.effects/long-shadow";
 
 /// Effect implementations by effect ID (match name).
 #[derive(Default)]

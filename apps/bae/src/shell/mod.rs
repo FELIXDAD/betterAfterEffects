@@ -88,9 +88,26 @@ use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 const CANCEL_SAVE: &str = "file.cancel_save";
 /// The alert after a failed GPU allocation.
 pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
+/// Other programs have the graphics card's memory, and BAE gave some back for them.
+pub(crate) const CROWDED_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.";
+/// The same, where the program that has most is known.
+pub(crate) const CROWDED_BY_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory, {program} the most ({most}). BAE takes less for now and is slower.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
+
+/// [`CROWDED_NOTICE`] with its numbers.
+fn crowded_notice(crowded: &bae_media::memory::Crowded) -> String {
+    let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64);
+    let text = match &crowded.most {
+        Some((program, most)) => tr(CROWDED_BY_NOTICE)
+            .replace("{program}", program)
+            .replace("{most}", &gb(*most)),
+        None => tr(CROWDED_NOTICE).to_owned(),
+    };
+    text.replace("{others}", &gb(crowded.others))
+        .replace("{total}", &gb(crowded.total))
+}
 
 /// The shell's app module (depends on the GPU module).
 #[derive(Debug, Default)]
@@ -2710,6 +2727,9 @@ impl Shell {
                 tr(GPU_MEMORY_NOTICE),
             )));
         }
+        if let Some(crowded) = bae_media::memory::take_crowded() {
+            self.set_notice(crowded_notice(&crowded));
+        }
     }
 
     /// Named versions or branches of the open project that cannot be read
@@ -2970,15 +2990,21 @@ impl Shell {
     #[cfg(any(target_os = "macos", windows))]
     fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
         let proxy = self.proxy.clone();
+        let dirs = self.app.resource::<bae_platform::AppDirs>();
+        let stored = dirs.map(|d| d.state_file("cep-stored.json"));
         self.cep_host
             .get_or_insert_with(|| {
                 let proxy = std::sync::Mutex::new(proxy);
-                Arc::new(crate::cep::HostCalls::new(move || {
+                let host = crate::cep::HostCalls::new(move || {
                     let proxy = proxy.lock().unwrap();
                     let _ = proxy.send_event(UserEvent::Repaint {
                         delay: Duration::ZERO,
                     });
-                }))
+                });
+                Arc::new(match stored {
+                    Some(file) => host.moving_stored(file),
+                    None => host,
+                })
             })
             .clone()
     }
@@ -3044,7 +3070,8 @@ impl Shell {
                 self.cep.run(&panel, &script);
             }
         }
-        for (panel, loaded, message) in self.cep.take() {
+        let posted = self.cep_host.as_ref().map(|h| h.take_posted());
+        for (panel, loaded, message) in self.cep.take(posted.unwrap_or_default()) {
             match message {
                 Message::Eval { id, script } => {
                     let result = self.cep_eval(&panel, &loaded, &script);
@@ -3053,6 +3080,12 @@ impl Shell {
                     }
                 }
                 Message::Event { event } => self.dispatch_cep_event(&extensions, event),
+                Message::Stored { items } => {
+                    if let Some(host) = &self.cep_host {
+                        host.keep_stored(&items);
+                    }
+                    self.cep.open_page(&panel);
+                }
                 Message::Open { extension, .. } => match extensions.by_id(&extension) {
                     Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
                     Some(loaded) => self.pending.push(Invocation::with_params(

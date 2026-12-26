@@ -912,6 +912,28 @@ impl CopyNames {
     }
 }
 
+/// Puts `layer` at these comp times. (One that was never trimmed ends with its comp or its
+/// source: its end is written where that is not `to`.)
+pub(crate) fn place(
+    tx: &mut Transaction<'_>,
+    layer: &PrimPath,
+    start: Time,
+    from: Time,
+    to: Time,
+) -> Result<(), CommandError> {
+    let now = query::layer_timing(tx.stage(), layer);
+    if now.start_time != start {
+        set(tx, layer, "start_time", Value::Time(start))?;
+    }
+    if now.in_point != from {
+        set(tx, layer, "in_point", Value::Time(from))?;
+    }
+    if query::layer_timing(tx.stage(), layer).out_point != to {
+        set(tx, layer, "out_point", Value::Time(to))?;
+    }
+    Ok(())
+}
+
 fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
     stage
         .prim(layer)

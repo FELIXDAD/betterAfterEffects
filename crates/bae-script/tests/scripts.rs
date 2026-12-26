@@ -762,6 +762,55 @@ fn effects_text_and_expressions() {
     let _ = &fx.defs;
 }
 
+/// AE 26.2.1: an effect's checkbox is the number 1 or 0, whatever it was set with, at its
+/// keys and with an expression too, and its keys are hold; the switches of layers and
+/// effects are true and false.
+#[test]
+fn an_effects_checkbox_is_a_number_and_a_switch_is_not() {
+    let mut fx = Fx::new();
+    let checkbox = EffectDef {
+        match_name: "ADBE Checkbox Control".into(),
+        name: "Checkbox Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Checkbox".into(),
+            match_name: Some("ADBE Checkbox Control-0001".into()),
+            kind: bae_model::ParamKind::Checkbox,
+            default: Some(Value::Bool(false)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Checkbox%20Control", checkbox)
+        .unwrap();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp('C', 100, 100, 1, 4, 25);
+        var l = c.layers.addSolid([1, 0, 0], 's', 100, 100, 1, 4);
+        var p = l.property("ADBE Effect Parade").addProperty("ADBE Checkbox Control").property(1);
+        var out = [p.value === 0, p.valueAtTime(0, false) === 0], give = [true, false, 1, 0, 0.4, 0.6, "1", [1], null];
+        for (var i = 0; i < give.length; i++) { p.setValue(0); p.setValue(give[i]); out.push(p.value); }
+        var refused = [2, -1, "true", [true]];
+        for (var i = 0; i < refused.length; i++) { try { p.setValue(refused[i]); out.push("taken"); } catch (e) { out.push("no"); } }
+        p.setValueAtTime(0, true); p.setValueAtTime(1, 0);
+        out.push(p.keyValue(1), p.keyValue(2), p.valueAtTime(0.5, false), p.value);
+        out.push(p.keyOutInterpolationType(1) === KeyframeInterpolationType.HOLD, p.keyInInterpolationType(2) === KeyframeInterpolationType.HOLD);
+        p.removeKey(1); p.removeKey(1);
+        p.expression = "true"; out.push(p.valueAtTime(0, false)); p.expression = "0.4"; out.push(p.value); p.expression = "";
+        out.concat([l.enabled, l.shy, l.motionBlur, l.effect(1).enabled]);
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true, true, 1, 0, 1, 0, 0, 1, 1, 1, 0, "no", "no", "no", "no", 1, 0, 1, 1, true, true,
+            1, 0, true, false, false, true
+        ]))
+    );
+}
+
 #[test]
 fn playheads_sample_expressions_and_expose_property_and_blend_enums() {
     let mut fx = Fx::new();
@@ -1174,6 +1223,46 @@ fn engine_speed() {
     }
 }
 
+/// `Project.workingSpace`: a name After Effects 26.2.1 does not know is None there,
+/// without a word; so it is here, and the log says which.
+#[test]
+fn working_spaces_are_set_by_name() {
+    let mut fx = Fx::new();
+    let report = fx.script(
+        r#"
+        var p = app.project, got = [];
+        var names = ["Rec.709 Gamma 2.4", "Rec.2020 Gamma 2.4", "None", "", "Rec.709 gamma 2.4", null];
+        for (var i = 0; i < names.length; i++) {
+            p.workingSpace = "sRGB IEC61966-2.1"; p.workingSpace = names[i]; got.push(p.workingSpace);
+        }
+        try { p.workingSpace = undefined; } catch (e) { got.push(e.message); }
+        var all = p.listColorProfiles();
+        for (var i = 0; i < all.length; i++) { p.workingSpace = all[i]; if (p.workingSpace !== all[i]) got.push(all[i]); }
+        got
+    "#,
+        json!({}),
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(
+        report.result,
+        json!([
+            "Rec.709 Gamma 2.4",
+            "Rec.2020 Gamma 2.4",
+            "None",
+            "None",
+            "None",
+            "None",
+            "After Effects error: Unable to set “workingSpace”. Value is undefined."
+        ])
+    );
+    let said = report.log.join("\n");
+    assert!(
+        said.contains("“Rec.709 gamma 2.4”; it is None now"),
+        "{said}"
+    );
+    assert_eq!(report.log.len(), 2, "{said}");
+}
+
 #[test]
 fn moved_items_track_mattes_selectors_indices_and_project_settings() {
     let mut fx = Fx::new();
@@ -1580,6 +1669,203 @@ fn layer_and_path_parameters_are_indices() {
             [true, true],
             true
         ]))
+    );
+}
+
+/// Text ▸ Path Options and More Options as AE 26.2.1 has them: where they are,
+/// what they start with, what they refuse and with which words.
+#[test]
+fn text_has_path_and_more_options() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 400, 200, 1, 4, 25);
+        var l = c.layers.addText("abc"), t = l.property("ADBE Text Properties"), q = t.property("ADBE Text Path Options");
+        function no(f) { try { return f(); } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        function names(g) { for (var o = [], i = 1; i <= g.numProperties; i++) o.push(g.property(i).matchName); return o; }
+        function values() { for (var o = [], i = 1; i <= 6; i++) o.push(q.property(i).value); return o; }
+        var tree = [names(t), names(q), names(t.moreOption), q.propertyIndex, q.propertyDepth, q.property(1).propertyDepth,
+            q.parentProperty.matchName, q.property(1).propertyValueType === PropertyValueType.MASK_INDEX, l.text.pathOption.firstMargin.name];
+        var start = [values(), q.property(1).isModified, q.property(5).canSetExpression,
+            no(function () { q.path.setValue(1); }), no(function () { q.reversePath.setValue(1); })];
+        var masks = l.property("ADBE Mask Parade"), arc = new Shape(); arc.vertices = [[-100, 0], [0, -40], [100, 0]]; arc.closed = false;
+        masks.addProperty("ADBE Mask Atom"); masks.addProperty("ADBE Mask Atom");
+        masks.property(1).name = "one"; masks.property(2).name = "two";
+        masks.property(1).property("ADBE Mask Shape").setValue(arc); masks.property(2).property("ADBE Mask Shape").setValue(arc);
+        var hidden = [no(function () { q.firstMargin.setValueAtTime(0, 1); }), no(function () { q.firstMargin.setValuesAtTimes([0], [1]); }),
+            no(function () { q.firstMargin.addKey(0); }), no(function () { q.firstMargin.expression = "1"; })];
+        var refused = [], wrong = [3, -1, 1.5, "two", true, undefined];
+        for (var i = 0; i < wrong.length; i++) refused.push(no(function () { q.path.setValue(wrong[i]); }));
+        refused.push(no(function () { q.path.setValueAtTime(0, 1); }), no(function () { q.path.expression = "1"; }));
+        q.path.setValue(2);
+        q.reversePath.setValue(true); q.perpendicularToPath.setValue(0); q.forceAlignment.setValue(1);
+        q.firstMargin.setValue(-20.5); q.lastMargin.setValueAtTime(0, 0); q.lastMargin.setValueAtTime(2, 40);
+        var set = [values(), q.lastMargin.valueAtTime(1, false), q.lastMargin.numKeys, q.path.isModified, q.firstMargin.canSetExpression];
+        q.reversePath.setValue(0); q.reversePath.setValueAtTime(1, 0); q.reversePath.setValueAtTime(2, 1);
+        q.firstMargin.expression = "time * 10";
+        set.push(q.reversePath.valueAtTime(1.5, false), q.reversePath.keyOutInterpolationType(1) === KeyframeInterpolationType.HOLD,
+            q.firstMargin.valueAtTime(2, false));
+        masks.property("one").moveTo(2);
+        var moved = [q.path.value, masks.property(q.path.value).name];
+        q.path.setValue(2);
+        var another = [q.path.value, q.lastMargin.numKeys];
+        q.path.setValue(0);
+        var off = [values(), q.lastMargin.numKeys, q.firstMargin.expression];
+        q.path.setValue(1);
+        var again = [values(), q.lastMargin.numKeys];
+        q.lastMargin.setValue(7); masks.property(1).remove();
+        var deleted = [values(), masks.numProperties];
+        q.path.setValue(1);
+        deleted.push(values());
+        [tree, start, hidden, refused, set, moved, another, off, again, deleted]
+    "#,
+    );
+    let hidden = |what: &str| {
+        format!(
+            "Can not “{what}” with this property, because the property or a parent property is hidden."
+        )
+    };
+    let refused = |why: &str| format!("Unable to call “setValue” because of parameter 1. {why}");
+    assert_eq!(
+        out,
+        norm(json!([
+            [
+                [
+                    "ADBE Text Document",
+                    "ADBE Text Path Options",
+                    "ADBE Text More Options",
+                    "ADBE Text Animators"
+                ],
+                [
+                    "ADBE Text Path",
+                    "ADBE Text Reverse Path",
+                    "ADBE Text Perpendicular To Path",
+                    "ADBE Text Force Align Path",
+                    "ADBE Text First Margin",
+                    "ADBE Text Last Margin"
+                ],
+                [
+                    "ADBE Text Anchor Point Option",
+                    "ADBE Text Anchor Point Align",
+                    "ADBE Text Render Order",
+                    "ADBE Text Character Blend Mode"
+                ],
+                2,
+                2,
+                3,
+                "ADBE Text Properties",
+                true,
+                "First Margin"
+            ],
+            [
+                [0, 0, 1, 0, 0, 0],
+                false,
+                false,
+                refused("Value 1 out of range 0 to 0."),
+                hidden("set value")
+            ],
+            [
+                hidden("set value at time"),
+                hidden("set value at times"),
+                hidden("addKey"),
+                hidden("set expression")
+            ],
+            [
+                refused("Value 3 out of range 0 to 2."),
+                refused("-1 is not an unsigned integer."),
+                refused("1.5 is not an unsigned integer."),
+                refused("two is not an unsigned integer."),
+                refused("true is not an unsigned integer."),
+                refused("Value is undefined."),
+                "Can not perform any keyframe operations on this property, because canVaryOverTime is false.",
+                "Can not set expression or expressionEnabled on this property."
+            ],
+            [[2, 1, 0, 1, -20.5, 0], 20, 2, true, true, 0, true, 20],
+            [1, "two"],
+            [2, 2],
+            [[0, 0, 1, 0, 0, 0], 0, ""],
+            [[1, 0, 1, 0, 0, 0], 0],
+            [[0, 0, 1, 0, 0, 0], 1, [1, 0, 1, 0, 0, 0]]
+        ]))
+    );
+}
+
+/// The values a script gives Text ▸ Path Options and More Options are those the
+/// text is drawn with.
+#[test]
+fn text_options_set_by_scripts_are_drawn() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 400, 200, 1, 4, 25), l = c.layers.addText("abc");
+        var arc = new Shape(); arc.vertices = [[-100, 0], [100, 0]]; arc.closed = false;
+        l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").property("ADBE Mask Shape").setValue(arc);
+        var q = l.text.pathOption, m = l.text.moreOption;
+        q.path.setValue(1); q.reversePath.setValue(1); q.lastMargin.setValue(30);
+        m.anchorPointGrouping.setValue(4); m.groupingAlignment.setValueAtTime(0, [0, 0]); m.groupingAlignment.setValueAtTime(2, [100, 50]);
+        m.fillANdStroke.setValue(2); m.interCharacterBlending.setValue(5);
+        function no(f) { try { return f(); } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        [m.anchorPointGrouping.value, m.groupingAlignment.valueAtTime(1, false), m.fillANdStroke.value, m.interCharacterBlending.value,
+         no(function () { m.anchorPointGrouping.setValue(5); }), no(function () { m.anchorPointGrouping.setValueAtTime(0, 2); })]
+    "#,
+    );
+    assert_eq!(
+        out,
+        norm(json!([
+            4,
+            [50, 25],
+            2,
+            5,
+            "Unable to call “setValue” because of parameter 1. Value 5 out of range 1 to 4.",
+            "Can not perform any keyframe operations on this property, because canVaryOverTime is false."
+        ]))
+    );
+    let comp = fx.comps().remove(0);
+    let drawn = |fx: &Fx| {
+        let comp = bae_anim::evaluate_comp(&fx.stage, &comp, Time::ZERO).unwrap();
+        comp.layers[0].text_path.clone()
+    };
+    let path = drawn(&fx).unwrap();
+    assert!(path.mask.as_str().contains("/masks/"));
+    assert!(path.reverse && path.perpendicular && !path.force_alignment);
+    assert_eq!((path.first_margin, path.last_margin), (0.0, 30.0));
+
+    // And they go into an AE project.
+    fx.ok(r#"
+        var q = app.project.item(1).layer(1).text.pathOption;
+        q.forceAlignment.setValueAtTime(1, 0); q.forceAlignment.setValueAtTime(2, 1);
+        q.firstMargin.expression = "time * 10";
+    "#);
+    let doc = bae_interop_ae::export::export(&fx.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap();
+    // For After Effects to open.
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        let file = std::path::Path::new(&out).join("text_options_bae.aep");
+        std::fs::write(file, &bytes).unwrap();
+    }
+    let read = bae_interop_ae::aep::read_aep(&bytes, "text.aep").unwrap();
+    let mut back = Stage::new();
+    let file = std::path::Path::new("text.aep");
+    bae_interop_ae::open_document_into(&read, file, &mut back, &|_| None).unwrap();
+    let comp = query::comps(&back).remove(0);
+    let layer = query::comp_layers(&back, &comp).remove(0);
+    let attr = |attr: &str| query::attr_spec(&back, &layer, attr).cloned().unwrap();
+    assert!(matches!(attr("text:path").value, Some(Value::PrimRef(_))));
+    assert_eq!(attr("text:reverse_path").value, Some(Value::Bool(true)));
+    assert_eq!(attr("text:last_margin").value, Some(Value::Float(30.0)));
+    assert_eq!(
+        attr("text:first_margin").expression.unwrap().source,
+        "time * 10"
+    );
+    let keys = attr("text:force_alignment").keyframes;
+    let keys: Vec<_> = keys
+        .values()
+        .map(|k| (k.value.clone(), k.interp_out))
+        .collect();
+    let hold = bae_model::Interpolation::Hold;
+    assert_eq!(
+        keys,
+        [(Value::Bool(false), hold), (Value::Bool(true), hold)]
     );
 }
 

@@ -499,6 +499,82 @@ impl Effect for Asked {
     }
 }
 
+/// Like an AE plug-in; `1`: it asks for the colours under transparent pixels. `2`: what it
+/// got, and what it was told the layer covers.
+struct Plugin(EffectDef, bool, Arc<std::sync::Mutex<Vec<[IRect; 2]>>>);
+
+impl Effect for Plugin {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn gets_only_ink(&self) -> bool {
+        true
+    }
+
+    fn draws_beyond_masks(&self) -> bool {
+        self.1
+    }
+
+    fn render(
+        &self,
+        _ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let all = params.input_all.unwrap();
+        self.2.lock().unwrap().push([input.rect, all]);
+        Ok(input.clone())
+    }
+}
+
+/// A plug-in gets what the masks leave of a layer, with a pixel around it; one that asks
+/// for the colours under transparent pixels all of the layer (AE 26.2.1). Without masks
+/// it is the same to both.
+#[test]
+fn a_plug_in_that_asks_for_hidden_colors_gets_all_of_a_masked_layer() {
+    let Some(gpu) = gpu() else { return };
+    let got: Arc<std::sync::Mutex<Vec<[IRect; 2]>>> = Arc::default();
+    let mut renderer = renderer(gpu);
+    for (name, whole) in [("test.plain", false), ("test.whole", true)] {
+        let plugin = Plugin(def(name), whole, Arc::clone(&got));
+        renderer.effects_mut().register(Arc::new(plugin));
+    }
+    let mut draw = |effect: &str, masked: bool| {
+        let mut layer = solid("a", RED);
+        if masked {
+            layer.masks = vec![RenderMask {
+                shape: rect_path(10.0, 8.0, 30.0, 20.0),
+                ..left_half("a")
+            }];
+        }
+        layer.effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/plugin"),
+            effect: effect.into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        let mut comp = RenderComp::new(p("/comps/main"), 64, 32);
+        comp.layers = vec![layer];
+        let request = RenderRequest::default();
+        let frame = renderer.render_frame(&comp, &request).unwrap();
+        let image = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        let at = |x: u32, y: u32| image.data[((y * image.width + x) * 4 + 3) as usize];
+        // What shows is the same: the plug-in hands on what it gets.
+        assert_eq!(
+            (at(20, 14), at(50, 14)),
+            (255, if masked { 0 } else { 255 })
+        );
+        got.lock().unwrap().pop().unwrap()
+    };
+    let layer = IRect::from_size(64, 32);
+    assert_eq!(draw("test.plain", false), [layer; 2]);
+    assert_eq!(draw("test.whole", false), [layer; 2]);
+    assert_eq!(draw("test.plain", true), [IRect::new(9, 7, 31, 21), layer]);
+    assert_eq!(draw("test.whole", true), [layer; 2]);
+}
+
 /// What AE 26.2.1 asks a plug-in for of a 960×540 layer in a 320×180 comp
 /// (`output_request` of SMART_PRE_RENDER, within the layer).
 #[test]

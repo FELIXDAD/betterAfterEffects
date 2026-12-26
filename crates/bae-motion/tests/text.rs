@@ -258,8 +258,16 @@ fn text_follows_a_mask_path() {
         .clone();
     fx.run("text.set_path", json!({"layer": layer, "mask": mask}));
     assert_eq!(fx.v3(&layer, "text:path"), Some(Value::PrimRef(p(&mask))));
+    // Another mask keeps the other Path Options; off its path the text has none
+    // (AE 26.2.1).
+    let margin = json!({"path": layer, "attr": "text:first_margin", "value": Value::Float(9.0)});
+    fx.run("attr.set", margin);
+    fx.run("text.set_path", json!({"layer": layer, "mask": mask}));
+    assert_eq!(fx.v3(&layer, "text:first_margin"), Some(Value::Float(9.0)));
     fx.run("text.set_path", json!({"layer": layer, "mask": null}));
     assert_eq!(fx.v3(&layer, "text:path"), None);
+    let left = query::attr_spec(&fx.stage, &layer, "text:first_margin");
+    assert!(left.is_none());
     // Only the layer's own masks.
     let other = p(&fx.run(
         "text.create",
