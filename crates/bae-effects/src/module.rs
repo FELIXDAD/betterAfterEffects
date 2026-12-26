@@ -13,6 +13,9 @@
 //!   effects for a layer and can be called like one; their implementations are among the
 //!   effects' under [`transition_id`].
 //!
+//! * `Registry<ClipEffect>`: what Premiere's Effects panel lists, with its names; what only it has
+//!   is nowhere else but among the implementations.
+//!
 //! Renderers sync their [`bae_render::EffectLibrary`] from the registry
 //! ([`bae_render::EffectLibrary::sync`]), so effects loaded later (plugins)
 //! reach open viewers without a restart.
@@ -27,6 +30,7 @@ use bae_render::effect::{
 };
 
 use crate::catalog::EffectInfo;
+use crate::premiere::{self, ClipEffect};
 use crate::transitions::{self, TransitionInfo};
 
 /// App module of the built-in effects.
@@ -80,6 +84,7 @@ impl AppModule for EffectsModule {
         let effects = app.registry::<dyn Effect>();
         let infos = app.registry::<EffectInfo>();
         let between = app.registry::<TransitionInfo>();
+        let clips = app.registry::<ClipEffect>();
         defs.batch(|tx| {
             for b in crate::builtins() {
                 if let Err(e) = tx.register(
@@ -115,11 +120,25 @@ impl AppModule for EffectsModule {
                     tracing::warn!("effect not registered: {e}");
                 }
             }
+            for own in premiere::own() {
+                let id = registry_id(&own.info.match_name);
+                if let Err(e) = tx.register_arc(owner.clone(), id, own.plain()) {
+                    tracing::warn!("effect of Premiere's not registered: {e}");
+                }
+            }
             for t in transitions::all() {
                 let id = transition_id(&t.info.match_name);
                 // (Not what `ink` says of an effect of that name.)
                 if let Err(e) = tx.register_arc(owner.clone(), id, t.plain()) {
                     tracing::warn!("transition not registered: {e}");
+                }
+            }
+        });
+        clips.batch(|tx| {
+            for effect in premiere::list() {
+                let id = registry_id(&effect.info.match_name).into_owned();
+                if let Err(e) = tx.register(owner.clone(), id, effect) {
+                    tracing::warn!("effect not in Premiere's list: {e}");
                 }
             }
         });
@@ -167,16 +186,23 @@ mod tests {
         let effects = app.get_registry::<dyn Effect>().expect("effects");
         let infos = app.get_registry::<EffectInfo>().expect("infos");
         assert_eq!(defs.len(), n);
-        // (And the interpolator, what stands in for Deep Glow and Long Shadow,
-        // and the transitions.)
+        // (And the interpolator, what stands in for Deep Glow and Long Shadow, the
+        // transitions and Premiere's own.)
         let between = transitions::all();
-        assert_eq!(effects.len(), n + 3 + between.len());
+        let own = premiere::own();
+        assert_eq!(effects.len(), n + 3 + between.len() + own.len());
+        let clips = app.get_registry::<ClipEffect>().expect("clips");
+        assert_eq!(clips.len(), premiere::list().len());
+        assert!(
+            own.iter()
+                .all(|e| defs.get(&registry_id(&e.info.match_name)).is_none())
+        );
         assert_eq!(infos.len(), n);
         let mut library = bae_render::EffectLibrary::new();
         assert!(library.sync(&effects));
         assert!(!library.sync(&effects));
         assert!(library.frame_interpolator().is_some());
-        assert_eq!(library.len(), n + 2);
+        assert_eq!(library.len(), n + 2 + own.len());
         assert!(library.get("ADBE Gaussian Blur 2").is_some());
         for b in crate::builtins() {
             let name = b.info.match_name.as_str();

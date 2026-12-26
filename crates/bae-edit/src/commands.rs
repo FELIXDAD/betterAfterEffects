@@ -12,21 +12,24 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Put, Trim, Way, part_of};
+use crate::edits::{Guest, Move, Put, STILL, Trim, Way, part_of};
+use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
-use crate::write::{create, delete, move_to, set};
+use crate::write::{clear, create, delete, move_to, set};
 
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
     r.register(CreateSequence)?;
+    // Covers in part: `pr:PR-MON-007`: not dragged in the timeline
+    r.register(MarkSequence)?;
     // Covers in part: `pr:PR-TL-002`: no dialog, empty tracks are not found and removed together
     r.register(AddTracks)?;
     r.register(RemoveTracks)?;
     // Covers in part: `pr:PR-TL-003`: the command only, no track headers yet
     // Covers in part: `pr:PR-TL-013`: the command only
     r.register(SetTrack)?;
-    // Covers in part: `pr:PR-TL-008`, `pr:PR-TL-009`: the command only; what Premiere does with transitions on the way is not measured
+    // Covers in part: `pr:PR-TL-008`, `pr:PR-TL-009`: the command only; what becomes of transitions on the way is not measured
     // Covers in part: `pr:PR-TL-015`: one picture and one sound track, no more channels
     r.register(PlaceClip)?;
     // Covers in part: `pr:PR-TL-028`: the command only, no dragging and no keys
@@ -44,7 +47,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
-    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far Premiere closes a gap when a track in step has no room is not measured
+    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far a gap closes when a track in step has no room is not measured
     r.register(DeleteClips)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
     r.register(LinkClips)?;
@@ -78,9 +81,6 @@ impl AppModule for EditModule {
 fn yes() -> bool {
     true
 }
-
-/// What a source without a length gets: Premiere's still image default.
-const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
 #[derive(Debug, Serialize)]
 pub struct Edited {
@@ -291,6 +291,11 @@ fn one() -> u32 {
     1
 }
 
+fn kind_of(name: &str) -> Result<TrackKind, CommandError> {
+    let kind = TrackKind::parse(name).filter(|k| *k != TrackKind::Master);
+    kind.ok_or_else(|| CommandError::Failed(format!("no tracks of {name}")))
+}
+
 #[derive(Debug, Serialize)]
 pub struct NewTracks {
     pub tracks: Vec<PrimPath>,
@@ -310,9 +315,7 @@ impl Command for AddTracks {
                 p.sequence
             )));
         }
-        let kind = TrackKind::parse(&p.kind).filter(|k| *k != TrackKind::Master);
-        let kind = kind.ok_or_else(|| CommandError::Failed(format!("no tracks of {}", p.kind)))?;
-        let tracks = add_tracks(tx, &p.sequence, kind, p.count, p.after)?;
+        let tracks = add_tracks(tx, &p.sequence, kind_of(&p.kind)?, p.count, p.after)?;
         Ok(NewTracks { tracks })
     }
 }
@@ -341,6 +344,48 @@ impl Command for RemoveTracks {
                 return Err(CommandError::Failed(format!("{track} is not a track")));
             }
             delete(tx, track)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct MarkSequence;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MarkParams {
+    pub sequence: PrimPath,
+    /// The in point; none when left out.
+    pub from: Option<Time>,
+    /// The out point: the first time that is not in it any more.
+    pub to: Option<Time>,
+}
+
+impl Command for MarkSequence {
+    type Params = MarkParams;
+    type Output = ();
+    const ID: &'static str = "sequence.mark";
+    const TITLE: &'static str = "Mark In and Out";
+    const DESCRIPTION: &'static str =
+        "Set a sequence's in and out points, on whole frames; what is left out is taken away.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: MarkParams) -> Result<(), CommandError> {
+        let Some(sequence) = query::sequence(tx.stage(), &p.sequence) else {
+            let text = format!("{} is not a sequence", p.sequence);
+            return Err(CommandError::Failed(text));
+        };
+        let frame = |t: Time| nearest_frame(sequence.frame_rate, t.max(Time::ZERO));
+        let (from, to) = (p.from.map(frame), p.to.map(frame));
+        if let (Some(from), Some(to)) = (from, to)
+            && to <= from
+        {
+            let text = "the out point is not after the in point";
+            return Err(CommandError::Failed(text.into()));
+        }
+        for (attr, at) in [("mark_in", from), ("mark_out", to)] {
+            match at {
+                Some(at) => set(tx, &p.sequence, attr, Value::Time(at))?,
+                None => clear(tx, &p.sequence, attr)?,
+            }
         }
         Ok(())
     }
@@ -399,6 +444,14 @@ impl Command for SetTrack {
 
 // ---- clips ----
 
+/// A source, or a part of it.
+#[derive(Deserialize, JsonSchema)]
+pub struct Part {
+    pub source: PrimPath,
+    pub source_in: Option<Time>,
+    pub source_out: Option<Time>,
+}
+
 pub struct PlaceClip;
 
 #[derive(Deserialize, JsonSchema)]
@@ -410,6 +463,9 @@ pub struct PlaceParams {
     /// The part of the source; all of it when left out.
     pub source_in: Option<Time>,
     pub source_out: Option<Time>,
+    /// Other sources that follow it, one behind the other.
+    #[serde(default)]
+    pub then: Vec<Part>,
     /// The track for its picture. Leave out for the sound alone.
     pub video: Option<PrimPath>,
     /// The track for its sound. Leave out for the picture alone.
@@ -420,40 +476,6 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
-}
-
-/// Whether `source` shows `sequence`, through comps and other sequences too.
-fn shows(tx: &Transaction<'_>, source: &PrimPath, sequence: &PrimPath) -> bool {
-    let stage = tx.stage();
-    let mut seen = BTreeSet::new();
-    let mut open = vec![source.clone()];
-    while let Some(at) = open.pop() {
-        if at == *sequence {
-            return true;
-        }
-        if !seen.insert(at.clone()) {
-            continue;
-        }
-        let Some(view) = stage.prim(&at) else {
-            continue;
-        };
-        let holds = if view.is_a(&PrimType::SEQUENCE) {
-            let tracks = query::tracks(stage, &at).into_iter();
-            tracks.flat_map(|t| stage.children(&t.path)).collect()
-        } else if view.is_a(&PrimType::COMP) {
-            at.child("layers")
-                .map(|l| stage.children(&l))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let sources = holds.iter().filter_map(|p| {
-            let value = stage.prim(p)?.value("source")?;
-            value.as_prim_ref().cloned()
-        });
-        open.extend(sources);
-    }
-    false
 }
 
 impl Command for PlaceClip {
@@ -475,20 +497,27 @@ impl Command for PlaceClip {
         let Some(sequence) = query::sequence_of(tx.stage(), &track) else {
             return failed(format!("{track} is not in a sequence"));
         };
-        if shows(tx, &p.source, &sequence) {
+        if query::shows(tx.stage(), &p.source, &sequence) {
             return failed("the sequence would show itself".into());
         }
         let (source_in, duration) = part_of(&source, p.source_in, p.source_out, STILL)?;
-        let clips = edit(tx, &track, |draft| {
-            let put = Put {
-                source: &p.source,
-                at: p.at,
-                source_in,
-                duration,
-                video: p.video.as_ref().filter(|_| source.picture),
-                audio: p.audio.as_ref().filter(|_| source.sound),
+        let mut all = vec![Guest {
+            source: p.source,
+            source_in,
+            duration,
+            picture: source.picture,
+            sound: source.sound,
+        }];
+        for part in &p.then {
+            let ends = (part.source_in, part.source_out);
+            let Some(guest) = Guest::of(tx.stage(), &sequence, &part.source, ends) else {
+                return failed(format!("{} cannot be a clip here", part.source));
             };
-            draft.put_source(&put, p.mode, p.sync_lock)
+            all.push(guest);
+        }
+        let onto = [p.video.as_ref(), p.audio.as_ref()];
+        let clips = edit(tx, &track, |draft| {
+            draft.put_in_turn(&all, p.at, onto, p.mode, p.sync_lock)
         })?;
         Ok(Edited { clips, by: None })
     }
@@ -505,6 +534,9 @@ pub struct MoveParams {
     /// How many tracks up, picture and sound each among their own.
     #[serde(default)]
     pub up: i32,
+    /// Only the "video" or only the "audio" of them changes its track; both when
+    /// left out.
+    pub up_only: Option<String>,
     #[serde(default)]
     pub mode: Way,
     /// Leave them and move copies.
@@ -523,9 +555,21 @@ impl Command for MoveClips {
     const DESCRIPTION: &'static str = "Move clips in time and to other tracks, or copies of them; what is in the way is covered or moves later.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: MoveParams) -> Result<Edited, CommandError> {
-        let (clips, by) = edit(tx, &first(&p.clips)?.clone(), |draft| {
-            draft.move_clips(&p.clips, p.linked, p.by, p.up, p.mode, p.copy)
-        })?;
+        let of = match &p.up_only {
+            Some(kind) => Some(kind_of(kind)?),
+            None => None,
+        };
+        let goes = Move {
+            clips: &p.clips,
+            linked: p.linked,
+            by: p.by,
+            up: p.up,
+            of,
+            way: p.mode,
+            copies: p.copy,
+        };
+        let first = first(&p.clips)?.clone();
+        let (clips, by) = edit(tx, &first, |draft| draft.move_clips(&goes))?;
         Ok(Edited {
             clips,
             by: Some(by),
@@ -912,7 +956,7 @@ impl Command for NestClips {
                 audio: on(TrackKind::Audio),
             };
             // (What lies between them on those tracks and was not chosen is
-            // covered, as in Premiere.)
+            // covered.)
             draft.put_source(&put, Way::Overwrite, true)
         })?;
         Ok(Nested {

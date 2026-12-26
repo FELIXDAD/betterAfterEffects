@@ -1,6 +1,8 @@
 //! What the composed stage says of sequences, tracks, clips and their sources.
 //! Nothing here writes.
 
+use std::collections::BTreeSet;
+
 use bae_model::schema::attr_def;
 use bae_model::{FrameRate, PrimPath, PrimType, PrimView, Stage, Time, Value};
 
@@ -208,6 +210,58 @@ pub fn sequence(stage: &Stage, path: &PrimPath) -> Option<SequenceInfo> {
     })
 }
 
+/// What `path`, no sequence itself, is like as one: as large and as long as it is, at its own
+/// rate; a track for its picture and one for its sound, with a clip each that is itself.
+pub(crate) fn item(
+    stage: &Stage,
+    path: &PrimPath,
+) -> Option<(SequenceInfo, Vec<(TrackInfo, Clip)>)> {
+    let source = source(stage, path)?;
+    let view = stage.prim(path)?;
+    let size = |attr, usual| match number(&view, attr) {
+        n if n >= 1.0 => n.min(30_000.0) as u32,
+        _ => usual,
+    };
+    let aspect = number(&view, "pixel_aspect");
+    let frame_rate = source.frame_rate.unwrap_or(FrameRate::FPS_25);
+    // (Pictures know the number of their first frame.)
+    let first = view.value("timecode:start_frame").and_then(Value::as_f64);
+    let long = source.duration.unwrap_or(crate::edits::STILL);
+    let info = SequenceInfo {
+        path: path.clone(),
+        name: text(&view, "name").unwrap_or_else(|| path.name().to_owned()),
+        frame_rate,
+        size: [size("width", 1920), size("height", 1080)],
+        pixel_aspect: if aspect > 0.0 { aspect } else { 1.0 },
+        start_timecode: frame_rate.frame_to_time(first.unwrap_or(0.0) as i64),
+        mark_in: None,
+        mark_out: None,
+        work_in: None,
+        work_out: None,
+        audio_sample_rate: 48_000,
+    };
+    let there = [
+        source.picture.then_some(TrackKind::Video),
+        source.sound.then_some(TrackKind::Audio),
+    ];
+    let tracks = there.into_iter().flatten().map(|kind| {
+        let track = TrackInfo {
+            path: path.clone(),
+            kind,
+            number: 1,
+            name: String::new(),
+            enabled: true,
+            muted: false,
+            solo: false,
+            locked: false,
+            sync_lock: true,
+        };
+        let place = Place::new(Time::ZERO, Time::ZERO, long);
+        (track, Clip::new(path.clone(), path.clone(), place))
+    });
+    Some((info, tracks.collect()))
+}
+
 /// The tracks of a sequence as its children come: video from below, then audio.
 pub fn tracks(stage: &Stage, sequence: &PrimPath) -> Vec<TrackInfo> {
     let mut out: Vec<TrackInfo> = Vec::new();
@@ -351,4 +405,37 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
         picture: flag(&view, "has_video"),
         sound: flag(&view, "has_audio"),
     })
+}
+
+/// Whether `source` shows `sequence`, through comps and other sequences too.
+pub fn shows(stage: &Stage, source: &PrimPath, sequence: &PrimPath) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut open = vec![source.clone()];
+    while let Some(at) = open.pop() {
+        if at == *sequence {
+            return true;
+        }
+        if !seen.insert(at.clone()) {
+            continue;
+        }
+        let Some(view) = stage.prim(&at) else {
+            continue;
+        };
+        let holds = if view.is_a(&PrimType::SEQUENCE) {
+            let tracks = tracks(stage, &at).into_iter();
+            tracks.flat_map(|t| stage.children(&t.path)).collect()
+        } else if view.is_a(&PrimType::COMP) {
+            at.child("layers")
+                .map(|l| stage.children(&l))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let sources = holds.iter().filter_map(|p| {
+            let value = stage.prim(p)?.value("source")?;
+            value.as_prim_ref().cloned()
+        });
+        open.extend(sources);
+    }
+    false
 }

@@ -1,0 +1,325 @@
+//! What keys, menus and buttons of the workspace do that is no command of `bae-edit`: the
+//! tool, the playhead, the selection, how the timeline is looked at; and the commands on
+//! what is selected.
+
+use bae_app::AppBuilder;
+use bae_edit::query::TrackKind;
+use bae_edit::three_points;
+use bae_model::Time;
+use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
+use serde_json::{Value, json};
+
+use crate::habits::Habits;
+use crate::session::{Deck, EditSession, SharedEdit, Tool};
+use crate::timeline::{fit, zoom};
+
+pub(crate) const TOOL: &str = "edit.tool";
+pub(crate) const GO: &str = "edit.go";
+pub(crate) const STEP: &str = "edit.step";
+pub(crate) const PLAY: &str = "edit.play";
+const SHUTTLE: &str = "edit.shuttle";
+const PLAY_MARKED: &str = "edit.play_in_to_out";
+pub(crate) const LOOP: &str = "edit.loop";
+pub(crate) const MARK: &str = "edit.mark";
+const CLEAR_MARKS: &str = "edit.clear_marks";
+pub(crate) const INSERT: &str = "edit.insert";
+pub(crate) const OVERWRITE: &str = "edit.overwrite";
+const ZOOM_IN: &str = "edit.zoom_in";
+const ZOOM_OUT: &str = "edit.zoom_out";
+const ZOOM_FIT: &str = "edit.zoom_fit";
+const SNAP: &str = "edit.snap";
+const SELECT_ALL: &str = "edit.select_all";
+const DESELECT: &str = "edit.deselect_all";
+const SELECT_HERE: &str = "edit.select_at_playhead";
+const CLEAR: &str = "edit.clear";
+const RIPPLE_DELETE: &str = "edit.ripple_delete";
+const ADD_EDIT: &str = "edit.add_edit";
+const LINK: &str = "edit.link";
+const NUDGE: &str = "edit.nudge";
+const NEST: &str = "edit.nest";
+
+pub(crate) fn register(app: &mut AppBuilder, habits: &Habits) {
+    let owner = app.current_owner();
+    app.registry::<ActionInfo>().batch(|tx| {
+        for (id, title) in habits.actions {
+            let known = tx.register(owner.clone(), *id, ActionInfo::new(*title));
+            debug_assert!(known.is_ok(), "{id}");
+        }
+    });
+    app.registry::<CommandVariant>().batch(|tx| {
+        for (n, (command, params, title)) in habits.doings().enumerate() {
+            let id = format!("{command}.{n}");
+            let known = tx.register(
+                owner.clone(),
+                id,
+                CommandVariant::new(command, params, title),
+            );
+            debug_assert!(known.is_ok(), "{title}");
+        }
+    });
+}
+
+fn queue() -> egui::Id {
+    egui::Id::new("bae-ui-edit.later")
+}
+
+/// Runs a command when the panel has drawn: from where there is no context for it.
+pub(crate) fn later(ctx: &egui::Context, id: &str, params: Value) {
+    let one = (id.to_owned(), params);
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<(String, Value)>>(queue())
+            .push(one);
+    });
+}
+
+pub(crate) fn flush(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+    let all = ctx
+        .data_mut(|d| std::mem::take(d.get_temp_mut_or_default::<Vec<(String, Value)>>(queue())));
+    for (id, params) in all {
+        cx.invoke_with(&id, params);
+    }
+}
+
+/// The same wherever one is: also in panels that know nothing of these.
+pub(crate) struct Everywhere(pub SharedEdit);
+
+impl ActionHandler for Everywhere {
+    fn actions(&self) -> Vec<String> {
+        let all = self.0.lock().habits.actions;
+        all.iter().map(|(id, _)| (*id).to_owned()).collect()
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(self.0.lock().habits.workspace.0)
+    }
+
+    fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        run(&self.0, action, cx)
+    }
+}
+
+/// Does `action` if it is one of these. `false`: it is not.
+pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+    let mut session = shared.lock();
+    let habits = session.habits;
+    if !habits.actions.iter().any(|(id, _)| *id == action.id) {
+        return false;
+    }
+    session.sync(cx.stage);
+    let params = &action.params;
+    let word = |key: &str| params.get(key).and_then(Value::as_str);
+    let number = |key: &str| params.get(key).and_then(Value::as_i64).unwrap_or(0);
+    let Some(sequence) = session.active.clone() else {
+        return true;
+    };
+    let chosen = session.chosen();
+    let linked = session.linked;
+    let frame = session
+        .timeline()
+        .map(|t| t.sequence.frame_rate.frame_duration());
+    match action.id.as_str() {
+        TOOL => {
+            if let Some(tool) = word("tool").and_then(Tool::of) {
+                session.tool = tool;
+            }
+        }
+        GO => {
+            let end = session.timeline().map(|t| t.duration());
+            let to = match word("to") {
+                Some("start") => Some(Time::ZERO),
+                Some("end") => end,
+                Some("previous") => session.next_edit(true),
+                Some("in") => session.marked().map(|r| r.start),
+                // (On the last frame of it.)
+                Some("out") => session
+                    .marked()
+                    .map(|r| (r.end - frame.unwrap_or_default()).max(r.start)),
+                _ => session.next_edit(false),
+            };
+            if let Some(to) = to {
+                session.go_to(to);
+            }
+        }
+        STEP => session.step(number("frames")),
+        PLAY => match session.plays() {
+            Some(_) => session.stop(),
+            None => session.play(1.0),
+        },
+        SHUTTLE => {
+            // Each press one step further that way; back through once against it.
+            let back = habits.shuttle.iter().rev().map(|s| -s);
+            let speeds: Vec<f64> = back.chain(habits.shuttle.iter().copied()).collect();
+            let known = |s| speeds.iter().position(|x| *x == s);
+            let (by, now) = (number("by"), session.plays().and_then(known));
+            let to = match (by, now) {
+                (0, _) => None,
+                (_, None) => Some(if by > 0 { 1.0 } else { -1.0 }),
+                (_, Some(i)) => {
+                    let next = i.saturating_add_signed(by.signum() as isize);
+                    speeds.get(next).copied()
+                }
+            };
+            match to.or_else(|| session.plays().filter(|_| by != 0)) {
+                Some(speed) if Some(speed) != session.plays() => session.play(speed),
+                Some(_) => {}
+                None => session.stop(),
+            }
+        }
+        PLAY_MARKED => session.play_marked(),
+        LOOP => session.repeat = !session.repeat,
+        MARK | CLEAR_MARKS => {
+            let (from, to) = session.marks();
+            let now = session.playhead();
+            let after = now + frame.unwrap_or_default();
+            let what = word("what");
+            // The frame at the playhead is the last one of it; an end on the wrong side of
+            // the other takes that away.
+            let new = match (action.id == MARK, what) {
+                (true, Some("in")) => (Some(now), to.filter(|to| *to > now)),
+                (true, _) => (from.filter(|from| *from < after), Some(after)),
+                (false, Some("in")) => (None, to),
+                (false, Some("out")) => (from, None),
+                (false, _) => (None, None),
+            };
+            if session.deck == Deck::Source {
+                session.mark(new);
+                return true;
+            }
+            let params = json!({"sequence": sequence, "from": new.0, "to": new.1});
+            cx.invoke_with("sequence.mark", params);
+        }
+        ZOOM_IN | ZOOM_OUT => {
+            let times = if action.id == ZOOM_IN { 1.5 } else { 1.0 / 1.5 };
+            if let Some(view) = session.view() {
+                zoom(view, times, view.playhead);
+            }
+        }
+        ZOOM_FIT => {
+            let long = session.timeline().map_or(Time::ZERO, |t| t.duration());
+            if let Some(view) = session.view() {
+                match view.before_fit.take() {
+                    Some((scale, from)) => (view.scale, view.from) = (scale, from),
+                    None => {
+                        view.before_fit = Some((view.scale, view.from));
+                        fit(view, long, view.wide);
+                    }
+                }
+            }
+        }
+        SNAP => session.snap = !session.snap,
+        SELECT_ALL => {
+            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            session.selected = all.map(|(_, c)| c.path.clone()).collect();
+        }
+        DESELECT => {
+            session.selected.clear();
+            session.points = None;
+        }
+        SELECT_HERE => {
+            let now = session.playhead();
+            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            let here = all.filter(|(_, c)| c.place.contains(now));
+            session.selected = here.map(|(_, c)| c.path.clone()).collect();
+        }
+        INSERT | OVERWRITE => {
+            let mode = match action.id == INSERT {
+                true => "insert",
+                false => "overwrite",
+            };
+            place(&mut session, mode, cx);
+        }
+        CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
+        CLEAR | RIPPLE_DELETE => {
+            let ripple = action.id == RIPPLE_DELETE;
+            let params = json!({"clips": chosen, "ripple": ripple, "linked": linked});
+            cx.invoke_with("clip.delete", params);
+        }
+        ADD_EDIT => {
+            // Of what is selected, else of all there is.
+            let at = session.playhead();
+            let mut params = json!({"sequence": sequence, "at": at, "linked": linked});
+            let every = action.params.get("all").and_then(Value::as_bool);
+            if every != Some(true) && !chosen.is_empty() {
+                let tracks: std::collections::BTreeSet<_> =
+                    chosen.iter().filter_map(|c| c.parent()).collect();
+                params["tracks"] = json!(tracks);
+            }
+            cx.invoke_with("clip.razor", params);
+        }
+        LINK if chosen.is_empty() => cx.notice("No clip is selected."),
+        LINK => {
+            let t = session.timeline();
+            let on = t.is_some_and(|t| chosen.iter().any(|c| t.linked(c).len() < 2));
+            cx.invoke_with("clip.link", json!({"clips": chosen, "on": on}));
+        }
+        NUDGE if chosen.is_empty() => cx.notice("No clip is selected."),
+        NUDGE => {
+            let by = Time(frame.map_or(0, |f| f.0) * number("frames"));
+            let params = json!({"clips": chosen, "by": by, "up": number("up"), "linked": linked});
+            cx.invoke_with("clip.move", params);
+        }
+        NEST if chosen.is_empty() => cx.notice("No clip is selected."),
+        NEST => {
+            let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
+            let name = format!("{} {:02}", bae_ui::tr("Nested Sequence"), known);
+            let params = json!({"clips": chosen, "name": name, "linked": linked});
+            cx.invoke_with("clip.nest", params);
+        }
+        _ => {}
+    }
+    true
+}
+
+/// Those that move through time and mark it: a source monitor has its own.
+const OWN: [&str; 8] = [
+    GO,
+    STEP,
+    PLAY,
+    SHUTTLE,
+    PLAY_MARKED,
+    LOOP,
+    MARK,
+    CLEAR_MARKS,
+];
+
+/// [`run`] where the source monitor is in front.
+pub(crate) fn run_in_source(
+    source: &SharedEdit,
+    program: &SharedEdit,
+    action: &Invocation,
+    cx: &mut PanelContext<'_>,
+) -> bool {
+    let own = OWN.contains(&action.id.as_str());
+    run(if own { source } else { program }, action, cx)
+}
+
+/// Puts what the source monitor shows into the sequence, by the in and out points of both.
+fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
+    let Some(source) = session.source.clone() else {
+        return;
+    };
+    let mut source = source.lock();
+    source.sync(cx.stage);
+    let (Some(item), Some(t)) = (source.active.clone(), session.timeline()) else {
+        cx.notice("Nothing is open in the source monitor.");
+        return;
+    };
+    let long = source.timeline().map(|t| t.duration());
+    let points = three_points(source.marks(), long, session.marks(), session.playhead());
+    let points = match points {
+        Ok(points) => points,
+        Err(why) => return cx.notice(&why.0),
+    };
+    let first = |kind: TrackKind| {
+        let track = t.tracks.iter().find(|t| t.info.kind == kind);
+        track.map(|t| t.info.path.clone())
+    };
+    let params = json!({
+        "source": item, "source_in": points.source_in, "source_out": points.source_out,
+        "at": points.at, "mode": mode,
+        "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
+    });
+    cx.invoke_with("clip.place", params);
+    // On to where it ends, for the next one.
+    session.go_to(points.at + points.source_out - points.source_in);
+}

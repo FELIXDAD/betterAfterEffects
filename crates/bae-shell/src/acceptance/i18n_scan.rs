@@ -54,6 +54,11 @@ pub(super) const ALLOWED: &[&str] = &[
     "Dirt",
     "Clamp",
     "Chroma",
+    // The same page: the plug-ins and the effects of LaForge's that BAE draws itself.
+    "Crates",
+    "Long",
+    "Shadow",
+    "LaForge",
     // The protocol agents connect with (Agent panel: "MCP 已开启 · 端口 …").
     "MCP",
     // About: the license (SPDX id) and the platform the build is for.

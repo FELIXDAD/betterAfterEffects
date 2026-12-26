@@ -1,0 +1,1075 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "resolution": [3840, 2160],
+    "scale": 1.5,
+    "method": "自制 960 × 540、25 fps 编号视频。实机 Win32 键鼠、原生菜单和屏幕像素。未改界面语言。"
+  },
+  "panel": "pr:panel/source-monitor",
+  "completion": "已实测三种尺寸、菜单、底排及按钮编辑器的全部悬停提示和默认排列。按钮功能和其他操作待测。",
+  "layout": "由上至下为标签、适合窗口的 16∶9 画面、时码和缩放、时间尺、双端缩放条、传输键。画面外底色 #1D1D1D，时码墨高约 10。播放键与相邻的逐帧键中心距约 32。缩放和分辨率之间多出仅拖视频和仅拖音频两个手柄。",
+  "narrowControls": [
+    {
+      "label": "标题",
+      "rect100": [13.33, 16.67, 84, 10.67]
+    },
+    {
+      "label": "面板菜单",
+      "rect100": [110.67, 18.67, 7.33, 7.33]
+    },
+    {
+      "label": "画面",
+      "rect100": [22, 155.33, 284, 160]
+    },
+    {
+      "label": "当前时码",
+      "rect100": [29.33, 429.33, 76, 10]
+    },
+    {
+      "label": "缩放选择",
+      "rect100": [129.33, 421.33, 95.33, 24]
+    },
+    {
+      "label": "仅拖视频",
+      "rect100": [236, 426.67, 12, 13.33]
+    },
+    {
+      "label": "时间尺",
+      "rect100": [22, 456.67, 285.33, 14]
+    },
+    {
+      "label": "缩放条",
+      "rect100": [22, 484.67, 285.33, 12.67]
+    },
+    {
+      "label": "退一帧",
+      "rect100": [127.33, 511.33, 11.33, 8.67]
+    },
+    {
+      "label": "播放",
+      "rect100": [159.33, 511.33, 9.33, 8.67]
+    },
+    {
+      "label": "进一帧",
+      "rect100": [190, 511.33, 11.33, 9.33]
+    },
+    {
+      "label": "溢出",
+      "rect100": [263.33, 512, 10, 8]
+    },
+    {
+      "label": "加号",
+      "rect100": [282.67, 510, 11.33, 11.33]
+    }
+  ],
+  "measurements": "左上原点。rect100 和 ink100 是 x、y、宽、高。ink100 把间距不超过 8 个物理像素的亮笔画横向合并，可能并入相邻文字或图形。分隔线为起点、粗细、RGB。只统计覆盖超过 56% 的深色直线。尺寸和坐标除 physical 外均已折算到 100%。",
+  "cases": [
+    {
+      "id": "PR-SOURCE-MONITOR-101",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "双击项目中的源视频，停在 00:00:00:00。",
+      "action": "激活停靠面板，读取面板组外沿。",
+      "result": "画面左上 (55.33, 49.33)，宽 862，高 484.67。最下排有入出点和播放控制，右端是加号。",
+      "sample": {
+        "file": "source-monitor.png",
+        "size100": [965.33, 668],
+        "physical": [1448, 1002],
+        "ink100": [
+          [13.33, 9.33, 16, 10.67],
+          [142, 8.67, 46.67, 11.33],
+          [279.33, 8.67, 22, 11.33],
+          [344, 8.67, 87.33, 11.33],
+          [540.67, 8.67, 63.33, 11.33],
+          [693.33, 8.67, 22.67, 11.33],
+          [758, 8.67, 22.67, 11.33],
+          [38, 10.67, 59.33, 8],
+          [110.67, 11.33, 7.33, 7.33],
+          [230, 10.67, 41.33, 8],
+          [440, 10.67, 59.33, 8],
+          [612.67, 10.67, 35.33, 8],
+          [55.33, 50, 862, 484.67],
+          [138.67, 552.67, 22.67, 10.67],
+          [736.67, 552.67, 22.67, 11.33],
+          [29.33, 556, 76, 10],
+          [454, 553.33, 12, 13.33],
+          [827.33, 553.33, 14, 14.67],
+          [854, 556, 76.67, 10],
+          [206, 558, 10, 5.33],
+          [484.67, 556.67, 14.67, 8.67],
+          [795.33, 558, 9.33, 5.33],
+          [22, 583.33, 6, 14],
+          [22, 612, 12, 12.67],
+          [940, 612, 12, 12.67],
+          [291.33, 635.33, 15.33, 15.33],
+          [362, 636, 4, 13.33],
+          [392, 636, 4, 13.33],
+          [436, 636, 15.33, 13.33],
+          [564, 635.33, 14, 13.33],
+          [608.67, 636, 19.33, 12],
+          [640.67, 636, 19.33, 12],
+          [676, 636, 14, 11.33],
+          [708.67, 636, 12.67, 12.67],
+          [326, 638, 9.33, 10],
+          [470, 637.33, 11.33, 9.33],
+          [502, 637.33, 9.33, 9.33],
+          [532.67, 637.33, 11.33, 9.33],
+          [947.33, 636.67, 11.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#2F4562",
+          "#1D1D1D",
+          "#4B4B4B",
+          "#000000",
+          "#4096F3",
+          "#B0B0B0",
+          "#FFFFFF",
+          "#393939"
+        ]
+      }
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-102",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "面板停靠，标签可见。",
+      "action": "单击标签右侧的面板菜单，按从上到下的顺序读取。",
+      "result": "灰、勾分别表示不可用、已选。方括号内是子菜单。",
+      "entries": [
+        "关闭面板",
+        "浮动面板",
+        "关闭组中的其他面板（灰）",
+        "面板组设置〔关闭面板组、取消面板组停靠、最大化面板组、堆叠的面板组、堆栈中的单独面板（灰）、小选项卡（勾）〕",
+        "关闭",
+        "全部关闭",
+        "源: 〈当前项〉（勾）"
+      ],
+      "file": "source-monitor-menu.png"
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-103",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "在面板菜单中选浮动面板。",
+      "action": "调宽浮窗，量取标题栏以下的客户区。",
+      "result": "画面左上 (159.33, 64.67)，宽 1210.67，高 680.67。时间尺和导航条横向伸长，播放键居中。",
+      "sample": {
+        "file": "source-monitor-wide.png",
+        "size100": [1521.33, 878.67],
+        "physical": [2282, 1318],
+        "ink100": [
+          [13.33, 16.67, 16, 10.67],
+          [38, 18, 59.33, 8],
+          [110.67, 18.67, 7.33, 7.33],
+          [159.33, 65.33, 1210.67, 680.67],
+          [138.67, 764, 22.67, 10.67],
+          [732, 764.67, 12, 13.33],
+          [1292.67, 764, 22.67, 11.33],
+          [1383.33, 764.67, 14, 14.67],
+          [29.33, 767.33, 76, 10],
+          [206, 769.33, 10, 5.33],
+          [762.67, 768, 14.67, 8.67],
+          [1351.33, 769.33, 9.33, 5.33],
+          [1410, 767.33, 76.67, 10],
+          [22, 794.67, 12, 14],
+          [22, 823.33, 12, 12.67],
+          [1496, 823.33, 12, 12.67],
+          [549.33, 846.67, 15.33, 15.33],
+          [584, 849.33, 9.33, 10],
+          [620, 847.33, 4, 13.33],
+          [650, 847.33, 4, 13.33],
+          [694, 847.33, 15.33, 13.33],
+          [728, 848.67, 11.33, 9.33],
+          [760, 848.67, 9.33, 9.33],
+          [790.67, 848.67, 11.33, 9.33],
+          [822, 846.67, 14, 13.33],
+          [866.67, 847.33, 19.33, 12],
+          [898.67, 847.33, 19.33, 12],
+          [934, 847.33, 14, 11.33],
+          [966.67, 847.33, 12.67, 12.67],
+          [1483.33, 848, 11.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#2F4562",
+          "#1D1D1D",
+          "#4B4B4B",
+          "#000000",
+          "#4096F3",
+          "#FFFFFF",
+          "#B0B0B0",
+          "#393939"
+        ]
+      }
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-104",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "浮动面板。",
+      "action": "把客户区收至 320 × 540。",
+      "result": "画面缩至 284 × 160，上下留空。中间仅剩转到入点、后退一帧、播放、前进一帧、转到出点，右端出现双箭头和加号。两个拖动手柄还在，右侧分辨率只露开头。",
+      "sample": {
+        "file": "source-monitor-narrow.png",
+        "size100": [320, 540],
+        "physical": [480, 810],
+        "ink100": [
+          [13.33, 16.67, 16, 10.67],
+          [38, 18, 59.33, 8],
+          [110.67, 18.67, 7.33, 7.33],
+          [22, 156, 284, 160],
+          [138.67, 426, 22.67, 10.67],
+          [300.67, 426, 16.67, 11.33],
+          [29.33, 429.33, 76, 10],
+          [236, 426.67, 12, 13.33],
+          [206, 431.33, 10, 5.33],
+          [266.67, 430, 14.67, 8.67],
+          [22, 456.67, 8.67, 14],
+          [22, 485.33, 12, 12.67],
+          [294.67, 485.33, 12.67, 12.67],
+          [93.33, 509.33, 15.33, 13.33],
+          [221.33, 509.33, 14, 12.67],
+          [127.33, 511.33, 11.33, 8.67],
+          [159.33, 511.33, 9.33, 8.67],
+          [190, 511.33, 11.33, 9.33],
+          [263.33, 512, 10, 8],
+          [282.67, 510, 11.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#2F4562",
+          "#000000",
+          "#4B4B4B",
+          "#4096F3",
+          "#B0B0B0",
+          "#303030",
+          "#393939"
+        ]
+      }
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-105",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "从窄窗开始。",
+      "action": "拖右下角越过左上角，松开。量外框。",
+      "result": "外框只容下标题栏和关闭按钮。看不到面板正文。",
+      "sample": {
+        "file": "source-monitor-min.png",
+        "size100": [39.33, 37.33],
+        "physical": [59, 56]
+      }
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-106",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 1 个位置。",
+      "result": "搜索类似帧",
+      "tooltip": "搜索类似帧",
+      "hoverPhysical": [303, 38],
+      "hover100": [202, 25.33],
+      "defaultPosition": 1,
+      "editorIndex": 25,
+      "files": [
+        "source-monitor-transport.png",
+        "source-monitor-transport-tips.png",
+        "source-monitor-wide-transport.png"
+      ]
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-107",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.add-marker"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 2 个位置。",
+      "result": "添加标记 (M)",
+      "tooltip": "添加标记 (M)",
+      "hoverPhysical": [351, 38],
+      "hover100": [234, 25.33],
+      "defaultPosition": 2,
+      "editorIndex": 8,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-108",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.mark-in"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 3 个位置。",
+      "result": "标记入点 (I)",
+      "tooltip": "标记入点 (I)",
+      "hoverPhysical": [401, 38],
+      "hover100": [267.33, 25.33],
+      "defaultPosition": 3,
+      "editorIndex": 1,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-109",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.mark-out"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 4 个位置。",
+      "result": "标记出点 (O)",
+      "tooltip": "标记出点 (O)",
+      "hoverPhysical": [446, 38],
+      "hover100": [297.33, 25.33],
+      "defaultPosition": 4,
+      "editorIndex": 2,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-110",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-in"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 5 个位置。",
+      "result": "转到入点 (Shift+I)",
+      "tooltip": "转到入点 (Shift+I)",
+      "hoverPhysical": [520, 38],
+      "hover100": [346.67, 25.33],
+      "defaultPosition": 5,
+      "editorIndex": 5,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-111",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 6 个位置。",
+      "result": "后退一帧 (左侧)",
+      "tooltip": "后退一帧 (左侧)",
+      "hoverPhysical": [568, 37],
+      "hover100": [378.67, 24.67],
+      "defaultPosition": 6,
+      "editorIndex": 11,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-112",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 7 个位置。",
+      "result": "播放-停止切换 (空格键)",
+      "tooltip": "播放-停止切换 (空格键)",
+      "hoverPhysical": [615, 37],
+      "hover100": [410, 24.67],
+      "defaultPosition": 7,
+      "editorIndex": 13,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-113",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 8 个位置。",
+      "result": "前进一帧 (右侧)",
+      "tooltip": "前进一帧 (右侧)",
+      "hoverPhysical": [662, 37],
+      "hover100": [441.33, 24.67],
+      "defaultPosition": 8,
+      "editorIndex": 12,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-114",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-out"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 9 个位置。",
+      "result": "转到出点 (Shift+O)",
+      "tooltip": "转到出点 (Shift+O)",
+      "hoverPhysical": [710, 37],
+      "hover100": [473.33, 24.67],
+      "defaultPosition": 9,
+      "editorIndex": 6,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-115",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/clip.insert"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 10 个位置。",
+      "result": "插入 (,)",
+      "tooltip": "插入 (,)",
+      "hoverPhysical": [782, 37],
+      "hover100": [521.33, 24.67],
+      "defaultPosition": 10,
+      "editorIndex": 16,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-116",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/clip.overwrite"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 11 个位置。",
+      "result": "覆盖 (.)",
+      "tooltip": "覆盖 (.)",
+      "hoverPhysical": [830, 37],
+      "hover100": [553.33, 24.67],
+      "defaultPosition": 11,
+      "editorIndex": 17,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-117",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 12 个位置。",
+      "result": "导出帧 (Ctrl+Shift+E)",
+      "tooltip": "导出帧 (Ctrl+Shift+E)",
+      "hoverPhysical": [879, 36],
+      "hover100": [586, 24],
+      "defaultPosition": 12,
+      "editorIndex": 19,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-118",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 772.67。",
+      "action": "悬停底排第 13 个位置。",
+      "result": "切换代理",
+      "tooltip": "切换代理",
+      "hoverPhysical": [926, 37],
+      "hover100": [617.33, 24.67],
+      "defaultPosition": 13,
+      "editorIndex": 20,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-119",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。宽 1026。",
+      "action": "悬停底排第 14 个位置。",
+      "result": "按钮编辑器",
+      "tooltip": "按钮编辑器",
+      "hoverPhysical": [1489, 37],
+      "hover100": [992.67, 24.67],
+      "defaultPosition": 14,
+      "editorIndex": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-200",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "停靠的源监视器。",
+      "action": "单击最右边的加号。",
+      "result": "弹出按钮编辑器，宽高 645 × 333（430 × 222）。右下角没有可拖动的大小调整边框。",
+      "sample": {
+        "file": "source-monitor-button-editor.png",
+        "size100": [430, 222],
+        "physical": [645, 333],
+        "ink100": [
+          [10.67, 12.67, 58.67, 11.33],
+          [32.67, 45.33, 3.33, 13.33],
+          [82, 45.33, 3.33, 13.33],
+          [130, 45.33, 10, 13.33],
+          [186, 45.33, 10, 13.33],
+          [234.67, 45.33, 14.67, 13.33],
+          [286, 45.33, 13.33, 13.33],
+          [336.67, 45.33, 16.67, 13.33],
+          [336, 80.67, 16.67, 13.33],
+          [28, 83.33, 9.33, 10],
+          [76, 83.33, 18, 9.33],
+          [128, 83.33, 18, 9.33],
+          [184, 83.33, 11.33, 9.33],
+          [234.67, 83.33, 11.33, 9.33],
+          [288, 83.33, 9.33, 9.33],
+          [24.67, 117.33, 15.33, 13.33],
+          [74.67, 117.33, 19.33, 12.67],
+          [126.67, 117.33, 19.33, 12.67],
+          [180, 117.33, 18, 14.67],
+          [234, 118.67, 14, 11.33],
+          [286.67, 118.67, 12.67, 12],
+          [336, 120, 18, 9.33],
+          [340, 148.67, 10, 24.67],
+          [22, 152.67, 21.33, 14.67],
+          [77.33, 153.33, 15.33, 14.67],
+          [130.67, 153.33, 14, 14.67],
+          [182, 153.33, 14.67, 15.33],
+          [304, 192.67, 53.33, 24],
+          [366.67, 192.67, 53.33, 24],
+          [23.33, 198.67, 46, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#0F0F0F",
+          "#B0B0B0",
+          "#0E0E0E",
+          "#066CE7",
+          "#111111",
+          "#424242",
+          "#8B8B8B"
+        ]
+      }
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-201",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.mark-in"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 1 列。",
+      "result": "标记入点 (I)。在默认底排第 3 位。",
+      "tooltip": "标记入点 (I)",
+      "hoverPhysical": [49, 77],
+      "hover100": [32.67, 51.33],
+      "row": 1,
+      "column": 1,
+      "defaultVisible": true,
+      "defaultPosition": 3,
+      "files": [
+        "source-monitor-button-editor-tips.png"
+      ]
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-202",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.mark-out"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 2 列。",
+      "result": "标记出点 (O)。在默认底排第 4 位。",
+      "tooltip": "标记出点 (O)",
+      "hoverPhysical": [127, 77],
+      "hover100": [84.67, 51.33],
+      "row": 1,
+      "column": 2,
+      "defaultVisible": true,
+      "defaultPosition": 4,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-203",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.clear-in"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 3 列。",
+      "result": "清除入点 (Ctrl+Shift+I)。默认未摆放。",
+      "tooltip": "清除入点 (Ctrl+Shift+I)",
+      "hoverPhysical": [205, 77],
+      "hover100": [136.67, 51.33],
+      "row": 1,
+      "column": 3,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-204",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.clear-out"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 4 列。",
+      "result": "清除出点 (Ctrl+Shift+O)。默认未摆放。",
+      "tooltip": "清除出点 (Ctrl+Shift+O)",
+      "hoverPhysical": [283, 77],
+      "hover100": [188.67, 51.33],
+      "row": 1,
+      "column": 4,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-205",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-in"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 5 列。",
+      "result": "转到入点 (Shift+I)。在默认底排第 5 位。",
+      "tooltip": "转到入点 (Shift+I)",
+      "hoverPhysical": [361, 77],
+      "hover100": [240.67, 51.33],
+      "row": 1,
+      "column": 5,
+      "defaultVisible": true,
+      "defaultPosition": 5,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-206",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-out"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 6 列。",
+      "result": "转到出点 (Shift+O)。在默认底排第 9 位。",
+      "tooltip": "转到出点 (Shift+O)",
+      "hoverPhysical": [439, 77],
+      "hover100": [292.67, 51.33],
+      "row": 1,
+      "column": 6,
+      "defaultVisible": true,
+      "defaultPosition": 9,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-207",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 1 行第 7 列。",
+      "result": "从入点到出点播放视频。默认未摆放。",
+      "tooltip": "从入点到出点播放视频",
+      "hoverPhysical": [517, 77],
+      "hover100": [344.67, 51.33],
+      "row": 1,
+      "column": 7,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-208",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.add-marker"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 1 列。",
+      "result": "添加标记 (M)。在默认底排第 2 位。",
+      "tooltip": "添加标记 (M)",
+      "hoverPhysical": [49, 131],
+      "hover100": [32.67, 87.33],
+      "row": 2,
+      "column": 1,
+      "defaultVisible": true,
+      "defaultPosition": 2,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-209",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-next-marker"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 2 列。",
+      "result": "转到下一标记 (Shift+M)。默认未摆放。",
+      "tooltip": "转到下一标记 (Shift+M)",
+      "hoverPhysical": [127, 131],
+      "hover100": [84.67, 87.33],
+      "row": 2,
+      "column": 2,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-210",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/markers.go-to-previous-marker"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 3 列。",
+      "result": "转到上一标记 (Ctrl+Shift+M)。默认未摆放。",
+      "tooltip": "转到上一标记 (Ctrl+Shift+M)",
+      "hoverPhysical": [205, 131],
+      "hover100": [136.67, 87.33],
+      "row": 2,
+      "column": 3,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-211",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 4 列。",
+      "result": "后退一帧 (左侧)。在默认底排第 6 位。",
+      "tooltip": "后退一帧 (左侧)",
+      "hoverPhysical": [283, 131],
+      "hover100": [188.67, 87.33],
+      "row": 2,
+      "column": 4,
+      "defaultVisible": true,
+      "defaultPosition": 6,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-212",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 5 列。",
+      "result": "前进一帧 (右侧)。在默认底排第 8 位。",
+      "tooltip": "前进一帧 (右侧)",
+      "hoverPhysical": [361, 131],
+      "hover100": [240.67, 87.33],
+      "row": 2,
+      "column": 5,
+      "defaultVisible": true,
+      "defaultPosition": 8,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-213",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 6 列。",
+      "result": "播放-停止切换 (空格键)。在默认底排第 7 位。",
+      "tooltip": "播放-停止切换 (空格键)",
+      "hoverPhysical": [439, 131],
+      "hover100": [292.67, 87.33],
+      "row": 2,
+      "column": 6,
+      "defaultVisible": true,
+      "defaultPosition": 7,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-214",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 2 行第 7 列。",
+      "result": "播放邻近区域 (Shift+K)。默认未摆放。",
+      "tooltip": "播放邻近区域 (Shift+K)",
+      "hoverPhysical": [517, 131],
+      "hover100": [344.67, 87.33],
+      "row": 2,
+      "column": 7,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-215",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 1 列。",
+      "result": "循环播放。默认未摆放。",
+      "tooltip": "循环播放",
+      "hoverPhysical": [49, 185],
+      "hover100": [32.67, 123.33],
+      "row": 3,
+      "column": 1,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-216",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/clip.insert"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 2 列。",
+      "result": "插入 (,)。在默认底排第 10 位。",
+      "tooltip": "插入 (,)",
+      "hoverPhysical": [127, 185],
+      "hover100": [84.67, 123.33],
+      "row": 3,
+      "column": 2,
+      "defaultVisible": true,
+      "defaultPosition": 10,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-217",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor",
+        "pr:menu/clip.overwrite"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 3 列。",
+      "result": "覆盖 (.)。在默认底排第 11 位。",
+      "tooltip": "覆盖 (.)",
+      "hoverPhysical": [205, 185],
+      "hover100": [136.67, 123.33],
+      "row": 3,
+      "column": 3,
+      "defaultVisible": true,
+      "defaultPosition": 11,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-218",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 4 列。",
+      "result": "安全边距。默认未摆放。",
+      "tooltip": "安全边距",
+      "hoverPhysical": [283, 185],
+      "hover100": [188.67, 123.33],
+      "row": 3,
+      "column": 4,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-219",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 5 列。",
+      "result": "导出帧 (Ctrl+Shift+E)。在默认底排第 12 位。",
+      "tooltip": "导出帧 (Ctrl+Shift+E)",
+      "hoverPhysical": [361, 185],
+      "hover100": [240.67, 123.33],
+      "row": 3,
+      "column": 5,
+      "defaultVisible": true,
+      "defaultPosition": 12,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-220",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 6 列。",
+      "result": "切换代理。在默认底排第 13 位。",
+      "tooltip": "切换代理",
+      "hoverPhysical": [439, 185],
+      "hover100": [292.67, 123.33],
+      "row": 3,
+      "column": 6,
+      "defaultVisible": true,
+      "defaultPosition": 13,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-221",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 3 行第 7 列。",
+      "result": "切换多机位视图 (Shift+0)。默认未摆放。",
+      "tooltip": "切换多机位视图 (Shift+0)",
+      "hoverPhysical": [517, 185],
+      "hover100": [344.67, 123.33],
+      "row": 3,
+      "column": 7,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-222",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 4 行第 1 列。",
+      "result": "绑定源与节目。默认未摆放。",
+      "tooltip": "绑定源与节目",
+      "hoverPhysical": [49, 239],
+      "hover100": [32.67, 159.33],
+      "row": 4,
+      "column": 1,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-223",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 4 行第 2 列。",
+      "result": "切换 VR 视频显示。默认未摆放。",
+      "tooltip": "切换 VR 视频显示",
+      "hoverPhysical": [127, 239],
+      "hover100": [84.67, 159.33],
+      "row": 4,
+      "column": 2,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-224",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 4 行第 3 列。",
+      "result": "强制媒体刷新。默认未摆放。",
+      "tooltip": "强制媒体刷新",
+      "hoverPhysical": [205, 239],
+      "hover100": [136.67, 159.33],
+      "row": 4,
+      "column": 3,
+      "defaultVisible": false,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-225",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 4 行第 4 列。",
+      "result": "搜索类似帧。在默认底排第 1 位。",
+      "tooltip": "搜索类似帧",
+      "hoverPhysical": [283, 239],
+      "hover100": [188.67, 159.33],
+      "row": 4,
+      "column": 4,
+      "defaultVisible": true,
+      "defaultPosition": 1,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-226",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "按钮编辑器打开。",
+      "action": "悬停第 4 行第 7 列。",
+      "result": "空格。默认占两处间隔。",
+      "tooltip": "空格",
+      "hoverPhysical": [517, 241],
+      "hover100": [344.67, 160.67],
+      "row": 4,
+      "column": 7,
+      "defaultVisible": true,
+      "defaultPosition": null,
+      "files": []
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-300",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:menu/window.source-monitor"
+      ],
+      "start": "编辑器已打开，未拖动按钮。",
+      "action": "点左下的重置布局，核对蓝框内的预览，点取消。",
+      "result": "编辑器有 25 个功能按钮，默认摆放 13 个。另有一个空格件，默认放在标记出点后和转到出点后。重置前后的底排预览像素一致。取消后保留原排列。",
+      "files": [
+        "source-monitor-button-preview.png",
+        "source-monitor-button-defaults.png",
+        "source-monitor-button-reset.png",
+        "source-monitor-button-cancel.png"
+      ]
+    }
+  ],
+  "buttonMeasurement": "本节为简体中文实测。监视器停止播放，使用上面相同的素材。按屏幕位置逐一悬停，读取提示并用截图核对。保留提示中的按键名，本节没有执行对应快捷键。未切换英文界面。按钮没有独立清单 ID 时只关联面板和窗口入口。表中点位相对本机底排裁图左上角，先列 150% 物理像素，再列 100% 换算值。宽 1159（772.67），高 76（50.67）。点位是实际悬停点，不能当作完整热区。加号在此宽度下可见。悬停 x=1140、1138（760、758.67）没看到提示，在后一点单击没弹窗。将右分隔线向右拖 380（253.33），宽变为 1539（1026）后，加号出现提示并能打开。末行坐标使用拉宽图。没测出变化的临界宽度。",
+  "buttonEditorOrigin": "相对编辑器左上角。hoverPhysical 为 150% 屏幕物理像素，hover100 是换算点位。默认位置序号只计实际按钮与箭头。"
+}

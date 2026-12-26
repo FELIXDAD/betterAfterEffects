@@ -2249,7 +2249,7 @@ fn footage_to_replace(stage: &bae_model::Stage, session: &SharedSession) -> Opti
 /// File ▸ Add Footage to Comp: the selected Project items (not folders) as
 /// layers of the active comp, the first one on top (AE).
 fn add_footage_to_comp(cx: &mut PanelContext<'_>, session: &SharedSession) {
-    use crate::project::{DropPlacement, ItemDrag, ItemKind, item_kind};
+    use crate::project::{AsLayers as _, DropPlacement, ItemDrag, ItemKind, item_kind};
     let items: Vec<PrimPath> = session
         .lock()
         .selected_items

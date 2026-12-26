@@ -2,9 +2,9 @@
 //!
 //! The window, files, working together, MCP and auto-save belong to the shell and are the
 //! same for everyone. What is selected, where the playhead is, what plays: that is the
-//! workspace's own. A *craft* is that part of motion (`"motion"`), drawing (`"draw"`) or
-//! editing (`"edit"`), whatever number of workspaces (layouts) it has. Its module registers
-//! one [`Craft`] in `bae_app::Registry<dyn Craft>` under that id, and its
+//! workspace's own. A *craft* is that part of motion (`"motion"`), drawing (`"draw"`),
+//! editing (`"edit"`) or photos (`"photo"`), whatever number of workspaces (layouts) it has.
+//! Its module registers one [`Craft`] in `bae_app::Registry<dyn Craft>` under that id, and its
 //! [`WorkspacePreset`](crate::WorkspacePreset)s say whose they are
 //! ([`crate::WorkspacePreset::craft`]).
 //!
@@ -41,8 +41,7 @@ pub struct Opened<'a> {
     pub stage: &'a Stage,
     /// What [`Craft::save_view`] wrote when it was saved, by this program or another.
     pub view: &'a Map<String, Value>,
-    /// The After Effects or Illustrator file it was read from, when it is not one of
-    /// BAE's.
+    /// The Adobe file it was read from, when it is not one of BAE's.
     pub from: Option<&'a std::path::Path>,
 }
 
@@ -205,7 +204,7 @@ pub trait Craft: Send + Sync + 'static {
 
     /// Before the project is saved or closed: what is open and where the playheads are.
     /// Written under the craft's own keys of the project's `view` (motion's are `comps`
-    /// and `active`, the others' one each: `draw`, `edit`); leave the others' alone. No
+    /// and `active`, the others' one each: `draw`, `edit`, `photo`); leave the others' alone. No
     /// change of the project: it does not count as unsaved.
     fn save_view(&self, view: &mut Map<String, Value>);
 
