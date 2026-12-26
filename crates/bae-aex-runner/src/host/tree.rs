@@ -349,8 +349,27 @@ struct Known {
 /// The effects BAE told this runner of, by its numbers for them.
 static EFFECTS: Mutex<Option<HashMap<u64, Arc<[Known]>>>> = Mutex::new(None);
 
-/// Keeps the effects a message about `layers` tells of.
+/// The layers of the effect's comp, the top one first, and what effects are on them, as the
+/// last message had them: an effect that is just set up asks, before there is a frame.
+static LAYERS: Mutex<Vec<(u32, Vec<String>)>> = Mutex::new(Vec::new());
+
+/// The place of layer `id` in its comp, 0 the top one.
+pub(crate) fn place(id: u32) -> Option<usize> {
+    let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
+    layers.iter().position(|(layer, _)| *layer == id)
+}
+
+/// The match names of the effects on layer `id`, the first one first.
+pub(crate) fn effects_on(id: u32) -> Option<Vec<String>> {
+    let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);
+    let layer = layers.iter().find(|(layer, _)| *layer == id);
+    layer.map(|(_, effects)| effects.clone())
+}
+
+/// Keeps the effects a message about `layers` tells of, and the layers' places.
 pub fn receive_effects(layers: &mut [CompLayer]) {
+    let now = layers.iter().map(|l| (l.id, l.effects.clone())).collect();
+    *LAYERS.lock().unwrap_or_else(PoisonError::into_inner) = now;
     each(layers, &mut |d| {
         if let Some(params) = d.params.take() {
             let mut effects = EFFECTS.lock().unwrap_or_else(PoisonError::into_inner);

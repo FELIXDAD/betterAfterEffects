@@ -7,7 +7,9 @@
 //! static value, its keyframes, or, where any edit may change it (an
 //! expression, a layer), the document state. So states stay the same from
 //! frame to frame (a simulation keeps its cache) and change with every
-//! edit that may change an input.
+//! edit that may change an input. They change too after a frame the plug-in
+//! had to draw without something it asked for: what it keeps of that one no
+//! later frame takes.
 //!
 //! Also the PF ColorParamSuite: colour parameters at full precision.
 
@@ -61,8 +63,9 @@ fn is_layer(frame: &FrameCall, index: usize) -> bool {
 /// What parameter `index` holds over all time, into `h`.
 fn hash_param(frame: &FrameCall, index: usize, h: &mut impl Hasher) {
     index.hash(h);
+    let document = (frame.animation.document, frame.missed);
     if is_layer(frame, index) {
-        frame.animation.document.hash(h);
+        document.hash(h);
         frame
             .layer_ids
             .iter()
@@ -72,7 +75,7 @@ fn hash_param(frame: &FrameCall, index: usize, h: &mut impl Hasher) {
         return;
     }
     match keys(frame, index) {
-        Some(k) if k.expression.is_some() => frame.animation.document.hash(h),
+        Some(k) if k.expression.is_some() => document.hash(h),
         Some(k) => format!("{:?}", k.keys).hash(h),
         None => format!("{:?}", frame.values.get(index - 1)).hash(h),
     }
@@ -863,6 +866,15 @@ mod tests {
         // The popup changed.
         let popup = with_frame(1, 100, 2, |fx| state_of(fx, no_layers));
         assert_ne!(base.1.reservedAL, popup.reservedAL);
+        // A frame before was drawn without something: what is kept of its layers is not
+        // this one's.
+        let after = with_frame(1, 100, 1, |fx| {
+            // SAFETY: the frame's call.
+            unsafe { frame(fx) }.unwrap().missed = 1;
+            (state_of(fx, all), state_of(fx, no_layers))
+        });
+        assert_ne!(base.0.reservedAL, after.0.reservedAL);
+        assert_eq!(base.1.reservedAL, after.1.reservedAL);
         // Another instance of the effect.
         let other = with_frame(2, 100, 1, |fx| state_of(fx, all));
         assert_ne!(base.0.reservedAL, other.reservedAL);

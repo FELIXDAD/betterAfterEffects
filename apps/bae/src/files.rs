@@ -355,7 +355,7 @@ impl<'a> Asking<'a> {
                 vec![Some(Answer::StopRendering), None],
             ),
             Question::Without(what) => (
-                format!("{what}\n\n{}", tr(WITHOUT_QUESTION)),
+                what.clone(),
                 vec![
                     AlertButton::new(tr("Save Anyway")).key('A'),
                     cancel().default(),
@@ -451,7 +451,7 @@ impl FileDialogs for Asking<'_> {
     }
 
     fn confirm_without(&mut self, refused: &AeRefused) -> bool {
-        let question = Question::Without(refused.text.clone());
+        let question = Question::Without(refused.question());
         self.answer(question, |a| *a == Answer::SaveAnyway)
             .is_some()
     }
@@ -1252,6 +1252,8 @@ fn saved_to(
 /// Under the list of what an AE project cannot have.
 pub const WITHOUT_QUESTION: &str =
     "Save anyway, without these? They stay in the open project until it is closed.";
+/// Under the list of what BAE did not read of an AE project.
+pub const UNREAD_QUESTION: &str = "Save anyway, without these?";
 
 fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow::Error) {
     dialogs.error(&save_error(path, error));
