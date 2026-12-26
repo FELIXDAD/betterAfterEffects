@@ -124,6 +124,6 @@ panel ai.tools "Tools" "工具"
   line
   own paint "Fill and Stroke" "填色和描边" high=44
   icons drawing "Drawing Mode" "绘图模式" bare
-    - normal "Draw Normal" "正常绘图"
-    - behind "Draw Behind" "背面绘图"
-    - inside "Draw Inside" "内部绘图"
+    - normal "Draw Normal" "正常绘图" icon=draw_normal
+    - behind "Draw Behind" "背面绘图" icon=draw_behind
+    - inside "Draw Inside" "内部绘图" icon=draw_inside

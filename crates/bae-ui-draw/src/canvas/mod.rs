@@ -22,6 +22,7 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use crate::state::{self, SharedDraw};
+use crate::tools::Tool;
 use select::{Screen, Select};
 use tiles::{Tiles, View};
 
@@ -107,7 +108,7 @@ impl Canvas {
         look.zoom = zoom;
     }
 
-    fn step(&mut self, drawing: &PrimPath, up: bool) {
+    fn step(&mut self, drawing: &PrimPath, up: bool, at: Pos2) {
         let Some(look) = self.looks.get(drawing) else {
             return;
         };
@@ -117,15 +118,27 @@ impl Canvas {
             false => STEPS.into_iter().rev().find(|s| *s < now * 0.999),
         };
         if let Some(next) = next {
-            self.zoom(drawing, next / 100.0, self.area.center());
+            self.zoom(drawing, next / 100.0, at);
         }
     }
 
-    /// What fingers, wheels and dragging do.
+    /// What fingers, wheels and dragging do, and the tools for it.
     /// `true`: the pointer is taken.
-    fn navigate(&mut self, ui: &Ui, drawing: &PrimPath, response: &egui::Response) -> bool {
+    fn navigate(
+        &mut self,
+        ui: &Ui,
+        drawing: &PrimPath,
+        response: &egui::Response,
+        tool: Tool,
+    ) -> bool {
         let space =
             ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
+        // (The key is the hand while it is down.)
+        let zooms = tool == Tool::Zoom && !space;
+        let space = space || tool == Tool::Hand && response.contains_pointer();
+        if zooms {
+            self.zoom_tool(ui, drawing, response);
+        }
         let middle = response.dragged_by(egui::PointerButton::Middle);
         if space {
             ui.ctx().set_cursor_icon(match response.dragged() {
@@ -155,7 +168,30 @@ impl Canvas {
             look.middle[0] -= f64::from(by.x) / look.zoom;
             look.middle[1] -= f64::from(by.y) / look.zoom;
         }
-        space || middle
+        space || middle || zooms
+    }
+
+    /// A click goes a step closer, with Alt farther; dragged to the right it comes closer.
+    fn zoom_tool(&mut self, ui: &Ui, drawing: &PrimPath, response: &egui::Response) {
+        let out = ui.input(|i| i.modifiers.alt);
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(match out {
+                true => egui::CursorIcon::ZoomOut,
+                false => egui::CursorIcon::ZoomIn,
+            });
+        }
+        let from = ui.input(|i| i.pointer.press_origin());
+        if response.clicked()
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            self.step(drawing, !out, at);
+        } else if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(from) = from
+        {
+            let by = f64::from(response.drag_delta().x);
+            let now = self.looks.get(drawing).map_or(1.0, |l| l.zoom);
+            self.zoom(drawing, now * (by / 100.0).exp(), from);
+        }
     }
 
     /// Where the drawing is on the screen: as [`Canvas::paint`] has it, on whole pixels.
@@ -255,8 +291,8 @@ impl Canvas {
     fn act(&mut self, action: &str, stage: &Stage, drawing: &PrimPath) {
         let area = self.area.size();
         match action {
-            ids::ZOOM_IN => self.step(drawing, true),
-            ids::ZOOM_OUT => self.step(drawing, false),
+            ids::ZOOM_IN => self.step(drawing, true, self.area.center()),
+            ids::ZOOM_OUT => self.step(drawing, false, self.area.center()),
             ids::ACTUAL_SIZE => self.zoom(drawing, 1.0, self.area.center()),
             ids::RULERS => self.rulers = !self.rulers,
             ids::FIT_ARTBOARD => {
@@ -421,11 +457,14 @@ impl Panel for Canvas {
         let response = ui.interact(self.area, ui.id().with("canvas"), Sense::click_and_drag());
         let response = response.labeled(egui::WidgetType::Other, tr("Canvas"));
         self.look(cx.stage, &drawing);
-        let asked = self.state.lock().asked();
+        let (asked, tool) = {
+            let mut state = self.state.lock();
+            (state.asked(), state.tool)
+        };
         for action in asked {
             self.act(&action, cx.stage, &drawing);
         }
-        let taken = self.navigate(ui, &drawing, &response);
+        let taken = self.navigate(ui, &drawing, &response, tool);
         self.paint(ui, cx, &drawing);
         let (Some(screen), Some(tiles)) = (self.screen(ui, &drawing), &self.tiles) else {
             return;

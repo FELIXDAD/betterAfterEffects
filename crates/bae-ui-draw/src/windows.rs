@@ -9,13 +9,13 @@ use bae_app::AppBuilder;
 use bae_model::CommandRegistry;
 use bae_ui::dialog::DialogHost;
 use bae_ui::i18n;
-use bae_ui::{Invocation, PanelContext, PanelKind};
+use bae_ui::{Invocation, Panel, PanelContext, PanelKind};
 use bae_ui_panels::table::{
     DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Window,
 };
 use serde_json::{Map, Value as Json, json};
 
-use crate::{WORKSPACE, state};
+use crate::{WORKSPACE, state, tools};
 
 bae_ui_panels::tables!(tables);
 
@@ -29,6 +29,11 @@ pub fn menus() -> Menus {
         workspace: WORKSPACE,
         prefix: "draw.",
     }
+}
+
+pub fn tool_keys() -> Vec<bae_ui::Binding> {
+    let window = tables().get(tools::TOOLS);
+    window.map(tools::keys).unwrap_or_default()
 }
 
 /// The controls of a panel that is still to be made.
@@ -196,8 +201,11 @@ pub fn register(app: &mut AppBuilder) {
         if !i18n::has_translation(window.title.en) {
             i18n::register(&[(window.title.en, window.title.zh)]);
         }
-        let kind = PanelKind::new(window.title.en, move |_| {
-            Box::new(TablePanel::new(window, NotYet))
+        let kind = PanelKind::new(window.title.en, move |spawn| match window.id {
+            tools::TOOLS => {
+                Box::new(TablePanel::new(window, tools::Tools::new(spawn))) as Box<dyn Panel>
+            },
+            _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
         let kind = kind.edits_project().hidden_from_window_menu();

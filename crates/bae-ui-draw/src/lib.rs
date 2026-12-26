@@ -12,6 +12,7 @@ mod objects;
 mod open;
 mod properties;
 mod state;
+mod tools;
 mod windows;
 
 use std::sync::Arc;
@@ -143,7 +144,7 @@ impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
         let views = VIEWS.iter().copied();
         let objects = objects::ITEMS.iter().map(|i| i.id);
-        let all = views.chain(objects).chain([open::OPEN]);
+        let all = views.chain(objects).chain([open::OPEN, tools::CHOOSE]);
         all.map(str::to_owned).collect()
     }
 
@@ -154,6 +155,9 @@ impl ActionHandler for Views {
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == open::OPEN {
             open::ask(cx.resources);
+        } else if action.id == tools::CHOOSE {
+            let id = action.params.get("id").and_then(|id| id.as_str());
+            tools::choose(cx, id.unwrap_or_default());
         } else if !objects::act(&action.id, cx) {
             state::of(cx.resources).lock().ask(&action.id);
         }
@@ -161,13 +165,14 @@ impl ActionHandler for Views {
     }
 }
 
-/// Illustrator's Essentials workspace; the tools go on the left once they are there.
+/// Illustrator's Essentials workspace, with the tools in two columns.
 fn workspace() -> WorkspacePreset {
     WorkspacePreset::new(
         TITLE,
         KEYMAP,
         Node::row(vec![
-            (1442.0, Node::tabs(&["canvas"])),
+            (86.0, Node::tabs(&[tools::TOOLS])),
+            (1356.0, Node::tabs(&["canvas"])),
             (280.0, Node::tabs(&[PROPERTIES, LAYERS])),
         ]),
     )
@@ -180,6 +185,7 @@ fn keymap() -> Keymap {
     // (Close is the tab in front, here too.)
     keys.retain(|k| !own.iter().any(|o| o.chord == k.chord));
     keys.extend(own);
+    keys.extend(windows::tool_keys());
     keys.push(Binding::new("Backspace", "draw.clear").when("canvas"));
     keys.push(Binding::new("Delete", "draw.clear").when("canvas"));
     Keymap::new("Illustrator", keys)

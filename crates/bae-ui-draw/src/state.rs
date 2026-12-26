@@ -9,11 +9,15 @@ use bae_draw::query;
 use bae_model::{PrimPath, Stage};
 use parking_lot::Mutex;
 
+use crate::tools::Tool;
+
 /// An app resource.
 pub type SharedDraw = Arc<Mutex<DrawState>>;
 
 #[derive(Debug, Default)]
 pub struct DrawState {
+    /// What the pointer does on the canvas.
+    pub tool: Tool,
     drawing: Option<PrimPath>,
     /// Those whose tabs were closed.
     closed: Vec<PrimPath>,

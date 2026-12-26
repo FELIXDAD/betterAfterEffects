@@ -742,7 +742,7 @@ menubar ai.menus "Menu Bar" "菜单栏"
     menu toolbars "Toolbars" "工具栏"
       item toolbar_basic "Basic" "基本"
       item toolbar_start "Getting Started" "快速入门"
-      item toolbar_advanced "Advanced" "高级"
+      item toolbar_advanced "Advanced" "高级" opens=ai.tools
       line
       item toolbar_new "New Toolbar..." "新建工具栏..."
       item toolbar_manage "Manage Toolbar..." "管理工具栏..."
