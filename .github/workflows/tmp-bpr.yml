@@ -1,0 +1,22 @@
+name: tmp bpr prp
+on: { push: { branches: ['tmp/bpr-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  run:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bpr-macos-latest }
+      - if: '!cancelled()'
+        run: 'cargo clippy --locked --no-deps -p bae-shell -p bae-interop-edit --all-targets -- -D warnings'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-shell --lib a_premiere_project'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-shell --lib files::'
+      - if: '!cancelled()'
+        run: 'cargo check --locked -p bae -p bai -p bpr'
