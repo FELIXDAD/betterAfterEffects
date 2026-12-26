@@ -180,6 +180,7 @@ fn a_pixels_shadow_is_all_its_samples_together() {
         (vec![float(LENGTH, 120.0), on(PREVIEW)], 1.0),
         (vec![float(LENGTH, 120.0), on(PREVIEW), on(FADES)], 1.0),
         (vec![float(LENGTH, 200.0), float(OFFSET, 10.0)], 0.5),
+        (vec![float(LENGTH, 200.0), on(PREVIEW)], 0.5),
         (vec![float(LENGTH, 3000.0), on(FADES), white], 0.25),
     ];
     let every = if software(&gpu) { 3 } else { 1 };

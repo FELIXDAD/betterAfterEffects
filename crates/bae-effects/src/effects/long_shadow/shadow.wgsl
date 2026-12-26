@@ -40,7 +40,8 @@ const TILE: i32 = 8;
 // that finds alpha; then one for each that finds about the same all the way.
 const WORDS: i32 = 12;
 const SPAN: i32 = 25;
-// (How much it may differ there. One sample half way between two stands for both then.)
+// (How much it may differ there. One sample half way between two stands for both then, where
+// they are no more than a pixel apart.)
 const EVEN: f32 = 0.1;
 
 // The alpha of pixel `q` of the picture, which has it.
@@ -118,6 +119,7 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             far = min(far, ceil(max(ends.x, ends.y)) + 2.0);
         }
     }
+    let close = dot(u.way.zw, u.way.zw) < 1.01;
     var sum = 0.0;
     var full = 0u;
     let group = u.counts.w;
@@ -136,7 +138,7 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             if both.y <= 0.0 { continue; }
             let bit = 1u << (u32(k) & 31u);
             some[k >> 5u] |= bit;
-            if both.y - both.x < EVEN { even[k >> 5u] |= bit; }
+            if close && both.y - both.x < EVEN { even[k >> 5u] |= bit; }
             // Each of the samples adds no less than this.
             sum += both.x * weight(end) * (end - first + 1.0);
             if sum >= 1.0 {
@@ -180,7 +182,7 @@ fn shadow(id: vec2<i32>) -> f32 {
             var first = f32(k * group + 1);
             let end = f32(min((k + 1) * group, u.counts.z));
             var apart = 1.0;
-            if ((even >> bit) & 1u) != 0u && u.counts.w > 2 {
+            if ((even >> bit) & 1u) != 0u {
                 // (A last one that has no other is itself.)
                 if ((i32(end - first) + 1) & 1) != 0 {
                     sum += weight(end) * sampled(place - end * u.way.zw);
