@@ -1,0 +1,46 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: ${{ matrix.os }} / ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, what: craft }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}-build
+          save-if: false
+      - run: cargo check --locked --workspace --all-targets --keep-going
+      - if: always()
+        run: cargo test --no-fail-fast -p bae-ui -p bae-agent -p bae-ui-draw -p bae-ui-edit
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib -- craft play selection presence workspace
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- craft view_state collab playback menus:: shortcut workspace files_flow another_project comp_navigation selection startup::
+      - if: always()
+        run: cargo clippy -p bae-ui -p bae-shell -p bae-ui-edit -p bae-ui-draw -p bae-ui-motion --all-targets --no-deps -- -D warnings
