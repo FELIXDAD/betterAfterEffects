@@ -116,6 +116,15 @@ impl Part {
     }
 }
 
+/// The playhead where something is ([`Craft::time_of`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct At {
+    /// In the time of the composition or sequence it is in.
+    pub time: Time,
+    /// In the time its keyframes have: a layer's or a clip's own.
+    pub own: Time,
+}
+
 /// How the window has to draw while something plays.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Playback {
@@ -159,6 +168,13 @@ pub trait Craft: Send + Sync + 'static {
     /// [`Craft::others_drag`] gets it. A few numbers per object, a few times a second.
     fn dragging(&self) -> Vec<Value> {
         Vec::new()
+    }
+
+    /// The playhead of what `prim` is in, open or not. Goes by what the prims are: `None`
+    /// when it is in none of this craft's compositions or sequences.
+    fn time_of(&self, stage: &Stage, prim: &PrimPath) -> Option<At> {
+        let _ = (stage, prim);
+        None
     }
 
     fn playback(&self) -> Playback {
@@ -248,4 +264,15 @@ pub fn name_of(
         .chain(last)
         .find_map(|e| e.item().name_of(stage, prim, attr))
         .unwrap_or_else(|| (prim.to_string(), attr.to_owned()))
+}
+
+/// The playhead of the composition or sequence `prim` is in ([`Craft::time_of`]), whichever
+/// craft's it is.
+pub fn time_of(
+    crafts: &bae_app::Registry<dyn Craft>,
+    stage: &Stage,
+    prim: &PrimPath,
+) -> Option<At> {
+    let all = crafts.snapshot();
+    all.iter().find_map(|e| e.item().time_of(stage, prim))
 }

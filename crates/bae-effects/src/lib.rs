@@ -52,6 +52,7 @@ mod obsolete;
 mod packed;
 pub(crate) use packed::wgsl;
 mod params;
+mod picked;
 #[cfg(windows)]
 mod project_warmup;
 #[cfg(windows)]
@@ -240,6 +241,7 @@ pub use effects::color::lumetri::{
 };
 pub use effects::temporal::frames_asked;
 pub use module::EffectsModule;
+pub use picked::picked_colors;
 pub use target::{EffectTarget, IMAGE_USAGE, Standalone, TargetEffect};
 
 /// Slider settings used by the Lumetri white balance selector.
