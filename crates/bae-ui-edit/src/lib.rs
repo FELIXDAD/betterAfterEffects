@@ -12,6 +12,7 @@ mod play;
 mod session;
 #[cfg(test)]
 mod tests;
+mod timecode;
 mod timeline;
 mod tools;
 mod zh;
@@ -52,7 +53,7 @@ impl AppModule for EditUiModule {
         for (id, title) in PANELS {
             let (session, kit) = (session.clone(), kit.clone());
             let kind = match *id {
-                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no waveforms
+                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
                 // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
                 // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
                 // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
