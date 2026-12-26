@@ -49,13 +49,23 @@ impl MediaFormat for HdrFormat {
     }
 }
 
-pub(super) fn decode(path: &Path) -> Result<Decoded, MediaError> {
+pub(super) fn decode(path: &Path, full: bool) -> Result<Decoded, MediaError> {
     let image = decoder(path)?;
     let (w, h) = image.dimensions();
     let mut bytes = vec![0u8; image.total_bytes() as usize];
     image
         .read_image(&mut bytes)
         .map_err(|e| MediaError::decode(path, e))?;
+    if full {
+        let pixels = bytes.as_chunks::<12>().0;
+        let rgba = pixels.iter().flat_map(|rgb| {
+            let mut pixel = [0; 16];
+            pixel[..12].copy_from_slice(rgb);
+            pixel[12..].copy_from_slice(&1_f32.to_ne_bytes());
+            pixel
+        });
+        return Ok((w, h, PixelFormat::Rgba32Float, rgba.collect()));
+    }
     // Compact in place. Each input pixel occupies twelve bytes, each output eight.
     for i in 0..w as usize * h as usize {
         let [r, g, b] = bytemuck::pod_read_unaligned::<[f32; 3]>(&bytes[i * 12..i * 12 + 12]);

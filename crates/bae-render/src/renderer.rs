@@ -515,8 +515,8 @@ enum Plan<'a> {
 
 struct Resolver<'a> {
     footage: &'a mut FootageCache,
-    /// The frame's project has 8 or 16 bits per channel: footage is clipped.
-    clips: bool,
+    /// The bits per channel of the frame's project.
+    depth: crate::footage::Depth,
     placeholders: &'a mut Placeholders,
     providers: &'a SourceProviders,
     warnings: Vec<String>,
@@ -581,8 +581,11 @@ impl SourceResolver for Resolver<'_> {
             crate::footage::footage_missing(&footage.name, FILE_IS_MISSING);
             return self.placeholder(footage).map(Some);
         };
-        let clips = self.clips && !footage.color.whole;
-        match self.footage.get(file, footage, clips) {
+        let depth = crate::footage::Depth {
+            clips: self.depth.clips && !footage.color.whole,
+            ..self.depth
+        };
+        match self.footage.get(file, footage, depth) {
             Ok(Some(source)) => Ok(Some(source)),
             Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
@@ -804,26 +807,24 @@ impl Renderer {
     }
 
     /// `comp` is what playback shows `within` a second or less (`None`: it goes backwards),
-    /// drawn at `resolution`: its files are opened, and its still pictures and the first
+    /// drawn as `request` says: its files are opened, and its still pictures and the first
     /// frames of the movies that begin by then decoded, in the background.
     #[cfg(feature = "media")]
-    pub fn footage_ahead(
-        &self,
-        comp: &RenderComp,
-        resolution: crate::Resolution,
-        within: Option<Time>,
-    ) {
-        self.footage.ahead(comp, resolution.scale(), within);
+    pub fn footage_ahead(&self, comp: &RenderComp, request: &RenderRequest, within: Option<Time>) {
+        let full_floats = self.footage_depth(request).full_floats;
+        let drawn = (request.resolution.scale(), full_floats);
+        self.footage.ahead(comp, drawn, within);
     }
 
     /// Has the footage of an export's frames, the first at `start`, ready before they are
     /// drawn.
     pub(crate) fn coming_footage(
         &self,
-        resolution: crate::Resolution,
+        request: &RenderRequest,
         start: Time,
     ) -> crate::footage::Coming {
-        self.footage.coming(resolution.scale(), start)
+        let full_floats = self.footage_depth(request).full_floats;
+        (self.footage).coming(request.resolution.scale(), full_floats, start)
     }
 
     /// Shares a media library so footage frames are decoded and cached once for every consumer.
@@ -904,6 +905,14 @@ impl Renderer {
             wgpu::TextureFormat::Rgba32Float
         } else {
             wgpu::TextureFormat::Rgba16Float
+        }
+    }
+
+    /// What that means for footage.
+    fn footage_depth(&self, request: &RenderRequest) -> crate::footage::Depth {
+        crate::footage::Depth {
+            clips: request.depth.clamps(),
+            full_floats: self.work_format(request) == wgpu::TextureFormat::Rgba32Float,
         }
     }
 
@@ -988,9 +997,10 @@ impl Renderer {
         request: &RenderRequest,
         frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<Option<u64>, RenderError> {
+        let depth = self.footage_depth(request);
         let mut resolver = Resolver {
             footage: &mut self.footage,
-            clips: request.depth.clamps(),
+            depth,
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1099,9 +1109,10 @@ impl Renderer {
         self.stills.next_frame();
         // Failures of this frame's footage only.
         let _ = crate::footage::take_footage_failures();
+        let depth = self.footage_depth(request);
         let mut resolver = Resolver {
             footage: &mut self.footage,
-            clips: request.depth.clamps(),
+            depth,
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1134,9 +1145,10 @@ impl Renderer {
     ) -> Result<Option<RenderedFrame>, RenderError> {
         let started = Instant::now();
         let _ = crate::footage::take_footage_failures();
+        let depth = self.footage_depth(request);
         let mut resolver = Resolver {
             footage: &mut self.footage,
-            clips: request.depth.clamps(),
+            depth,
             placeholders: &mut self.placeholders,
             providers: &self.providers,
             warnings: Vec::new(),
@@ -1796,9 +1808,10 @@ impl Renderer {
             };
             let graph = match at {
                 Some(at) => {
+                    let depth = self.footage_depth(request);
                     let mut resolver = Resolver {
                         footage: &mut self.footage,
-                        clips: request.depth.clamps(),
+                        depth,
                         placeholders: &mut self.placeholders,
                         providers: &self.providers,
                         warnings: Vec::new(),
