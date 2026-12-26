@@ -47,9 +47,6 @@ const LINE: &str = "bae.line:";
 /// The submenu that lists the project's lines.
 const SWITCH_TO: &str = "Switch To";
 
-/// Window ▸ Workspace ▸ Agent, in programs with that workspace.
-pub const AGENT_WORKSPACE: &str = "shell.window.workspace.agent";
-
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
 pub const TEXT_EDIT_ACTIONS: &[&str] = &[
@@ -275,7 +272,7 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             panel("agent_proposals", "Proposals", 3),
         ),
         (
-            AGENT_WORKSPACE,
+            "shell.window.workspace.agent",
             MenuItemSpec::new(&["Window", "Workspace"], "Agent", ids::SWITCH_WORKSPACE)
                 .params(serde_json::json!({ "id": bae_ui::presets::AGENT }))
                 .at(vec![MenuPos::new(0, 1), MenuPos::new(0, 0).sorted()])
