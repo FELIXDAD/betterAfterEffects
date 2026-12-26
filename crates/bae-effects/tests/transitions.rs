@@ -201,7 +201,7 @@ fn places(blue: f32) -> Given {
 }
 
 /// What a line of `moves.txt` or `newer.txt` says: the transition, its settings, the colours.
-fn compared(file: &str, off_by: i32) {
+fn compared(file: &str, (off_by, edges): (i32, i32)) {
     let (a, b) = (places(0.2), places(0.8));
     let mut wrong = Vec::new();
     for line in file.lines().filter(|l| !l.starts_with('#')) {
@@ -233,9 +233,18 @@ fn compared(file: &str, off_by: i32) {
                 let want: [i32; 3] = std::array::from_fn(|c| {
                     i32::from_str_radix(&want[6 * i + 2 * c..][..2], 16).unwrap()
                 });
-                let got = got.get(x, y);
-                let got: [i32; 3] = std::array::from_fn(|c| (got[c] * 255.0).round() as i32);
-                if (0..3).any(|c| (got[c] - want[c]).abs() > off_by) {
+                // (What is wanted is to be between what is there and next to it.)
+                let around = (-edges..=edges)
+                    .flat_map(|dy| (-edges..=edges).map(move |dx| (x + dx, y + dy)))
+                    .map(|(x, y)| got.get(x, y).map(|v| (v * 255.0).round() as i32));
+                let around: Vec<_> = around.collect();
+                let far = |c: usize| {
+                    let all = around.iter().map(|v| v[c]);
+                    let (low, high) = (all.clone().min().unwrap(), all.max().unwrap());
+                    want[c] < low - off_by || want[c] > high + off_by
+                };
+                let got = around[around.len() / 2];
+                if (0..3).any(far) {
                     let place = format!("{name} {settings}, frame {k}, {x} {y}");
                     wrong.push(format!("{place}: {got:?}, not {want:?}"));
                 }
@@ -252,13 +261,14 @@ fn compared(file: &str, off_by: i32) {
 
 #[test]
 fn pictures_move_as_in_premiere() {
-    compared(MOVES, 2);
+    compared(MOVES, (2, 0));
 }
 
-/// Its newer ones have soft edges: some of the places are on one.
+/// Its newer ones have soft edges: some of the places are on one, less than a pixel from where
+/// Premiere has it.
 #[test]
 fn newer_ones_are_premieres_too() {
-    compared(NEWER, 6);
+    compared(NEWER, (6, 1));
 }
 
 #[test]
