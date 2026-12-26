@@ -3,53 +3,9 @@
 
 mod common;
 
-use std::sync::Arc;
-
-use bae_interop_ae::{ImportOptions, ImportReport};
-use bae_interop_edit::{Choice, plan, read_bytes};
-use bae_model::{AuthorId, FrameRate, Interpolation, Op, PrimPath, PrimTree, Stage, Time, Value};
-use common::{Item, linear, mask_path, number, project};
-
-struct Made {
-    stage: Stage,
-    report: ImportReport,
-}
-
-fn import_as(bytes: &[u8], file: &str, choice: Choice) -> Made {
-    let timeline = read_bytes(bytes).unwrap();
-    let mut stage = Stage::new();
-    let effects: bae_interop_ae::Effects = Arc::new(|_| None);
-    let options = ImportOptions {
-        at_root: true,
-        ..ImportOptions::default()
-    };
-    let made = plan(
-        &timeline,
-        file.as_ref(),
-        &choice,
-        &stage,
-        &effects,
-        &options,
-    )
-    .unwrap();
-    let restore = |tree: PrimTree| Op::RestorePrim {
-        path: PrimPath::root().child(&tree.name).unwrap(),
-        tree,
-        index: None,
-    };
-    stage
-        .transact(&AuthorId::system(), "import", |tx| {
-            made.tree
-                .children
-                .into_iter()
-                .try_for_each(|t| tx.apply(restore(t)))
-        })
-        .unwrap();
-    Made {
-        stage,
-        report: made.report,
-    }
-}
+use bae_interop_edit::{Choice, read_bytes};
+use bae_model::{FrameRate, Interpolation, PrimPath, Time, Value};
+use common::{Item, Made, import_as, linear, mask_path, number, project};
 
 fn import(xml: &str) -> Made {
     import_as(xml.as_bytes(), "/nowhere/edit.prproj", Choice::default())
@@ -285,6 +241,41 @@ fn masks_of_the_opacity() {
     let keys = m.keys(&masks[1], "path");
     assert_eq!((keys.len(), keys[1].0), (2, 1.0));
     assert_eq!(corner(Some(keys[1].1.clone()), 1), [1920.0, 270.0]);
+}
+
+#[test]
+fn a_track_matte_key_is_a_track_matte() {
+    let choice = "VideoComponentParam 6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8";
+    let reverse = "<StartKeyframe>-91445760000000000,true,0,0,0,0,0,0</StartKeyframe>";
+    let m = import(&project(|p| {
+        let a = p.media("a.mp4", 10.0);
+        let key = |track: f64| {
+            let params = [
+                (1, choice, &*number(track)),
+                (2, choice, &*number(1.0)),
+                (3, FLOAT, reverse),
+            ];
+            Item::clip(a, 0.0, 2.0, 0.0).effect("AE.ADBE Legacy Key Track Matte", &params)
+        };
+        p.video(&[key(2.0)]);
+        p.video(&[Item::clip(a, 0.0, 3.0, 0.0)]);
+        // There is no fourth track.
+        p.video(&[key(4.0)]);
+    }));
+    let [lost, matte, cut] = &m.layers("/Edit")[..] else {
+        panic!();
+    };
+    assert_eq!(
+        m.value(cut, "track_matte"),
+        Some(Value::Enum("luma_inverted".into()))
+    );
+    assert_eq!(
+        m.value(cut, "track_matte_layer"),
+        Some(Value::PrimRef(matte.clone()))
+    );
+    assert_eq!(m.value(matte, "enabled"), Some(Value::Bool(false)));
+    assert_eq!(m.value(lost, "track_matte"), None);
+    assert!(m.said("Track Matte Key"));
 }
 
 const DISSOLVE: &str = "AE.ADBE Cross Dissolve New";

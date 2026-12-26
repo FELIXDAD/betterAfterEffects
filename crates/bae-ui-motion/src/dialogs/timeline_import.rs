@@ -32,7 +32,7 @@ pub struct ImportTimeline {
 }
 
 /// Asks for the file.
-pub(crate) fn import(cx: &mut PanelContext<'_>) {
+pub(crate) fn import(cx: &PanelContext<'_>) {
     use bae_interop_edit::{OTIO, PRPROJ, XML};
     let filter = |name: &str, kinds: &[&str]| {
         let kinds = kinds.iter().map(|k| (*k).to_owned()).collect();
@@ -238,6 +238,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "a multi-camera source: all its cameras are there, one above the other",
         "多机位源：所有机位都在，上下叠放",
+    ),
+    (
+        "needs one clip on the matte's track all along: not brought over",
+        "遮罩轨道上要一直只有一个片段：没有带过来",
+    ),
+    (
+        "cut out after its other effects here",
+        "这里先做它的其他效果，再套遮罩",
     ),
     (
         "made in Premiere itself: not brought over",

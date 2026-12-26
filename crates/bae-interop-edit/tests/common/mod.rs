@@ -4,8 +4,11 @@
 #![allow(dead_code)]
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
-use bae_model::Time;
+use bae_interop_ae::{ImportOptions, ImportReport};
+use bae_interop_edit::{Choice, plan, read_bytes};
+use bae_model::{AuthorId, Op, PrimPath, PrimTree, Stage, Time};
 
 pub fn seconds(s: f64) -> Time {
     Time::from_seconds(s)
@@ -472,4 +475,46 @@ fn base64(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// A project with what an import made.
+pub struct Made {
+    pub stage: Stage,
+    pub report: ImportReport,
+}
+
+pub fn import_as(bytes: &[u8], file: &str, choice: Choice) -> Made {
+    let timeline = read_bytes(bytes).unwrap();
+    let mut stage = Stage::new();
+    let effects: bae_interop_ae::Effects = Arc::new(|_| None);
+    let options = ImportOptions {
+        at_root: true,
+        ..ImportOptions::default()
+    };
+    let made = plan(
+        &timeline,
+        file.as_ref(),
+        &choice,
+        &stage,
+        &effects,
+        &options,
+    )
+    .unwrap();
+    let restore = |tree: PrimTree| Op::RestorePrim {
+        path: PrimPath::root().child(&tree.name).unwrap(),
+        tree,
+        index: None,
+    };
+    stage
+        .transact(&AuthorId::system(), "import", |tx| {
+            made.tree
+                .children
+                .into_iter()
+                .try_for_each(|t| tx.apply(restore(t)))
+        })
+        .unwrap();
+    Made {
+        stage,
+        report: made.report,
+    }
 }

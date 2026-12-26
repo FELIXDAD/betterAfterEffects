@@ -104,7 +104,7 @@ fn number(n: Node<'_, '_>, name: &str) -> Option<f64> {
     text(n, name)?.parse().ok().filter(|v: &f64| v.is_finite())
 }
 
-fn time(ticks: &str) -> Option<Time> {
+pub(crate) fn time(ticks: &str) -> Option<Time> {
     let ticks: i64 = ticks.trim().parse().ok()?;
     let half = TICKS_PER_FLICK / 2;
     Some(Time(ticks.saturating_add(half).div_euclid(TICKS_PER_FLICK)))
@@ -377,7 +377,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         for c in self.components(chain) {
             match c.tag_name().name() {
                 "AudioFader" => {
-                    let params = self.params(c, true);
+                    let params = self.params(c);
                     // (Its volume is an amplitude; a clip's is one of the most
                     // it can be.)
                     let level = params.into_iter().find(|p| p.name != "Mute");
@@ -418,7 +418,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         if match_name == "AE.AE_Impact_Dissolve"
             && let Some(filter) = self.to(n, &["VideoFilterComponent"])
         {
-            let params = self.params(filter, false);
+            let params = self.params(filter);
             let of = |id: u32| {
                 let p = params.iter().find(|p| p.id == Some(id))?;
                 Some(p.param.number()? / 100.0)
@@ -495,7 +495,7 @@ impl<'a, 'x> Reader<'a, 'x> {
             };
             out.scale_to_frame = text(shown, "ScaleToFramePolicy").is_some_and(|p| p != "0");
             if flag(shown, "AdjustmentLayer") {
-                self.adjustment(&mut out);
+                self.adjustment(&out);
             }
         }
         if let Some(chain) = self.to(item, &["ComponentOwner", "Components"]) {
@@ -521,7 +521,7 @@ impl<'a, 'x> Reader<'a, 'x> {
     }
 
     /// The clip shows an adjustment layer: its source is one.
-    fn adjustment(&mut self, clip: &mut Clip) {
+    fn adjustment(&mut self, clip: &Clip) {
         if let Some(s) = clip.source.and_then(|i| self.out.sources.get_mut(i)) {
             s.kind = SourceKind::Adjustment;
         }
@@ -539,9 +539,9 @@ impl<'a, 'x> Reader<'a, 'x> {
             let match_name = text(c, "MatchName").unwrap_or_default();
             let intrinsic = component(c).is_some_and(|c| flag(c, "Intrinsic"));
             match match_name {
-                "AE.ADBE Motion" if intrinsic => clip.motion = motion(self.params(c, false)),
+                "AE.ADBE Motion" if intrinsic => clip.motion = motion(self.params(c)),
                 "AE.ADBE Opacity" if intrinsic => {
-                    for p in self.params(c, false) {
+                    for p in self.params(c) {
                         match p.id.unwrap_or(p.index as u32 + 1) {
                             1 => clip.opacity = p.param.unless(100.0),
                             2 => {
@@ -563,7 +563,7 @@ impl<'a, 'x> Reader<'a, 'x> {
             match_name: match_name.to_owned(),
             name: component_name(c),
             enabled: !component(c).is_some_and(|c| flag(c, "Bypass")),
-            params: self.params(c, false),
+            params: self.params(c),
             masks: self.masks(c),
         }
     }
@@ -579,7 +579,7 @@ impl<'a, 'x> Reader<'a, 'x> {
                 ..Mask::default()
             };
             let newer = text(m, "MatchName") == Some("AE.ADBE AEMask2");
-            let params = self.params(m, false);
+            let params = self.params(m);
             let moved = newer.then(|| moved_mask(&params)).flatten();
             for p in params {
                 let on = p.param.value.as_ref().and_then(Value::number) == Some(1.0);
@@ -609,7 +609,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         const MOST: f64 = 5.623_413_251_903_491;
         for c in self.components(chain).into_iter().rev() {
             let name = text(c, "FilterMatchName").unwrap_or_default();
-            let params = self.params(c, true);
+            let params = self.params(c);
             let level = |i: usize| {
                 let p = params.iter().filter(|p| p.index > 0).nth(i)?;
                 let p = Some(p.param.clone()).filter(|p| !p.is_default())?;
@@ -634,7 +634,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         }
     }
 
-    fn params(&self, c: Node<'a, 'x>, _audio: bool) -> Vec<EffectParam> {
+    fn params(&self, c: Node<'a, 'x>) -> Vec<EffectParam> {
         let Some(list) = component(c).and_then(|c| child(c, "Params")) else {
             return Vec::new();
         };
@@ -805,8 +805,9 @@ impl<'a, 'x> Reader<'a, 'x> {
 /// written as text (UTF-16).
 fn comp_id(prefs: &[u8]) -> Option<u32> {
     let digits: String = prefs
-        .chunks_exact(2)
-        .map(|c| char::from(c[0]))
+        .iter()
+        .step_by(2)
+        .map(|c| char::from(*c))
         .take(8)
         .collect();
     u32::from_str_radix(&digits, 16).ok().filter(|id| *id > 0)

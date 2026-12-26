@@ -46,7 +46,7 @@ fn list<'v>(v: &'v Json, key: &str) -> impl Iterator<Item = &'v Json> {
 
 fn rate(v: &Json) -> Option<FrameRate> {
     let r = v.get("rate")?.as_f64()?;
-    (r.is_finite() && r >= 1.0 && r <= 100_000.0).then(|| FrameRate::from_fps(r))
+    (r.is_finite() && (1.0..=100_000.0).contains(&r)).then(|| FrameRate::from_fps(r))
 }
 
 fn time(v: &Json) -> Option<Time> {
@@ -105,7 +105,7 @@ impl Reader {
         let own = whole.get("metadata").and_then(|m| {
             let r = ["frame_rate", "frameRate", "timebase"].map(|k| find(m, k, 0));
             let r = r.into_iter().flatten().find_map(Json::as_f64);
-            r.filter(|r| *r >= 1.0 && *r <= 1000.0)
+            r.filter(|r| (1.0..=1000.0).contains(r))
                 .map(FrameRate::from_fps)
         });
         let start = whole.get("global_start_time").and_then(rate);
@@ -119,7 +119,7 @@ impl Reader {
             let m = whole.get("metadata")?;
             let v = k.iter().find_map(|k| find(m, k, 0))?;
             let v = v.as_f64().or_else(|| v.as_str()?.parse().ok())?;
-            (v >= 1.0 && v <= 100_000.0).then_some(v as u32)
+            (1.0..=100_000.0).contains(&v).then_some(v as u32)
         };
         let size = side(["width", "timelineResolutionWidth"])
             .zip(side(["height", "timelineResolutionHeight"]));
@@ -164,7 +164,7 @@ impl Reader {
         let mut at = Time::ZERO;
         for c in children {
             match schema(c) {
-                "Gap" => at = at + range(c.get("source_range")).map_or(Time::ZERO, |r| r.1),
+                "Gap" => at += range(c.get("source_range")).map_or(Time::ZERO, |r| r.1),
                 "Transition" => {
                     let offset = |k: &str| c.get(k).and_then(time).unwrap_or(Time::ZERO);
                     let how = c.get("transition_type").and_then(Json::as_str);
@@ -240,7 +240,7 @@ impl Reader {
         clip.source_out = clip.source_in + media;
         clip.markers = markers(v);
         for m in &mut clip.markers {
-            m.time = m.time - zero;
+            m.time -= zero;
         }
         Some(clip)
     }
@@ -287,7 +287,7 @@ impl Reader {
             let side = |k: &str| {
                 let of = |p: &str| b.get(p)?.get(k)?.as_f64();
                 let v = (of("max")? - of("min")?).abs();
-                (v >= 1.0 && v <= 100_000.0).then_some(v as u32)
+                (1.0..=100_000.0).contains(&v).then_some(v as u32)
             };
             side("x").zip(side("y"))
         });

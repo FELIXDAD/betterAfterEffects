@@ -55,6 +55,9 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
     Ok(reader.out)
 }
 
+/// A transition and the cut it is over.
+type Over = (Transition, Time);
+
 struct Reader<'a, 'x> {
     /// A file or sequence is written out once, and later only named by its id.
     whole: HashMap<(&'a str, &'a str), Node<'a, 'x>>,
@@ -178,7 +181,7 @@ impl<'a, 'x> Reader<'a, 'x> {
             ..Sequence::default()
         };
         let size = |f: Node<'a, 'x>| {
-            let side = |n| number(f, n).filter(|v| *v >= 1.0 && *v <= 100_000.0);
+            let side = |n| number(f, n).filter(|v| (1.0..=100_000.0).contains(v));
             Some((side("width")? as u32, side("height")? as u32))
         };
         match format.and_then(size) {
@@ -237,7 +240,7 @@ impl<'a, 'x> Reader<'a, 'x> {
                 matches!(name, "transitionitem" | "clipitem" | "generatoritem")
             })
             .collect();
-        let transitions: Vec<Option<(Transition, Time)>> = items
+        let transitions: Vec<Option<Over>> = items
             .iter()
             .map(|c| match c.tag_name().name() {
                 "transitionitem" => transition(*c, s.frame_rate),
@@ -293,11 +296,11 @@ impl<'a, 'x> Reader<'a, 'x> {
         n: Node<'a, 'x>,
         s: &Sequence,
         audio: bool,
-        (before, after): (Option<&(Transition, Time)>, Option<&(Transition, Time)>),
+        (before, after): (Option<&Over>, Option<&Over>),
     ) -> Option<Clip> {
         let here = s.frame_rate;
         let own = rate(n).unwrap_or(here);
-        let edge = |name: &str, near: Option<&(Transition, Time)>| {
+        let edge = |name: &str, near: Option<&Over>| {
             let f = number(n, name)?;
             if f >= 0.0 {
                 return Some((frames(here, f), Time::ZERO));
@@ -518,7 +521,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         let sample = picture.and_then(|v| child(v, "samplecharacteristics"));
         let side = |name: &str| {
             let v = sample.and_then(|s| number(s, name))?;
-            (v >= 1.0 && v <= 100_000.0).then_some(v as u32)
+            (1.0..=100_000.0).contains(&v).then_some(v as u32)
         };
         let path = path_of(url);
         let ext = path.rsplit('.').next().unwrap_or_default().to_lowercase();
@@ -695,7 +698,7 @@ fn effect(e: Node<'_, '_>, id: &str, enabled: bool, rate: FrameRate) -> Effect {
 }
 
 /// A transition and the cut it is over.
-fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<(Transition, Time)> {
+fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
     let start = frames(rate, number(n, "start").filter(|f| *f >= 0.0)?);
     let end = frames(rate, number(n, "end")?);
     if end <= start {

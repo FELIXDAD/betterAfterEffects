@@ -311,6 +311,18 @@ struct Scene<'t> {
     comp: PrimPath,
     frame: Time,
     names: HashMap<String, usize>,
+    /// The picture layers made: their track, where they show, their name.
+    placed: Vec<(usize, Time, Time, String)>,
+    /// Track Matte Keys: a layer, and the track and way it is cut out by.
+    mattes: Vec<Matte>,
+}
+
+struct Matte {
+    layer: String,
+    from: Time,
+    to: Time,
+    track: usize,
+    token: &'static str,
 }
 
 impl<'t> Maker<'t> {
@@ -375,14 +387,17 @@ impl<'t> Maker<'t> {
             comp: comp.clone(),
             frame: s.frame_rate.frame_duration(),
             names: HashMap::new(),
+            placed: Vec::new(),
+            mattes: Vec::new(),
         };
         let mut layers = Vec::new();
         for (index, track) in s.video.iter().enumerate().rev() {
             // A multi-camera source: only the camera that is looked through.
             if camera.is_none_or(|c| c == index) {
-                self.pictures(&mut scene, track, &mut layers);
+                self.pictures(&mut scene, index, track, &mut layers);
             }
         }
+        self.track_mattes(&scene, &mut layers);
         if self.audio {
             for track in &s.audio {
                 self.sounds(&mut scene, track, &mut layers);
@@ -513,7 +528,39 @@ impl<'t> Maker<'t> {
         (shown, dips, marks)
     }
 
-    fn pictures(&mut self, scene: &mut Scene<'t>, track: &'t Track, out: &mut Vec<PrimTree>) {
+    /// Track Matte Key: the layer on the other track cuts this one out, and is
+    /// not seen itself.
+    fn track_mattes(&mut self, scene: &Scene<'t>, layers: &mut [PrimTree]) {
+        for m in &scene.mattes {
+            let meets = scene
+                .placed
+                .iter()
+                .filter(|(track, from, to, _)| *track == m.track && *from < m.to && m.from < *to);
+            let on: Vec<&String> = meets.map(|(.., name)| name).collect();
+            let at = format!("{}/layers/{}", scene.comp, m.layer);
+            let [matte] = on[..] else {
+                self.note(&at, "Track Matte Key".into(), MATTES);
+                continue;
+            };
+            for l in layers.iter_mut() {
+                if l.name == *matte {
+                    set(l, "enabled", Value::Bool(false));
+                } else if l.name == m.layer {
+                    set(l, "track_matte", token(m.token));
+                    let matte = path(&format!("{}/layers/{matte}", scene.comp));
+                    set(l, "track_matte_layer", Value::PrimRef(matte));
+                }
+            }
+        }
+    }
+
+    fn pictures(
+        &mut self,
+        scene: &mut Scene<'t>,
+        number: usize,
+        track: &'t Track,
+        out: &mut Vec<PrimTree>,
+    ) {
         let (mut shown, dips, marks) = self.arrange(scene, track);
         for n in &track.notes {
             self.note(scene.comp.as_str(), n.what.clone(), n.detail);
@@ -546,6 +593,10 @@ impl<'t> Maker<'t> {
                     let at = &shown[i];
                     let of = marks.iter().filter(|m| m.0 == i);
                     let layer = self.picture(scene, track, &track.clips[i], at, of);
+                    if let Some(l) = &layer {
+                        let place = (number, at.from, at.to, l.name.clone());
+                        scene.placed.push(place);
+                    }
                     out.extend(layer);
                 }
                 continue;
@@ -556,9 +607,12 @@ impl<'t> Maker<'t> {
             let free = self.comps.free(&name);
             let comp = self.comps.path(&free);
             let mut inner = Scene {
+                sequence: scene.sequence,
                 comp: comp.clone(),
+                frame: scene.frame,
                 names: HashMap::new(),
-                ..*scene
+                placed: Vec::new(),
+                mattes: Vec::new(),
             };
             let mut layers = Vec::new();
             for i in chain.clone().rev() {
@@ -570,6 +624,10 @@ impl<'t> Maker<'t> {
                     set(&mut layer, "blend_mode", token("alpha_add"));
                 }
                 layers.push(layer);
+            }
+            for m in &inner.mattes {
+                let at = format!("{comp}/layers/{}", m.layer);
+                self.note(&at, "Track Matte Key".into(), MATTES);
             }
             let mut tree = self.comp(&free, &name, scene.sequence);
             tree.children.push(container("layers", layers));
@@ -786,6 +844,34 @@ impl<'t> Maker<'t> {
         let size = source.and_then(|s| s.size).unwrap_or(s.size);
         self.masks(&mut layer, clip, size, &clock);
         self.effects(&mut layer, clip, size, &clock, &at);
+        let on = clip.effects.iter().filter(|e| e.enabled);
+        for e in on.clone().filter(|e| is_matte_key(e)) {
+            // Premiere cuts out first, wherever the effect is among the
+            // others: Transform moves the matte along.
+            if on.clone().count() > 1 {
+                self.note(&at, e.name.clone(), "cut out after its other effects here");
+            }
+            let value = |id: u32| {
+                let p = e.params.iter().find(|p| p.id == Some(id));
+                p.and_then(|p| p.param.value.as_ref()?.number())
+                    .unwrap_or(0.0)
+            };
+            let token = match (value(2) >= 1.0, value(3) >= 1.0) {
+                (false, false) => "alpha",
+                (false, true) => "alpha_inverted",
+                (true, false) => "luma",
+                (true, true) => "luma_inverted",
+            };
+            // (0 is no track.)
+            let track = (value(1) as usize).checked_sub(1);
+            scene.mattes.extend(track.map(|track| Matte {
+                layer: layer.name.clone(),
+                from: shown.from,
+                to: shown.to,
+                track,
+                token,
+            }));
+        }
         let own = clip.markers.iter().filter_map(|m| {
             let at = clock.comp(clock.layer(m.time));
             (at >= shown.from && at < shown.to && clip.remap.is_empty()).then_some((m, at))
@@ -1066,7 +1152,7 @@ impl<'t> Maker<'t> {
         }
     }
 
-    fn masks(&mut self, layer: &mut PrimTree, clip: &Clip, size: (u32, u32), clock: &Clock) {
+    fn masks(&self, layer: &mut PrimTree, clip: &Clip, size: (u32, u32), clock: &Clock) {
         let mut out = Vec::new();
         let comp = |t: Time| clock.comp(t);
         for m in &clip.masks {
@@ -1138,6 +1224,9 @@ impl<'t> Maker<'t> {
                 if !e.enabled {
                     self.note(at, e.name.clone(), "turned off: its mask is on here");
                 }
+                continue;
+            }
+            if is_matte_key(e) {
                 continue;
             }
             // After Effects' own have its name after `AE.`.
@@ -1300,6 +1389,7 @@ type Marks = Vec<Mark>;
 const NO_TRANSITION: &str =
     "a transition BAE does not have: a cut, with a layer marker where it was";
 const NO_LINKED: &str = "the linked After Effects comp was not found: a placeholder here";
+const MATTES: &str = "needs one clip on the matte's track all along: not brought over";
 const NOT_HERE: &str = "BAE has nothing for it: not brought over";
 
 const POSITION: &str = "ae:ADBE_Transform_Group:ADBE_Position";
@@ -1426,7 +1516,7 @@ fn scale(
         let (mut t, last) = (first.unwrap_or_default(), last.unwrap_or_default());
         while t < last && frame > Time::ZERO {
             own.push(t);
-            t = t + frame;
+            t += frame;
         }
         own.sort();
         own.dedup();
@@ -1599,6 +1689,10 @@ fn mask(index: usize, m: &Mask, size: (u32, u32), clock: &Clock) -> Option<PrimT
         }
     }
     Some(t)
+}
+
+fn is_matte_key(e: &edit::Effect) -> bool {
+    e.match_name == "AE.ADBE Legacy Key Track Matte"
 }
 
 fn is_crop(e: &edit::Effect) -> bool {

@@ -102,7 +102,7 @@ pub(crate) fn joined<const N: usize>(
                 let mut t = first;
                 while t < last && frame > Time::ZERO {
                     times.push(t);
-                    t = t + frame;
+                    t += frame;
                 }
             }
             times.sort();

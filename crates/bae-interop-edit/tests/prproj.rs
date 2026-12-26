@@ -348,6 +348,26 @@ fn time_remapping_and_other_settings_of_clips() {
     assert!(second.scale_to_frame && !second.enabled);
 }
 
+/// The last effect in the file is the first to apply (After Effects writes
+/// Invert, Tint, Gaussian Blur the other way round).
+#[test]
+fn effects_are_in_the_order_they_apply() {
+    let xml = project(|p| {
+        let a = p.media("a.mp4", 10.0);
+        p.video(&[Item::clip(a, 0.0, 1.0, 0.0)
+            .effect("AE.ADBE Gaussian Blur 2", &[])
+            .effect("AE.ADBE Tint", &[])
+            .effect("AE.ADBE Invert", &[])]);
+    });
+    let t = read_bytes(xml.as_bytes()).unwrap();
+    let effects = &t.sequences[0].video[0].clips[0].effects;
+    let names: Vec<_> = effects.iter().map(|e| e.match_name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["AE.ADBE Invert", "AE.ADBE Tint", "AE.ADBE Gaussian Blur 2"]
+    );
+}
+
 #[test]
 fn a_comp_of_an_after_effects_project() {
     let xml = project(|p| {
