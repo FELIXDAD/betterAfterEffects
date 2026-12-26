@@ -1,0 +1,580 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESPERFORMANCE-001",
+      "covers": [
+        "ps:menu/edit-2304"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 性能",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。顶部两组为内存使用和图形处理器，下方是历史记录与高速缓存。历史记录 50，缓存级别 4，拼贴大小 1024K，多线程合成开。仅阅读，没有改值。",
+      "screenshot": "preferences-performance.png"
+    },
+    {
+      "id": "PS-PREFERENCESPERFORMANCE-002",
+      "covers": [
+        "ps:menu/edit-2304"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "可用内存",
+          "rect": [
+            269.33,
+            62.0,
+            130.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "本机数值",
+          "rect": [
+            408.67,
+            62.0,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "理想范围",
+          "rect": [
+            269.33,
+            84.0,
+            130.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "本机范围",
+          "rect": [
+            408.67,
+            84.0,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "分配内存",
+          "rect": [
+            261.33,
+            110.67,
+            138.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "分配内存",
+          "rect": [
+            407.33,
+            110.67,
+            48.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "比例",
+          "rect": [
+            466.67,
+            110.67,
+            71.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "图形处理器",
+          "rect": [
+            622.67,
+            62.0,
+            118.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "设备名",
+          "rect": [
+            622.67,
+            84.0,
+            264.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用图形处理器",
+          "rect": [
+            622.67,
+            118.67,
+            149.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "高级设置...",
+          "rect": [
+            622.67,
+            145.33,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "优化目标",
+          "rect": [
+            204.0,
+            218.0,
+            267.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Web / 用户界面设计",
+          "rect": [
+            204.0,
+            240.0,
+            267.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "默认 / 照片",
+          "rect": [
+            204.0,
+            274.67,
+            267.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "超大像素大小",
+          "rect": [
+            204.0,
+            309.33,
+            267.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "历史记录状态",
+          "rect": [
+            692.67,
+            220.67,
+            108.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "历史记录状态",
+          "rect": [
+            812.67,
+            220.67,
+            32.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "缓存级别",
+          "rect": [
+            693.33,
+            250.0,
+            107.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高速缓存级别",
+          "rect": [
+            812.67,
+            250.0,
+            32.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "缓存拼贴大小",
+          "rect": [
+            666.67,
+            278.67,
+            134.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "1024K",
+          "rect": [
+            809.33,
+            276.0,
+            62.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "提示",
+          "rect": [
+            706.67,
+            304.0,
+            180.0,
+            52.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "多线程合成",
+          "rect": [
+            196.0,
+            375.33,
+            702.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "说明",
+          "rect": [
+            204.0,
+            450.0,
+            682.67,
+            146.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#5D9BF3",
+        "#E1E1E1",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "内存滑轨与调整按钮",
+          "rect": [
+            286.0,
+            139.33,
+            233.33,
+            42.0
+          ]
+        }
+      ],
+      "screenshot": "preferences-performance.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        },
+        {
+          "label": "分配内存",
+          "display": null
+        },
+        {
+          "label": "历史记录状态",
+          "display": null
+        },
+        {
+          "label": "高速缓存级别",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1224649
+        },
+        {
+          "color": "#292929",
+          "pixels": 48028
+        },
+        {
+          "color": "#262626",
+          "pixels": 9497
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6772
+        },
+        {
+          "color": "#5D9BF3",
+          "pixels": 4425
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 4019
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 3612
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1900
+        }
+      ]
+    }
+  ]
+}
