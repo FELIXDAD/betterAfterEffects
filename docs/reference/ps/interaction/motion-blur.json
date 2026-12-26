@@ -1,0 +1,313 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MOTIONBLUR-001",
+      "covers": [
+        "ps:menu/filter-d514",
+        "ps:filter/filter-d514"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 模糊 → 动感模糊",
+      "result": "窗口 506 × 603 物理像素，折算 337.33 × 402.0 px。角度 0°，右侧方向盘为水平线。距离 10 像素。预览已勾选，框下为缩小、100%、放大。",
+      "screenshot": "motion-blur.png"
+    },
+    {
+      "id": "PS-MOTIONBLUR-002",
+      "covers": [
+        "ps:menu/filter-d514",
+        "ps:filter/filter-d514"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        506,
+        603
+      ],
+      "size": [
+        337.33,
+        402.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "100%",
+          "rect": [
+            86.0,
+            255.33,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            240.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            240.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            240.0,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "角度",
+          "rect": [
+            18.0,
+            299.33,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            86.67,
+            299.33,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            140.67,
+            299.33,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "距离",
+          "rect": [
+            89.33,
+            344.0,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "距离 10",
+          "rect": [
+            158.67,
+            344.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "像素",
+          "rect": [
+            216.0,
+            344.0,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#292929",
+        "#171717",
+        "#161616",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "预览区",
+          "rect": [
+            17.33,
+            40.0,
+            208.0,
+            208.0
+          ]
+        },
+        {
+          "label": "缩小",
+          "rect": [
+            60.0,
+            256.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            168.0,
+            256.0,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "方向盘",
+          "rect": [
+            175.33,
+            288.67,
+            36.0,
+            36.0
+          ]
+        }
+      ],
+      "screenshot": "motion-blur.png",
+      "fields": [
+        {
+          "label": "角度",
+          "display": "0"
+        },
+        {
+          "label": "距离",
+          "display": "10"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 147967
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 95498
+        },
+        {
+          "color": "#292929",
+          "pixels": 4636
+        },
+        {
+          "color": "#575757",
+          "pixels": 1300
+        },
+        {
+          "color": "#262626",
+          "pixels": 1243
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 424
+        },
+        {
+          "color": "#474747",
+          "pixels": 242
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 236
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            25.33,
+            369.33,
+            172.67,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
