@@ -273,6 +273,55 @@ fn a_clip_is_moved_with_its_sound() {
     );
 }
 
+/// Items of the project: covered is what is there, with Ctrl it makes room.
+#[test]
+fn items_come_from_the_project() {
+    let mut b = Bench::new();
+    bae_ui::drag::install(&b.ctx);
+    b.run(
+        "prim.create",
+        json!({"path": "/still", "prim_type": "Asset"}),
+    );
+    let value = json!({"type": "enum", "value": "solid"});
+    b.run(
+        "attr.set",
+        json!({"path": "/still", "attr": "kind", "value": value}),
+    );
+    b.film(0.0, 4.0);
+    b.plain();
+    let items = |names: &[&str]| {
+        let paths = names.iter().map(|n| PrimPath::new(*n).unwrap());
+        bae_ui::drag::ItemDrag(paths.collect())
+    };
+    let drop = |b: &mut Bench, what: &[&str], to: Pos2| {
+        egui::DragAndDrop::set_payload(&b.ctx, items(what));
+        b.frame(vec![Event::PointerMoved(to - egui::vec2(20.0, 0.0))]);
+        b.frame(vec![Event::PointerMoved(to)]);
+        assert!(bae_ui::drag::accepted(&b.ctx));
+        let release = b.button(to, false);
+        b.frame(vec![release]);
+        b.frame(Vec::new());
+        assert!(!egui::DragAndDrop::has_any_payload(&b.ctx));
+        b.said.clear();
+    };
+    // A picture and a film behind it, on the second tracks: one step.
+    drop(&mut b, &["/still", "/film"], at("V2", 1.0));
+    let after = ["V1 0-4@4", "V2 1-6@0 6-26@0", "A1 0-4@4", "A2 6-26@0"];
+    assert_eq!(b.picture(), after);
+    assert!(b.stage.undo(&b.author).is_some());
+    assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
+    // Over the sound: the same tracks of the other kind.
+    b.keys = Modifiers::COMMAND;
+    drop(&mut b, &["/film"], at("A1", 1.0));
+    assert_eq!(b.picture()[0], "V1 0-1@4 1-21@0 21-24@5");
+    b.keys = Modifiers::NONE;
+    // Itself it does not take.
+    let own = b.timeline().sequence.path.to_string();
+    egui::DragAndDrop::set_payload(&b.ctx, items(&[&own]));
+    b.frame(vec![Event::PointerMoved(at("V1", 2.0))]);
+    assert!(!bae_ui::drag::accepted(&b.ctx));
+}
+
 /// What was let go shows only until the command has had its turn.
 #[test]
 fn a_refused_command_shows_what_is_there() {

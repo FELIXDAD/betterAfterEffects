@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Put, Trim, Way, part_of};
+use crate::edits::{Guest, Put, STILL, Trim, Way, part_of};
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
@@ -83,7 +83,6 @@ fn yes() -> bool {
 }
 
 /// What a source without a length gets: Premiere's still image default.
-const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
 #[derive(Debug, Serialize)]
 pub struct Edited {
@@ -455,6 +454,9 @@ pub struct PlaceParams {
     /// The part of the source; all of it when left out.
     pub source_in: Option<Time>,
     pub source_out: Option<Time>,
+    /// Other sources that follow it, one behind the other, each all of it.
+    #[serde(default)]
+    pub then: Vec<PrimPath>,
     /// The track for its picture. Leave out for the sound alone.
     pub video: Option<PrimPath>,
     /// The track for its sound. Leave out for the picture alone.
@@ -465,40 +467,6 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
-}
-
-/// Whether `source` shows `sequence`, through comps and other sequences too.
-fn shows(tx: &Transaction<'_>, source: &PrimPath, sequence: &PrimPath) -> bool {
-    let stage = tx.stage();
-    let mut seen = BTreeSet::new();
-    let mut open = vec![source.clone()];
-    while let Some(at) = open.pop() {
-        if at == *sequence {
-            return true;
-        }
-        if !seen.insert(at.clone()) {
-            continue;
-        }
-        let Some(view) = stage.prim(&at) else {
-            continue;
-        };
-        let holds = if view.is_a(&PrimType::SEQUENCE) {
-            let tracks = query::tracks(stage, &at).into_iter();
-            tracks.flat_map(|t| stage.children(&t.path)).collect()
-        } else if view.is_a(&PrimType::COMP) {
-            at.child("layers")
-                .map(|l| stage.children(&l))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let sources = holds.iter().filter_map(|p| {
-            let value = stage.prim(p)?.value("source")?;
-            value.as_prim_ref().cloned()
-        });
-        open.extend(sources);
-    }
-    false
 }
 
 impl Command for PlaceClip {
@@ -520,20 +488,26 @@ impl Command for PlaceClip {
         let Some(sequence) = query::sequence_of(tx.stage(), &track) else {
             return failed(format!("{track} is not in a sequence"));
         };
-        if shows(tx, &p.source, &sequence) {
+        if query::shows(tx.stage(), &p.source, &sequence) {
             return failed("the sequence would show itself".into());
         }
         let (source_in, duration) = part_of(&source, p.source_in, p.source_out, STILL)?;
-        let clips = edit(tx, &track, |draft| {
-            let put = Put {
-                source: &p.source,
-                at: p.at,
-                source_in,
-                duration,
-                video: p.video.as_ref().filter(|_| source.picture),
-                audio: p.audio.as_ref().filter(|_| source.sound),
+        let mut all = vec![Guest {
+            source: p.source,
+            source_in,
+            duration,
+            picture: source.picture,
+            sound: source.sound,
+        }];
+        for item in &p.then {
+            let Some(guest) = Guest::whole(tx.stage(), &sequence, item) else {
+                return failed(format!("{item} cannot be a clip here"));
             };
-            draft.put_source(&put, p.mode, p.sync_lock)
+            all.push(guest);
+        }
+        let onto = [p.video.as_ref(), p.audio.as_ref()];
+        let clips = edit(tx, &track, |draft| {
+            draft.put_in_turn(&all, p.at, onto, p.mode, p.sync_lock)
         })?;
         Ok(Edited { clips, by: None })
     }
