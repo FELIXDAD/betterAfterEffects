@@ -21,6 +21,7 @@ use crate::time::{FrameRate, Time};
 use crate::value::{BezierPath, Value, ValueType};
 
 pub mod draw;
+pub mod photo;
 
 /// A constant default value (schemas are static tables).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1384,6 +1385,15 @@ pub static SCHEMAS: &[PrimSchema] = &[
     draw::BRUSH,
     draw::GRAPHIC_STYLE,
     draw::TEXT_STYLE,
+    photo::PHOTO,
+    photo::PHOTO_LAYER,
+    photo::PHOTO_MASK,
+    photo::PHOTO_PATH,
+    photo::PHOTO_CHANNEL,
+    photo::PHOTO_COMP,
+    photo::PHOTO_GUIDE,
+    photo::PHOTO_SLICE,
+    photo::PHOTO_NOTE,
     PrimSchema {
         prim_type: PrimType::BOARD,
         doc: "Storyboard (framework only).",
@@ -1569,7 +1579,11 @@ fn shared(prim_type: &PrimType) -> [&'static [AttrDef]; 2] {
     if *prim_type == PrimType::LAYER {
         return [LAYER_TRANSFORM, &[]];
     }
-    draw::shared(prim_type)
+    let of_artwork = draw::shared(prim_type);
+    match photo::shared(prim_type) {
+        [] => of_artwork,
+        more => [more, of_artwork[1]],
+    }
 }
 
 /// All attributes of a prim type (for layers: transform first, then the rest; of artwork those

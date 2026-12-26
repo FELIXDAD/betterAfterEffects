@@ -1,4 +1,4 @@
-# What BAI and BPR will not do: only Adobe's servers can (docs/packs.md, section 1), or a
+# What BAI, BPR and BPS will not do: only Adobe's servers can (docs/packs.md, section 1), or a
 # device nobody has. One a line: the ID, a tab, why. progress.py --all <list> has the IDs.
 ai:menu/GenAIConsolidatedGenerateVectors	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedShapeFill	生成式 AI，靠 Adobe 的服务器
@@ -6,3 +6,35 @@ ai:menu/GenAIConsolidatedBleed	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedRecolor	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedPatterns	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedVariations	生成式 AI，靠 Adobe 的服务器
+ps:menu/help-15019	生成式 AI，靠 Adobe 的服务器
+ps:menu/help-15020	生成式 AI，靠 Adobe 的服务器
+ps:menu/help-d764	Adobe 帐户
+ps:menu/help-d765	Adobe 帐户
+ps:menu/file-5967	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ps:menu/file-5966	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ps:menu/file-5959	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ps:menu/file-15201	Adobe Stock、Express，靠 Adobe 的服务器
+ps:menu/file-15202	Adobe Stock、Express，靠 Adobe 的服务器
+ps:menu/file-30900	Adobe Stock、Express，靠 Adobe 的服务器
+ps:menu/edit-1750	生成式 AI，靠 Adobe 的服务器
+ps:menu/edit-1771	生成式 AI，靠 Adobe 的服务器
+ps:menu/image-1776	生成式 AI，靠 Adobe 的服务器
+ps:menu/layer-6341	Adobe 的库，靠它的服务器
+ps:menu/layer-3561	生成式 AI，靠 Adobe 的服务器
+ps:menu/type-1522	Adobe Fonts
+ps:menu/filter-8820	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:menu/window-15200	Adobe Exchange 商店
+ps:menu/window-7785	Adobe 的内容凭据服务
+ps:menu/window-d875	Adobe 的库，靠它的服务器
+ps:filter/filter-8820	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:panel/dynamic.uxp/com.adobe.cai.uxp/panel	Adobe 的内容凭据服务
+ps:panel/dynamic.uxp/com.adobe.cclibrariespanel/ccLibrariesPanel	Adobe 的库，靠它的服务器
+ps:panel/dynamic.uxp/com.adobe.ccx.sharesheet/invite	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ps:panel/dynamic.uxp/com.adobe.ccx.sharesheet/review	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ps:panel/dynamic.swf.csxs.com.adobe.DesignLibraries.angular	Adobe 的库，靠它的服务器
+ps:tool/neuralGalleryHandTool	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:tool/neuralGalleryZoomTool	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:tool/neuralGalleryTool	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:tool/neuralGalleryBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:tool/neuralGallerySelectionBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算
+ps:tool/neuralGallerySelectionRemovalBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算

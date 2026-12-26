@@ -1,18 +1,30 @@
 //! BPR's workspace (docs/packs.md): monitors, timeline, tools and panels for editing. The commands
 //! behind it are in `bae-edit`.
 //!
-//! So far an empty workspace: panels register themselves as `PanelKind` under the ids
-//! the layout below uses, menu items and shortcuts as in `docs/spec/ui-shell.md`.
+//! The panels share a session ([`SharedEdit`]): the sequence in front, the playhead, what is
+//! selected, the tool. Those that are not there yet are placeholders under the ids of the
+//! layout below.
+
+mod actions;
+pub mod habits;
+mod meters;
+mod monitor;
+mod play;
+mod session;
+#[cfg(test)]
+mod tests;
+mod timecode;
+mod timeline;
+mod tools;
+mod zh;
+
+pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
-use bae_ui::action::ids;
-use bae_ui::dock::Node;
-use bae_ui::{Binding, Keymap, PanelKind, WorkspacePreset};
+use bae_ui::PanelKind;
 
 /// Id of the workspace and of the craft ([`bae_ui::Craft`]) it belongs to.
 pub const WORKSPACE: &str = bae_ui::workspace::EDIT;
-/// Id of the keymap with Premiere's shortcuts.
-pub const KEYMAP: &str = "pr";
 
 /// Registers the workspace, its panels, menus and shortcuts.
 #[derive(Debug, Default)]
@@ -25,86 +37,84 @@ impl AppModule for EditUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_edit::EditModule);
-        bae_ui::i18n::register(ZH);
-        bae_ui::basics::register(app, WORKSPACE, TITLE);
-        for (id, title) in PANELS {
-            if let Err(error) = app.register(*id, PanelKind::placeholder(*title)) {
+        let (session, source) = SharedEdit::both();
+        let habits = session.lock().habits;
+        bae_ui::i18n::register(habits.zh);
+        bae_ui::i18n::register(zh::ZH);
+        app.insert_resource(session.clone());
+        actions::register(app, habits);
+        let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));
+        if let Err(error) = app.register_arc::<dyn bae_ui::ActionHandler>("bae-ui-edit", everywhere)
+        {
+            debug_assert!(false, "actions: {error}");
+        }
+        bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
+        let kit = monitor::Kit {
+            sources: app.registry::<dyn bae_render::SourceProvider>(),
+            effects: app.registry::<dyn bae_render::Effect>(),
+        };
+        for (id, title) in habits.panels {
+            let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
+            let kind = match *id {
+                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
+                // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
+                // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
+                // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
+                "edit_timeline" => PanelKind::new(*title, move |_| {
+                    Box::new(timeline::TimelinePanel::new(session.clone()))
+                })
+                .edits_project(),
+                "edit_tools" => PanelKind::new(*title, move |_| {
+                    Box::new(tools::ToolsPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
+                // Covers in part: `pr:PR-MON-005`: no sound but at once, no slow ones
+                // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
+                // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
+                "edit_program" => PanelKind::new(*title, move |_| {
+                    let program = session.clone();
+                    Box::new(monitor::MonitorPanel::new(
+                        program.clone(),
+                        program,
+                        kit.clone(),
+                    ))
+                }),
+                // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
+                // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
+                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
+                // Covers in part: `pr:PR-MON-022`: its clips do not show
+                "edit_source" => PanelKind::new(*title, move |_| {
+                    let (source, program) = (source.clone(), session.clone());
+                    Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
+                }),
+                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
+                "edit_meters" => PanelKind::new(*title, move |_| {
+                    Box::new(meters::MetersPanel::new(session.clone()))
+                }),
+                _ => PanelKind::placeholder(*title),
+            };
+            if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
             }
         }
-        if let Err(error) = app.register(WORKSPACE, workspace()) {
+        if let Err(error) = app.register(habits.workspace.0, habits.preset()) {
             debug_assert!(false, "workspace: {error}");
         }
-        if let Err(error) = app.register(KEYMAP, keymap()) {
+        if let Err(error) = app.register(habits.keymap.0, habits.keymap()) {
             debug_assert!(false, "keymap: {error}");
         }
     }
 }
 
-/// Premiere's name for the workspace it starts with.
-const TITLE: &str = "Editing";
-
-/// The panels of the layout, until each is there.
-const PANELS: &[(&str, &str)] = &[
-    ("edit_source", "Source"),
-    ("edit_effect_controls", "Effect Controls"),
-    ("edit_program", "Program"),
-    ("edit_project", "Project"),
-    ("edit_effects", "Effects"),
-    ("edit_tools", "Tools"),
-    ("edit_timeline", "Timeline"),
-    ("edit_meters", "Audio Meters"),
-];
-
-/// Premiere's Editing workspace.
-fn workspace() -> WorkspacePreset {
-    WorkspacePreset::new(
-        TITLE,
-        KEYMAP,
-        Node::column(vec![
-            (
-                500.0,
-                Node::row(vec![
-                    (861.0, Node::tabs(&["edit_source", "edit_effect_controls"])),
-                    (861.0, Node::tabs(&["edit_program"])),
-                ]),
-            ),
-            (
-                435.0,
-                Node::row(vec![
-                    (460.0, Node::tabs(&["edit_project", "edit_effects"])),
-                    (40.0, Node::tabs(&["edit_tools"])),
-                    (1162.0, Node::tabs(&["edit_timeline"])),
-                    (60.0, Node::tabs(&["edit_meters"])),
-                ]),
-            ),
-        ]),
-    )
-    .order(0)
-    .craft(WORKSPACE)
-}
-
-fn keymap() -> Keymap {
-    let mut keys = bae_ui::basics::bindings();
-    keys.extend([
-        Binding::new("Cmd+Alt+N", ids::NEW_PROJECT),
-        Binding::new("Cmd+Alt+S", ids::SAVE_A_COPY),
-        Binding::new("Cmd+Alt+K", ids::KEYBOARD_SHORTCUTS),
-    ]);
-    Keymap::new("Premiere", keys)
-}
-
-const ZH: &[(&str, &str)] = &[
-    (TITLE, "编辑"),
-    ("Source", "源"),
-    ("Program", "节目"),
-    ("Effects", "效果"),
-    ("Audio Meters", "音频仪表"),
-];
-
 #[cfg(test)]
-mod tests {
+mod layout_tests {
+    use bae_ui::{Keymap, WorkspacePreset};
+
     use super::*;
+    use crate::habits::PREMIERE;
 
     #[test]
     fn the_workspace_has_all_its_panels_in_both_languages() {
@@ -120,7 +130,7 @@ mod tests {
             assert!(bae_ui::i18n::has_translation(&kind.title), "{}", kind.title);
         }
         assert!(bae_ui::i18n::has_translation(&preset.title));
-        assert!(keymap().conflicts().is_empty());
+        assert!(PREMIERE.keymap().conflicts().is_empty());
         // Nothing of the Motion workspace comes along.
         assert_eq!(
             app.registry::<WorkspacePreset>().snapshot().iter().count(),

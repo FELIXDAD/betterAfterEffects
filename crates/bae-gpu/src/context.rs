@@ -483,6 +483,8 @@ impl GpuContext {
         surface: Option<&wgpu::Surface<'_>>,
         replacing: bool,
     ) -> Result<Arc<Self>, GpuError> {
+        // (What others leave of the card is asked for once there is a device.)
+        bae_platform::memory::ask_ahead();
         let all = instance.enumerate_adapters(desc.backends).await;
         let adapters: Vec<wgpu::AdapterInfo> = all.iter().map(wgpu::Adapter::get_info).collect();
         let mut candidates: Vec<wgpu::Adapter> = all
