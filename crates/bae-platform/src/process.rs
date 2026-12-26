@@ -290,7 +290,8 @@ mod tests {
     #[test]
     fn a_working_child_uses_cpu_time_and_a_waiting_one_does_not() {
         let mut busy = std::process::Command::new("/bin/sh")
-            .args(["-c", "while :; do :; done"])
+            // (It ends with this process, however that ends.)
+            .args(["-c", "while kill -0 $PPID 2>/dev/null; do :; done"])
             .spawn()
             .unwrap();
         let mut idle = std::process::Command::new("/bin/sleep")
