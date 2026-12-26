@@ -1,0 +1,48 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: ${{ matrix.os }} / ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, what: paste }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}-build
+          save-if: false
+      - run: cargo check --workspace --all-targets --keep-going
+      - if: always()
+        run: cargo test --no-fail-fast -p bae-model --test stage --test own_steps
+      - if: always()
+        run: cargo test --no-fail-fast -p bae-artwork -p bae-ui-artwork
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib -- artwork paste clipboard
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- illustrator artwork paste clipboard work
+      - if: always()
+        run: cargo clippy -p bae-model -p bae-artwork -p bae-ui-artwork -p bae-actions -p bae-ui -p bae-ui-motion -p bae-shell --all-targets --no-deps -- -D warnings
