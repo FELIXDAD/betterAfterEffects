@@ -1,0 +1,114 @@
+   Compiling num-traits v0.2.19
+   Compiling smallvec v1.16.6
+   Compiling zerocopy v0.8.63
+   Compiling bytemuck v1.25.2
+   Compiling parking_lot_core v0.9.12
+   Compiling safe_arch v0.7.4
+   Compiling parking_lot v0.12.5
+   Compiling hashbrown v0.16.1
+   Compiling num-integer v0.1.47
+   Compiling num-bigint v0.4.8
+   Compiling num-iter v0.1.46
+   Compiling num-complex v0.4.6
+   Compiling hashbrown v0.17.1
+   Compiling wide v0.7.33
+   Compiling indexmap v2.14.2
+   Compiling num-rational v0.4.2
+   Compiling num v0.4.3
+   Compiling loro-rle v1.6.0
+   Compiling ppv-lite86 v0.2.21
+   Compiling ahash v0.8.12
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling quick_cache v0.6.24
+   Compiling rand_chacha v0.3.1
+   Compiling rand v0.8.8
+   Compiling imbl v7.0.2
+   Compiling loro_fractional_index v1.18.0
+   Compiling loro-kv-store v1.18.0
+   Compiling zip v9.8.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling bae-app v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-app)
+   Compiling bae-ipc v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ipc)
+   Compiling bae-platform v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-platform)
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling bae-aex-host v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex-host)
+    Finished `test` profile [unoptimized] target(s) in 1m 48s
+     Running unittests src\lib.rs (target\debug\build\bae-aex-host/23b0e10a85db6343\out\bae_aex_host-23b0e10a85db6343.exe)
+
+running 71 tests
+test binary::tests::a_mac_bundle_pipl_describes_the_effect ... ok
+test binary::tests::a_windows_pipl_reads_reversed_codes_and_little_endian_words ... ok
+test answers::tests::the_same_question_is_asked_once ... ok
+test binary::tests::windows_properties_read_the_same_padded_either_way ... ok
+test caps::tests::float_and_tracked_time_require_smartfx ... ok
+test caps::tests::legacy_8bit_effect_is_serial_full_frame ... ok
+test caps::tests::mfr_modes ... ok
+test binary::tests::windows_plugins_are_read_from_their_dll_resources ... ok
+test caps::tests::threading_names_match_the_c_abi_header ... ok
+test definitions::tests::endless_sliders_can_be_told ... ok
+test general::tests::the_names_of_suites_are_found_in_code ... ok
+test geometry::tests::fixed_roundtrip ... ok
+test definitions::tests::a_runner_is_told_once ... ok
+test geometry::tests::rational ... ok
+test geometry::tests::rect_ops ... ok
+test gpu::tests::routes ... ok
+test ipc::ending_tests::how_a_runner_ended_is_named ... ok
+test ipc::ending_tests::runner_lines_are_logged_by_what_they_say ... ok
+test ipc::patience_tests::a_frame_is_waited_for_while_the_runner_works_on_it ... ok
+test binary::tests::a_pipl_with_wrong_lengths_is_read_all_the_same ... ok
+test memory::tests::a_runner_is_stopped_when_the_memory_stays_short ... ok
+test memory::tests::only_the_largest_that_works_is_stopped_for_others ... ok
+test memory::tests::the_most_follows_the_computers_memory ... ok
+test model::tests::button_flags_are_independent ... ok
+test model::tests::exact_kinds_convert_without_gaps ... ok
+test model::tests::gaps_are_reported_with_requests ... ok
+test model::tests::parameters_have_ae_match_names ... ok
+test model::tests::parameters_keep_the_type_the_plugin_declared ... ok
+test model::tests::versions_format ... ok
+test keys::tests::keyframes_are_sent_once ... ok
+test params::tests::a_number_is_a_value_of_every_numeric_parameter ... ok
+test model::tests::whole_effect_registers_and_checks_values ... ok
+test params::tests::mapping_rules ... ok
+test params::tests::list_validation ... ok
+test params::tests::names_are_byte_limited ... ok
+test general::tests::who_may_offer_a_suite_is_found_by_its_name ... ok
+test params::tests::popup_parsing ... ok
+test params::tests::unset_points_are_their_default_on_the_layer ... ok
+test pipl::tests::feasibility ... ok
+test pipl::tests::match_name_validation ... ok
+test pixel::tests::argb16_scale_is_32768 ... ok
+test pixel::tests::argb8_exact_and_ordered ... ok
+test pixel::tests::f16_rounding ... ok
+test pixel::tests::float_world_policies_and_gpu_order ... ok
+test pixel::tests::layout_and_rowbytes ... ok
+test pixel::tests::mismatched_buffers_are_rejected ... ok
+test pixel::tests::argb16_through_f32_is_lossless_but_f16_is_not ... ok
+test process::tests::policy ... ok
+test resolve::tests::order ... ok
+test scan::cineware_tests::cinewares_files_are_known_by_their_name ... ok
+test pixel::tests::f16_roundtrip_all_values ... ok
+test scan::preset_tests::the_newest_after_effects_is_that_of_the_newest_year ... ok
+test selector::tests::documented_happy_path ... ok
+test selector::tests::every_selector_has_info ... ok
+test selector::tests::hooks_match_the_c_abi_header ... ok
+test selector::tests::ordering_violations ... ok
+test sequence::tests::access_modes ... ok
+test shaders::tests::shader_declares_all_entry_points ... ok
+test smart::tests::blur_style_negotiation ... ok
+test smart::tests::preserve_rgb_propagates ... ok
+test smart::tests::rule_violations ... ok
+test suites::tests::catalog_is_unique_and_hot_paths_are_local ... ok
+test time::tests::best_for_shrinks_subdivisions_to_fit ... ok
+test time::tests::frames_roundtrip_exactly_for_common_rates ... ok
+test time::tests::negative_times_and_foreign_scales ... ok
+test time::tests::subframes_and_rounding ... ok
+test scan::preset_tests::presets_come_from_the_newest_after_effects_that_has_them ... ok
+test ui::tests::a_drawing_travels ... ok
+test pixel::tests::parallel_matches_sequential ... ok
+test keys::tests::dragging_does_not_pile_them_up ... ok
+test turns::tests::one_has_a_turn_at_a_time_and_a_pause_after_it ... ok
+
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+

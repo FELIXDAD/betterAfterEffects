@@ -1,0 +1,28 @@
+   Compiling bae-render v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+    Finished `test` profile [unoptimized] target(s) in 15.32s
+     Running unittests src\lib.rs (target\debug\build\bae-render/6dd129b9850fdb0b\out\bae_render-6dd129b9850fdb0b.exe)
+
+running 20 tests
+test camera::tests::orthographic_views ... ok
+test effect::tests::a_frame_tells_whether_it_is_still_wanted_while_it_renders ... ok
+test effect::tests::effect_failures_are_taken_once_each ... ok
+test effect::tests::registry_ids_have_no_whitespace ... ok
+test graph::cover::tests::a_layer_covers_only_what_it_fills_to_the_edge ... ok
+test graph::cover::tests::a_precomp_covers_when_its_top_layer_does ... ok
+test graph::cover::tests::a_layer_that_may_show_what_is_below_covers_nothing ... ok
+test graph::cover::tests::a_hidden_film_is_read_where_it_is_needed ... ok
+test graph::cover::tests::nothing_is_drawn_under_a_layer_that_fills_the_frame ... ok
+test graph::cover::tests::nothing_is_drawn_under_opaque_pixels_that_hide_it_all ... ok
+test graph::cover::tests::effects_of_a_film_without_alpha_are_told_so ... ok
+test graph::tests::culls_layers_outside_the_roi_and_orders_bottom_first ... ok
+test graph::tests::half_resolution_scales_rects ... ok
+test graph::tests::hard_mix_reaches_compositor ... ok
+test graph::tests::keys_are_stable_and_parameter_sensitive ... ok
+test graph::tests::nested_comp_gets_inverse_mapped_roi ... ok
+test graph::tests::source_density_follows_magnification ... ok
+test graph::cover::tests::a_hidden_film_is_kept_ready_before_it_shows ... ok
+test graph::tests::track_matte_plans_and_culls ... ok
+test graph::cover::tests::what_is_left_out_changes_no_pixel ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 143 filtered out; finished in 4.21s
+
