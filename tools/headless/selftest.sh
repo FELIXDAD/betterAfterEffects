@@ -35,7 +35,7 @@ fn main() {
     println!("{a:?}");
 }
 T
-echo 'bae_cli::hot' > tools/tiny/hot.txt
+echo 'bae_cli::hot' > tools/tiny/hot.txt; : > tools/headless/hot.txt
 cargo generate-lockfile -q
 git init -q . && git add -A . && git -c user.name=x -c user.email=x@example.com commit -qm x
 bash tools/headless/build.sh "$options" out > log.txt 2>&1 || { tail -30 log.txt; echo "build.sh does not work"; exit 1; }

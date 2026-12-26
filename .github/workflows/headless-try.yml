@@ -69,8 +69,8 @@ jobs:
           retention-days: 7
       - name: Programs
         run: |
-          mkdir programs && cp out/bae-cli* out/bae-aex-runner* programs/ 2>/dev/null || true
-          rm -rf programs/*.dSYM
+          mkdir programs && cp out/bae-cli* out/bae-aex-runner* out/symbols.tsv.gz programs/ 2>/dev/null || true
+          rm -rf programs/*.dSYM programs/*.pdb
       - uses: actions/upload-artifact@v4
         with:
           name: programs-${{ matrix.try.name }}

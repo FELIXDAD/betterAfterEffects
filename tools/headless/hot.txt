@@ -1,0 +1,512 @@
+# The functions the time goes to in what agents do besides rendering: starting, commands in a
+# row, scripts, large projects, .aep files, stills. sample.py's list, without what runs once;
+# with all of the patched serde's loops. Next to tools/tiny/hot.txt.
+<&[f64; 2] as core::fmt::Debug>::fmt
+<&mut serde_json::de::Deserializer<serde_json::read::StrRead> as serde_core::de::Deserializer>::deserialize_any::<serde::private::de::content::ContentVisitor>
+<&mut serde_json::de::Deserializer<serde_json::read::StrRead> as serde_core::de::Deserializer>::deserialize_f64::<<f64 as serde_core::de::Deserialize>::deserialize::PrimitiveVisitor>
+<&mut serde_json::de::Deserializer<serde_json::read::StrRead> as serde_core::de::Deserializer>::deserialize_string::<serde_core::de::impls::StringVisitor>
+<&mut serde_json::de::Deserializer<serde_json::read::StrRead> as serde_core::de::Deserializer>::deserialize_tuple::<serde_core::de::impls::ArrayVisitor<[f64; 3]>>
+<&mut toml::value::MapDeserializer as serde_core::de::MapAccess>::next_value::<u32>
+<<bae_model::text::ParagraphStyle as serde_core::de::Deserialize>::deserialize::__FieldVisitor as serde_core::de::Visitor>::visit_str::<serde_json::error::Error>
+<<bae_model::text::TextDocument as serde_core::de::Deserialize>::deserialize::__FieldVisitor as serde_core::de::Visitor>::visit_borrowed_str::<serde_json::error::Error>
+<<bae_model::text::TextDocument as serde_core::de::Deserialize>::deserialize::__Visitor as serde_core::de::Visitor>::visit_map::<serde_json::de::MapAccess<serde_json::read::StrRead>>
+<<bae_model::value::Value as serde_core::de::Deserialize>::deserialize::__FieldVisitor as serde_core::de::Visitor>::visit_str::<serde_json::error::Error>
+<<bae_model::value::Value as serde_core::de::Deserialize>::deserialize::__Seed as serde_core::de::DeserializeSeed>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
+<<serde_json::value::Value as core::fmt::Display>::fmt::WriterFormatter as core::io::write::Write>::write_all
+<[&[&str]] as alloc::slice::Concat<&str>>::concat
+<alloc::borrow::Cow<str> as core::clone::Clone>::clone
+<alloc::borrow::Cow<str> as toml_parser::decoder::StringBuilder>::push_str
+<alloc::boxed::Box<alloc::collections::btree::node::LeafNode<alloc::string::String, toml::value::Value>>>::new_uninit_in
+<alloc::boxed::Box<bae_extendscript::ast::Expr>>::new_uninit_in
+<alloc::collections::btree::map::BTreeMap<_, _, _> as core::clone::Clone>::clone::clone_subtree::<bae_model::time::Time, bae_model::attr::Keyframe, alloc::alloc::Global>
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value> as core::clone::Clone>::clone
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, toml::value::Value>>::entry
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, toml::value::Value>>::get::<alloc::string::String>
+<alloc::collections::btree::map::BTreeMap<alloc::string::String, toml::value::Value>>::get::<str>
+<alloc::collections::btree::map::BTreeMap<loro_common::internal_string::InternalString, loro_internal::delta::map_delta::MapValue>>::insert
+<alloc::collections::btree::map::IntoIter<alloc::string::String, serde_json::value::Value> as core::ops::drop::Drop>::drop
+<alloc::collections::btree::map::IntoIter<alloc::string::String, toml::value::Value>>::dying_next
+<alloc::collections::btree::map::Iter<alloc::string::String, toml::value::Value> as core::iter::traits::iterator::Iterator>::next
+<alloc::collections::btree::node::BalancingContext<bae_model::time::Time, bae_model::attr::Keyframe>>::bulk_steal_left
+<alloc::collections::btree::node::Handle<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, alloc::string::String, serde_json::value::Value, alloc::collections::btree::node::marker::Leaf>, alloc::collections::btree::node::marker::Edge>>::insert::<alloc::alloc::Global>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Immut, (i64, (i32, u64), bae_model::path::PrimPath), alloc::collections::btree::set_val::SetValZST, alloc::collections::btree::node::marker::LeafOrInternal>>::find_upper_bound_index::<(i64, (i32, u64), bae_model::path::PrimPath)>
+<alloc::collections::btree::node::NodeRef<alloc::collections::btree::node::marker::Mut, serde_spanned::spanned::Spanned<alloc::borrow::Cow<str>>, serde_spanned::spanned::Spanned<toml::de::parser::devalue::DeValue>, alloc::collections::btree::node::marker::LeafOrInternal>>::find_key_index::<serde_spanned::spanned::Spanned<alloc::borrow::Cow<str>>>
+<alloc::raw_vec::RawVec<&str>>::grow_one
+<alloc::raw_vec::RawVec<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec, bool)>>::grow_one
+<alloc::raw_vec::RawVec<[f64; 2]>>::grow_one
+<alloc::raw_vec::RawVec<bae_model::data::Json>>::grow_one
+<alloc::raw_vec::RawVec<bae_model::prim::Reference>>::grow_one
+<alloc::raw_vec::RawVec<indexmap::Bucket<u32, wgpu_types::binding::BindGroupLayoutEntry>>>::grow_one
+<alloc::rc::Rc<bae_extendscript::heap::JsString>>::drop_slow
+<alloc::string::String as core::fmt::Write>::write_str.43
+<alloc::string::String as core::fmt::Write>::write_str.7059
+<alloc::string::String>::from_utf16_lossy
+<alloc::string::String>::from_utf8_lossy
+<alloc::sync::Arc<[[f32; 4]]>>::drop_slow
+<alloc::sync::Arc<[u8]>>::drop_slow
+<alloc::sync::Arc<loro_internal::sync::Mutex<loro_internal::handler::DetachedInner<std::collections::hash::map::HashMap<alloc::string::String, loro_internal::handler::ValueOrHandler, rustc_hash::FxBuildHasher>>>>>::drop_slow
+<alloc::sync::Arc<loro_internal::sync::Mutex<loro_internal::pre_commit::ChangeModifierInner>>>::drop_slow
+<alloc::sync::Arc<loro_kv_store::block::Block>>::drop_slow
+<alloc::vec::Vec<&str> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<&str, core::str::iter::Split<char>>>::from_iter
+<alloc::vec::Vec<(bytes::bytes::Bytes, bytes::bytes::Bytes)> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<(bytes::bytes::Bytes, bytes::bytes::Bytes), core::iter::adapters::take::Take<&mut alloc::boxed::Box<dyn core::iter::traits::double_ended::DoubleEndedIterator<Item = (bytes::bytes::Bytes, bytes::bytes::Bytes)>>>>>::from_iter
+<alloc::vec::Vec<bae_extendscript::heap::Value>>::extend_trusted::<core::iter::adapters::cloned::Cloned<core::slice::iter::Iter<bae_extendscript::heap::Value>>>
+<alloc::vec::Vec<bae_model::effect::EffectParamDef> as core::clone::Clone>::clone
+<alloc::vec::Vec<bae_model::path::PrimPath> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<indexmap::Bucket<alloc::string::String, alloc::sync::Arc<dyn bae_model::command::DynCommand>>> as core::ops::drop::Drop>::drop
+<alloc::vec::Vec<serde_json::value::Value> as core::clone::Clone>::clone
+<alloc::vec::Vec<toml_parser::parser::event::Event> as toml_parser::parser::event::EventReceiver>::key_val_sep
+<alloc::vec::Vec<toml_parser::parser::event::Event> as toml_parser::parser::event::EventReceiver>::scalar
+<alloc::vec::Vec<toml_parser::parser::event::Event> as toml_parser::parser::event::EventReceiver>::simple_key
+<alloc::vec::Vec<u16> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u16, core::iter::adapters::map::Map<core::slice::iter::Chunks<u8>, <loro_kv_store::block::NormalBlock>::decode::{closure#1}>>>::from_iter
+<alloc::vec::Vec<u16> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u16, core::str::iter::EncodeUtf16>>::from_iter
+<alloc::vec::Vec<u16>>::extend_desugared::<core::str::iter::EncodeUtf16>
+<alloc::vec::Vec<u8> as alloc::vec::spec_extend::SpecExtend<&u8, core::slice::iter::Iter<u8>>>::spec_extend
+<alloc::vec::Vec<u8> as alloc::vec::spec_from_iter_nested::SpecFromIterNested<u8, core::iter::adapters::map::Map<core::slice::iter::Iter<u8>, alloc::str::replace_ascii::{closure#0}>>>::from_iter
+<alloc::vec::Vec<u8>>::extend_from_slice
+<alloc::vec::into_iter::IntoIter<&bae_model::schema::AttrDef> as core::iter::traits::iterator::Iterator>::try_fold::<(), core::iter::adapters::filter::filter_try_fold<&bae_model::schema::AttrDef, (), core::ops::control_flow::ControlFlow<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec)>, bae_interop_ae::export::unset_layer_defaults::{closure#0}, core::iter::adapters::filter::filter_try_fold<&bae_model::schema::AttrDef, (), core::ops::control_flow::ControlFlow<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec)>, bae_interop_ae::export::unset_layer_defaults::{closure#1}, core::iter::adapters::filter::filter_try_fold<&bae_model::schema::AttrDef, (), core::ops::control_flow::ControlFlow<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec)>, bae_interop_ae::export::unset_layer_defaults::{closure#2}, core::iter::traits::iterator::Iterator::find_map::check<&bae_model::schema::AttrDef, (bae_model::attr_map::AttrName, bae_model::attr::AttrSpec), &mut bae_interop_ae::export::unset_layer_defaults::{closure#3}>::{closure#0}>::{closure#0}>::{closure#0}>::{closure#0}, core::ops::control_flow::ControlFlow<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec)>>
+<bae_agent::server::BaeMcpServer>::call
+<bae_agent::server::ToolResult>::to_json
+<bae_anim::eval::Evaluator>::evaluate_nested
+<bae_anim::eval::Evaluator>::expression_scope
+<bae_anim::expr::fast::Run>::eval
+<bae_anim::expr::fast::Run>::val
+<bae_app::builder::AppBuilder>::register_arc::<dyn bae_gpu::warm_up::WarmUp, &str>
+<bae_cli::model_cli::ModelCliModule as bae_app::builder::AppModule>::build
+<bae_effects::blur::Plan>::encode_steps
+<bae_effects::catalog::DefBuilder>::push
+<bae_effects::categories::channel_3d::ChannelEffect as bae_render::effect::Effect>::def
+<bae_effects::gpu::UniformWriter>::put
+<bae_effects::module::EffectsModule as bae_app::builder::AppModule>::build
+<bae_extendscript::ast::Expr as core::clone::Clone>::clone
+<bae_extendscript::ast::Stmt as core::clone::Clone>::clone
+<bae_extendscript::builtins::array::{closure#3} as core::ops::function::FnOnce<(&mut bae_extendscript::vm::Vm, &bae_extendscript::vm::NativeCall)>>::call_once
+<bae_extendscript::builtins::array::{closure#8} as core::ops::function::FnOnce<(&mut bae_extendscript::vm::Vm, &bae_extendscript::vm::NativeCall)>>::call_once
+<bae_extendscript::compile::FnCompiler>::expr
+<bae_extendscript::compile::FnCompiler>::function
+<bae_extendscript::compile::FnCompiler>::load
+<bae_extendscript::compile::FnCompiler>::place
+<bae_extendscript::compile::FnCompiler>::resolve
+<bae_extendscript::heap::Heap>::get_mut
+<bae_extendscript::heap::Props>::at_ref
+<bae_extendscript::heap::Props>::position
+<bae_extendscript::lexer::Lexer>::bump
+<bae_extendscript::lexer::Lexer>::next
+<bae_extendscript::lexer::Lexer>::peek
+<bae_extendscript::parser::Parser>::assignment
+<bae_extendscript::parser::Parser>::eat
+<bae_extendscript::parser::Parser>::eat_kw
+<bae_extendscript::parser::Parser>::enter
+<bae_extendscript::parser::Parser>::expect
+<bae_extendscript::parser::Parser>::expression
+<bae_extendscript::parser::Parser>::function
+<bae_extendscript::parser::Parser>::primary
+<bae_extendscript::parser::Parser>::unary
+<bae_extendscript::vm::Args>::get
+<bae_extendscript::vm::Vm>::call
+<bae_extendscript::vm::Vm>::enter_closure
+<bae_extendscript::vm::Vm>::function_object
+<bae_extendscript::vm::Vm>::get_own
+<bae_extendscript::vm::Vm>::get_value
+<bae_extendscript::vm::Vm>::interrupted
+<bae_extendscript::vm::Vm>::invoke
+<bae_extendscript::vm::Vm>::new_object
+<bae_extendscript::vm::Vm>::return_from_frame
+<bae_extendscript::vm::Vm>::run
+<bae_extendscript::vm::Vm>::tidy
+<bae_extendscript::vm::Vm>::to_key
+<bae_extendscript::vm::Vm>::to_number
+<bae_gpu::wgsl_pack::Pack>::file
+<bae_interop_ae::aep::Effects>::effect
+<bae_interop_ae::aep::RawProp>::into_attr
+<bae_interop_ae::aep::RawProp>::spatial
+<bae_interop_ae::aep::write::Chunks>::leaf
+<bae_interop_ae::aep::write::Chunks>::source_text
+<bae_interop_ae::aep_text::Parser>::token
+<bae_interop_ae::aep_text::Parser>::value
+<bae_interop_ae::import::Importer>::rewrite_attrs
+<bae_media::library::DecodeQueue>::run
+<bae_media::sequence::ImageSequence>::path_for
+<bae_media::sequence::ImageSequenceSource>::frame_gpu
+<bae_media::still::StillSource as bae_media::source::MediaSource>::decode_cpu
+<bae_model::attr::Keyframe as core::clone::Clone>::clone.1326
+<bae_model::attr::Keyframe as serde_core::de::Deserialize>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
+<bae_model::attr_map::AttrMap as serde_core::ser::Serialize>::serialize::<serde_json::value::ser::Serializer>
+<bae_model::attr_map::AttrMap>::insert
+<bae_model::attr_map::AttrName as core::convert::From<&str>>::from
+<bae_model::command::Typed<bae_model::commands::SetAttr> as bae_model::command::DynCommand>::run_json
+<bae_model::effect::EffectDef as core::clone::Clone>::clone.2678
+<bae_model::kept::Ids>::add
+<bae_model::kept::Ids>::recount
+<bae_model::kept::Ids>::remove
+<bae_model::stage::Stage>::children_of_type
+<bae_model::stage::Stage>::composed_children
+<bae_model::stage::Stage>::flatten_prim
+<bae_model::stage::Stage>::is_layer_locked
+<bae_model::stage::Stage>::layer_of
+<bae_model::stage::Stage>::numbered
+<bae_model::stage::Transaction>::apply_edit_to
+<bae_model::sublayer::Sublayer>::apply
+<bae_model::sublayer::Sublayer>::apply_edit
+<bae_model::sublayer::Sublayer>::insert_tree
+<bae_model::sublayer::Sublayer>::rebuild
+<bae_model::text::ParagraphStyle as serde_core::de::Deserialize>::deserialize::<serde::private::de::FlatMapDeserializer<serde_json::error::Error>>
+<bae_model::text::ParagraphStyle as serde_core::ser::Serialize>::serialize::<serde::private::ser::FlatMapSerializer<serde_json::value::ser::SerializeMap>>
+<bae_model::text::TextStyle as serde_core::de::Deserialize>::deserialize::<serde::private::de::FlatMapDeserializer<serde_json::error::Error>>
+<bae_model::value::Value as core::clone::Clone>::clone.103
+<bae_model::value::Value as core::clone::Clone>::clone.676
+<bae_model::value::Value as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>>>
+<bae_model::value::Value as serde_core::ser::Serialize>::serialize::<serde_json::value::ser::Serializer>
+<bae_motion::MotionModule as bae_app::builder::AppModule>::build
+<bae_motion::project_settings::ProjectSettingsParams as schemars::JsonSchema>::json_schema
+<bae_motion::renumber::FormerIds>::of
+<bae_plugin::declarative::DeclarativeEffect as bae_render::effect::Effect>::def.2691
+<bae_plugin::declarative::DeclarativeEffect>::new
+<bae_plugin::expr::Parser>::prod
+<bae_plugin::expr::Parser>::unary
+<bae_plugin::manifest::EffectDecl as core::clone::Clone>::clone
+<bae_plugin::manifest::ParamDecl>::default_numbers
+<bae_plugin::manifest::PluginManifest>::validate
+<bae_plugin::manifest::Validator>::effect
+<bae_plugin::package::MemorySource as bae_plugin::package::PackageSource>::exists
+<bae_plugin::package::MemorySource>::with_file::<&str, &str>
+<bae_render::graph::Builder>::layer_op::{closure#0}
+<bae_render::module::RenderModule as bae_app::builder::AppModule>::build
+<bae_ui_motion::script_services::Desktop as bae_script::ScriptApplication>::call
+<bytes::bytes::Bytes>::copy_from_slice
+<clap_builder::parser::parser::Parser>::get_matches_with
+<core::fmt::Formatter>::debug_tuple_field1_finish
+<core::fmt::Formatter>::pad_integral::write_prefix
+<core::hash::BuildHasherDefault<rustc_hash::FxHasher> as core::hash::BuildHasher>::hash_one::<&wgpu_core::device::bgl::EntryMap>
+<core::iter::adapters::GenericShunt<core::iter::adapters::map::Map<core::str::iter::Split<char>, bae_interop_ae::names::decode_segment>, core::option::Option<!>> as core::iter::traits::iterator::Iterator>::next
+<core::iter::adapters::filter::Filter<core::slice::iter::Iter<bae_model::event::Change>, bae_model::kept::of_numbers::{closure#2}> as core::iter::traits::iterator::Iterator>::next
+<core::iter::adapters::flatten::FlatMap<core::iter::adapters::map::Map<core::iter::adapters::rev::Rev<core::slice::iter::Iter<bae_model::ids::SublayerId>>, <bae_model::stage::Stage>::stacked_children::{closure#0}::{closure#0}>, alloc::vec::Vec<bae_model::path::PrimPath>, <bae_model::stage::Stage>::stacked_children::{closure#2}> as core::iter::traits::iterator::Iterator>::next
+<core::marker::PhantomData<<bae_model::text::ParagraphStyle as serde_core::de::Deserialize>::deserialize::__Field> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de::content::ContentDeserializer<serde_json::error::Error>>
+<core::marker::PhantomData<<bae_model::value::Value as serde_core::de::Deserialize>::deserialize::__Field> as serde_core::de::DeserializeSeed>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
+<core::marker::PhantomData<bae_model::attr::Interpolation> as serde_core::de::DeserializeSeed>::deserialize::<&mut serde_json::de::Deserializer<serde_json::read::StrRead>>
+<core::marker::PhantomData<bae_model::text::BaselineOption> as serde_core::de::DeserializeSeed>::deserialize::<serde::private::de::content::ContentDeserializer<serde_json::error::Error>>
+<core::marker::PhantomData<bae_plugin::manifest::ParamType> as serde_core::de::DeserializeSeed>::deserialize::<toml::value::Value>
+<core::marker::PhantomData<core::option::Option<bae_plugin::manifest::RoiDecl>> as serde_core::de::DeserializeSeed>::deserialize::<toml::value::Value>
+<core::option::Option<&bae_extendscript::heap::Value>>::cloned
+<core::slice::iter::Windows<u8> as core::iter::traits::iterator::Iterator>::any::<bae_interop_ae::aep::write::encode_edits::{closure#2}>
+<core::str::pattern::StrSearcher as core::str::pattern::Searcher>::next_match.3224
+<f64 as zmij::private::Sealed>::write_to_zmij_buffer
+<fontique::family_name::FamilyNameMap>::get_or_insert
+<generic_btree::BTree<loro_internal::state::tree_state::btree::ChildTreeTrait>>::push
+<hashbrown::hasher::DefaultHashBuilder as core::hash::BuildHasher>::hash_one::<&alloc::sync::Arc<[u8]>>
+<hashbrown::map::HashMap<alloc::boxed::Box<[u16]>, bae_extendscript::heap::Atom, std::hash::random::RandomState>>::insert
+<hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::contains_key::<alloc::string::String>
+<hashbrown::map::HashMap<alloc::string::String, (), std::hash::random::RandomState>>::insert
+<hashbrown::map::HashMap<alloc::sync::Arc<str>, (), std::hash::random::RandomState>>::contains_key::<alloc::sync::Arc<str>>
+<hashbrown::map::HashMap<alloc::sync::Arc<str>, (), std::hash::random::RandomState>>::insert
+<hashbrown::map::HashMap<bae_extendscript::heap::Key, usize, core::hash::BuildHasherDefault<bae_extendscript::heap::FxHasher>>>::insert
+<hashbrown::map::HashMap<bae_model::ids::SublayerId, bae_model::sublayer::Sublayer, rustc_hash::FxBuildHasher>>::get_mut::<bae_model::ids::SublayerId>
+<hashbrown::map::HashMap<bae_model::path::PrimPath, loro_common::TreeID, rustc_hash::FxBuildHasher>>::insert
+<hashbrown::map::HashMap<loro_common::ID, (), rustc_hash::FxBuildHasher>>::insert
+<hashbrown::map::HashMap<loro_common::TreeID, generic_btree::LeafIndex, rustc_hash::FxBuildHasher>>::insert
+<hashbrown::map::HashMap<loro_internal::container::idx::ContainerIdx, core::option::Option<loro_internal::container::idx::ContainerIdx>, rustc_hash::FxBuildHasher>>::insert
+<hashbrown::map::HashMap<usize, (loro_common::internal_string::InternalString, core::option::Option<(loro_common::ContainerID, alloc::string::String)>), rustc_hash::FxBuildHasher>>::insert
+<hashbrown::raw::RawTable<(alloc::string::String, loro_common::value::LoroValue)>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::string::String, loro_common::value::LoroValue, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(alloc::sync::Arc<str>, ())>>::reserve_rehash::<hashbrown::map::make_hasher<alloc::sync::Arc<str>, (), std::hash::random::RandomState>::{closure#0}>
+<hashbrown::raw::RawTable<(alloc::sync::Arc<str>, bae_extendscript::compile::Slot)> as core::clone::Clone>::clone
+<hashbrown::raw::RawTable<(bae_extendscript::heap::Key, usize)>>::reserve_rehash::<hashbrown::map::make_hasher<bae_extendscript::heap::Key, usize, core::hash::BuildHasherDefault<bae_extendscript::heap::FxHasher>>::{closure#0}>
+<hashbrown::raw::RawTable<(bae_model::ids::AuthorId, alloc::vec::Vec<bae_model::stage::UndoEntry>)>>::reserve_rehash::<hashbrown::map::make_hasher<bae_model::ids::AuthorId, alloc::vec::Vec<bae_model::stage::UndoEntry>, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(bae_model::path::PrimPath, ())>>::reserve_rehash::<hashbrown::map::make_hasher<bae_model::path::PrimPath, (), rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_common::ID, alloc::sync::Arc<loro_internal::container::richtext::StyleOp>)>>::reserve_rehash::<hashbrown::map::make_hasher<loro_common::ID, alloc::sync::Arc<loro_internal::container::richtext::StyleOp>, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_common::TreeID, bae_model::sublayer::stored::Parts)>>::reserve_rehash::<hashbrown::map::make_hasher<loro_common::TreeID, bae_model::sublayer::stored::Parts, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_common::TreeID, loro_internal::state::tree_state::TreeStateNode)>>::reserve_rehash::<hashbrown::map::make_hasher<loro_common::TreeID, loro_internal::state::tree_state::TreeStateNode, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_common::internal_string::ArcWrapper, ())>>::reserve_rehash::<hashbrown::map::make_hasher<loro_common::internal_string::ArcWrapper, (), rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_common::internal_string::ArcWrapper, ())>>::shrink_to::<hashbrown::map::make_hasher<loro_common::internal_string::ArcWrapper, (), rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_internal::container::idx::ContainerIdx, ())>>::reserve_rehash::<hashbrown::map::make_hasher<loro_internal::container::idx::ContainerIdx, (), rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_internal::container::idx::ContainerIdx, core::option::Option<loro_internal::container::idx::ContainerIdx>)>>::reserve_rehash::<hashbrown::map::make_hasher<loro_internal::container::idx::ContainerIdx, core::option::Option<loro_internal::container::idx::ContainerIdx>, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<(loro_internal::container::idx::ContainerIdx, loro_internal::state::mergeable::MergeableEdge)>>::reserve_rehash::<hashbrown::map::make_hasher<loro_internal::container::idx::ContainerIdx, loro_internal::state::mergeable::MergeableEdge, rustc_hash::FxBuildHasher>::{closure#0}>
+<hashbrown::raw::RawTable<core::num::nonzero::NonZero<u32>>>::reserve_rehash::<<quick_cache::shard::CacheShard<usize, alloc::sync::Arc<loro_kv_store::block::Block>, loro_kv_store::sstable::BlockDataWeighter, ahash::random_state::RandomState, quick_cache::sync::DefaultLifecycle<usize, alloc::sync::Arc<loro_kv_store::block::Block>>, alloc::sync::Arc<quick_cache::sync_placeholder::Placeholder<alloc::sync::Arc<loro_kv_store::block::Block>>>>>::map_insert::{closure#0}>
+<hashbrown::raw::RawTable<usize>>::reserve_rehash::<indexmap::inner::get_hash<naga::arena::handle::Handle<naga::ir::Expression>, alloc::string::String>::{closure#0}>
+<hashbrown::raw::RawTableInner>::drop_inner_table::<(alloc::string::String, &bae_model::prim::PrimTree), alloc::alloc::Global>
+<hashbrown::raw::RawTableInner>::drop_inner_table::<(alloc::sync::Arc<str>, ()), alloc::alloc::Global>
+<hashbrown::raw::RawTableInner>::drop_inner_table::<(alloc::sync::Arc<str>, bae_extendscript::compile::Slot), alloc::alloc::Global>
+<loro_common::ContainerID as core::hash::Hash>::hash::<rustc_hash::FxHasher>
+<loro_common::ContainerID>::new_mergeable
+<loro_common::ContainerID>::parse_mergeable
+<loro_common::internal_string::InternalString as core::cmp::Ord>::cmp
+<loro_common::value::LoroValue as core::clone::Clone>::clone.6950
+<loro_common::value::LoroValue as core::cmp::PartialEq>::eq
+<loro_common::value::LoroValue as core::convert::From<std::collections::hash::map::HashMap<alloc::string::String, loro_common::value::LoroValue, rustc_hash::FxBuildHasher>>>::from
+<loro_internal::LoroDoc>::new
+<loro_internal::arena::ArenaContainers>::register_one
+<loro_internal::arena::SharedArena>::register_container
+<loro_internal::handler::MapHandler>::insert::<alloc::string::String>
+<loro_internal::lock::TxnGate>::must_wait
+<loro_internal::op::content::InnerContent>::estimate_storage_size
+<loro_internal::oplog::change_store::ChangeStore>::insert_change_inner
+<loro_internal::state::container_store::ContainerStore>::get_or_create_mut
+<loro_internal::state::container_store::container_wrapper::ContainerWrapper>::decode_header
+<loro_internal::state::container_store::container_wrapper::ContainerWrapper>::new
+<loro_internal::state::map_state::MapEntries>::get
+<loro_internal::state::tree_state::NodeChildren>::generate_fi_at
+<loro_internal::state::tree_state::NodeChildren>::iter
+<loro_internal::state::tree_state::TreeState as loro_internal::state::ContainerState>::get_value
+<loro_internal::state::tree_state::btree::ChildTree>::insert_child
+<loro_internal::state::tree_state::btree::ChildTreeTrait as generic_btree::BTreeTrait>::calc_cache_internal
+<loro_kv_store::block::BlockIter>::peek_next_curr_value
+<loro_kv_store::block::BlockIter>::seek_to_idx
+<loro_kv_store::block::NormalBlock>::validate_decoded_data
+<loro_kv_store::iter::MergeIterator<loro_kv_store::sstable::SsTableIter> as core::iter::traits::iterator::Iterator>::next
+<loro_kv_store::mem_store::MemStoreIterator<core::iter::adapters::map::Map<alloc::collections::btree::map::Range<bytes::bytes::Bytes, bytes::bytes::Bytes>, <loro_kv_store::mem_store::MemKvStore>::scan::{closure#2}>, loro_kv_store::iter::MergeIterator<loro_kv_store::sstable::SsTableIter>> as core::iter::traits::iterator::Iterator>::next
+<loro_kv_store::sstable::SsTable as core::clone::Clone>::clone
+<loro_kv_store::sstable::SsTable>::read_block_cached
+<loro_kv_store::sstable::SsTableIter as core::iter::traits::iterator::Iterator>::next
+<loro_rle::rle_vec::RleVec<[loro_internal::op::Op; 1]>>::push
+<naga::back::msl::writer::TypeContext as core::fmt::Display>::fmt
+<naga::back::msl::writer::Writer<alloc::string::String>>::update_expressions_to_bake
+<naga::compact::FunctionMap>::compact
+<naga::compact::handle_set_map::HandleMap<naga::ir::Expression>>::from_set
+<naga::front::wgsl::Frontend>::parse
+<naga::front::wgsl::lower::ExpressionContext>::append_expression
+<naga::front::wgsl::lower::ExpressionContext>::grow_types
+<naga::front::wgsl::parse::ExpressionContext>::parse_binary_op::<<naga::front::wgsl::parse::Parser>::equality_expression::{closure#1}::{closure#2}::{closure#2}::{closure#0}, <naga::front::wgsl::parse::Parser>::equality_expression::{closure#1}::{closure#2}::{closure#2}::{closure#1}>
+<naga::front::wgsl::parse::ExpressionContext>::parse_binary_op::<<naga::front::wgsl::parse::Parser>::equality_expression::{closure#1}::{closure#2}::{closure#2}::{closure#1}::{closure#0}, <naga::front::wgsl::parse::Parser>::equality_expression::{closure#1}::{closure#2}::{closure#2}::{closure#1}::{closure#1}>
+<naga::front::wgsl::parse::Parser>::expression::{closure#0}::{closure#1}::{closure#1}::{closure#1}
+<naga::ir::TypeInner>::automatically_convertible_scalar
+<naga::ir::block::Block>::push
+<naga::proc::GlobalCtx>::get_const_val_from::get
+<naga::valid::Validator>::validate_module_handles::{closure#3}
+<png::decoder::Reader<alloc::io::buffered::bufreader::BufReader<std::fs::File>>>::next_interlaced_row_impl
+<png::decoder::interlace_info::InterlaceInfoIter as core::iter::traits::iterator::Iterator>::next
+<png::decoder::read_decoder::ReadDecoder<alloc::io::buffered::bufreader::BufReader<std::fs::File>>>::decode_next
+<png::decoder::stream::StreamingDecoder>::update
+<png::decoder::unfiltering_buffer::UnfilteringBuffer>::unfilter_curr_row_in_place
+<postcard::de::deserializer::Deserializer<postcard::de::flavors::Slice>>::try_take_varint_u64
+<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice> as serde_core::de::SeqAccess>::next_element::<loro_common::internal_string::InternalString>
+<schemars::generate::SchemaGenerator>::json_schema_internal::<bae_motion::artwork::ArtworkPart>
+<schemars::generate::SchemaGenerator>::subschema_for::<core::option::Option<usize>>
+<schemars::schema::ser::OrderedKeywordWrapper as serde_core::ser::Serialize>::serialize::<serde_json::value::ser::Serializer>
+<schemars::schema::ser::OrderedKeywordWrapper as serde_core::ser::Serialize>::serialize::serialize_schema_property::<serde_json::value::ser::Serializer>
+<serde::private::de::content::ContentDeserializer<serde_json::error::Error> as serde_core::de::Deserializer>::deserialize_tuple::<serde_core::de::impls::ArrayVisitor<[f64; 4]>>
+<serde::private::small::Key as serde_core::de::Visitor>::visit_bytes::<serde_json::error::Error>
+<serde::private::small::Key as serde_core::de::Visitor>::visit_bytes::<serde_json::error::Error>::{closure#0}
+<serde::private::small::Key as serde_core::de::Visitor>::visit_bytes::<toml::de::error::Error>
+<serde::private::small::Key as serde_core::de::Visitor>::visit_str::<serde_json::error::Error>
+<serde::private::small::Key as serde_core::de::Visitor>::visit_str::<toml::de::error::Error>
+<serde::private::small::Key as serde_core::de::Visitor>::visit_u64::<serde_json::error::Error>
+<serde_columnar::strategy::rle::AnyRleDecoder<i128>>::try_next
+<serde_core::de::impls::StringVisitor as serde_core::de::Visitor>::visit_str::<serde_json::error::Error>
+<serde_json::de::Deserializer<serde_json::read::StrRead>>::end_map
+<serde_json::de::Deserializer<serde_json::read::StrRead>>::f64_from_parts
+<serde_json::de::Deserializer<serde_json::read::StrRead>>::parse_integer
+<serde_json::de::MapAccess<_> as serde_core::de::MapAccess>::next_key_seed::has_next_key::<serde_json::read::StrRead>
+<serde_json::de::MapAccess<serde_json::read::StrRead> as serde_core::de::MapAccess>::next_key_seed::<serde::private::de::content::TagContentOtherFieldVisitor>
+<serde_json::de::MapAccess<serde_json::read::StrRead> as serde_core::de::MapAccess>::next_value_seed::<serde::private::de::AdjacentlyTaggedEnumVariantSeed<<bae_model::value::Value as serde_core::de::Deserialize>::deserialize::__Field>>
+<serde_json::de::SeqAccess<_> as serde_core::de::SeqAccess>::next_element_seed::has_next_element::<serde_json::read::StrRead>
+<serde_json::map::Map<alloc::string::String, serde_json::value::Value>>::entry::<&str>
+<serde_json::read::SliceRead>::skip_to_escape
+<serde_json::read::SliceRead>::skip_to_escape_slow
+<serde_json::read::StrRead as serde_json::read::Read>::parse_str
+<serde_json::ser::Compound<&mut alloc::vec::Vec<u8>, serde_json::ser::CompactFormatter> as serde_core::ser::SerializeTuple>::serialize_element::<f64>
+<serde_json::value::Value as serde_core::ser::Serialize>::serialize::<&mut serde_json::ser::Serializer<&mut alloc::vec::Vec<u8>>>
+<serde_json::value::Value as serde_core::ser::Serialize>::serialize::<serde_json::value::ser::Serializer>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeMap>::serialize_entry::<str, f64>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeMap>::serialize_key::<alloc::string::String>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeMap>::serialize_value::<schemars::schema::ser::OrderedKeywordWrapper>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeMap>::serialize_value::<serde_json::value::Value>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeStruct>::serialize_field::<bae_model::attr::Interpolation>
+<serde_json::value::ser::SerializeMap as serde_core::ser::SerializeStruct>::serialize_field::<bae_model::path::PrimPath>
+<serde_json::value::ser::Serializer as serde_core::ser::Serializer>::collect_seq::<&alloc::vec::Vec<bae_model::ids::SublayerId>>
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&&alloc::sync::Arc<str>>
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::boxed::Box<[u16]>>
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::string::String>
+<std::hash::random::RandomState as core::hash::BuildHasher>::hash_one::<&alloc::sync::Arc<str>>
+<std::path::PathBuf as core::any::Any>::type_id
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<bae_ui_motion::catalog::blob::Tables>>::initialize<<std::sync::once_lock::OnceLock<bae_ui_motion::catalog::blob::Tables>>::get_or_init<bae_ui_motion::catalog::blob::tables::{closure#0}>::{closure#0}, !>::{closure#0}>::{closure#0}
+<std::sync::once::Once>::call_once_force::<<std::sync::once_lock::OnceLock<u64>>::initialize<<std::sync::once_lock::OnceLock<u64>>::get_or_init<<std::sync::once_lock::OnceLock<u64>>::try_insert::{closure#0}>::{closure#0}, !>::{closure#0}>
+<std::sys::thread_local::native::lazy::Storage<core::cell::RefCell<std::collections::hash::set::HashSet<alloc::sync::Arc<str>>>, ()>>::get_or_init_slow::<bae_anim::evaluated::shared_name::NAMES::__rust_std_internal_init_fn>
+<std::thread::lifecycle::spawn_unchecked<<bae_render::exec::submitter::Submitter>::started::{closure#0}::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+<std::thread::lifecycle::spawn_unchecked<bae_media::yuv::nv12_from_bgra::{closure#2}::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+<str>::contains::<&str>
+<str>::replace::<&str>
+<str>::strip_prefix::<char>
+<str>::trim_end_matches::<char>
+<toml::de::deserializer::table::TableMapAccess as serde_core::de::MapAccess>::next_value_seed::<core::marker::PhantomData<toml::value::Value>>
+<toml::de::deserializer::value::ValueDeserializer as serde_core::de::Deserializer>::deserialize_any::<<toml::value::Value as serde_core::de::Deserialize>::deserialize::ValueVisitor>
+<toml::de::parser::key::State>::close_key
+<toml::map::Map<serde_spanned::spanned::Spanned<alloc::borrow::Cow<str>>, serde_spanned::spanned::Spanned<toml::de::parser::devalue::DeValue>>>::parse
+<toml::value::Value as serde_core::de::Deserializer>::deserialize_any::<<bae_plugin::manifest::ParamDecl as serde_core::de::Deserialize>::deserialize::__Visitor>
+<toml_datetime::de::DatetimeOrTable as serde_core::de::Visitor>::visit_str::<toml::de::error::Error>
+<toml_datetime::de::VisitMap>::next_key_seed::<toml::de::deserializer::table::TableMapAccess>
+<toml_parser::source::Source>::get_raw_str
+<twox_hash::xxhash32::Hasher>::finish_32
+<u128>::_fmt_inner
+<u32 as core::fmt::Display>::fmt
+<wgpu::api::command_encoder::CommandEncoder>::begin_compute_pass
+<wgpu_hal::metal::PrivateTextureFormatCapabilities>::map_format
+<zlib_rs::inflate::writer::Writer>::extend_from_window_runtime_dispatch
+<zune_core::bytestream::reader::no_std_readers::ZCursor<alloc::vec::Vec<u8>> as alloc::io::read::Read>::read
+<zune_jpeg::bitstream::BitStream>::decode_mcu_block::<zune_core::bytestream::reader::no_std_readers::ZCursor<alloc::vec::Vec<u8>>>
+<zune_jpeg::decoder::JpegDecoder<zune_core::bytestream::reader::no_std_readers::ZCursor<alloc::vec::Vec<u8>>>>::decode_headers_internal
+<zune_jpeg::decoder::JpegDecoder<zune_core::bytestream::reader::no_std_readers::ZCursor<alloc::vec::Vec<u8>>>>::decode_mcu_ycbcr_baseline
+<zune_jpeg::decoder::JpegDecoder<zune_core::bytestream::reader::no_std_readers::ZCursor<alloc::vec::Vec<u8>>>>::post_process::{closure#1}
+<zune_jpeg::idct::choose_idct_func::{closure#0} as core::ops::function::FnOnce<(&mut [i32; 64], &mut [i16], usize)>>::call_once
+___fixunsdfti
+__rustc::__rust_alloc_zeroed
+__rustc::__rust_realloc
+_add_shape_property
+_dbuf_claim
+_js_parse_expr_binary
+_next_token
+_peek_token
+alloc::io::read::default_read_to_end::<std::fs::File>
+bae_agent::timeargs::branch_matches
+bae_agent::timeargs::walk
+bae_anim::curve::decompose
+bae_anim::eval::enclosing_layer
+bae_app::registry::validate_id
+bae_effects::categories::packages
+bae_effects::ink::told
+bae_extendscript::builtins::list
+bae_extendscript::builtins::merge_sort
+bae_extendscript::builtins::string_ctor
+bae_extendscript::compile::compile_function
+bae_extendscript::compile::compile_function::{closure#5}
+bae_extendscript::compile::expr_info
+bae_extendscript::compile::nested_info
+bae_extendscript::compile::stmt_info
+bae_extendscript::heap::array_index
+bae_extendscript::heap::key_of
+bae_extendscript::lexer::is_id_part
+bae_extendscript::lexer::is_id_start
+bae_extendscript::number::kept_decimals
+bae_extendscript::number::number_to_string
+bae_interop_ae::aep::bezier::{closure#3}
+bae_interop_ae::aep::font_records::lists
+bae_interop_ae::aep::param_types
+bae_interop_ae::aep::pard::all_definitions::find
+bae_interop_ae::aep::pard::plug_ins::find
+bae_interop_ae::aep::pard::unset
+bae_interop_ae::aep::parse_chunks
+bae_interop_ae::aep::set
+bae_interop_ae::aep::update::ids::collect
+bae_interop_ae::aep::update::mend
+bae_interop_ae::aep::verify::unsound::named
+bae_interop_ae::aep::write::check::kept_styles
+bae_interop_ae::aep::write::streams::shape
+bae_interop_ae::aep_text::documents
+bae_interop_ae::export::shared_setting
+bae_interop_ae::mapping::setting
+bae_interop_ae::names::decode
+bae_interop_ae::names::encode
+bae_interop_ae::names::encode_names
+bae_interop_ae::names::push_segment
+bae_media::still::decode_jpeg_from
+bae_media::still::openexr::zip::pack
+bae_media::still::openexr::zip::read::<exr::block::reader::FilteredChunksReader<core::io::cursor::Cursor<alloc::vec::Vec<u8>>>>::{closure#1}
+bae_model::error::validate_attr_name
+bae_model::sublayer::attr_without_keys
+bae_model::sublayer::read_key
+bae_model::sublayer::stored::read_maps::{closure#1}
+bae_model::sublayer::stored::read_specs::<<bae_model::sublayer::Sublayer>::rebuild::{closure#0}>::{closure#0}
+bae_model::value::base64_bytes::encode
+bae_motion::query::child_name_is_free
+bae_motion::query::soloed_groups
+bae_plugin::id::check_param_key
+bae_plugin::manifest::numbers
+bae_render::effect::registry_id
+bae_render::gpu::composite_pipeline
+bytes::bytes::promotable_even_clone
+bytes::bytes::shared_clone
+bytes::bytes::shared_drop
+core::ptr::drop_glue::<[(alloc::borrow::Cow<str>, bae_interop_ae::aep_text::Cos)]>
+core::ptr::drop_glue::<alloc::collections::btree::map::BTreeMap<bae_model::time::Time, bae_model::attr::Keyframe>>
+core::ptr::drop_glue::<alloc::vec::Vec<bae_interop_ae::aep::Chunk>>
+core::ptr::drop_glue::<alloc::vec::Vec<bae_motion::effect::PresetEffect>>
+core::ptr::drop_glue::<alloc::vec::Vec<bae_plugin::package::EffectPackage>>
+core::ptr::drop_glue::<bae_anim::evaluated::EvaluatedComp>
+core::ptr::drop_glue::<bae_anim::expr::fast::V>
+core::ptr::drop_glue::<bae_extendscript::ast::Expr>
+core::ptr::drop_glue::<bae_extendscript::ast::StmtKind>
+core::ptr::drop_glue::<bae_extendscript::compile::Code>
+core::ptr::drop_glue::<bae_extendscript::lexer::Token>
+core::ptr::drop_glue::<bae_extendscript::vm::Frame>
+core::ptr::drop_glue::<bae_interop_ae::aep_text::Cos>
+core::ptr::drop_glue::<bae_model::attr_map::AttrMap>
+core::ptr::drop_glue::<bae_model::effect::ParamKind>
+core::ptr::drop_glue::<bae_model::op::Op>
+core::ptr::drop_glue::<bae_model::stage::UndoEntry>
+core::ptr::drop_glue::<indexmap::Bucket<alloc::sync::Arc<str>, bae_app::registry::Entry<dyn bae_model::command::DynCommand>>>
+core::ptr::drop_glue::<loro_internal::handler::MapHandler>
+core::ptr::drop_glue::<loro_internal::state::State>
+core::ptr::drop_glue::<loro_internal::state::container_store::container_wrapper::ContainerWrapper>
+core::ptr::drop_glue::<loro_internal::state::tree_state::TreeState>
+core::ptr::drop_glue::<naga::front::wgsl::parse::ast::Function>
+core::ptr::drop_glue::<naga::front::wgsl::parse::ast::Statement>
+core::ptr::drop_glue::<serde_core::private::content::Content>
+core::ptr::drop_glue::<std::collections::hash::map::HashMap<bae_model::path::PrimPath, loro_common::TreeID, rustc_hash::FxBuildHasher>>
+core::ptr::drop_glue::<zune_jpeg::errors::DecodeErrors>
+core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(alloc::sync::Arc<wgpu_core::resource::Buffer>, wgpu_types::buffer::BufferUses), <[(alloc::sync::Arc<wgpu_core::resource::Buffer>, wgpu_types::buffer::BufferUses)]>::sort_unstable_by_key<wgpu_core::track::TrackerIndex, <wgpu_core::track::buffer::BufferBindGroupState>::optimize::{closure#0}>::{closure#0}>
+core::slice::sort::shared::smallsort::insertion_sort_shift_left::<(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec, bool), <[(bae_model::attr_map::AttrName, bae_model::attr::AttrSpec, bool)]>::sort_unstable_by<<bae_model::sublayer::stored::Parts>::spec::{closure#0}>::{closure#0}>
+core::slice::sort::shared::smallsort::insertion_sort_shift_left::<bae_model::attr_map::AttrName, <bae_model::attr_map::AttrName as core::cmp::PartialOrd>::lt>
+core::slice::sort::stable::quicksort::quicksort::<bae_effects::Builtin, <[bae_effects::Builtin]>::sort_by<bae_effects::registry::{closure#0}::{closure#0}>::{closure#0}>
+core::slice::sort::stable::quicksort::quicksort::<usize, <[usize]>::sort_by<bae_model::cold_sort::sorted::{closure#0}>::{closure#0}>
+loro_common::can_be_mergeable_parent_uncached
+loro_common::internal_string::get_or_init_internalized_string
+loro_common::mergeable_marker
+loro_common::mergeable_marker_crc24
+loro_common::mergeable_marker_crc24::{closure#0}
+loro_common::parse_i32_base36
+loro_common::parse_u64_base36
+loro_common::push_u64_base36
+loro_internal::handler::ensure_no_regular_container_value
+loro_internal::state::create_state_
+loro_internal::stored::read_map::<3, bae_model::sublayer::stored::read_maps::{closure#0}>::{closure#3}
+loro_kv_store::sstable::new_block_cache
+naga::front::wgsl::parse::lexer::is_word_start
+schemars::encoding::encode_ref_name::needs_encoding
+semver::parse::numeric_identifier
+serde::private::de::flat_map_take_entry
+serde::private::small::read_map::<&mut serde::private::de::content::MapDeserializer<serde_json::error::Error>>
+serde::private::small::read_map::<&mut serde::private::de::content::MapRefDeserializer<serde_json::error::Error>>
+serde::private::small::read_map::<&mut serde_json::value::de::MapDeserializer>
+serde::private::small::read_map::<&mut toml::value::MapDeserializer>
+serde::private::small::read_map::<serde::private::de::FlatStructAccess<serde_json::error::Error>>
+serde::private::small::read_map::<serde::private::de::FlatStructAccess<serde_json::error::Error>>::{closure#1}
+serde::private::small::read_map::<serde_json::de::MapAccess<serde_json::read::IoRead<std::fs::File>>>
+serde::private::small::read_map::<serde_json::de::MapAccess<serde_json::read::SliceRead>>
+serde::private::small::read_map::<serde_json::de::MapAccess<serde_json::read::StrRead>>
+serde::private::small::read_seq::<&mut serde::private::de::content::SeqDeserializer<serde_json::error::Error>>
+serde::private::small::read_seq::<&mut serde::private::de::content::SeqRefDeserializer<serde_json::error::Error>>
+serde::private::small::read_seq::<&mut serde_json::value::de::SeqDeserializer>
+serde::private::small::read_seq::<&mut toml::value::SeqDeserializer>
+serde::private::small::read_seq::<postcard::de::deserializer::SeqAccess<postcard::de::flavors::Slice>>
+serde::private::small::read_seq::<serde_json::de::SeqAccess<serde_json::read::IoRead<std::fs::File>>>
+serde::private::small::read_seq::<serde_json::de::SeqAccess<serde_json::read::SliceRead>>
+serde::private::small::read_seq::<serde_json::de::SeqAccess<serde_json::read::StrRead>>
+serde::private::small::write::<&mut postcard::ser::serializer::Serializer<postcard::ser::flavors::alloc_vec::AllocVec>>
+serde::private::small::write::<serde::private::ser::FlatMapSerializeStruct<serde_json::ser::Compound<&mut alloc::vec::Vec<u8>, serde_json::ser::CompactFormatter>>>
+serde::private::small::write::<serde::private::ser::FlatMapSerializeStruct<serde_json::value::ser::SerializeMap>>
+serde::private::small::write::<serde_json::ser::Compound<&mut alloc::vec::Vec<u8>, serde_json::ser::CompactFormatter>>
+serde::private::small::write::<serde_json::ser::Compound<&mut alloc::vec::Vec<u8>, serde_json::ser::PrettyFormatter>>
+serde::private::small::write::<serde_json::value::ser::SerializeMap>
+serde_json::ser::format_escaped_str::<&mut <serde_json::value::Value as core::fmt::Display>::fmt::WriterFormatter, serde_json::ser::PrettyFormatter>
+serde_json::ser::format_escaped_str::<&mut alloc::vec::Vec<u8>, serde_json::ser::PrettyFormatter>
+std::env::args_os
+std::fs::read::inner
+std::sys::backtrace::__rust_begin_short_backtrace::<bae_model::sublayer::stored::read_beside<<bae_model::sublayer::Sublayer>::rebuild::{closure#0}, bae_model::sublayer::stored::read_specs<<bae_model::sublayer::Sublayer>::rebuild::{closure#0}>::{closure#0}>::{closure#0}::{closure#2}, ()>
+std::sys::backtrace::__rust_begin_short_backtrace::<std::thread::lifecycle::spawn_unchecked<<bae_app::pending::Registering>::run_paced<bae_aex::catalog::register_with::{closure#13}::{closure#1}, core::iter::adapters::map::Map<core::iter::adapters::enumerate::Enumerate<alloc::vec::into_iter::IntoIter<(std::path::PathBuf, alloc::vec::Vec<bae_aex_host::scan::Installed>)>>, bae_aex::catalog::register_with::{closure#13}>, bae_aex::catalog::register_with::{closure#14}>::{closure#0}, ()>::{closure#1}::{closure#0}::{closure#0}, ()>
+std::sys::pal::unix::stack_overflow::thread_info::set_current_info
+tiff::decoder::fix_endianness_and_predict
+toml::de::parser::document::descend_path
+toml::de::parser::key::on_key
+toml::de::parser::value::on_scalar
+toml_parser::decoder::scalar::decode_datetime_or_float_or_integer
+toml_parser::decoder::string::basic_unescaped
+toml_parser::lexer::lex_ascii_char
+toml_parser::lexer::lex_whitespace
+toml_parser::parser::document::on_expression_key_val_sep
+toml_parser::parser::document::on_scalar
+toml_parser::parser::document::ws_comment_newline
+wgpu_core::command::pass::change_pipeline_layout::<wgpu_core::command::render::RenderPassErrorInner, wgpu_core::command::render::set_pipeline::{closure#0}>
+zlib_rs::adler32::adler32
+zlib_rs::inflate::inftrees::inflate_table
+zune_jpeg::color_convert::neon64::ycbcr_to_rgba_neon
+zune_jpeg::idct::neon::idct_neon
+zune_jpeg::idct::scalar::idct4x4
+zune_jpeg::idct::scalar::idct_int_1x1.1011
+zune_jpeg::worker::color_convert_ycbcr

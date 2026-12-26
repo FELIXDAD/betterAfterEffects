@@ -5,7 +5,7 @@
 #
 #   plain   as every release is built
 #   std     the standard library compiled with the program
-#   hot     everything for size but the functions the time goes to (tools/tiny/hot.txt). Their
+#   hot     everything for size but the functions the time goes to (hot.txt here and in tools/tiny). Their
 #           names are taken from a build without it, which is left in <output folder>/before
 #
 # Leaves the two programs, their symbols and sizes.tsv.
@@ -47,16 +47,18 @@ build() { # <more flags> <folder>
     "$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-nm" --defined-only -j "$2"/bae-cli.dSYM/Contents/Resources/DWARF/* | sort -u > "$2/names"
   fi
   cp "$release/bae-cli$exe" "$release/bae-aex-runner$exe" "$2/"
+  # (Address, size and readable name of every function: for tools/headless/sample.py.)
+  if [ -n "$windows" ]; then "$symdump" "$2/bae-cli$exe" "$2/bae_cli.pdb"; else "$symdump" "$2"/bae-cli.dSYM/Contents/Resources/DWARF/*; fi | gzip -9 > "$2/symbols.tsv.gz"
   "$py" tools/headless/sections.py "$2/bae-cli$exe" "$2/bae-aex-runner$exe" | tee "$2/sizes.tsv"
   wc -l "$2/names"
 }
 
 rustup component add llvm-tools
+(cd tools/tiny/symdump && cargo build --release --target-dir "$root/target/tools")
+symdump=$root/target/tools/release/symdump
 if has hot; then
   build "" "$out/before"
-  symdump=${SYMDUMP:-$root/target/tools/release/symdump}
-  (cd tools/tiny/symdump && cargo build --release --target-dir "$root/target/tools")
-  "$py" tools/headless/hot.py "$out/before/names" "$symdump" tools/tiny/hot.txt > hot.rsp
+  "$py" tools/headless/hot.py "$out/before/names" "$symdump" tools/tiny/hot.txt tools/headless/hot.txt > hot.rsp
   build "-Cllvm-args=@$root/hot.rsp" "$out"
 else
   build "" "$out"
