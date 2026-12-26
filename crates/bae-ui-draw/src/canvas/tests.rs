@@ -25,7 +25,7 @@ fn me() -> AuthorId {
     AuthorId::new("user:me").unwrap()
 }
 
-fn shape(shape: &str, at: [f64; 2], side: f64, color: [f32; 4]) -> NewArt {
+fn shape(shape: &str, at: [f64; 2], side: f64, color: [f64; 4]) -> NewArt {
     NewArt {
         kind: NewKind::Shape {
             shape: shape.to_owned(),
