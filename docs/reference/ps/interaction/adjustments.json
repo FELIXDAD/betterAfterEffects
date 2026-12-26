@@ -1,0 +1,451 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-ADJUSTMENTS-001",
+      "covers": [
+        "ps:panel/static.create",
+        "ps:menu/window-6479"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开调整",
+      "result": "485 × 392 物理像素。折算 323.33 × 261.33 px。现代视图下预设标签在左，单一调整在右。预设下划线亮起。缩览图尺寸为中，默认添加蒙版已勾选，剪切到图层未勾选。",
+      "screenshot": "adjustments.png"
+    },
+    {
+      "id": "PS-ADJUSTMENTS-002",
+      "covers": [
+        "ps:panel/static.create",
+        "ps:menu/window-6479"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 392 物理像素。折算 263.33 × 261.33 px。",
+      "screenshot": "adjustments-min.png"
+    },
+    {
+      "id": "PS-ADJUSTMENTS-003",
+      "covers": [
+        "ps:panel/static.create",
+        "ps:menu/window-6479"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 392 物理像素。折算 565.33 × 261.33 px。",
+      "screenshot": "adjustments-wide.png"
+    },
+    {
+      "id": "PS-ADJUSTMENTS-004",
+      "covers": [
+        "ps:panel/static.create",
+        "ps:menu/window-6479"
+      ],
+      "start": "前述文档，调整在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 34 项。弹层折算 143.33 × 780.0 px。按 Esc 收起。",
+      "screenshot": "adjustments-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        392
+      ],
+      "size": [
+        323.33,
+        261.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            245.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            98.0,
+            16.0,
+            164.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#2D2D2D",
+        "#FFFFFF"
+      ],
+      "rules": [],
+      "screenshot": "adjustments.png",
+      "originPx": [
+        3355,
+        520
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        230.67
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        392
+      ],
+      "size": [
+        263.33,
+        261.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            245.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            98.0,
+            16.0,
+            164.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#2D2D2D",
+        "#FFFFFF"
+      ],
+      "rules": [],
+      "screenshot": "adjustments-min.png",
+      "originPx": [
+        3445,
+        520
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        230.67
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        392
+      ],
+      "size": [
+        565.33,
+        261.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            549.33,
+            245.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            548.0,
+            98.0,
+            16.0,
+            164.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#292929",
+        "#474747",
+        "#2D2D2D",
+        "#383838"
+      ],
+      "rules": [],
+      "screenshot": "adjustments-wide.png",
+      "originPx": [
+        2992,
+        520
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        230.67
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "自动选择参数",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "颜色和自然饱和度",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "清晰度和去除薄雾",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "颗粒",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "亮度/对比度",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "色阶",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "曲线",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "曝光度",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "色相/饱和度",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "色彩平衡",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "黑白",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "照片滤镜",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "通道混和器",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "颜色查找",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "可选颜色",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "反相",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "色调分离",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "阈值",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "渐变映射",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "小缩览图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "中缩览图",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "大缩览图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "小列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "大列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "默认情况下添加蒙版",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "剪切到图层",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "附加默认预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导入预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导出所有自定义预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "始终显示名称",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "现代视图",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "经典视图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
