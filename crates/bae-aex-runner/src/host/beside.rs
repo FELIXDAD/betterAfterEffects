@@ -15,8 +15,7 @@ use bae_aex_host::ipc::{Animation, BesideEffect, FrameContext, LayerDetail};
 
 use super::{Call, FrameCall, Instance, Module, World};
 
-/// A plug-in the one of this process called, and its uses. Neither is let go: what it
-/// handed out is the caller's to use.
+/// A plug-in the one of this process called, and its uses, which stay from frame to frame.
 struct Called {
     plugin: (PathBuf, u32),
     /// `None`: it does not start here.
@@ -108,20 +107,25 @@ pub(crate) unsafe fn call(
         let i = module(all, &plugin);
         let called = &mut all[i];
         let module = called.module?;
-        let same = |n: &Instance| n.id == id && n.kept == context.kept.id;
-        let at = called.instances.iter().position(same);
-        let at = match at {
-            Some(at) => at,
-            None => match module.instance(id, &when, size, &context.kept) {
-                Ok(instance) => {
-                    called.instances.push(instance);
-                    called.instances.len() - 1
+        let known = called.instances.iter().position(|n| n.id == id);
+        let at = match known {
+            Some(at) if called.instances[at].kept == context.kept.id => at,
+            _ => {
+                if let Some(old) = known {
+                    // An earlier frame's: the plug-in keeps something else of it now.
+                    module.forget(called.instances.swap_remove(old));
                 }
-                Err(e) => {
-                    eprintln!("bae-aex-runner: {}: {e}", plugin.0.display());
-                    return None;
+                match module.render_instance(id, &when, size, &context.kept) {
+                    Ok(instance) => {
+                        called.instances.push(instance);
+                        called.instances.len() - 1
+                    }
+                    Err(e) => {
+                        eprintln!("bae-aex-runner: {}: {e}", plugin.0.display());
+                        return None;
+                    }
                 }
-            },
+            }
         };
         let empty = |pixels| World {
             width: size[0].max(0) as u32,
