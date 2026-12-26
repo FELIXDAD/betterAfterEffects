@@ -23,6 +23,7 @@ const GROUPS: &[Group] = &[
     ("suites", suites::ask),
     ("callbacks", callbacks::ask),
     ("events", events::ask),
+    ("handles", events::handles),
     ("pixels", pixels::ask),
     ("aegp", aegp::ask),
     ("older", older::ask),
@@ -31,6 +32,8 @@ const GROUPS: &[Group] = &[
     ("camera", older::camera),
     ("hours", audio::hours),
     ("streams", older::streams),
+    ("keys", older::keys),
+    ("places", older::places),
     ("masks", masks::ask),
 ];
 

@@ -235,7 +235,38 @@ scene(121, null, function (c, n) {
   heard(186, [0.4], function (s) { s.timeRemapEnabled = true; s.property("ADBE Time Remapping").setValueAtTime(0, 1); s.property("ADBE Time Remapping").setValueAtTime(3, 2); });
   heard(187, [0.4], function (s) { s.stretch = 50; s.startTime = 0; });
   heard(188, [0.4], function (s) { s.stretch = -100; s.startTime = 3; });
+  // A comp as the sound: a wave that starts late and is turned down, another that is muted, a third beside them.
+  function inner(name, make) { var k = app.project.items.addComp(name, 64, 40, 1, 3, 25); make(k); return k; }
+  function wave(k, change) { var l = k.layers.add(app.project.importFile(new ImportOptions(new File(WAVE)))); if (change) change(l); return l; }
+  function heardComp(n, times, make, change) {
+    scene(n, times, function (c, n) {
+      var l = solid(c, "listens", 64, 40), fx = probe(l, n), s = c.layers.add(inner("sounds" + n, make));
+      s.moveToEnd(); if (change) change(s, l); fx.property("Layer").setValue(s.index);
+    });
+  }
+  heardComp(189, [0, 0.4], function (k) { wave(k, function (l) { l.startTime = 0.25; }); });
+  heardComp(193, [0.4], function (k) { wave(k, function (l) { var g = l.property("ADBE Audio Group"); if (g) g.property("ADBE Audio Levels").setValue([-6, -6]); }); });
+  heardComp(194, [0.4], function (k) { wave(k, function (l) { l.audioEnabled = false; }); });
+  heardComp(195, [0.4], function (k) { wave(k); wave(k, function (l) { l.startTime = 0.1; }); });
+  heardComp(196, [0.4], function (k) { wave(k); }, function (s) { s.startTime = 0.2; s.audioEnabled = false; });
+  heardComp(197, [0.4], function (k) { wave(k, function (l) { l.outPoint = 0.45; }); });
 }());
+// 190 on: layers whose own data moves (groups/older.rs, keys).
+function moves(n, change) {
+  scene(n, [0, 0.4, 1], function (c, n) {
+    var l = solid(c, "moves", 64, 40), t = l.property("ADBE Transform Group"), b = solid(c, "turns", 64, 40), u = b.property("ADBE Transform Group"), i, p;
+    p = t.property("ADBE Position"); p.setValueAtTime(0.2, [10, 20]); p.setValueAtTime(0.8, [110, 60]); p.setValueAtTime(1.4, [30, 90]);
+    p.setInterpolationTypeAtKey(1, KeyframeInterpolationType.LINEAR); p.setInterpolationTypeAtKey(2, KeyframeInterpolationType.BEZIER, KeyframeInterpolationType.HOLD);
+    p = t.property("ADBE Opacity"); p.setValueAtTime(0, 0); p.setValueAtTime(1, 100); p.setInterpolationTypeAtKey(1, KeyframeInterpolationType.HOLD);
+    p = t.property("ADBE Scale"); p.setValueAtTime(0, [50, 80]); p.setValueAtTime(1.2, [100, 40]);
+    u.property("ADBE Rotate Z").expression = "time * 90"; p = u.property("ADBE Position"); p.setValueAtTime(0, [0, 0]); p.setValueAtTime(1, [50, 20]); p.expression = "value + [5, 7]";
+    if (l.property("ADBE Marker")) for (i = 0; i < 3; i += 1) l.property("ADBE Marker").setValueAtTime(0.3 + 0.5 * i, new MarkerValue("m" + i));
+    change(l, b); probe(l, n);
+  });
+}
+moves(190, function () {});
+moves(191, function (l) { l.startTime = 0.3; });
+moves(192, function (l, b) { l.stretch = 200; l.startTime = 0; b.stretch = 50; b.startTime = 0; });
 // The pixel functions, once and last (in the 32-bit project).
 scene(86, [0], function (c, n) { probe(solid(c, "functions", 64, 40), n); });
 // 130 on: the first frame of layers that are trimmed, or start late: what there is of them a frame before it.
@@ -302,3 +333,14 @@ scene(167, null, function (c, n) { matted(c, solid(c, "through a shape"), n, rec
 scene(168, null, function (c, n) { var m = spot(c, 60, 40, 100, 80); m.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2").property(1).setValue(10); matted(c, solid(c, "soft matte"), n, m); });
 // 139: one checkout id for two areas (groups/frames.rs).
 scene(139, null, function (c, n) { probe(solid(c, "an id twice"), n); });
+// 200–206: layers and cameras that move, for where they are at other times (group places).
+function goes(p, a, b) { p.setValueAtTime(0, a); p.setValueAtTime(1.6, b); return p; }
+function turn(l) { return l.property("ADBE Transform Group"); }
+scene(200, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "goes", 60, 40); goes(turn(l).property("ADBE Position"), [30, 30], [130, 70]); goes(turn(l).property("ADBE Rotate Z"), 0, 120); goes(turn(l).property("ADBE Scale"), [100, 100], [40, 160]); probe(l, n); });
+scene(201, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "child", 60, 40), p = solid(c, "parent", 40, 40); l.threeDLayer = true; p.threeDLayer = true; goes(turn(p).property("ADBE Rotate Y"), 0, 90); goes(turn(p).property("ADBE Position"), [80, 45, 0], [40, 60, 90]); l.parent = p; goes(turn(l).property("ADBE Orientation"), [0, 0, 0], [40, 0, 80]); probe(l, n); });
+scene(202, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "seen", 60, 40), k; l.threeDLayer = true; k = c.layers.addCamera("camera", [80, 45]); goes(turn(k).property("ADBE Position"), [80, 45, -300], [0, -40, -260]); var o = k.property("ADBE Camera Options Group"); goes(turn(k).property("ADBE Point of Interest") || turn(k).property("ADBE Anchor Point"), [80, 45, 0], [120, 60, 30]); if (o) goes(o.property("ADBE Camera Zoom"), 200, 500); probe(l, n); });
+scene(203, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "seen by one of two", 60, 40), a, b; l.threeDLayer = true; b = c.layers.addCamera("second", [80, 45]); turn(b).property("ADBE Position").setValue([10, 20, -300]); a = c.layers.addCamera("first", [80, 45]); turn(a).property("ADBE Position").setValue([60, 30, -200]); a.outPoint = 0.6; probe(l, n); });
+scene(204, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "along its path", 60, 40), p = turn(l).property("ADBE Position"); p.setValueAtTime(0, [20, 20]); p.setValueAtTime(0.8, [120, 30]); p.setValueAtTime(1.6, [140, 80]); l.autoOrient = AutoOrientType.ALONG_PATH; probe(l, n); });
+scene(205, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "driven", 60, 40); turn(l).property("ADBE Position").expression = "[40 + 50 * time, 45]"; probe(l, n); });
+scene(206, [0, 0.4, 0.8, 1.08, 1.6], function (c, n) { var l = solid(c, "late and slow", 60, 40), p = solid(c, "flat parent", 40, 40); goes(turn(p).property("ADBE Rotate Z"), 0, 60); l.parent = p; goes(turn(l).property("ADBE Position"), [0, 0], [40, 10]); l.startTime = 0.2; l.stretch = 150; probe(l, n); });
+

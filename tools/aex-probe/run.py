@@ -157,7 +157,10 @@ def bae():
         said, env = script(project, f"app.project.bitsPerChannel = {depth};\n{wave()}{scene}\n{listed}")
         for line in said.split("|"):
             name, every, *times = line.split()
-            jobs += [(project, depth, name, every, time) for time in times]
+            # BAE_CASES=1,3,8: only these scenes.
+            only = os.environ.get("BAE_CASES")
+            if only is None or name[1:] in only.split(","):
+                jobs += [(project, depth, name, every, time) for time in times]
 
     def frame(job):
         project, depth, name, every, time = job
@@ -165,7 +168,7 @@ def bae():
         q = subprocess.run([root / "target/debug/bae", "render", project, "--comp", name, "--time", time, "--depth", str(depth), "--resolution", every, "-o", out, "--json", "--log", "error"], capture_output=True, text=True, env=env)
         return f"{out.name}: {q.stderr[-200:]}" if q.returncode else None
 
-    with concurrent.futures.ThreadPoolExecutor(5) as pool:
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
         failed = [f for f in pool.map(frame, jobs) if f]
     print(len(jobs), "frames,", len(failed), "failed", *failed[:5], sep="\n")
     count("bae")
@@ -219,11 +222,44 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 
 AECTL = str(root / "tools/ae/aectl")
 # The order they are asked in: what could stop AE comes last.
-ORDER = ["suites", "events", "frames", "masks", "callbacks", "aegp", "older", "pixels", "blur", "audio", "camera", "hours", "streams"]
+ORDER = ["suites", "events", "handles", "frames", "masks", "callbacks", "aegp", "older", "pixels", "blur", "audio", "camera", "hours", "streams", "keys", "places"]
 
 
 def aectl(*args, **more):
     return subprocess.run([AECTL, *args], cwd=root, capture_output=True, text=True, **more)
+
+
+def handles():
+    """Layers in a composition's viewer and in their own, at some magnifications."""
+    make = f"SALT = {int(time.time()) % 1000000};\n(function () {{ app.beginSuppressDialogs(); app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); var scenes = [];\n"
+    make += """
+function make(name, w, h, turn, change) {
+  var c = app.project.items.addComp(name, 640, 360, 1, 4, 25), l = c.layers.addSolid([1, 0.6, 0.2], name, w, h, 1), t = l.property("ADBE Transform Group");
+  if (turn) { l.threeDLayer = true; t.property("ADBE Rotate Y").setValue(turn); }
+  if (change) change(l, t);
+  l.property("ADBE Effect Parade").addProperty("BAE Probe");
+}
+make("tilted", 400, 300, 50);
+make("tilted, off the middle", 402, 300, 50, function (l, t) { t.property("ADBE Position").setValue([500, 100, 200]); });
+make("flat", 200, 100, 0, function (l, t) { t.property("ADBE Rotate Z").setValue(30); t.property("ADBE Scale").setValue([150, 50]); });
+make("half as large", 204, 100, 0, function (l, t) { t.property("ADBE Position").setValue([100, 100]); });
+return "made"; }())"""
+    (work / "handles.jsx").write_text(make)
+    jobs = [("handles.jsx", 120)]
+    for k, (name, zoom) in enumerate([("tilted", 1), ("tilted, off the middle", 1), ("flat", 1), ("half as large", 0.5)]):
+        for where in ("c", "l"):
+            script = work / f"handles-{k}{where}.jsx"
+            script.write_text(
+                "(function () { var c, l, i, fx, v; for (i = 1; i <= app.project.numItems; i += 1) if (app.project.item(i).name === "
+                + json.dumps(name)
+                + " && app.project.item(i) instanceof CompItem) c = app.project.item(i); l = c.layer(1); c.openInViewer(); "
+                + ("l.openInViewer(); " if where == "l" else "")
+                + f"v = app.activeViewer; v.views[0].options.zoom = {zoom}; l.selected = true; fx = l.property('ADBE Effect Parade').property(1); fx.selected = true; c.time = {0.2 + 0.08 * k}; return v.type + ' ' + v.views[0].options.zoom; }}())"
+            )
+            jobs += [(script.name, 60), (None, 4)]
+    end = work / "handles-end.jsx"
+    end.write_text("(function () { app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); app.newProject(); app.endSuppressDialogs(false); return 'closed'; }())")
+    return jobs + [(end.name, 60)]
 
 
 def merge(groups):
@@ -240,6 +276,8 @@ def ask_group(group):
     salt = int(time.time()) % 1000000
     (work / "group.jsx").write_text(f"SALT = {salt};\n" + (work / "ae.jsx").read_text())
     jobs = [("group.jsx", 500)]
+    if group == "handles":
+        jobs = handles()
     if group in ("events", "older"):
         jobs += [("ae-open.jsx", 120), (None, 6), ("ae-close.jsx", 60)]
     stopped = None

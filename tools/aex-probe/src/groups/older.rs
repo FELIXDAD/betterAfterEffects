@@ -134,6 +134,109 @@ pub fn camera(m: &mut Moment<'_>) {
     unsafe { default_camera(m, true) }
 }
 
+/// The keyframes of layers' own data, and its value at other times.
+pub fn keys(m: &mut Moment<'_>) {
+    if !m.renders() || !matches!(m.case, Some(190..=192)) {
+        return;
+    }
+    let (Ok(pf), Ok(l), Ok(s), Ok(k)) = (
+        m.suite::<ae::AEGP_PFInterfaceSuite1>(ae::kAEGPPFInterfaceSuite, 1),
+        m.suite::<ae::AEGP_LayerSuite9>(ae::kAEGPLayerSuite, 15),
+        m.suite::<ae::AEGP_StreamSuite6>(ae::kAEGPStreamSuite, 11),
+        m.suite::<ae::AEGP_KeyframeSuite5>(ae::kAEGPKeyframeSuite, 5),
+    ) else {
+        return;
+    };
+    // SAFETY: the host's suites and handles.
+    unsafe {
+        let mut own: ae::AEGP_LayerH = std::ptr::null_mut();
+        let mut comp: ae::AEGP_CompH = std::ptr::null_mut();
+        pf.AEGP_GetEffectLayer.unwrap()(m.i.effect_ref, &mut own);
+        l.AEGP_GetLayerParentComp.unwrap()(own, &mut comp);
+        let modes = [
+            ("layer", ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode),
+            ("comp", ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode),
+        ];
+        let shown = |v: &ae::AEGP_StreamVal2| {
+            let n = [v.three_d.x, v.three_d.y, v.three_d.z].map(|n| format!("{n:.3}"));
+            n.join(" ")
+        };
+        for i in 0..2 {
+            let mut layer: ae::AEGP_LayerH = std::ptr::null_mut();
+            l.AEGP_GetCompLayerByIndex.unwrap()(comp, i, &mut layer);
+            for which in [0, 1, 2, 3, 4, 6, 7] {
+                let which = which as ae::AEGP_LayerStream;
+                let at = format!("layer {i} stream {which:02}");
+                crate::log::at(&format!("keys {at} {}", m.condition()));
+                for (mode_name, mode) in modes {
+                    if which == 6 {
+                        continue;
+                    }
+                    for t in [-10, 0, 20, 40, 70] {
+                        let then = ae::A_Time {
+                            value: t,
+                            scale: 50,
+                        };
+                        for before in [0, 1] {
+                            let (mut v, mut ty): (ae::AEGP_StreamVal2, ae::AEGP_StreamType) =
+                                (zeroed(), zeroed());
+                            let err = s.AEGP_GetLayerStreamValue.unwrap()(
+                                layer, which, mode, &then, before, &mut v, &mut ty,
+                            );
+                            let at = format!("{at} at {t}/50 {mode_name} pre-expression {before}");
+                            m.note("keys.AEGP_GetLayerStreamValue", &at, err, shown(&v));
+                        }
+                    }
+                }
+                let mut h: ae::AEGP_StreamRefH = std::ptr::null_mut();
+                let err = s.AEGP_GetNewLayerStream.unwrap()(1, layer, which, &mut h);
+                if err != 0 || h.is_null() {
+                    m.note("keys.AEGP_GetNewLayerStream", &at, err, null(h));
+                    continue;
+                }
+                let mut vary: ae::A_Boolean = 9;
+                let err = s.AEGP_IsStreamTimevarying.unwrap()(h, &mut vary);
+                m.note("keys.AEGP_IsStreamTimevarying", &at, err, vary);
+                let mut on: ae::A_Boolean = 9;
+                let err = s.AEGP_GetExpressionState.unwrap()(1, h, &mut on);
+                m.note("keys.AEGP_GetExpressionState", &at, err, on);
+                let mut n = -9;
+                let err = k.AEGP_GetStreamNumKFs.unwrap()(h, &mut n);
+                m.note("keys.AEGP_GetStreamNumKFs", &at, err, n);
+                let (mut d, mut e) = (-9, -9);
+                let err = k.AEGP_GetStreamValueDimensionality.unwrap()(h, &mut d);
+                m.note("keys.AEGP_GetStreamValueDimensionality", &at, err, d);
+                let err = k.AEGP_GetStreamTemporalDimensionality.unwrap()(h, &mut e);
+                m.note("keys.AEGP_GetStreamTemporalDimensionality", &at, err, e);
+                for key in 0..n.max(0) {
+                    let at = format!("{at} key {key}");
+                    for (mode_name, mode) in modes {
+                        let mut t: ae::A_Time = zeroed();
+                        let err = k.AEGP_GetKeyframeTime.unwrap()(h, key, mode, &mut t);
+                        let seconds = f64::from(t.value) / f64::from(t.scale.max(1));
+                        let at = format!("{at} {mode_name}");
+                        m.note("keys.AEGP_GetKeyframeTime", &at, err, format!("{seconds:.4}"));
+                    }
+                    if which == 6 {
+                        continue;
+                    }
+                    let mut v: ae::AEGP_StreamValue2 = zeroed();
+                    let err = k.AEGP_GetNewKeyframeValue.unwrap()(1, h, key, &mut v);
+                    m.note("keys.AEGP_GetNewKeyframeValue", &at, err, shown(&v.val));
+                    if err == 0 {
+                        s.AEGP_DisposeStreamValue.unwrap()(&mut v);
+                    }
+                    let (mut a, mut b) = (zeroed(), zeroed());
+                    let err = k.AEGP_GetKeyframeInterpolation.unwrap()(h, key, &mut a, &mut b);
+                    let both = format!("{} {}", a as i32, b as i32);
+                    m.note("keys.AEGP_GetKeyframeInterpolation", &at, err, both);
+                }
+                s.AEGP_DisposeStream.unwrap()(h);
+            }
+        }
+    }
+}
+
 /// Every layer stream of every layer.
 pub fn streams(m: &mut Moment<'_>) {
     if !m.renders() || !matches!(m.case, Some(3 | 4 | 7 | 121)) || m.i.current_time == 0 {
@@ -941,6 +1044,58 @@ unsafe fn sequence(m: &mut Moment<'_>) {
             d[3] += 1;
             (*before).cast::<Data>().write(d);
             m.o.sequence_data = before;
+        }
+    }
+}
+
+/// Where layers and the camera are, asked at every one of five times in each frame.
+pub fn places(m: &mut Moment<'_>) {
+    if !m.renders() || !matches!(m.case, Some(200..=206)) {
+        return;
+    }
+    let (Ok(pf), Ok(l)) = (
+        m.suite::<ae::AEGP_PFInterfaceSuite1>(ae::kAEGPPFInterfaceSuite, 1),
+        m.suite::<ae::AEGP_LayerSuite9>(ae::kAEGPLayerSuite, 15),
+    ) else {
+        return;
+    };
+    // SAFETY: the host's suites and handles.
+    unsafe {
+        let mut now: ae::A_Time = zeroed();
+        let (t, scale) = (m.i.current_time, m.i.time_scale);
+        pf.AEGP_ConvertEffectToCompTime.unwrap()(m.i.effect_ref, t, scale, &mut now);
+        let now = f64::from(now.value) / f64::from(now.scale);
+        let (mut own, mut comp) = (std::ptr::null_mut(), std::ptr::null_mut());
+        pf.AEGP_GetEffectLayer.unwrap()(m.i.effect_ref, &mut own);
+        l.AEGP_GetLayerParentComp.unwrap()(own, &mut comp);
+        let mut count = 0;
+        l.AEGP_GetCompNumLayers.unwrap()(comp, &mut count);
+        for value in [0, 10, 20, 27, 40] {
+            let then = ae::A_Time { value, scale: 25 };
+            let seconds = f64::from(value) / 25.0;
+            let when = if (seconds - now).abs() < 1e-3 { " now" } else { "" };
+            for i in 0..count {
+                let mut layer: ae::AEGP_LayerH = std::ptr::null_mut();
+                l.AEGP_GetCompLayerByIndex.unwrap()(comp, i, &mut layer);
+                let mut x: ae::A_Matrix4 = zeroed();
+                let err = l.AEGP_GetLayerToWorldXform.unwrap()(layer, &then, &mut x);
+                let at = format!("layer {i} at {value}/25{when}");
+                m.note("places.AEGP_GetLayerToWorldXform", &at, err, super::aegp::matrix(&x));
+            }
+            let mut camera: ae::AEGP_LayerH = std::ptr::null_mut();
+            let err = pf.AEGP_GetEffectCamera.unwrap()(m.i.effect_ref, &then, &mut camera);
+            let mut index = -1;
+            if !camera.is_null() {
+                l.AEGP_GetLayerIndex.unwrap()(camera, &mut index);
+            }
+            let at = format!("at {value}/25{when}");
+            m.note("places.AEGP_GetEffectCamera", &at, err, index);
+            if let Some(f) = pf.AEGP_GetEffectCameraMatrix {
+                let (mut x, mut distance, mut w, mut h): (ae::A_Matrix4, f64, i16, i16) = zeroed();
+                let err = f(m.i.effect_ref, &then, &mut x, &mut distance, &mut w, &mut h);
+                let said = format!("{} | {distance:.4} {w} {h}", super::aegp::matrix(&x));
+                m.note("places.AEGP_GetEffectCameraMatrix", &at, err, said);
+            }
         }
     }
 }

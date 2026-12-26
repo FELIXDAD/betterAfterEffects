@@ -61,6 +61,34 @@ pub fn ask(m: &mut Moment<'_>) {
     }
 }
 
+/// What a panel with a picture says of where things are, by the size of the layer
+/// (each layout has one of its own).
+pub fn handles(m: &mut Moment<'_>) {
+    // SAFETY: the host's pointers, during its command.
+    unsafe {
+        if m.is(ae::PF_Cmd_PARAMS_SETUP as u32) {
+            register(m);
+        } else if m.is(ae::PF_Cmd_EVENT as u32) && !m.extra.is_null() {
+            let extra = &mut *m.extra.cast::<ae::PF_EventExtra>();
+            let context = (!extra.contextH.is_null()).then(|| (*extra.contextH).as_mut());
+            let window = context.flatten().map_or(-1, |c| c.w_type as i32);
+            let place = match window {
+                w if w == ae::PF_Window_COMP as i32 => "comp",
+                w if w == ae::PF_Window_LAYER as i32 => "layer",
+                _ => return,
+            };
+            if extra.e_type as i32 != ae::PF_Event_DRAW as i32 {
+                return;
+            }
+            let win = &extra.effect_win;
+            let port = [win.index as i32, win.area as i32, win.current_frame.left as i32, win.current_frame.top as i32];
+            let on = format!("{place}, layer {}x{}", m.i.width, m.i.height);
+            m.note("PF_ItemWindowInfo.port_rect", &on, OK, format!("{port:?}"));
+            geometry(m, extra, &on);
+        }
+    }
+}
+
 /// Whether an OpenGL context is current in this command (plug-ins make and delete
 /// what they draw with in it).
 unsafe fn drawing_context(m: &mut Moment<'_>) {
