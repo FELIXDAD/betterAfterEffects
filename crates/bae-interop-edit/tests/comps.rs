@@ -81,8 +81,9 @@ fn layers_are_where_the_clips_are() {
         [
             // The still, on the upper track, starts with its clip.
             [1.0, 1.0, 4.0, 100.0],
-            // Backwards: the last frame of what it shows comes first.
-            [((5.0 - frame) * 1e6f64).round() / 1e6, 3.0, 5.0, -100.0],
+            // Backwards, from the end of its ten seconds, where Premiere counts
+            // its in point from: the last frame of them comes first.
+            [((13.0 - frame) * 1e6f64).round() / 1e6, 3.0, 5.0, -100.0],
             [1.0, 2.0, 3.0, 50.0],
             [-1.0, 0.0, 2.0, 100.0],
             // The sound, below.

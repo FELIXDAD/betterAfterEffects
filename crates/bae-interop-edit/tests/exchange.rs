@@ -41,8 +41,9 @@ fn final_cut_pro_xml() {
     // The cut is in the middle of the transition, whose handle `in` starts at.
     assert_eq!(frames(rate, first), [0.0, 60.0, 30.0, 1.0]);
     assert_eq!(frames(rate, second), [60.0, 120.0, 165.0, 1.0]);
-    // At twice the speed, backwards: `in` counts the clip's own frames.
-    assert_eq!(frames(rate, fast), [120.0, 150.0, 30.0, -2.0]);
+    // At twice the speed, backwards: `in` counts the clip's own frames, from
+    // the end of the media's 300.
+    assert_eq!(frames(rate, fast), [120.0, 150.0, 210.0, -2.0]);
     let opacity: Vec<_> = (fast.opacity.keys.iter())
         .map(|k| (k.time, k.value.number().unwrap()))
         .collect();

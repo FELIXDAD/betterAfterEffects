@@ -113,7 +113,8 @@ fn footage_that_is_only_placed_keeps_its_file() {
             vec![
                 at("a b.mp4", [0.0, 2.0, 1.0, 1.0]),
                 at("a b.mp4", [2.0, 3.0, 2.0, 2.0]),
-                at("a b.mp4", [3.0, 5.0, 1.0, -1.0]),
+                // (Backwards: 1 s from the end of its ten, as in Premiere.)
+                at("a b.mp4", [3.0, 5.0, 7.0, -1.0]),
                 at("a b.mp4", [6.0, 7.0, 1.0, 1.0]),
             ],
             vec![
@@ -638,6 +639,10 @@ fn a_premiere_project_is_made_of_what_after_effects_writes() {
         std::io::Read::read_to_string(&mut unpacked, &mut text).unwrap();
         let doc = roxmltree::Document::parse(&text).unwrap();
         let mut known = Known::new();
+        let named = doc.root_element().children();
+        let named: HashMap<&str, _> = named
+            .filter_map(|n| Some((n.attribute("ObjectID")?, n)))
+            .collect();
         for o in doc
             .root_element()
             .children()
@@ -654,6 +659,13 @@ fn a_premiere_project_is_made_of_what_after_effects_writes() {
                 if let Some(v) = e.attribute("Version") {
                     path.push_str(" version ");
                     path.push_str(v);
+                }
+                // The parameters go by their place: a track's volume where its
+                // switch belongs, and there is no sound.
+                if let ("Param", Some(p)) = (e.tag_name().name(), e.attribute("ObjectRef")) {
+                    let class = named[p].attribute("ClassID").unwrap_or_default();
+                    let index = e.attribute("Index").unwrap_or_default();
+                    path.push_str(&format!(" {index} {class}"));
                 }
                 of.1.insert(path);
             }

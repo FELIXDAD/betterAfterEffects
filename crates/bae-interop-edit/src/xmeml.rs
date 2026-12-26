@@ -57,6 +57,7 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
         out: Timeline::default(),
     };
     reader.items(root, &mut Vec::new());
+    reader.out.turn_backwards();
     Ok(reader.out)
 }
 
@@ -383,7 +384,13 @@ impl<'a, 'x> Reader<'a, 'x> {
         let retimed = clip.speed != 1.0
             && shown.is_none_or(|s| (s - long).abs() < (s - long * clip.speed).abs());
         let scale = |t: Time| Time((t.0 as f64 * clip.speed).round() as i64);
-        let from = if retimed { scale(from) } else { from };
+        // Premiere says it in the media's own time as well, to the tick.
+        let exact = number(n, "pproTicksIn").filter(|t| *t >= 0.0);
+        let from = match exact {
+            Some(t) => Time((t / crate::prproj::TICKS_PER_FLICK as f64).round() as i64),
+            None if retimed => scale(from),
+            None => from,
+        };
         clip.source_in = from + scale(head);
         clip.source_out = clip.source_in + scale(end - start);
         if retimed {

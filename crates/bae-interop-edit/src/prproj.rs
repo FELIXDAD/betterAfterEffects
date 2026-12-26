@@ -68,6 +68,7 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
     }
     let mut reader = Reader::new(root);
     reader.project(root);
+    reader.out.turn_backwards();
     Ok(reader.out)
 }
 
@@ -410,8 +411,8 @@ impl<'a, 'x> Reader<'a, 'x> {
             | "AE.ADBE Film Dissolve"
             | "ADBE Non-Additive Dissolve"
             | "AE.ADBE MorphCut" => TransitionKind::OtherDissolve,
-            "ADBE Dip To Black" => TransitionKind::DipToBlack,
-            "ADBE Dip To White" => TransitionKind::DipToWhite,
+            "ADBE Dip To Black" | "AE.AE_Impact_Dip_To_Black" => TransitionKind::DipToBlack,
+            "ADBE Dip To White" | "AE.AE_Impact_Dip_To_White" => TransitionKind::DipToWhite,
             "Constant Gain" => TransitionKind::ConstantGain,
             "Constant Power" => TransitionKind::ConstantPower,
             "Exponential Fade" => TransitionKind::ExponentialFade,

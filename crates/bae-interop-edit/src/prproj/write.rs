@@ -15,12 +15,15 @@ use crate::timeline::{
 
 /// The timeline's sequences and what they show, gzipped.
 pub fn write(t: &Timeline) -> Vec<u8> {
-    let text = xml(t);
+    let mut own = t.clone();
+    own.turn_backwards();
+    let text = xml(&own);
     let mut out = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     let written = out.write_all(text.as_bytes()).and_then(|()| out.finish());
     written.expect("writing to memory")
 }
 
+const FLICKER: &str = "Anti-flicker Filter";
 const VIDEO: &str = "228cda18-3625-4d2d-951e-348879e4ed93";
 const AUDIO: &str = "80b8e3d5-6dca-4195-aefb-cb5f407ab009";
 const DATA: &str = "d8143ffe-eec4-4d2a-a909-d5f7bf094dc5";
@@ -941,9 +944,10 @@ impl Writer<'_> {
     }
 
     fn fader_chain(&mut self, level: &Param) -> String {
-        let mute = self.switch("Mute");
+        // (The other way round than a clip's: what is second here turns it off.)
         let level = self.sound_level("Volume", level, 1.0);
-        let params = list("Params", "Param", &[mute, level], false);
+        let mute = self.switch("Mute");
+        let params = list("Params", "Param", &[level, mute], false);
         let fader = self.object(
             "AudioFader",
             "1a38c583-ed5c-11d5-abc4-c1cbf61ec590",
@@ -1239,7 +1243,7 @@ impl Writer<'_> {
                 self.param(" ", &uniform),
                 self.param("Rotation", &or(&m.rotation, zero.clone())),
                 self.param("Anchor Point", &or(&m.anchor, middle)),
-                self.param("Anti-flicker Filter", &or(&m.anti_flicker, zero.clone())),
+                self.param(FLICKER, &or(&m.anti_flicker, zero.clone())),
             ];
             let sides = ["Crop Left", "Crop Top", "Crop Right", "Crop Bottom"];
             for (name, side) in sides.iter().zip(&m.crop) {
@@ -1282,6 +1286,7 @@ impl Writer<'_> {
         const NUMBER: &str = "fe47129e-6c94-4fc0-95d5-c056a517aaf3";
         const SWITCH: &str = "cc12343e-f113-4d3b-ae05-b287db77d461";
         const POINT: &str = "ca81d347-309b-44d2-acc7-1c572efb973c";
+        const SLIDER: &str = "a4ff2d6e-7ac2-44f8-9d52-17d9ca50e542";
         let usual = Value::Number(0.0);
         let first = p
             .value
@@ -1293,6 +1298,7 @@ impl Writer<'_> {
             Value::Bool(_) => ("VideoComponentParam", SWITCH, 10),
             Value::Choice(_) => ("VideoComponentParam", CHOICE, 10),
             Value::Color(_) => ("VideoComponentParam", COLOR, 10),
+            _ if name == FLICKER => ("VideoComponentParam", SLIDER, 10),
             _ => ("VideoComponentParam", NUMBER, 10),
         };
         let varying = if p.keys.is_empty() {
