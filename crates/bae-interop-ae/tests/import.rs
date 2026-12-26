@@ -5666,6 +5666,26 @@ fn psd_layers_are_read_and_round_trip_through_a_new_aep() {
     assert_fresh_aep_round_trip("t29");
 }
 
+/// The project's settings can be in an agent's sublayer (it set one of them): an
+/// AE project imported by a person brings what BAE keeps of it all the same.
+#[test]
+fn an_import_after_an_agent_touched_the_project_settings() {
+    let mut r = Run::new();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    r.stage.create_sublayer(agent.clone(), 0).unwrap();
+    r.stage.set_edit_target(&agent).unwrap();
+    let by = AuthorId::new("agent:claude").unwrap();
+    let project = serde_json::json!({"path": "/project", "prim_type": "Project"});
+    r.reg
+        .execute(&mut r.stage, &by, "prim.create", project)
+        .unwrap();
+    let root = bae_model::SublayerId::root();
+    r.stage.set_edit_target(&root).unwrap();
+    import_aep(&mut r, "settings");
+    let gamma = r.value("/project", "ae:workingGamma");
+    assert_eq!(gamma, Some(Value::Float(2.2)));
+}
+
 /// build_t38.jsx: motion trackers of every type, with their options and
 /// targets, their points' keys and expression. Nothing is reported, the
 /// values are AE's, and BAE's `.aep` brings each back.
