@@ -7,10 +7,10 @@
 | 渲合成、只重渲变了的帧、记住渲过什么 | `crates/bae-ui-motion/src/live.rs`、`crates/bae-media/src/splice.rs` | 做完，自动测试真的用显卡渲 |
 | 选中的片段变成一个合成 | `timeline.import` 的 `clips` 参数，`crates/bae-interop-edit/src/part.rs` | 做完，自动测试 |
 | Premiere 里的面板 | `bridges/pr/panel/` | 做完，用假的 Premiere 测过，**真的还没有** |
-| BAE 和面板之间的本机连接 | 从 `apps/bae/src/illustrator_link.rs` 拆出来 | 等 Illustrator 那边合完 |
-| 把面板装进 Premiere | `crates/bae-interop-edit/src/panel.rs`；签名用 `bridges/pr/sign.py` | 做完。签了名，不用打开 Adobe 的调试开关；菜单等连接通了再加 |
+| BAE 和面板之间的本机连接 | `apps/bae/src/premiere_link.rs`，通用的部分在 `local_link.rs` | 做完，自动测试走真的连接 |
+| 把面板装进 Premiere | `crates/bae-interop-edit/src/panel.rs`；签名用 `bridges/pr/sign.py`；菜单在“Adobe 动态链接”里 | 做完。签了名，不用打开 Adobe 的调试开关 |
 
-所以现在还不能用：面板找不到 BAE。
+用开着窗口的 BAE 和假的 Premiere 走过一整圈（Mac mini M6，没开优化的编译，1280×720、100 帧的合成）：改完属性 0.63 秒以后时间轴上就是新画面，其中半秒是等停手；撤销也跟着换；换下来的旧文件自动删。**真的 Premiere 里还没有试过。**
 
 要的效果：BAE 的合成放在 Premiere 的时间轴上，在 BAE 里一改，那边自动换上；Premiere 里选中几个片段，一点就进 BAE 做动效。
 
@@ -51,10 +51,12 @@
 
 | `do` | 带什么 | 回什么 |
 | --- | --- | --- |
-| `hello` | — | `app`、`folder`（面板可以往里写文件的文件夹） |
+| `hello` | — | `app`、`project`、`take_to`（选中的片段所在的序列写到这个文件）、`why_not`（现在为什么不能发，没存盘时有） |
 | `comps` | — | `comps`：在 Premiere 里的每个合成，见 `live.rs` 的 `LiveComp`。面板每 0.7 秒问一次；没人问的时候 BAE 不渲 |
 | `send` | `id`，不写就是打开着的合成 | `id` |
-| `take` | `file`、`sequence`、`clips` | `id`：新合成 |
+| `take` | `file`（只认 `take_to`）、`sequence`、`clips` | `id`：新合成；`left_out`：没带过来的 |
 | `shown` | `files`：旧文件里 Premiere 还在用的 | — |
 
 出错时回 `error`，是给用户看的话。
+
+没有口令、口令不对、或者从网页发来的一律拒绝，规矩和 Illustrator 的面板是同一份代码。
