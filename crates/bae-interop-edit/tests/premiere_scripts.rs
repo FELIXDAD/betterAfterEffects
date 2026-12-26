@@ -47,6 +47,9 @@ fn scripts_are_ascii() {
         let line = at.map(|at| bytes[..at].iter().filter(|b| **b == b'\n').count() + 1);
         assert_eq!(line, None, "{f}: not ASCII");
     }
+    // PowerShell takes curly quotes for quotes.
+    let script = std::fs::read_to_string(bridge().join("check/run.ps1")).unwrap();
+    assert!(!script.contains(['\u{201c}', '\u{201d}', '\u{2018}', '\u{2019}']));
 }
 
 #[cfg(windows)]
