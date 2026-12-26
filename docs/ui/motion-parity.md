@@ -148,7 +148,7 @@
 
 AE 26 的全部菜单项和默认快捷键命令都登记在 [AE 命令目录](ae-commands.md)，每条对应一个 BAE 动作 id、负责的 agent 和状态。
 
-**覆盖率**：数字会随每个 PR 变，不写在这里。看 CI 上传的快捷键扫描报告 `shortcut-sweep.md`（完整 CI 运行页面 → Artifacts → `bae-<平台>`）：目录各状态的菜单项数、AE 默认快捷键文件的条数、本平台已生效（命令已实现、按 AE 的默认快捷键和上下文绑定）并按下验证通过的条数。本地生成：`BAE_SHORTCUT_REPORT=shortcut-sweep.md cargo test -p bae --bin bae shortcut_sweep`。
+**覆盖率**：数字会随每个 PR 变，不写在这里。看 CI 上传的快捷键扫描报告 `shortcut-sweep.md`（完整 CI 运行页面 → Artifacts → `bae-<平台>`）：目录各状态的菜单项数、AE 默认快捷键文件的条数、本平台已生效（命令已实现、按 AE 的默认快捷键和上下文绑定）并按下验证通过的条数。本地生成：`BAE_SHORTCUT_REPORT=shortcut-sweep.md cargo test -p bae-shell --lib shortcut_sweep`。
 
 - 键位表从目录生成（`catalog::ae_bindings`）：已实现的命令绑定 AE 文件里的全部快捷键（macOS 按 AE 26.2.1 的 Mac 文件，Ctrl→Cmd、Alt→Option 之外的例外照 Mac 文件）。菜单上显示的是 AE 菜单显示的那一个（例如 置于顶层 显示 Cmd+Shift+]，不是 Cmd+Alt+Shift+↑）。
 - 没实现的命令不绑定（否则按键会被吞掉却什么都不做）；负责的 agent 注册了处理器后，启动时自动绑定 AE 的默认快捷键，不用改目录。已经部分实现的命令的其他变体（例如 显示所有修改的属性）要等目录把状态改成已实现。

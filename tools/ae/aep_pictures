@@ -8,7 +8,7 @@
 Reading a file back in After Effects says that every value is right; whether it draws the layer only a picture says
 (BAE 0.2.0's shape layers read back right and drew nothing).
 
-1. The test `every_new_layer_is_the_same_picture_from_its_aep` (apps/bae/src/acceptance/ae_pictures.rs) makes a comp for
+1. The test `every_new_layer_is_the_same_picture_from_its_aep` (crates/bae-shell/src/acceptance/ae_pictures.rs) makes a comp for
    each kind of layer (solid, text, shape, footage, pre-comp; with masks, styles, effects, 3D, keyframes; null,
    adjustment, camera, light, matte) and for each way to a shape layer, in a new project and in one from After Effects,
    and saves both as .aep, with BAE's picture of each comp. z_changed.aep is the first again with other content;

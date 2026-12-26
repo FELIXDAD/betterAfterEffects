@@ -1,7 +1,7 @@
 //! Zero-copy display of render output in the UI.
 //!
 //! The renderer publishes the texture it rendered a composition into under a
-//! [`ViewportTextureId`]; the desktop shell (apps/bae) registers each published
+//! [`ViewportTextureId`]; the desktop shell (bae-shell) registers each published
 //! view with egui-wgpu once and records the resulting egui texture id as the
 //! entry's *display handle*; UI panels (composition viewer, footage viewer,
 //! thumbnails) draw that handle. The pixels never leave the GPU, and the
@@ -9,7 +9,7 @@
 //! knowing about egui.
 //!
 //! ```text
-//! bae-render ──publish(id, texture)──► ViewportTextureRegistry ◄──sync each frame── apps/bae shell
+//! bae-render ──publish(id, texture)──► ViewportTextureRegistry ◄──sync each frame── bae-shell
 //!                                            │ display_handle(id)                      (egui-wgpu)
 //!                                            ▼
 //!                               UI panel: egui::Image(TextureId::User(handle))

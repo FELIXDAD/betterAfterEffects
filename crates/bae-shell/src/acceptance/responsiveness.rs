@@ -4,7 +4,7 @@
 //! context menus and dragging a layer in the viewer. A benchmark, run in an
 //! optimized build:
 //!
-//! `cargo test --release -p bae --bin bae responsiveness -- --ignored --nocapture`
+//! `cargo test --release -p bae-shell --lib responsiveness -- --ignored --nocapture`
 //!
 //! `ui_frame_times_on_a_heavy_project` has 200 layers,
 //! `ui_frame_times_on_a_1000_layer_project` 1000.

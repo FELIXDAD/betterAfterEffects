@@ -1,6 +1,6 @@
 //! A project the user may only look at: a shared project they have read-only
 //! access to (`docs/spec/sync.md` 7.5). Nothing they do could reach the
-//! others, so the app refuses every change (`apps/bae`'s document); this
+//! others, so the app refuses every change (`bae-shell`'s document); this
 //! module makes that visible before anything is tried, with one switch:
 //!
 //! - [`ProjectReadOnly`], an app resource the shell keeps up to date;

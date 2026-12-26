@@ -1,6 +1,6 @@
 //! Opt-in, headless desktop benchmark. Start a fresh test process per cell:
 //! BAE_TEST_LAYERS=300 BAE_TEST_NAS_MS=15 BAE_TEST_NAS_SPIKE=251 cargo test
-//! -p bae --bin bae --features profile-sync shared_folder_matrix -- --ignored --nocapture
+//! -p bae-shell --lib --features profile-sync shared_folder_matrix -- --ignored --nocapture
 //! Cache probes use real evaluated dependencies with 60 populated frame
 //! slots. Misses are not rendered; drops count only missed sync budgets.
 use super::*;

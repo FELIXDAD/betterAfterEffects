@@ -80,6 +80,7 @@ bae-agent = { path = "crates/bae-agent" }
 bae-media = { path = "crates/bae-media" }
 bae-sync = { path = "crates/bae-sync" }
 bae-ui-collab = { path = "crates/bae-ui-collab" }
+bae-shell = { path = "crates/bae-shell" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
@@ -205,7 +206,7 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = ["s
 objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std"] }
 # windows 0.62 is the line wgpu-hal and fontique use; windows-sys 0.61 the one muda uses.
 windows = { version = "0.62.2", default-features = false }
-# The `#[implement]` macro (COM callbacks, apps/bae save dialog) names `windows_core`.
+# The `#[implement]` macro (COM callbacks, bae-shell save dialog) names `windows_core`.
 windows-core = { version = "0.62.2", default-features = false }
 windows-sys = { version = "0.61.2", default-features = false }
 directories = "6.0.0"
@@ -308,7 +309,7 @@ debug = false
 # Release: maximum performance and minimum size. `panic = "abort"` (Windows
 # -16 MiB of landing pads and unwind tables, macOS about -7 MiB): the panic hook
 # (bae-platform) still runs first, writes the crash report and the project's
-# recovery copy (apps/bae `emergency`), then the process ends. Code that reads
+# recovery copy (bae-shell `emergency`), then the process ends. Code that reads
 # outside data returns errors instead of panicking; native plugins are
 # separate binaries built with `panic = "unwind"`, so their own isolation
 # stays. Tests always unwind.
@@ -331,7 +332,7 @@ incremental = false
 # runtime, JSON and schemas, archives and hashing, menus/clipboard, URL/Unicode tables,
 # image codecs used at import time, and BAE's own UI/agent/platform glue. Per-frame paths (wgpu, naga, vello, egui painting,
 # loro, bae-render/bae-anim, the png export encoder) keep opt-level 3. Measured in the PR that added this.
-# The application crate itself (apps/bae). Its level is also the level of the last
+# The program itself (apps/bae). Its level is also the level of the last
 # step of the whole program: with `lto = "fat"` the crates come unvectorized and
 # the link optimizes all of them together, as the binary's package says. At "s"
 # (0.2.0) no loop of any crate was vectorized: decoding, evaluation, encoding. 2 has
@@ -341,6 +342,9 @@ incremental = false
 [profile.release.package.bae]
 opt-level = 2
 strip = true
+# What was in that crate until it became the shell of three programs: as before.
+[profile.release.package.bae-shell]
+opt-level = 2
 [profile.release.package.bae-ui]
 opt-level = "s"
 [profile.release.package.bae-agent]

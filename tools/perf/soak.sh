@@ -27,7 +27,7 @@ footage() {
 
 # Optimized, but not the release build.
 harness() {
-  "$cargo" test -p bae --bins --config profile.dev.opt-level=2 --config profile.dev.debug-assertions=false \
+  "$cargo" test -p bae-shell --lib --config profile.dev.opt-level=2 --config profile.dev.debug-assertions=false \
     -- "acceptance::soak::$1" --exact --ignored --nocapture --test-threads 1 |
     tee "$out/$what.log" | grep --line-buffered -E $'^#|\t' | tee "$table"
 }

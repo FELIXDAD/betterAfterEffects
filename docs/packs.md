@@ -59,7 +59,7 @@ BAE 有的，两个都有：多人同时编辑、历史和版本、撤销、MCP 
 | `bae-ui-draw` | BAI 的画布、工具、面板、工作区 | 是 |
 | `bae-edit` | 序列、轨道、片段、修剪、命令和查询，见 [edit-model](spec/pr/edit-model.md) | 否 |
 | `bae-ui-edit` | BPR 的监视器、时间线、工具、面板、工作区 | 是 |
-| `bae-shell` | 从 `apps/bae` 抽出来的外壳 | 是 |
+| `bae-shell` | 从 `apps/bae` 抽出来的外壳（2026-12-26 整个搬过来，还依赖 `bae-ui-motion`，之后切断） | 是 |
 | `apps/bai`、`apps/bpr` | 只列模块 | |
 
 共用的面板（项目、效果、效果控件、字符、段落、颜色、信息）从 `bae-ui-motion` 里拿出来共用，不各写一份。

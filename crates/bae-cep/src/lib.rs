@@ -21,7 +21,7 @@
 //! - [`signature`]: whether a bundle is signed by its certificate and its
 //!   files are the ones signed ([`c14n`], [`rsa`]).
 //!
-//! The app (`apps/bae`) creates the WebViews, runs `evalScript` in the
+//! The app (`bae-shell`) creates the WebViews, runs `evalScript` in the
 //! ExtendScript engine (`bae-script`), answers the pages' synchronous host
 //! calls (gated by the scripting preference) and routes events.
 

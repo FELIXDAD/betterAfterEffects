@@ -1,4 +1,6 @@
-# 应用外壳（apps/bae）
+# 应用外壳（bae-shell）
+
+外壳原来是 `apps/bae/src`，2026-12-26 整个搬到 `crates/bae-shell`，好让 BAI、BPR 共用（见 [packs.md](../packs.md)）。`apps/bae` 只剩入口 `main.rs`、图标和版本信息、跑整个程序的测试。
 
 本文说明桌面应用 `bae` 的启动流程、模块注册、窗口与事件循环、GPU 共享和视口纹理。负责工作流：01 `core/foundation`。
 
@@ -9,11 +11,12 @@
 | `crates/bae-app` | `AppBuilder`、`AppModule`、资源类型表（`Resources`）、运行时注册表（`Registry<T>`）。不依赖界面、GPU 和平台，任何 crate 都可以实现 `AppModule`。 |
 | `crates/bae-platform` | 目录、日志、崩溃报告与紧急保存、单实例、设置文件、命令行（子命令注册表）。`PlatformModule` 注册保留子命令的占位。 |
 | `crates/bae-gpu` | 全进程唯一的 `GpuContext`、窗口表面、能力报告、计时、回读/上传、原生句柄、`ViewportTextureRegistry`。`GpuModule` 注册 `bae gpu-info`。 |
-| `apps/bae/src/main.rs` | **只做组装**：按顺序 `add_module(...)`，然后交给 `startup::run`。 |
-| `apps/bae/src/startup.rs` | 解析命令行 → 目录 → 日志 → 崩溃钩子 → 分派到界面 / 无界面 / 子命令。 |
-| `apps/bae/src/shell/` | winit 窗口、事件循环、原生菜单（muda）、窗口位置记忆、设备丢失恢复、`--smoke-test`。 |
-| `apps/bae/src/ui/` | egui-wgpu 渲染器（与渲染共用设备）、视口纹理桥接、占位工作区（egui_dock）和状态栏。 |
-| `apps/bae/src/headless.rs` | `bae --headless`：不创建窗口；`--smoke-test N` 在离屏纹理上渲染 N 帧界面。 |
+| `apps/bae/main.rs` | 入口，只调用 `bae_shell::main()`。 |
+| `crates/bae-shell/src/lib.rs` | **只做组装**：按顺序 `add_module(...)`，然后交给 `startup::run`。 |
+| `crates/bae-shell/src/startup.rs` | 解析命令行 → 目录 → 日志 → 崩溃钩子 → 分派到界面 / 无界面 / 子命令。 |
+| `crates/bae-shell/src/shell/` | winit 窗口、事件循环、原生菜单（muda）、窗口位置记忆、设备丢失恢复、`--smoke-test`。 |
+| `crates/bae-shell/src/ui/` | egui-wgpu 渲染器（与渲染共用设备）、视口纹理桥接、占位工作区（egui_dock）和状态栏。 |
+| `crates/bae-shell/src/headless.rs` | `bae --headless`：不创建窗口；`--smoke-test N` 在离屏纹理上渲染 N 帧界面。 |
 
 ## 2. 模块与注册表
 
@@ -25,7 +28,7 @@ pub trait AppModule: Send + Sync + 'static {
 }
 ```
 
-- 每个功能 crate 提供一个模块，在 `build` 里注册命令、面板、工作区、导入器、导出器、效果、CLI 子命令等。`apps/bae/src/main.rs` 只多加一行 `add_module`。依赖关系由模块自己 `app.add_module(Dep)` 声明，重复添加是空操作。
+- 每个功能 crate 提供一个模块，在 `build` 里注册命令、面板、工作区、导入器、导出器、效果、CLI 子命令等。`crates/bae-shell/src/lib.rs` 只多加一行 `add_module`。依赖关系由模块自己 `app.add_module(Dep)` 声明，重复添加是空操作。
 - 注册表是 `Registry<T>`（`T` 可以是 `dyn Trait`）：读取无锁（`arc-swap` 快照），写入可以在**启动后任何时候**进行，也可以按 `Owner` 整体撤销。`App::unregister_owner(&Owner::plugin(id))` 一次清掉某个插件在所有注册表里的条目——19 号插件宿主在运行时加载 / 卸载第三方插件就走这条路。
 - 命名：内部的是**应用模块**（`AppModule`，`Owner::Module`），面向用户的是**插件**（`bae-plugin`，`Owner::Plugin`）。代码里不要混用。
 - 具体的条目类型由拥有它的工作流定义：命令（02 `bae-model`）、面板与工作区（11 `bae-ui`）、效果（04/07）、导入导出器（08/15/16）。外壳只提供机制。
@@ -70,7 +73,7 @@ bae render | mcp …          其他工作流实现
 
 ### 工程文件
 
-`apps/bae/src/document.rs`（文档层）和 `apps/bae/src/files.rs`（文件命令流程）：
+`crates/bae-shell/src/document.rs`（文档层）和 `crates/bae-shell/src/files.rs`（文件命令流程）：
 
 | 命令 | 快捷键（同 AE） | 行为 |
 |---|---|---|
@@ -114,7 +117,7 @@ bae render | mcp …          其他工作流实现
 `bae_gpu::viewport::ViewportTextureRegistry`（资源类型 `Arc<ViewportTextureRegistry>`，由 `GpuModule` 插入）把“视口 id → `wgpu::TextureView`”交给界面，像素始终留在 GPU 上：
 
 ```text
-bae-render ──publish(id, texture)──► ViewportTextureRegistry ◄──每帧同步── apps/bae 外壳（egui-wgpu）
+bae-render ──publish(id, texture)──► ViewportTextureRegistry ◄──每帧同步── bae-shell（egui-wgpu）
                                             │ display_handle(id)
                                             ▼
                               界面面板：egui::Image(TextureId::User(handle))
@@ -140,7 +143,7 @@ bae-render ──publish(id, texture)──► ViewportTextureRegistry ◄──
 
 ## 7. 给其他工作流
 
-- 11 `ui/shell`：把 `apps/bae/src/ui/workspace.rs` 的占位工作区换成 `bae-ui` 的停靠和面板；`i18n.rs` 的小表换成 `bae-ui::i18n`；面板 / 工作区注册类型定义在 `bae-ui`，通过 `AppModule` 注册。迁移步骤见 `docs/spec/dependencies.md` 第 10 节。
+- 11 `ui/shell`：把 `crates/bae-shell/src/ui/workspace.rs` 的占位工作区换成 `bae-ui` 的停靠和面板；`i18n.rs` 的小表换成 `bae-ui::i18n`；面板 / 工作区注册类型定义在 `bae-ui`，通过 `AppModule` 注册。迁移步骤见 `docs/spec/dependencies.md` 第 10 节。
 - 04 `render/compositor`：通过 `Arc<GpuContext>` 资源拿设备，用视口纹理注册表显示结果；`bae render` 子命令用 `cli::implement` 接管。
 - 17 `agent/api`：`bae mcp` 子命令同上；截图用 `bae_gpu::transfer::read_texture`。
 - 19 `core/plugins`：`App::unregister_owner(&Owner::plugin(id))` 卸载插件；原生 GPU 句柄用 `GpuContext::native_device` / `native_texture`；插件目录用 `AppDirs::plugin_dirs()`。

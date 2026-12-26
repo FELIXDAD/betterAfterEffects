@@ -3,7 +3,7 @@
 //! model, turning the view.
 //!
 //! ```text
-//! cargo test --release -p bae --bin bae first_use -- --ignored --nocapture
+//! cargo test --release -p bae-shell --lib first_use -- --ignored --nocapture
 //! ```
 //!
 //! `BAE_FIRST_WAIT=1` measures a thread that may wait for a shader, as other
