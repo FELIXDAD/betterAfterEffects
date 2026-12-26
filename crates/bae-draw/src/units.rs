@@ -25,7 +25,7 @@ pub struct Unit {
 }
 
 /// The lowest first.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Units {
     list: Vec<Unit>,
     places: HashMap<PrimPath, u32>,
@@ -334,7 +334,7 @@ fn differences(old: &[Unit], new: &[Unit]) -> Changed {
 }
 
 /// Which pieces are in which square of the drawing.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Grid {
     side: f64,
     cells: HashMap<[i32; 2], Vec<u32>>,

@@ -473,6 +473,9 @@ pub struct TransformArtParams {
     /// Percent, across and down; a negative one mirrors.
     #[serde(default)]
     pub scale: Option<[f64; 2]>,
+    /// Degrees by which the directions of `scale` are turned: those of an object that is.
+    #[serde(default)]
+    pub scale_axis: f64,
     /// Shear angle in degrees, along an axis at `shear_axis` degrees.
     #[serde(default)]
     pub shear: f64,
@@ -506,6 +509,7 @@ impl Command for TransformArt {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         let scale = p.scale.unwrap_or([100.0; 2]).map(|v| v / 100.0);
         let numbers = [
+            p.scale_axis,
             p.shear,
             p.shear_axis,
             p.rotate,
@@ -519,10 +523,11 @@ impl Command for TransformArt {
             return Err(fail("nothing would be left of it"));
         }
         let axis = Affine::rotate(p.shear_axis.to_radians());
+        let across = Affine::rotate(p.scale_axis.to_radians());
         let slant = Affine::new([1.0, 0.0, -p.shear.to_radians().tan(), 1.0, 0.0, 0.0]);
         let linear = Affine::rotate(p.rotate.to_radians())
             * (axis * slant * axis.inverse())
-            * Affine::scale_non_uniform(scale[0], scale[1]);
+            * (across * Affine::scale_non_uniform(scale[0], scale[1]) * across.inverse());
         let objects = outermost(&p.objects);
         let mut places = Vec::with_capacity(objects.len());
         for object in &objects {

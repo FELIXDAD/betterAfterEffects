@@ -1,6 +1,7 @@
 //! The canvas: artboards and artwork of the open drawing, that can be moved about and zoomed.
 
 mod rulers;
+mod select;
 mod sources;
 #[cfg(test)]
 mod tests;
@@ -21,6 +22,7 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use crate::state::{self, SharedDraw};
+use select::{Screen, Select};
 use tiles::{Tiles, View};
 
 /// Of the panel's own actions.
@@ -59,6 +61,7 @@ pub struct Canvas {
     looks: HashMap<PrimPath, Look>,
     tiles: Option<Tiles>,
     rulers: bool,
+    select: Select,
     /// Where the canvas was, for what menus and keys do.
     area: Rect,
 }
@@ -71,6 +74,7 @@ impl Canvas {
             looks: HashMap::new(),
             tiles: None,
             rulers: rulers.unwrap_or(false),
+            select: Select::default(),
             area: Rect::NOTHING,
         }
     }
@@ -113,7 +117,8 @@ impl Canvas {
     }
 
     /// What fingers, wheels and dragging do.
-    fn navigate(&mut self, ui: &Ui, drawing: &PrimPath, response: &egui::Response) {
+    /// `true`: the pointer is taken.
+    fn navigate(&mut self, ui: &Ui, drawing: &PrimPath, response: &egui::Response) -> bool {
         let space =
             ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().egui_wants_keyboard_input();
         let middle = response.dragged_by(egui::PointerButton::Middle);
@@ -145,6 +150,26 @@ impl Canvas {
             look.middle[0] -= f64::from(by.x) / look.zoom;
             look.middle[1] -= f64::from(by.y) / look.zoom;
         }
+        space || middle
+    }
+
+    /// Where the drawing is on the screen: as [`Canvas::paint`] has it, on whole pixels.
+    fn screen(&self, ui: &Ui, drawing: &PrimPath) -> Option<Screen> {
+        let look = self.looks.get(drawing)?;
+        let pixels = f64::from(ui.pixels_per_point());
+        let at = |k: usize| {
+            let (from, size) = match k {
+                0 => (self.area.min.x, self.area.width()),
+                _ => (self.area.min.y, self.area.height()),
+            };
+            let half = (f64::from(size) * pixels).ceil() / 2.0;
+            let origin = (look.middle[k] * look.zoom * pixels - half).round();
+            (((f64::from(from) * pixels).round() - origin) / pixels) as f32
+        };
+        Some(Screen {
+            origin: pos2(at(0), at(1)),
+            zoom: look.zoom,
+        })
     }
 
     fn paint(&mut self, ui: &Ui, cx: &PanelContext<'_>, drawing: &PrimPath) {
@@ -265,6 +290,32 @@ impl Canvas {
     }
 }
 
+/// The arrow keys: a point, with Shift ten.
+fn nudge(ui: &Ui, cx: &mut PanelContext<'_>, state: &mut state::DrawState) {
+    let ways = [
+        (egui::Key::ArrowLeft, [-1.0, 0.0]),
+        (egui::Key::ArrowRight, [1.0, 0.0]),
+        (egui::Key::ArrowUp, [0.0, -1.0]),
+        (egui::Key::ArrowDown, [0.0, 1.0]),
+    ];
+    let pressed = ways
+        .into_iter()
+        .find(|(key, _)| bae_ui::panel_key_pressed(ui, *key));
+    let Some((_, way)) = pressed.filter(|_| cx.focused) else {
+        return;
+    };
+    let selection = state.selection(cx.stage);
+    if !selection.is_empty() {
+        let far = if ui.input(|i| i.modifiers.shift) {
+            10.0
+        } else {
+            1.0
+        };
+        let by = way.map(|v: f64| v * far);
+        cx.invoke_with("art.transform", json!({"objects": selection, "move": by}));
+    }
+}
+
 fn boards(stage: &Stage, drawing: &PrimPath) -> Vec<ArtboardInfo> {
     let all = query::artboards(stage, drawing);
     all.iter()
@@ -368,8 +419,22 @@ impl Panel for Canvas {
         for action in asked {
             self.act(&action, cx.stage, &drawing);
         }
-        self.navigate(ui, &drawing, &response);
+        let taken = self.navigate(ui, &drawing, &response);
         self.paint(ui, cx, &drawing);
+        let (Some(screen), Some(tiles)) = (self.screen(ui, &drawing), &self.tiles) else {
+            return;
+        };
+        let units = tiles.units();
+        let mut state = self.state.lock();
+        nudge(ui, cx, &mut state);
+        if !taken || self.select.is_busy() {
+            self.select
+                .pointer(ui, cx, &response, screen, &units, &mut state);
+        }
+        let painter = ui.painter().with_clip_rect(self.area);
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        self.select
+            .paint(&painter, cx.stage, screen, &mut state, pointer);
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {

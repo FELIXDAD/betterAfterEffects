@@ -148,7 +148,14 @@ impl Layers {
         }
     }
 
-    fn row(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, row: &Row, at: Rect, chosen: bool) {
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        row: &Row,
+        at: Rect,
+        [chosen, selected]: [bool; 2],
+    ) {
         let p = ui.painter().clone();
         if chosen {
             p.rect_filled(at, 0.0, color::ACCENT_DIM);
@@ -190,8 +197,15 @@ impl Layers {
             }
         }
         let mut rest = Rect::from_min_max(pos2(x + 2.0, at.min.y), at.max);
+        // As in Illustrator: a square in the layer's color at the right end of what is selected.
+        let mark = Rect::from_min_max(pos2(at.max.x - 14.0, at.min.y), at.max);
+        rest.max.x = mark.min.x;
+        if selected {
+            let square = Rect::from_center_size(mark.center(), Vec2::splat(8.0));
+            p.rect_filled(square, 0.0, row.color);
+        }
         if let Some(lacks) = &row.lacks {
-            let mark = Rect::from_min_max(pos2(at.max.x - 22.0, at.min.y), at.max);
+            let mark = Rect::from_min_max(pos2(rest.max.x - 18.0, at.min.y), rest.max);
             rest.max.x = mark.min.x;
             let id = ui.id().with(("lacks", row.path.as_str()));
             let response = ui.interact(mark, id, Sense::hover()).on_hover_text(lacks);
@@ -240,8 +254,23 @@ impl Layers {
                 String::new()
             };
             self.naming = Some((row.path.clone(), name));
-        } else if response.clicked() && row.layer {
-            self.state.lock().choose_layer(row.path.clone());
+        } else if response.clicked() {
+            let mut state = self.state.lock();
+            if row.layer {
+                state.choose_layer(row.path.clone());
+            } else {
+                let more = ui.input(|i| i.modifiers.shift);
+                let mut now = if more {
+                    state.selection(cx.stage)
+                } else {
+                    Vec::new()
+                };
+                match now.iter().position(|s| *s == row.path) {
+                    Some(at) => drop(now.remove(at)),
+                    None => now.push(row.path.clone()),
+                }
+                state.select(now);
+            }
         }
     }
 
@@ -461,6 +490,8 @@ impl Panel for Layers {
             self.pressed &= released;
         }
         let chosen = self.state.lock().layer(cx.stage);
+        let selected: HashSet<PrimPath> =
+            self.state.lock().selection(cx.stage).into_iter().collect();
         let foot = Rect::from_min_max(pos2(whole.min.x, whole.max.y - FOOT), whole.max);
         let list = Rect::from_min_max(whole.min, pos2(whole.max.x, foot.min.y));
         ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
@@ -471,7 +502,11 @@ impl Panel for Layers {
                 for row in &rows[seen] {
                     let size = vec2(ui.available_width(), ROW);
                     let (at, _) = ui.allocate_exact_size(size, Sense::hover());
-                    self.row(ui, cx, row, at, chosen.as_ref() == Some(&row.path));
+                    let is = [
+                        chosen.as_ref() == Some(&row.path),
+                        selected.contains(&row.path),
+                    ];
+                    self.row(ui, cx, row, at, is);
                     let line = Stroke::new(1.0, color::SEPARATOR);
                     ui.painter().hline(at.x_range(), at.max.y - 0.5, line);
                 }

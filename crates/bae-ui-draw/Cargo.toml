@@ -12,13 +12,16 @@ publish.workspace = true
 bae-app.workspace = true
 bae-draw.workspace = true
 bae-gpu.workspace = true
+bae-interop-ai.workspace = true
 bae-model.workspace = true
+bae-platform.workspace = true
 bae-render.workspace = true
 bae-text.workspace = true
 bae-ui.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
 egui.workspace = true
 parking_lot.workspace = true
+png.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 vello.workspace = true

@@ -344,6 +344,9 @@ pub struct GroupArtParams {
     /// The topmost one is the clipping path of the others (Object > Clipping Mask > Make).
     #[serde(default)]
     pub clip: bool,
+    /// Last segment of its path (default a random one): whoever asks knows where it will be.
+    #[serde(default)]
+    pub prim: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -397,7 +400,7 @@ impl Command for GroupArt {
                 all = Some(all.map_or(is, |all| all.union(is)));
             }
         }
-        let path = child(&within, &new_name("group"))?;
+        let path = child(&within, &p.prim.unwrap_or_else(|| new_name("group")))?;
         create(tx, &path, PrimType::ART_GROUP, index)?;
         if let Some(name) = p.name.filter(|n| !n.trim().is_empty()) {
             set(tx, &path, "name", Value::String(name))?;

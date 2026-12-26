@@ -1,0 +1,519 @@
+//! The Selection tool: clicking selects, dragging moves, the handles of the box scale and turn.
+//!
+//! While something is dragged the project only shows it (`live_preview`); letting go is one command.
+
+use bae_draw::units::Units;
+use bae_draw::{pick, place, query, shape};
+use bae_model::{PrimPath, PrimType, Stage};
+use bae_ui::PanelContext;
+use bae_ui::action::ids::REVERT_PREVIEW;
+use bae_vector::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
+use egui::{Color32, CursorIcon, Modifiers, Pos2, Stroke, Ui, vec2};
+use serde_json::{Value as Json, json};
+
+use crate::state::DrawState;
+
+/// Points of the screen: a handle each way, how near a handle or outline one has to be, and how far
+/// outside of a corner things turn.
+const HANDLE: f32 = 6.0;
+const NEAR: f32 = 5.0;
+const TURNS: f32 = 14.0;
+/// More outlines than this are not drawn for a selection, only its box.
+const MOST: usize = 2000;
+
+/// The box around what is selected: a rectangle in coordinates of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub area: Rect,
+    /// To the drawing: turned as the object, if it is one.
+    pub to: Affine,
+    /// Degrees.
+    pub turned: f64,
+}
+
+impl Frame {
+    /// `None`: there is nothing, or it is not known how large it is.
+    pub fn of(stage: &Stage, objects: &[PrimPath]) -> Option<Self> {
+        if let [one] = objects {
+            let view = stage.prim(one)?;
+            let turned = place::Placed::of(&view).rotation;
+            if turned != 0.0 {
+                let own = place::in_drawing(stage, one);
+                let to = Affine::rotate(turned.to_radians());
+                // (As it would lie if it were turned back.)
+                let area = place::bounds_with(stage, one, to.inverse() * own)?;
+                return Some(Frame { area, to, turned });
+            }
+        }
+        let each = objects.iter().filter_map(|o| {
+            let within = o.parent().map(|p| place::in_drawing(stage, &p));
+            place::bounds(stage, o, within.unwrap_or(Affine::IDENTITY))
+        });
+        Some(Frame {
+            area: each.reduce(|a, b| a.union(b))?,
+            to: Affine::IDENTITY,
+            turned: 0.0,
+        })
+    }
+
+    /// Where a handle is: 0, 0.5, 1 from left to right and from the top down.
+    fn at(&self, [x, y]: [f64; 2]) -> Point {
+        let a = &self.area;
+        self.to * Point::new(a.x0 + a.width() * x, a.y0 + a.height() * y)
+    }
+}
+
+const HANDLES: [[f64; 2]; 8] = [
+    [0.0, 0.0],
+    [0.5, 0.0],
+    [1.0, 0.0],
+    [1.0, 0.5],
+    [1.0, 1.0],
+    [0.5, 1.0],
+    [0.0, 1.0],
+    [0.0, 0.5],
+];
+
+/// What the pointer is doing since its button went down.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Doing {
+    #[default]
+    Nothing,
+    /// Not known yet: it did not move. `hit`: what is under it.
+    Pressed {
+        from: Point,
+        hit: Option<PrimPath>,
+    },
+    Moving {
+        from: Point,
+    },
+    Framing {
+        from: Point,
+    },
+    Scaling {
+        frame: Frame,
+        handle: [f64; 2],
+    },
+    Turning {
+        frame: Frame,
+        from: Point,
+    },
+}
+
+#[derive(Debug, Default)]
+pub struct Select {
+    doing: Doing,
+    /// What the last frame asked for: the command, without `live_preview`.
+    last: Option<Json>,
+    /// The outlines of the selection, at which revision, in the drawing.
+    outlines: Option<(u64, Vec<PrimPath>, Vec<bae_vector::kurbo::BezPath>)>,
+}
+
+/// Between the screen and the drawing.
+#[derive(Clone, Copy, Debug)]
+pub struct Screen {
+    /// The point of the screen where the drawing's origin is.
+    pub origin: Pos2,
+    /// Points of the screen to one of the drawing.
+    pub zoom: f64,
+}
+
+impl Screen {
+    pub fn point_at(self, p: Pos2) -> Point {
+        let by = p - self.origin;
+        Point::new(f64::from(by.x) / self.zoom, f64::from(by.y) / self.zoom)
+    }
+
+    pub fn place_of(self, p: Point) -> Pos2 {
+        self.origin + vec2((p.x * self.zoom) as f32, (p.y * self.zoom) as f32)
+    }
+}
+
+impl Select {
+    /// One frame of the pointer over the canvas.
+    pub fn pointer(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        response: &egui::Response,
+        screen: Screen,
+        units: &Units,
+        state: &mut DrawState,
+    ) {
+        let (pressed, down, at, modifiers, escape) = ui.input(|i| {
+            let at = i.pointer.interact_pos();
+            let escape = i.key_pressed(egui::Key::Escape);
+            (
+                i.pointer.primary_pressed(),
+                i.pointer.primary_down(),
+                at,
+                i.modifiers,
+                escape,
+            )
+        });
+        let Some(at) = at else { return };
+        let point = screen.point_at(at);
+        let selection = state.selection(cx.stage);
+        let reach = f64::from(NEAR) / screen.zoom;
+        if self.doing == Doing::Nothing {
+            if response.hovered() {
+                self.hover(ui, cx.stage, &selection, screen, at);
+            }
+            if pressed && response.contains_pointer() {
+                self.doing = self.press(cx.stage, &selection, screen, units, at, reach);
+            }
+            return;
+        }
+        if escape {
+            if self.last.take().is_some() {
+                cx.invoke(REVERT_PREVIEW);
+            }
+            self.doing = Doing::Nothing;
+            return;
+        }
+        if let Doing::Pressed { from, hit } = &self.doing {
+            let (from, hit) = (*from, hit.clone());
+            let far = (screen.place_of(from) - at).length() > 3.0;
+            if down && far {
+                self.doing = match hit {
+                    None => Doing::Framing { from },
+                    Some(hit) => {
+                        if !selection.contains(&hit) {
+                            state.select(match modifiers.shift {
+                                true => selection.iter().cloned().chain([hit]).collect(),
+                                false => vec![hit],
+                            });
+                        }
+                        Doing::Moving { from }
+                    }
+                };
+            } else if !down {
+                click(state, selection, hit, modifiers.shift);
+                self.doing = Doing::Nothing;
+            }
+            return;
+        }
+        let selection = state.selection(cx.stage);
+        let command = match &self.doing {
+            Doing::Framing { from } => {
+                if !down {
+                    let frame = Rect::from_points(*from, point);
+                    let mut found = pick::within(units, cx.stage, frame);
+                    if modifiers.shift {
+                        // Those that were selected are not any more, and the others are.
+                        let (gone, new): (Vec<_>, Vec<_>) =
+                            found.into_iter().partition(|f| selection.contains(f));
+                        found = selection
+                            .into_iter()
+                            .filter(|s| !gone.contains(s))
+                            .collect();
+                        found.extend(new);
+                    }
+                    state.select(found);
+                    self.doing = Doing::Nothing;
+                }
+                return;
+            }
+            Doing::Moving { from } => {
+                let mut by = point - *from;
+                if modifiers.shift {
+                    by = along(by, 45.0);
+                }
+                json!({"objects": selection, "move": [by.x, by.y]})
+            }
+            Doing::Scaling { frame, handle } => {
+                scaled(&selection, frame, *handle, point, modifiers)
+            }
+            Doing::Turning { frame, from } => {
+                let middle = frame.at([0.5; 2]);
+                let angle = |p: Point| (p - middle).atan2().to_degrees();
+                let mut by = (angle(point) - angle(*from)).rem_euclid(360.0);
+                if modifiers.shift {
+                    by = (by / 45.0).round() * 45.0;
+                }
+                json!({"objects": selection, "about": [middle.x, middle.y], "rotate": by})
+            }
+            Doing::Nothing | Doing::Pressed { .. } => return,
+        };
+        if down {
+            if self.last.as_ref() != Some(&command) {
+                if self.last.is_some() {
+                    cx.invoke(REVERT_PREVIEW);
+                }
+                let mut shown = command.clone();
+                shown[bae_model::PREVIEW] = true.into();
+                cx.invoke_with("art.transform", shown);
+                self.last = Some(command);
+            }
+        } else {
+            if self.last.take().is_some() {
+                cx.invoke_with("art.transform", command);
+            }
+            self.doing = Doing::Nothing;
+        }
+    }
+
+    /// Whether something is being dragged.
+    pub fn is_busy(&self) -> bool {
+        !matches!(self.doing, Doing::Nothing | Doing::Pressed { .. })
+    }
+
+    fn press(
+        &self,
+        stage: &Stage,
+        selection: &[PrimPath],
+        screen: Screen,
+        units: &Units,
+        at: Pos2,
+        reach: f64,
+    ) -> Doing {
+        let from = screen.point_at(at);
+        if let Some(frame) = Frame::of(stage, selection) {
+            if let Some(handle) = handle(&frame, screen, at) {
+                return Doing::Scaling { frame, handle };
+            }
+            if turns(&frame, screen, at) {
+                return Doing::Turning { frame, from };
+            }
+        }
+        Doing::Pressed {
+            from,
+            hit: pick::at(units, stage, from, reach),
+        }
+    }
+
+    fn hover(&self, ui: &Ui, stage: &Stage, selection: &[PrimPath], screen: Screen, at: Pos2) {
+        let Some(frame) = Frame::of(stage, selection) else {
+            return;
+        };
+        if let Some([x, y]) = handle(&frame, screen, at) {
+            // The arrow that lies as the handle's side does.
+            let out = frame.to * Point::new(x - 0.5, y - 0.5);
+            let angle = out.to_vec2().atan2().to_degrees().rem_euclid(180.0);
+            ui.ctx().set_cursor_icon(match angle {
+                a if !(22.5..157.5).contains(&a) => CursorIcon::ResizeHorizontal,
+                a if a < 67.5 => CursorIcon::ResizeNwSe,
+                a if a < 112.5 => CursorIcon::ResizeVertical,
+                _ => CursorIcon::ResizeNeSw,
+            });
+        } else if turns(&frame, screen, at) {
+            ui.ctx().set_cursor_icon(CursorIcon::Alias);
+        }
+    }
+
+    /// Outlines of what is selected, its box, and the frame that is drawn.
+    pub fn paint(
+        &mut self,
+        p: &egui::Painter,
+        stage: &Stage,
+        screen: Screen,
+        state: &mut DrawState,
+        pointer: Option<Pos2>,
+    ) {
+        let selection = state.selection(stage);
+        let color = Color32::from_rgb(79, 128, 255);
+        let line = Stroke::new(1.0, color);
+        let revision = stage.revision();
+        let known =
+            matches!(&self.outlines, Some((r, of, _)) if *r == revision && *of == selection);
+        if !known {
+            let mut out = Vec::new();
+            for object in &selection {
+                outlines(stage, object, &mut out);
+            }
+            self.outlines = Some((revision, selection.clone(), out));
+        }
+        if let Some((_, _, all)) = &self.outlines {
+            let seen = p.clip_rect();
+            for path in all.iter().take(MOST) {
+                let mut points = Vec::new();
+                let tolerance = 0.25 / screen.zoom;
+                let draw = |points: &mut Vec<Pos2>| {
+                    let points = std::mem::take(points);
+                    if points.len() > 1 && egui::Rect::from_points(&points).intersects(seen) {
+                        p.add(egui::Shape::line(points, line));
+                    }
+                };
+                let mut first = None;
+                bae_vector::kurbo::flatten(path, tolerance, |el| {
+                    use bae_vector::kurbo::PathEl;
+                    match el {
+                        PathEl::MoveTo(at) => {
+                            draw(&mut points);
+                            let at = screen.place_of(at);
+                            first = Some(at);
+                            points.push(at);
+                        }
+                        PathEl::LineTo(at) => points.push(screen.place_of(at)),
+                        PathEl::ClosePath => points.extend(first),
+                        _ => {}
+                    }
+                });
+                draw(&mut points);
+            }
+        }
+        if let (Doing::Framing { from }, Some(to)) = (&self.doing, pointer) {
+            let frame = egui::Rect::from_two_pos(screen.place_of(*from), to);
+            let dim = Stroke::new(1.0, Color32::from_gray(0x60));
+            p.rect_stroke(frame, 0.0, dim, egui::StrokeKind::Middle);
+            return;
+        }
+        let Some(frame) = Frame::of(stage, &selection) else {
+            return;
+        };
+        let corner = |x, y| screen.place_of(frame.at([x, y]));
+        let corners = [
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 1.0),
+        ];
+        p.add(egui::Shape::closed_line(corners.to_vec(), line));
+        for handle in HANDLES {
+            let at = screen.place_of(frame.at(handle));
+            let at = egui::Rect::from_center_size(at, vec2(HANDLE, HANDLE));
+            p.rect(at, 0.0, Color32::WHITE, line, egui::StrokeKind::Middle);
+        }
+    }
+}
+
+fn click(state: &mut DrawState, selection: Vec<PrimPath>, hit: Option<PrimPath>, more: bool) {
+    match (hit, more) {
+        (None, true) => {}
+        (None, false) => state.select(Vec::new()),
+        (Some(hit), false) => state.select(vec![hit]),
+        (Some(hit), true) => {
+            let mut now = selection;
+            match now.iter().position(|s| *s == hit) {
+                Some(at) => drop(now.remove(at)),
+                None => now.push(hit),
+            }
+            state.select(now);
+        }
+    }
+}
+
+fn handle(frame: &Frame, screen: Screen, at: Pos2) -> Option<[f64; 2]> {
+    let near = |h: &[f64; 2]| (screen.place_of(frame.at(*h)) - at).length() <= NEAR + HANDLE / 2.0;
+    // (Corners first: small things have them all in one place.)
+    let corners = HANDLES.into_iter().step_by(2);
+    let mut all = corners.chain(HANDLES.into_iter().skip(1).step_by(2));
+    all.find(near)
+}
+
+fn turns(frame: &Frame, screen: Screen, at: Pos2) -> bool {
+    let point = frame.to.inverse() * screen.point_at(at);
+    let outside = !frame.area.contains(point);
+    let near = |h: &[f64; 2]| (screen.place_of(frame.at(*h)) - at).length() <= TURNS + NEAR;
+    outside && HANDLES.iter().step_by(2).any(near)
+}
+
+/// `by` in the nearest direction that is a multiple of `step` degrees.
+fn along(by: Vec2, step: f64) -> Vec2 {
+    let angle = (by.atan2().to_degrees() / step).round() * step;
+    let way = Vec2::from_angle(angle.to_radians());
+    way * by.dot(way)
+}
+
+/// The command for a handle dragged to `to`: Alt: about the middle, Shift: as wide as high.
+fn scaled(
+    selection: &[PrimPath],
+    frame: &Frame,
+    handle: [f64; 2],
+    to: Point,
+    modifiers: Modifiers,
+) -> Json {
+    let about = match modifiers.alt {
+        true => [0.5; 2],
+        false => handle.map(|v| 1.0 - v),
+    };
+    let own = frame.to.inverse() * to;
+    let area = &frame.area;
+    let from = [area.x0, area.y0];
+    let size = [area.width(), area.height()];
+    let mut scale = [1.0; 2];
+    for (k, own) in [own.x, own.y].into_iter().enumerate() {
+        let (fixed, moved) = (from[k] + size[k] * about[k], from[k] + size[k] * handle[k]);
+        if handle[k] != 0.5 && (moved - fixed).abs() > 1e-9 {
+            scale[k] = (own - fixed) / (moved - fixed);
+        }
+    }
+    if modifiers.shift {
+        let sides = [handle[0] != 0.5, handle[1] != 0.5];
+        let larger = match sides {
+            [true, false] => scale[0].abs(),
+            [false, true] => scale[1].abs(),
+            _ => scale[0].abs().max(scale[1].abs()),
+        };
+        scale = scale.map(|v| larger.copysign(v));
+    }
+    // (Nothing is made so small that it is gone.)
+    let scale = scale.map(|v| if v.abs() < 1e-4 { 1e-4 } else { v } * 100.0);
+    let about = frame.at(about);
+    json!({
+        "objects": selection,
+        "about": [about.x, about.y],
+        "scale": scale,
+        "scale_axis": frame.turned,
+    })
+}
+
+/// The outlines of all paths in `art`, in the drawing.
+fn outlines(stage: &Stage, art: &PrimPath, out: &mut Vec<bae_vector::kurbo::BezPath>) {
+    if out.len() > MOST {
+        return;
+    }
+    let Some(view) = stage.prim(art) else { return };
+    if view.is_a(&PrimType::ART_PATH) {
+        let to = place::in_drawing(stage, art);
+        out.extend(shape::outline(&view).map(|o| to * place::bez_path(&o)));
+    } else if view.is_a(&PrimType::ART_IMAGE) || view.is_a(&PrimType::ART_TEXT) {
+        let within = art
+            .parent()
+            .map_or(Affine::IDENTITY, |p| place::in_drawing(stage, &p));
+        let area = place::bounds(stage, art, within);
+        out.extend(area.filter(|a| a.area() > 0.0).map(|a| a.to_path(0.1)));
+    }
+    for inside in query::artwork(stage, art) {
+        outlines(stage, &inside, out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_handle_leaves_the_other_side_where_it_is() {
+        let frame = Frame {
+            area: Rect::new(10.0, 20.0, 30.0, 40.0),
+            to: Affine::IDENTITY,
+            turned: 0.0,
+        };
+        let none = Modifiers::NONE;
+        let of = |handle, to: (f64, f64), modifiers| {
+            let all = scaled(&[], &frame, handle, to.into(), modifiers);
+            let two = |k: &str| [0, 1].map(|i| all[k][i].as_f64().unwrap());
+            (two("about"), two("scale"))
+        };
+        assert_eq!(
+            of([1.0, 1.0], (50.0, 30.0), none),
+            ([10.0, 20.0], [200.0, 50.0])
+        );
+        assert_eq!(
+            of([0.0, 0.5], (20.0, 90.0), none),
+            ([30.0, 30.0], [50.0, 100.0])
+        );
+        // Through the other side: mirrored.
+        assert_eq!(of([1.0, 0.5], (0.0, 0.0), none).1, [-50.0, 100.0]);
+        let shift = Modifiers::SHIFT;
+        assert_eq!(of([1.0, 1.0], (50.0, 30.0), shift).1, [200.0, 200.0]);
+        assert_eq!(of([1.0, 0.5], (50.0, 30.0), shift).1, [200.0, 200.0]);
+        assert_eq!(
+            of([1.0, 1.0], (40.0, 50.0), Modifiers::ALT),
+            ([20.0, 30.0], [200.0, 200.0])
+        );
+        let by = along(Vec2::new(10.0, 1.0), 45.0);
+        assert!((by - Vec2::new(10.0, 0.0)).hypot() < 1e-9);
+    }
+}

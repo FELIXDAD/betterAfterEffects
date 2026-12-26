@@ -104,6 +104,8 @@ struct Shared {
     request: Mutex<Option<Request>>,
     wake: Condvar,
     shown: Mutex<Shown>,
+    /// What is where in what is shown.
+    units: Mutex<Arc<Units>>,
     /// Frames the interface has drawn: a picture that is no longer shown may still be in the last.
     frames: AtomicU64,
     ends: AtomicBool,
@@ -257,6 +259,11 @@ impl Tiles {
         }
         out.rotate_left(own);
         out
+    }
+
+    /// The pieces of the drawing and where they are, as they were a moment ago.
+    pub fn units(&self) -> Arc<Units> {
+        self.shared.units.lock().clone()
     }
 
     /// Whether all that is seen is there as it is now.
@@ -509,6 +516,9 @@ impl Worker {
             let sources = self.sources.as_ref();
             let changed = (self.units).follow(&stage, &drawing, sources, changes.as_deref());
             self.changed(&changed, other);
+            if changed != Changed::Nothing {
+                *self.shared.units.lock() = Arc::new(self.units.clone());
+            }
             self.drawing = Some(drawing);
             if self.encoded.len() > 2 * self.units.list().len() + 1000 {
                 let live: HashSet<usize> = self.units.list().iter().map(place).collect();

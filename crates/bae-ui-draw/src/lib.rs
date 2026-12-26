@@ -7,11 +7,14 @@
 mod canvas;
 mod layers;
 mod names;
+mod objects;
+mod open;
 mod state;
 
 use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
+use bae_model::{CommandRegistry, DynCommand};
 use bae_ui::action::{ActionHandler, ActionInfo, ids};
 use bae_ui::dock::Node;
 use bae_ui::menu::{MenuItemSpec, MenuPos};
@@ -33,9 +36,12 @@ impl AppModule for DrawUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_draw::DrawModule);
+        register_opening(app);
         bae_ui::i18n::register(ZH);
         bae_ui::i18n::register(layers::ZH);
         bae_ui::i18n::register(names::ZH);
+        bae_ui::i18n::register(objects::ZH);
+        bae_ui::i18n::register(open::ZH);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         app.insert_resource(state::SharedDraw::default());
         if let Err(error) = app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)) {
@@ -74,6 +80,48 @@ impl AppModule for DrawUiModule {
                 debug_assert!(false, "{id} ({key}): {error}");
             }
         }
+        for (order, item) in objects::ITEMS.iter().enumerate() {
+            let menu = match item.menu[0] {
+                "Edit" => 1,
+                "Object" => 2,
+                _ => 4,
+            };
+            let order = order as i32;
+            let own = MenuPos::new(if menu == 1 { 2 } else { order / 6 }, order);
+            let mut levels = vec![MenuPos::new(0, menu)];
+            levels.extend(vec![own; item.menu.len()]);
+            let mut spec = MenuItemSpec::new(item.menu, item.title, item.id)
+                .at(levels)
+                .workspace(WORKSPACE);
+            spec.title_zh = Some(item.title_zh.to_owned());
+            if item.needs {
+                spec = spec.enabled_when(|cx| objects::has_selection(cx.stage, cx.resources));
+            }
+            let info = ActionInfo {
+                title: item.title.to_owned(),
+                panel: None,
+            };
+            let registered = app
+                .register(item.id, info)
+                .and_then(|()| app.register(item.id, spec));
+            if let Err(error) = registered {
+                debug_assert!(false, "{}: {error}", item.id);
+            }
+        }
+        // Covers in part: `ai:menu/open`: .ai files only, from a menu item of its own
+        let open = MenuItemSpec::new(&["File"], "Open Illustrator File...", open::OPEN)
+            .at(vec![MenuPos::new(0, 0), MenuPos::new(0, 1)])
+            .workspace(WORKSPACE);
+        let info = ActionInfo {
+            title: "Open Illustrator File...".to_owned(),
+            panel: None,
+        };
+        let registered = app
+            .register(open::OPEN, info)
+            .and_then(|()| app.register(open::OPEN, open));
+        if let Err(error) = registered {
+            debug_assert!(false, "open: {error}");
+        }
         if let Err(error) = app.register(WORKSPACE, workspace()) {
             debug_assert!(false, "workspace: {error}");
         }
@@ -81,6 +129,22 @@ impl AppModule for DrawUiModule {
             debug_assert!(false, "keymap: {error}");
         }
     }
+}
+
+/// The command that makes a document of an .ai file ([`open`]).
+fn register_opening(app: &mut AppBuilder) {
+    let mut own = CommandRegistry::new();
+    if own.register(bae_interop_ai::OpenDrawing).is_err() {
+        return;
+    }
+    let owner = app.current_owner();
+    app.registry::<dyn DynCommand>().batch(|tx| {
+        for id in own.infos().map(|i| i.id.clone()).collect::<Vec<_>>() {
+            if let Some(command) = own.get(&id) {
+                let _ = tx.register_arc(owner.clone(), id, command.clone());
+            }
+        }
+    });
 }
 
 /// Illustrator's name for the workspace it starts with.
@@ -110,7 +174,10 @@ struct Views;
 
 impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
-        VIEWS.iter().map(|(id, ..)| (*id).to_owned()).collect()
+        let views = VIEWS.iter().map(|(id, ..)| *id);
+        let objects = objects::ITEMS.iter().map(|i| i.id);
+        let all = views.chain(objects).chain([open::OPEN]);
+        all.map(str::to_owned).collect()
     }
 
     fn workspace(&self) -> Option<&str> {
@@ -118,7 +185,11 @@ impl ActionHandler for Views {
     }
 
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        state::of(cx.resources).lock().ask(&action.id);
+        if action.id == open::OPEN {
+            open::ask(cx.resources);
+        } else if !objects::act(&action.id, cx) {
+            state::of(cx.resources).lock().ask(&action.id);
+        }
         true
     }
 }
@@ -147,6 +218,9 @@ fn keymap() -> Keymap {
         Binding::new("Cmd+Alt+Shift+K", ids::KEYBOARD_SHORTCUTS),
     ]);
     keys.extend(VIEWS.iter().map(|(id, _, key)| Binding::new(key, id)));
+    let objects = objects::ITEMS.iter().filter(|i| !i.key.is_empty());
+    keys.extend(objects.map(|i| Binding::new(i.key, i.id)));
+    keys.push(Binding::new("Backspace", "draw.clear").when("canvas"));
     Keymap::new("Illustrator", keys)
 }
 
