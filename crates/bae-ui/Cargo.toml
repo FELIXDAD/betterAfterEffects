@@ -13,7 +13,9 @@ publish.workspace = true
 profile-panels = []
 
 [dependencies]
+bae-actions.workspace = true
 bae-app.workspace = true
+bae-i18n.workspace = true
 bae-model.workspace = true
 bae-prefs.workspace = true
 egui.workspace = true

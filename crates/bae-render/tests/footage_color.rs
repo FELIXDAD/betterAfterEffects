@@ -212,6 +212,251 @@ fn linear_light_enters_a_comp_as_in_ae() {
     }
 }
 
+/// sRGB's numbers of a picture (greys, the primaries, mixed colors).
+const COLORS: [[f64; 3]; 12] = [
+    [0.01, 0.01, 0.01],
+    [0.1, 0.1, 0.1],
+    [0.2, 0.2, 0.2],
+    [0.5, 0.5, 0.5],
+    [0.8, 0.8, 0.8],
+    [1.0, 1.0, 1.0],
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.8, 0.1, 0.1],
+    [0.1, 0.4, 0.05],
+    [0.2, 0.3, 0.9],
+];
+
+/// A project of a gamma 2.4 working space: its name, whether it is linearized, and
+/// what After Effects 26.2.1 writes of [`COLORS`] at 32 bits per channel (an output
+/// module's numbers are the working space's own): the picture alone, and at 50 %
+/// over a solid 0.2, 0.6, 0.9. At 8 and 16 bits it writes the same, to a step. (Not
+/// of a PNG with a cICP chunk in a linearized project: that is black there.)
+type Gamma24 = (&'static str, bool, [[[f64; 3]; 12]; 2]);
+#[allow(clippy::approx_constant)] // (0.5235 is no sixth of pi.)
+const SPACES_OF_GAMMA_24: [Gamma24; 4] = [
+    (
+        "Rec.709 Gamma 2.4",
+        false,
+        [
+            [
+                [0.0506, 0.0506, 0.0506],
+                [0.1469, 0.1469, 0.1469],
+                [0.2417, 0.2417, 0.2417],
+                [0.5261, 0.5261, 0.5261],
+                [0.8104, 0.8104, 0.8104],
+                [1.0000, 1.0000, 1.0000],
+                [1.0000, 0.0000, 0.0000],
+                [0.0000, 1.0000, 0.0000],
+                [0.0000, 0.0000, 1.0000],
+                [0.8104, 0.1469, 0.1469],
+                [0.1469, 0.4313, 0.0995],
+                [0.2417, 0.3365, 0.9052],
+            ],
+            [
+                [0.1253, 0.3253, 0.4753],
+                [0.1735, 0.3735, 0.5235],
+                [0.2209, 0.4209, 0.5709],
+                [0.3630, 0.5630, 0.7130],
+                [0.5052, 0.7052, 0.8552],
+                [0.6000, 0.8000, 0.9500],
+                [0.6000, 0.3000, 0.4500],
+                [0.1000, 0.8000, 0.4500],
+                [0.1000, 0.3000, 0.9500],
+                [0.5052, 0.3735, 0.5235],
+                [0.1735, 0.5156, 0.4998],
+                [0.2209, 0.4682, 0.9026],
+            ],
+        ],
+    ),
+    (
+        "Rec.709 Gamma 2.4",
+        true,
+        [
+            [
+                [0.0506, 0.0506, 0.0506],
+                [0.1469, 0.1469, 0.1469],
+                [0.2417, 0.2417, 0.2417],
+                [0.5261, 0.5261, 0.5261],
+                [0.8104, 0.8104, 0.8104],
+                [1.0000, 1.0000, 1.0000],
+                [1.0000, 0.0000, 0.0000],
+                [0.0000, 1.0000, 0.0000],
+                [0.0000, 0.0000, 1.0000],
+                [0.8104, 0.1469, 0.1469],
+                [0.1469, 0.4313, 0.0995],
+                [0.2417, 0.3365, 0.9052],
+            ],
+            [
+                [0.3837, 0.6059, 0.7172],
+                [0.3910, 0.6097, 0.7203],
+                [0.4084, 0.6192, 0.7278],
+                [0.5188, 0.6876, 0.7836],
+                [0.6840, 0.8094, 0.8880],
+                [0.8083, 0.9112, 0.9789],
+                [0.8083, 0.6055, 0.7170],
+                [0.3831, 0.9112, 0.7170],
+                [0.3831, 0.6055, 0.9789],
+                [0.6840, 0.6097, 0.7203],
+                [0.3910, 0.6582, 0.7183],
+                [0.4084, 0.6353, 0.9316],
+            ],
+        ],
+    ),
+    (
+        "Rec.2020 Gamma 2.4",
+        false,
+        [
+            [
+                [0.0506, 0.0506, 0.0506],
+                [0.1469, 0.1469, 0.1469],
+                [0.2417, 0.2417, 0.2417],
+                [0.5261, 0.5261, 0.5261],
+                [0.8104, 0.8104, 0.8104],
+                [1.0000, 1.0000, 1.0000],
+                [0.8235, 0.3284, 0.1804],
+                [0.6295, 0.9657, 0.3633],
+                [0.2704, 0.1548, 0.9551],
+                [0.6701, 0.2895, 0.1949],
+                [0.2875, 0.4175, 0.1756],
+                [0.3473, 0.3465, 0.8681],
+            ],
+            [
+                [0.1253, 0.3253, 0.4753],
+                [0.1735, 0.3735, 0.5235],
+                [0.2209, 0.4209, 0.5709],
+                [0.3630, 0.5630, 0.7130],
+                [0.5052, 0.7052, 0.8552],
+                [0.6000, 0.8000, 0.9500],
+                [0.5117, 0.4642, 0.5402],
+                [0.4148, 0.7828, 0.6316],
+                [0.2352, 0.3774, 0.9276],
+                [0.4351, 0.4448, 0.5474],
+                [0.2438, 0.5088, 0.5378],
+                [0.2737, 0.4733, 0.8841],
+            ],
+        ],
+    ),
+    (
+        "Rec.2020 Gamma 2.4",
+        true,
+        [
+            [
+                [0.0506, 0.0506, 0.0506],
+                [0.1469, 0.1469, 0.1469],
+                [0.2417, 0.2417, 0.2417],
+                [0.5261, 0.5261, 0.5261],
+                [0.8104, 0.8104, 0.8104],
+                [1.0000, 1.0000, 1.0000],
+                [0.8235, 0.3284, 0.1804],
+                [0.6295, 0.9657, 0.3633],
+                [0.2704, 0.1548, 0.9551],
+                [0.6701, 0.2895, 0.1949],
+                [0.2875, 0.4175, 0.1756],
+                [0.3473, 0.3465, 0.8681],
+            ],
+            [
+                [0.3837, 0.6059, 0.7172],
+                [0.3910, 0.6097, 0.7203],
+                [0.4084, 0.6192, 0.7278],
+                [0.5188, 0.6876, 0.7836],
+                [0.6840, 0.8094, 0.8880],
+                [0.8083, 0.9112, 0.9789],
+                [0.6923, 0.6337, 0.7224],
+                [0.5747, 0.8918, 0.7454],
+                [0.4157, 0.6103, 0.9561],
+                [0.5981, 0.6265, 0.7235],
+                [0.4206, 0.6544, 0.7220],
+                [0.4401, 0.6374, 0.9141],
+            ],
+        ],
+    ),
+];
+
+/// Footage goes into the working spaces "Rec.709 Gamma 2.4" and "Rec.2020 Gamma
+/// 2.4" and comes out of them as in After Effects, at every depth, linearized
+/// (layers then blend in linear light) and not.
+#[test]
+fn working_spaces_of_gamma_2_4_are_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("colors.png");
+    let size = [COLORS.len() as u32, 1];
+    let mut settings =
+        EncodeSettings::new(&file, VideoCodec::Png, size[0], size[1], FrameRate::FPS_30);
+    settings.bit_depth = 16;
+    let frame = CpuFrame {
+        width: size[0],
+        height: size[1],
+        format: PixelFormat::Rgba16,
+        data: COLORS
+            .iter()
+            .flat_map(|[r, g, b]| [*r, *g, *b, 1.0])
+            .flat_map(|v| ((v * 65535.0).round() as u16).to_ne_bytes())
+            .collect(),
+        alpha: AlphaMode::Straight,
+        color: ColorInfo::srgb(),
+        pixel_aspect: PixelAspect::SQUARE,
+    };
+    bae_media::export::write_image_file(&settings, &file, &frame).unwrap();
+    let mut renderer = Renderer::new(gpu);
+    for (space, linearize, [alone, over]) in SPACES_OF_GAMMA_24 {
+        let mut scene = SceneBuilder::new();
+        let rate = FrameRate::FPS_30;
+        let project = scene.prim("/project", "Project").unwrap();
+        let name = Value::String(space.into());
+        scene.set(&project, "working_space", name).unwrap();
+        scene
+            .set(&project, "linearize", Value::Bool(linearize))
+            .unwrap();
+        let asset = scene
+            .footage_asset("source", &file, None, Some(size))
+            .unwrap();
+        for (comp, half, ae) in [("alone", false, alone), ("over", true, over)] {
+            let comp = scene
+                .comp(comp, size[0], size[1], rate, rate.frame_to_time(1))
+                .unwrap();
+            let layer = scene
+                .layer(&comp, "source", "footage", Some(&asset))
+                .unwrap();
+            if half {
+                scene
+                    .set(&layer, "transform:opacity", Value::Float(50.0))
+                    .unwrap();
+                let [w, h] = size;
+                scene
+                    .solid_layer(&comp, "solid", [0.2, 0.6, 0.9, 1.0], [w, h], [0.0; 2])
+                    .unwrap();
+            }
+            let output = bae_render::export::output_color(scene.stage(), false);
+            for depth in [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32] {
+                let got = shown(&mut renderer, &scene, &comp, depth);
+                for (i, (got, ae)) in got.iter().zip(ae).enumerate() {
+                    let written = output.as_ref().map_or(*got, |t| t.apply(*got));
+                    for (ours, ae) in written.map(f64::from).into_iter().zip(ae) {
+                        // As far apart as a step of the buffer: linear light has few
+                        // steps in the dark.
+                        let light = |v: f64| if linearize { v.max(0.0).powf(2.4) } else { v };
+                        let step = if depth == BitDepth::Bpc8 {
+                            1.0 / 255.0
+                        } else {
+                            0.0
+                        };
+                        let near = (light(ours) - light(ae)).abs() <= step + 0.0015;
+                        assert!(
+                            near,
+                            "{space}, linearized {linearize}, {comp}, {depth:?}, patch {i}: {written:?}, AE {ae:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// An environment light's picture is not clipped: After Effects 26.2.1 lights a
 /// model alike in projects of 8 and 32 bits.
 #[test]

@@ -604,17 +604,27 @@ fn work_area_and_trim_comp() {
         (info.work_area.start, info.work_area.end),
         (Time(2 * SEC), Time(6 * SEC))
     );
-    // Start past the end drags the end along.
-    fx.run(
-        "comp.set_work_area",
-        json!({"comp": comp, "start": 7 * SEC}),
-    );
-    let info = query::comp_info(&fx.stage, &comp).unwrap();
-    assert_eq!(info.work_area.start, Time(7 * SEC));
-    assert_eq!(
-        info.work_area.end,
-        Time(7 * SEC) + FrameRate::FPS_30.frame_duration()
-    );
+    // B and N where the other end is (AE 26.2.1): B at the end or after it goes on to
+    // the comp's end, N before the start begins at 0. (In frames.)
+    let frame = FrameRate::FPS_30.frame_duration().0;
+    let duration = info.duration.0 / frame;
+    for (key, at, now) in [
+        ("start", 210, (210, duration)),
+        ("start", 180, (180, duration)),
+        ("start", 179, (179, 180)),
+        ("start", duration - 1, (duration - 1, duration)),
+        ("end", 61, (60, 61)),
+        ("end", 60, (0, 60)),
+        ("end", 16, (0, 16)),
+        ("end", 1, (0, 1)),
+    ] {
+        let area = json!({"comp": comp, "start": 2 * SEC, "end": 6 * SEC});
+        fx.run("comp.set_work_area", area);
+        fx.run("comp.set_work_area", json!({"comp": comp, key: at * frame}));
+        let area = query::comp_info(&fx.stage, &comp).unwrap().work_area;
+        let got = (area.start.0 / frame, area.end.0 / frame);
+        assert_eq!(got, now, "{key} at {at}");
+    }
     fx.run(
         "comp.set_work_area",
         json!({"comp": comp, "start": 2 * SEC, "end": 6 * SEC}),
@@ -626,6 +636,51 @@ fn work_area_and_trim_comp() {
         query::layer_timing(&fx.stage, &l).start_time,
         Time(-2 * SEC)
     );
+}
+
+/// Trim Comp to Work Area and Extract Work Area as After Effects 26.2.1 leaves the layers
+/// of a comp of 10 s, work area 1 to 8 s (in frames: in, out, start).
+#[test]
+fn layers_end_where_the_trimmed_comp_does() {
+    let frame = FrameRate::FPS_30.frame_duration().0;
+    let build = || {
+        let mut fx = Fx::new();
+        let comp = fx.comp();
+        // Never trimmed: it ends with the comp.
+        let mut layers = vec![fx.layer(&comp, "solid", json!({}))];
+        for (from, to) in [(75, 195), (10, 60), (10, 290), (0, 30), (260, 290)] {
+            let layer = fx.layer(&comp, "solid", json!({}));
+            let span =
+                json!({"layers": [layer], "in_point": from * frame, "out_point": to * frame});
+            fx.run("layer.trim", span);
+            layers.push(layer);
+        }
+        let area = json!({"comp": comp, "start": 30 * frame, "end": 240 * frame});
+        fx.run("comp.set_work_area", area);
+        (fx, comp, layers)
+    };
+    let at = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        [t.in_point, t.out_point, t.start_time].map(|t| t.0 / frame)
+    };
+    let (mut fx, comp, layers) = build();
+    let lock = json!({"path": layers[0], "attr": "locked", "value": Value::Bool(true)});
+    fx.run("attr.set", lock);
+    fx.run("comp.trim_to_work_area", json!({"comp": comp}));
+    let info = query::comp_info(&fx.stage, &comp).unwrap();
+    assert_eq!(info.duration.0 / frame, 210);
+    let now: Vec<_> = layers.iter().map(|l| at(&fx, l)).collect();
+    let ae = [[0, 210, -30], [45, 165, -30], [0, 30, -30], [0, 210, -30]];
+    assert_eq!(now[..4], ae);
+    // Outside the comp: gone from it, as long as they were (AE: a length of 0).
+    assert_eq!(now[4..], [[-30, 0, -30], [230, 260, -30]]);
+
+    let (mut fx, comp, layers) = build();
+    let extract = json!({"comp": comp, "layers": [layers[0]], "extract": true});
+    let later = &fx.run("comp.lift_work_area", extract)["paths"][0];
+    let later: PrimPath = serde_json::from_value(later.clone()).unwrap();
+    assert_eq!(at(&fx, &layers[0]), [0, 30, 0]);
+    assert_eq!(at(&fx, &later), [30, 90, -210]);
 }
 
 #[test]
@@ -5075,4 +5130,29 @@ fn a_comps_switches_reach_the_comps_in_it() {
     let layer = json!({"comp": hidden, "switch": "motion_blur", "on": true});
     assert!(f.try_run("comp.set_switch", layer).is_err());
     assert_eq!(on(&f, "motion_blur"), "0100", "{other}");
+}
+
+/// A working space is one of those BAE has, by its whole name; one an AE project
+/// brought is kept when the other settings change.
+#[test]
+fn a_working_space_is_one_of_those_there_are() {
+    let mut f = Fx::new();
+    let space = |name: &str| json!({"working_space": name});
+    let settings = p(bae_motion::project_settings::PROJECT);
+    for name in bae_motion::project_settings::WORKING_SPACES {
+        f.run("project.set_settings", space(name));
+        assert_eq!(
+            f.value(&settings, "working_space"),
+            Some(Value::String(name.into()))
+        );
+    }
+    assert!(
+        f.try_run("project.set_settings", space("Rec.709 gamma 2.4"))
+            .is_err()
+    );
+    let brought = Value::String("Rec.2100 PQ".into());
+    let brought = json!({"path": settings, "attr": "working_space", "value": brought});
+    f.run("attr.set", brought);
+    let all = json!({"working_space": "Rec.2100 PQ", "linearize": true});
+    f.run("project.set_settings", all);
 }

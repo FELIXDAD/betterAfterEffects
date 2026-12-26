@@ -719,6 +719,13 @@ struct Told {
     beyond: bool,
 }
 
+impl Told {
+    /// Its shader has the frame's number, but asks for it only with "Randomize Every Frame".
+    fn is_still(&self, params: &EffectParams<'_>) -> bool {
+        self.def().match_name.as_str() == "ADBE Scatter" && !Params::new(self.def(), params).b(3)
+    }
+}
+
 impl Effect for Told {
     fn range(&self) -> Range {
         self.range
@@ -890,11 +897,12 @@ impl Effect for Told {
     }
 
     fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
-        // (Its shader has the frame's number, but asks for it only with "Randomize Every
-        // Frame".)
-        let still = self.def().match_name.as_str() == "ADBE Scatter"
-            && !Params::new(self.def(), params).b(3);
-        !still && self.effect.varies_with_time(params)
+        !self.is_still(params) && self.effect.varies_with_time(params)
+    }
+
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        let (varies, own) = self.effect.kept_by(params);
+        (varies && !self.is_still(params), own)
     }
 
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
