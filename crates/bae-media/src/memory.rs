@@ -112,13 +112,15 @@ fn small_blocks(now: bool, room: u64, total: u64) -> bool {
     room <= (total / 5 * if now { 2 } else { 1 }).max(LEAST_ON_CARD)
 }
 
-/// Looks what other programs leave of the graphics card.
-fn look_at_the_card() {
+/// Looks what other programs leave of the graphics card: once it is known which one BAE
+/// draws on, before it takes any of it, and from then on again and again ([`watch`]). Takes
+/// some milliseconds.
+pub(crate) fn look_at_the_card() {
     #[cfg(windows)]
     {
-        let used = gpu_memory().map(|memory| memory.used);
+        let used = gpu_memory().map_or(0, |memory| memory.used);
         let card = crate::media_foundation::on_the_card();
-        let room = used.zip(card).map_or(0, |(used, card)| {
+        let room = card.map_or(0, |card| {
             let away = card.away >= 256 << 20;
             let looks = if away {
                 AWAY.load(Ordering::Relaxed) + 1
