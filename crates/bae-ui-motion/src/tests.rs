@@ -29,6 +29,7 @@ mod playback_expressions;
 mod playback_movies;
 mod playback_sequence;
 mod playback_survey;
+mod project_speed;
 mod playback_worker;
 mod says_why;
 mod track_survey;
