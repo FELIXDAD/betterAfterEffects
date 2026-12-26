@@ -967,6 +967,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "export-layers"
       ]
     },
     {
@@ -1428,6 +1431,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "contact-sheet"
       ]
     },
     {
@@ -1452,6 +1458,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "photomerge"
       ]
     },
     {
@@ -1476,6 +1485,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "merge-hdr"
       ]
     },
     {
@@ -1500,6 +1512,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "auto-lens-correction"
       ]
     },
     {
@@ -1524,6 +1539,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "conditional-mode-change"
       ]
     },
     {
@@ -1548,6 +1566,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "fit-image"
       ]
     },
     {
@@ -1572,6 +1593,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "image-processor"
       ]
     },
     {
@@ -1668,6 +1692,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "script-events"
       ]
     },
     {
@@ -1692,6 +1719,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "load-stack"
       ]
     },
     {
@@ -1716,6 +1746,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "statistics"
       ]
     },
     {
@@ -1890,6 +1923,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "file-info"
       ]
     },
     {
@@ -5553,6 +5589,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "variables"
       ]
     },
     {
@@ -9970,6 +10009,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "defringe"
       ]
     },
     {
