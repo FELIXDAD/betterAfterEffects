@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "吸管选项（Eyedropper Options）",
+  "coverage": {
+    "total": 2,
+    "observed": 2,
+    "remaining": "本次只展开取样菜单。没有提交修改或改变树节点。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-063",
+      "covers": [
+        "ai:tool/Adobe Eyedropper Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "吸管",
+      "slot": "21",
+      "before": "未选对象",
+      "action": "在高级工具栏双击吸管工具 (55.33, 318.67)",
+      "result": "吸管选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "I",
+      "button": [
+        55.33,
+        318.67
+      ],
+      "statusBar": "tool-eyedropper-before.png",
+      "dialogTitle": "吸管选项",
+      "evidence": [
+        "tool-eyedropper.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-SAMPLE-001",
+      "before": "未选对象，打开吸管选项。",
+      "action": "点栅格取样大小的下拉箭头。",
+      "result": "弹出 104 × 66 的三行菜单，点取样有勾，两种平均取样无勾。约每行 22 高。",
+      "covers": [
+        "ai:tool/Adobe Eyedropper Tool"
+      ],
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "吸管",
+      "dialog": "吸管选项",
+      "size": [
+        488.67,
+        518.67
+      ],
+      "screenshot": "tool-eyedropper.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": [],
+      "editorFaces": [],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#383838",
+        "#3E3E3E",
+        "#999999",
+        "#393939"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "取样与属性树",
+      "body": [
+        "标题条高约 30、底 #F3F3F3。主体 #323232，字高约 12。栅格取样大小下拉框 (120.67,52,102.67,21.33)，获焦蓝边。初值点取样，另有平均 3 × 3、平均 5 × 5，两项非选中。",
+        "左列吸管挑选，右列吸管应用。标题从 x≈22.67、249.33，y≈85.33 起。两棵树左上约 (22.67,109.33)、(249.33,109.33)，各宽约 216.67、高 323.33。每列 17 行，节距约 19，一行一条暗灰分隔线。",
+        "一级复选框左 47.33 和 274.67，边长约 12。二、三级每层向右缩进约 23，名称紧跟复选框。根外观、焦点填色和焦点描边展开。两列第一项外观均未勾，下面可见的 16 项均勾选。",
+        "从上到下为外观、透明度、焦点填色和该组的颜色、透明度、叠印，再是焦点描边以及该组的颜色、透明度、叠印、粗细、端点、连接、斜接限制、虚线样式，最后是字符样式与段落样式。",
+        "确定、取消左 277.33、374.67，顶约 455.33，各 92 × 26。没有数值输入框。取样菜单截图 tool-eyedropper-choices.png。"
+      ]
+    }
+  ]
+}
