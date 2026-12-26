@@ -169,7 +169,7 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
         return ok();
     }
     let made = call.frame.as_ref().map(|f| {
-        f.other_effects
+        call.other_effects
             .iter()
             .find(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()))
             .map(|e| options(&f.when, &f.input, e.layer, e.index + u32::from(DOWN)))

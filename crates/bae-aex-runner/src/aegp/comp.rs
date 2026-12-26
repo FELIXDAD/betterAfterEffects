@@ -46,6 +46,7 @@ pub(super) unsafe fn info(comp: ae::AEGP_CompH) -> Option<CompInfo> {
 pub(super) fn alone(when: &When) -> CompInfo {
     let [x0, y0, x1, y1] = when.layer.bounds;
     CompInfo {
+        project: None,
         id: 0,
         name: String::new(),
         width: (x1 - x0).round() as u32,
@@ -1224,6 +1225,7 @@ mod tests {
 
     fn comp() -> CompInfo {
         CompInfo {
+            project: None,
             id: 9,
             name: "Main".into(),
             width: 1920,

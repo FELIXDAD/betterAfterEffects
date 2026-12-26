@@ -906,6 +906,10 @@ pub(crate) struct Call {
     pub(crate) setup_layer: Option<When>,
     /// The frame being rendered.
     pub(crate) frame: Option<FrameCall>,
+    /// Handles to other layers' effects handed out (boxed: the handles
+    /// stay valid while more are added).
+    #[allow(clippy::vec_box)]
+    pub(crate) other_effects: Vec<Box<OtherEffect>>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
     /// It stands for no command: the plug-in asked between commands.
@@ -976,7 +980,6 @@ impl Call {
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 default_camera: None,
-                other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 sounds: Vec::new(),
@@ -1007,6 +1010,7 @@ impl Call {
 impl Default for Call {
     fn default() -> Self {
         Call {
+            other_effects: Vec::new(),
             added: Vec::new(),
             strings: Vec::new(),
             custom_ui: None,
@@ -1252,10 +1256,6 @@ pub(crate) struct FrameCall {
     /// The camera of a comp without one, once a plug-in asked for it (boxed: its
     /// handle stays).
     pub(crate) default_camera: Option<Box<CompSlot>>,
-    /// Handles to other layers' effects handed out (boxed: the handles
-    /// stay valid while more are added).
-    #[allow(clippy::vec_box)]
-    pub(crate) other_effects: Vec<Box<OtherEffect>>,
     /// The layer renders BAE sent.
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
@@ -1939,7 +1939,10 @@ pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
         return crate::gaps::refused(ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err);
     }
     call.unsupported.get_or_insert_with(|| what.to_owned());
-    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+    crate::gaps::once(crate::gaps::Key::Text(what.to_owned()), || {
+        format!("refused: {what}")
+    });
+    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
 }
 
 /// The call of the command a plug-in is in, for suite functions that are
@@ -5917,7 +5920,6 @@ impl Module {
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 default_camera: None,
-                other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 sounds: context.sounds.clone(),

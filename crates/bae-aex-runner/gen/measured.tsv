@@ -161,6 +161,10 @@ suite	AEGP Persistent Data Suite	AEGP_SetData	20-aex-compat: what the comp, its 
 suite	AEGP Persistent Data Suite	AEGP_SetFpLong	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Persistent Data Suite	AEGP_SetLong	20-aex-compat: what the comp, its layers and saved values answer
 suite	AEGP Persistent Data Suite	AEGP_SetString	20-aex-compat: what the comp, its layers and saved values answer
+suite	AEGP Proj Suite	AEGP_GetNumProjects	20-aex-compat: where the project is
+suite	AEGP Proj Suite	AEGP_GetProjectName	20-aex-compat: where the project is
+suite	AEGP Proj Suite	AEGP_GetProjectPath	20-aex-compat: where the project is
+suite	AEGP Proj Suite	AEGP_ProjectIsDirty	20-aex-compat: where the project is
 suite	AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Stream Suite	AEGP_CanVaryOverTime	20-aex-compat: which streams a layer has
 suite	AEGP Stream Suite	AEGP_DisposeStream	20-aex-compat: what the comp, its layers and saved values answer

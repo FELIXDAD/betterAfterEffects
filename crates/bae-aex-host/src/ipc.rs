@@ -571,6 +571,9 @@ pub struct CompInfo {
     /// Its comment in the Project panel.
     #[serde(default)]
     pub comment: String,
+    /// The file the project is in; none before it is saved.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
