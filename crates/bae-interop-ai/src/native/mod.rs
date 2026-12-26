@@ -15,6 +15,7 @@ mod look;
 pub(crate) mod mesh;
 mod parts;
 pub(crate) mod pattern;
+pub(crate) mod save;
 mod style;
 mod text;
 mod write;

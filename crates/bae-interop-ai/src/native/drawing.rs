@@ -81,7 +81,7 @@ pub enum KeptKind {
 }
 
 /// Where the pictures and symbols of an [`OpenedDrawing`] are said to be before they are anywhere.
-fn picture_path(number: usize) -> PrimPath {
+pub(super) fn picture_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_pictures/p{number}")).expect("a path")
 }
 
@@ -97,7 +97,17 @@ fn symbol_path(number: usize) -> PrimPath {
 pub(crate) fn open(packed: &[u8]) -> Result<OpenedDrawing, &'static str> {
     let data = super::unpack(packed).ok_or("it has no data of Illustrator's")?;
     let cut = parts::cut(&data).ok_or("its data are of another kind")?;
-    let mut reader = Reader::new(&data, &cut);
+    let (mut out, _) = read(&data, &cut);
+    out.data = data;
+    Ok(out)
+}
+
+/// Where each object is in the data, by the number `ai:of` has.
+pub(super) type Ranges = HashMap<usize, Range<usize>>;
+
+/// Reads `data`, cut into its objects.
+pub(super) fn read(data: &[u8], cut: &Parts) -> (OpenedDrawing, Ranges) {
+    let mut reader = Reader::new(data, cut);
     let mut out = OpenedDrawing::default();
     let mut boards = Vec::new();
     let mut found = Boards::default();
@@ -127,8 +137,7 @@ pub(crate) fn open(packed: &[u8]) -> Result<OpenedDrawing, &'static str> {
     out.notes = reader.notes;
     out.notes.sort_unstable();
     out.notes.dedup();
-    out.data = data;
-    Ok(out)
+    (out, reader.ranges)
 }
 
 impl OpenedDrawing {
@@ -210,6 +219,9 @@ fn settle(art: &mut NewArt, all: &HashMap<PrimPath, PrimPath>) {
         NewKind::Image { source, .. } | NewKind::Instance { source, .. } => {
             if let Some(path) = all.get(source) {
                 source.clone_from(path);
+                // (Whether it still shows what it did there.)
+                let source = Value::String(source.to_string());
+                art.set.insert("ai:source".into(), source);
             }
         }
         NewKind::Group { objects } | NewKind::Layer { objects } => {
@@ -240,6 +252,7 @@ struct Reader<'d> {
     fingerprint: String,
     /// Of the objects, in the order they are in.
     count: usize,
+    ranges: Ranges,
     pictures: Vec<AiImage>,
     symbols: Vec<OpenedSymbol>,
     /// Their numbers among those, by name.
@@ -280,6 +293,7 @@ impl<'d> Reader<'d> {
             texts: None,
             fingerprint: fingerprint[..16].to_owned(),
             count: 0,
+            ranges: Ranges::new(),
             pictures: Vec::new(),
             symbols: Vec::new(),
             known: HashMap::new(),
@@ -319,6 +333,7 @@ impl<'d> Reader<'d> {
         }?;
         if !self.apart {
             // (What a symbol shows is written with the symbol.)
+            self.ranges.insert(number, part.all.clone());
             let of = format!("{}:{number}", self.fingerprint);
             art.set.insert("ai:of".into(), Value::String(of));
         }

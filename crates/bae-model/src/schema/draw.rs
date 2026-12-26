@@ -45,6 +45,10 @@ const ART: &[AttrDef] = &[
         "The object of an .ai file it is: `<fingerprint of the file's data>:<number>`. What is \
          as it was there is written back as it is there.",
     ),
+    string("ai:source").doc(
+        "What a picture or a symbol showed when it was opened: while `source` is still that, it \
+         is written back as it is in the file.",
+    ),
     bytes("ai:raw").doc("An object of an .ai file that BAE does not know, as it is there."),
 ];
 

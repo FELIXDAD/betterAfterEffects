@@ -68,6 +68,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedPattern, OpenedSymbol};
+pub use native::save::{Lost, LostKind, SavedDrawing, count_lost};
 pub use native::{Board, write_native};
 pub use pdf::draw::{Lack, Page};
 pub use pdf::{write_pdf, write_plain_pdf};
@@ -150,6 +151,23 @@ pub fn open_drawing(bytes: &[u8]) -> Result<OpenedDrawing, Error> {
     let packed =
         packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
     native::drawing::open(&packed).map_err(|why| Error::Unsupported(why.into()))
+}
+
+/// A drawing that was opened from the .ai file `bytes` as Illustrator's own data again: what
+/// nobody changed is as it was there. What cannot be written yet is told.
+pub fn save_drawing(
+    stage: &bae_model::Stage,
+    drawing: &bae_model::PrimPath,
+    bytes: &[u8],
+) -> Result<SavedDrawing, Error> {
+    let packed = match sniff(bytes) {
+        FileKind::Pdf => pdf::own_data(bytes),
+        FileKind::LegacyAi => Some(bytes.to_vec()),
+        _ => None,
+    };
+    let packed =
+        packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
+    native::save::save(stage, drawing, &packed).map_err(|why| Error::Unsupported(why.into()))
 }
 
 /// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the

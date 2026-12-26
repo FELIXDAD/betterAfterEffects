@@ -1,8 +1,9 @@
 //! An .ai file opened as a drawing. The data are as Illustrator 30.4 writes them, shortened.
 
 use bae_draw::{look, place, query, shape};
-use bae_interop_ai::{KeptKind, OpenedDrawing, open_drawing};
-use bae_model::{AuthorId, PrimPath, PrimType, Stage, Value};
+use bae_interop_ai::{KeptKind, LostKind, OpenedDrawing, open_drawing, save_drawing};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, Value};
+use serde_json::{Value as Json, json};
 
 const HEAD: &str = "\
 %!PS-Adobe-3.0 
@@ -105,10 +106,14 @@ fn commented(text: &str) -> String {
     lines.collect()
 }
 
-fn read(layers: &[String]) -> OpenedDrawing {
+fn file(layers: &[String]) -> String {
     let end = "%%PageTrailer\n%%Trailer\n%%EOF\n".to_owned();
     let file = [&[HEAD.to_owned()], layers, &[end]].concat().concat();
-    open_drawing(file.replace('\n', "\r").as_bytes()).expect("it is as it should be")
+    file.replace('\n', "\r")
+}
+
+fn read(layers: &[String]) -> OpenedDrawing {
+    open_drawing(file(layers).as_bytes()).expect("it is as it should be")
 }
 
 const USUAL: &str = "1 1 1 1 0 0 1 0 79 128 255 0 50 0";
@@ -508,4 +513,221 @@ fn inks_are_kept() {
     // (An empty group is none.)
     assert_eq!(shown.all().len(), 2);
     assert!(open_drawing(b"%!PS-Adobe-3.0 \n%%EOF\n").is_err());
+}
+
+// ---------------------------------------------------------------- and back
+
+impl Shown {
+    fn run(&mut self, id: &str, params: Json) -> Json {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_draw::register_commands(&mut commands).unwrap();
+        let me = AuthorId::new("user:me").unwrap();
+        let done = commands.execute(&mut self.0, &me, id, params);
+        done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+    }
+
+    /// Everything there is in it, the topmost first: what it is, where, and how it looks.
+    fn told(&self) -> Vec<String> {
+        fn go(all: &Shown, art: &PrimPath, deep: usize, out: &mut Vec<String>) {
+            let view = all.0.prim(art).unwrap();
+            if view.value("dissolved") == Some(&Value::Bool(true)) {
+                let inside = query::artwork(&all.0, art);
+                return inside.iter().for_each(|a| go(all, a, deep, out));
+            }
+            let mut text = format!("{:deep$}{:?}", "", view.prim_type().unwrap());
+            let seen = |n: &&str| {
+                let not = [
+                    "ai:",
+                    "transform:p",
+                    "transform:a",
+                    "transform:s",
+                    "transform:r",
+                ];
+                let own = ["path", "points", "look"].iter().any(|p| n.starts_with(p));
+                !own && !not.iter().any(|p| n.starts_with(p))
+            };
+            let mut names: Vec<&str> = view.attr_names().into_iter().filter(seen).collect();
+            names.sort_unstable();
+            for name in names {
+                text += &format!(" {name}={:?}", view.value(name).unwrap());
+            }
+            if let Some(outline) = shape::outline(&view) {
+                let to = place::in_drawing(&all.0, art);
+                let at = |p: [f64; 2]| {
+                    let p = to * bae_vector::kurbo::Point::new(p[0], p[1]);
+                    format!("{:.3} {:.3}", p.x, p.y).replace("-0.000", "0.000")
+                };
+                for contour in &outline.contours {
+                    text += if contour.closed { " (" } else { " <" };
+                    for a in &contour.anchors {
+                        let [i, o] = [a.into, a.out].map(|h| at([a.at[0] + h[0], a.at[1] + h[1]]));
+                        text += &format!("{}; {i}; {o}; {} | ", at(a.at), a.smooth);
+                    }
+                }
+            }
+            out.push(text);
+            let inside = query::artwork(&all.0, art);
+            inside.iter().for_each(|a| go(all, a, deep + 2, out));
+        }
+        let mut out = Vec::new();
+        let layers = query::layers(&self.0, &self.1);
+        layers.iter().for_each(|l| go(self, l, 0, &mut out));
+        out
+    }
+
+    /// Saved and opened again; what was not saved as it is.
+    fn again(&self, file: &str) -> (Shown, Vec<LostKind>) {
+        let saved = save_drawing(&self.0, &self.1, file.as_bytes()).unwrap();
+        let again = open_drawing(&saved.data);
+        let again =
+            again.unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&saved.data)));
+        (
+            Shown::new(again),
+            saved.lost.iter().map(|l| l.what).collect(),
+        )
+    }
+}
+
+/// Of all kinds, with lines that say only what is another than before.
+fn mixed() -> String {
+    let curved = "\
+3 As
+0 R
+0 0 0 0 0 0 1 XA
+1 J 2 j 4 w [6 3 ]2 d
+20 -120 m
+20 -98 38 -80 60 -80 c
+82 -80 100 -98 100 -120 C
+S
+";
+    let compound = format!(
+        "0 Ae\n*u\n4 As\n0 0 0 0 0 1 0 Xa\n{}{}*U\n{}",
+        rectangle([0.0, 0.0, 30.0, 30.0], "f", ""),
+        rectangle([10.0, 10.0, 10.0, 10.0], "f", ""),
+        named("ring")
+    );
+    let glowing = format!(
+        "0 Ae\nu\n{}U\n9 () XW\n{}1 (Anon x) XW\n",
+        rectangle([200.0, 0.0, 10.0, 10.0], "f", ""),
+        commented(&rectangle([200.0, 0.0, 10.0, 10.0], "f", "glowing"))
+    );
+    let clip = format!(
+        "0 Ae\nq\n{}4 As\n0 -50 m\n0 0 L\n50 0 L\n50 -50 L\n0 -50 L\nh\nW\nn\nQ\n{}9 () XW\n",
+        rectangle([0.0, 0.0, 90.0, 90.0], "f", "cut"),
+        named("clipped")
+    );
+    let group = format!(
+        "0 Ae\nu\n{}1 A\n{}0 A\n{}U\n{}1 0.6 0 2 0 Xy\n0 0 Xd\n6 () XW\n",
+        rectangle([10.0, 10.0, 20.0, 20.0], "f", "low"),
+        rectangle([20.0, 20.0, 20.0, 20.0], "b", "locked"),
+        rectangle([30.0, 20.0, 20.0, 20.0], "s", "high"),
+        named("group")
+    );
+    let art = [
+        rectangle([0.0, 0.0, 40.0, 30.0], "b", "first"),
+        format!("{curved}{}", named("open")),
+        format!("0 1 0 0 0 Xy\n{compound}"),
+        format!("0 0 0 0 1 0 1 Xa\n0 0.5 0 0 0 Xy\n{glowing}"),
+        clip,
+        format!("0 1 0 0 0 Xy\n{group}"),
+        format!("1 Xw\n{}", rectangle([5.0, 5.0, 5.0, 5.0], "f", "hidden")),
+    ];
+    let more = rectangle([440.0, 20.0, 60.0, 60.0], "f", "above");
+    file(&[
+        layer("Art", USUAL, &art.concat()),
+        layer("Upper", "1 1 1 1 0 0 1 1 255 79 79 0 50 0", &more),
+    ])
+}
+
+#[test]
+fn what_nobody_changed_is_saved_as_it_was() {
+    let file = mixed();
+    let shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let saved = save_drawing(&shown.0, &shown.1, file.as_bytes()).unwrap();
+    assert_eq!(String::from_utf8(saved.data).unwrap(), file);
+    assert_eq!(saved.lost, []);
+}
+
+/// Whatever is done to it: the file says what the drawing has.
+#[test]
+fn what_was_changed_is_saved_as_it_is() {
+    let file = mixed();
+    let open = || Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let check = |what: &str, shown: &Shown, lost: &[LostKind]| {
+        let (again, was_lost) = shown.again(&file);
+        let (is, wanted) = (again.told(), shown.told());
+        for (is, wanted) in is.iter().zip(&wanted) {
+            assert_eq!(is, wanted, "{what}");
+        }
+        assert_eq!(
+            (is.len(), was_lost.as_slice()),
+            (wanted.len(), lost),
+            "{what}"
+        );
+    };
+    let of = |shown: &Shown, names: &[&str]| -> Json {
+        names.iter().map(|n| json!(shown.named(n))).collect()
+    };
+    // Moved, one in a group and a whole group: the others are where they were.
+    let mut shown = open();
+    let objects = of(&shown, &["first", "low", "ring"]);
+    shown.run(
+        "art.transform",
+        json!({"objects": objects, "move": [3.0, 4.0], "rotate": 30.0}),
+    );
+    check("moved", &shown, &[]);
+    let mut shown = open();
+    let objects = of(&shown, &["group", "clipped"]);
+    shown.run(
+        "art.transform",
+        json!({"objects": objects, "scale": [50.0, 200.0]}),
+    );
+    check("a group", &shown, &[]);
+    // Another order: each still says what it looks like.
+    let mut shown = open();
+    let objects = of(&shown, &["high", "first"]);
+    shown.run("art.reorder", json!({"objects": objects, "to": "back"}));
+    let objects = of(&shown, &["ring"]);
+    shown.run("art.reorder", json!({"objects": objects, "to": "front"}));
+    check("another order", &shown, &[]);
+    let mut shown = open();
+    let set = json!({
+        "fill:color": {"type": "color", "value": [0.25, 0.5, 0.75, 1.0]},
+        "stroke:width": {"type": "float", "value": 2.5},
+        "transform:opacity": {"type": "float", "value": 40.0},
+        "blend_mode": {"type": "enum", "value": "multiply"},
+    });
+    let objects = of(&shown, &["first", "locked"]);
+    let unlock = json!({"objects": of(&shown, &["locked"]), "locked": false});
+    shown.run("art.update", unlock);
+    shown.run("art.set_look", json!({"objects": objects, "set": set}));
+    check("another look", &shown, &[]);
+    // Grouped, taken apart, copied, deleted, renamed, hidden, locked.
+    let mut shown = open();
+    let objects = of(&shown, &["first", "open"]);
+    shown.run(
+        "art.group",
+        json!({"objects": objects, "name": "new group"}),
+    );
+    let copies = json!({"objects": of(&shown, &["ring"]), "move": [9.0, 0.0], "copy": true});
+    shown.run("art.transform", copies);
+    shown.run("art.ungroup", json!({"groups": of(&shown, &["group"])}));
+    shown.run("art.delete", json!({"objects": of(&shown, &["low"])}));
+    let renamed = json!({"objects": of(&shown, &["high"]), "name": "a new (name)"});
+    shown.run("art.update", renamed);
+    let hidden = json!({"objects": of(&shown, &["cut", "above"]), "visible": false});
+    shown.run("art.update", hidden);
+    let layer = json!({"objects": of(&shown, &["Upper"]), "locked": true, "name": "Top"});
+    shown.run("art.update", layer);
+    check("many things", &shown, &[]);
+    // What cannot be written yet stays where it was, and is told.
+    let mut shown = open();
+    let objects = of(&shown, &["glowing"]);
+    shown.run(
+        "art.transform",
+        json!({"objects": objects, "move": [5.0, 0.0]}),
+    );
+    let (again, lost) = shown.again(&file);
+    assert_eq!(lost, [LostKind::Placed]);
+    assert_eq!(again.told().len(), shown.told().len());
 }
