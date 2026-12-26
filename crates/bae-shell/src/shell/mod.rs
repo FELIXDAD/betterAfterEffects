@@ -151,15 +151,17 @@ impl AppModule for ShellModule {
         // registered next to the AE menus the motion workspace contributes.
         let owner = app.current_owner();
         let menu = app.registry::<bae_ui::MenuItemSpec>();
-        let agent = app
-            .registry::<bae_ui::WorkspacePreset>()
-            .contains(bae_ui::presets::AGENT);
+        // Of what this program has: BAI and BPR lack some panels and the workspace.
+        let panels = app.registry::<bae_ui::PanelKind>();
+        let workspaces = app.registry::<bae_ui::WorkspacePreset>();
+        let there = |item: &bae_ui::MenuItemSpec| match item.params["id"].as_str() {
+            Some(id) if item.action == ids::OPEN_PANEL => panels.contains(id),
+            Some(id) if item.action == ids::SWITCH_WORKSPACE => workspaces.contains(id),
+            _ => true,
+        };
         menu.batch(|tx| {
             for (id, item) in menu::extra_items() {
-                if !agent && id == menu::AGENT_WORKSPACE {
-                    continue;
-                }
-                if !tx.contains(id) {
+                if !tx.contains(id) && there(&item) {
                     let _ = tx.register(owner.clone(), id, item);
                 }
             }
