@@ -31,6 +31,9 @@
         }
     }
 
+    // Without leave to write files nothing is heard of it otherwise: a project can be saved always.
+    note("started");
+    if (!new File(OUT + "/ae.txt").exists) { app.project.save(new File(OUT + "/ae_may_not_write_files.aep")); }
     app.beginSuppressDialogs();
     try {
         note("After Effects " + app.version);

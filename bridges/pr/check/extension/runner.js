@@ -24,6 +24,9 @@
     function show(text) { document.getElementById('now').textContent = text; }
 
     fs.mkdirSync(dir, { recursive: true });
+    // run.ps1 -Only: not all of them.
+    var only = null;
+    try { only = JSON.parse(fs.readFileSync(path.join(results, 'only.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (e) { /* all */ }
     // The unseen one and the panel can both be there: the first runs.
     try { fs.closeSync(fs.openSync(lock, 'wx')); } catch (e) { show('Already running.'); return; }
 
@@ -67,13 +70,13 @@
     }
 
     function next(steps) {
-        var step = steps.filter(function (s) { return !fs.existsSync(done(s.name)); })[0];
+        var step = steps.filter(function (s) { return (!only || only.indexOf(s.name) >= 0) && !fs.existsSync(done(s.name)); })[0];
         if (!step) {
             write(path.join(results, 'finished.json'), { at: new Date().toISOString() });
             show('Done.');
             return;
         }
-        var before = step.needs && read(step.needs);
+        var before = step.needs && (read(step.needs) || (only && {}));
         if (step.needs && (!before || before.error || before.skipped)) {
             write(done(step.name), { step: step.name, skipped: step.needs + ' failed' });
             next(steps);
