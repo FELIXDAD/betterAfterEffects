@@ -139,8 +139,8 @@ pub enum Kind {
     Column,
     /// In a frame with a title.
     Group,
-    /// Under a title that opens and closes it.
-    Fold,
+    /// Under a title that opens and closes it; open at first or not.
+    Fold(bool),
     /// One of its tabs is seen.
     Tabs,
     Tab,

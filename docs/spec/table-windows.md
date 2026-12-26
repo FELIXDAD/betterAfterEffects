@@ -34,7 +34,7 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 |---|---|
 | `row "Position:" "位置："` | 并排 |
 | `column wide=` | 分栏，挨着写的几个并排 |
-| `group "标题"`、`fold "标题"` | 带框的一组；能收起来的一组 |
+| `group "标题"`、`fold "标题"` | 带框的一组；能收起来的一组（加 `closed`：一开始是收着的） |
 | `tabs 编号` 里面 `tab "名字"` | 分页 |
 | `menu` | 面板右上角的菜单，里面写 `item`、`line`、`menu` |
 
