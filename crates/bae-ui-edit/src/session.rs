@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bae_app::Resources;
-use bae_edit::{Timeline, nearest_frame};
+use bae_edit::{Edge, Timeline, Trim, nearest_frame};
 use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 
 use crate::play::Transport;
@@ -118,12 +118,21 @@ impl Default for View {
     }
 }
 
+/// Ends of clips, and what trimming them does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Points {
+    pub ends: Vec<(PrimPath, Edge)>,
+    pub how: Trim,
+}
+
 #[derive(Debug)]
 pub struct EditSession {
     pub open: Vec<PrimPath>,
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// Edit points that are selected, instead of clips.
+    pub points: Option<Points>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -144,6 +153,7 @@ impl Default for EditSession {
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            points: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -187,6 +197,8 @@ impl EditSession {
             }
             if let Some(t) = self.timelines.get(&active) {
                 self.selected.retain(|c| t.clip(c).is_some());
+                let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
+                self.points = self.points.take().filter(there);
             }
         }
     }
@@ -200,6 +212,7 @@ impl EditSession {
             self.transport.stop();
             self.active = Some(sequence.clone());
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -210,6 +223,7 @@ impl EditSession {
             self.transport.stop();
             self.active = self.open.last().cloned();
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -353,6 +367,7 @@ impl EditSession {
             true => t.linked(clip).iter().map(|(_, c)| c.path.clone()).collect(),
             false => vec![clip.clone()],
         };
+        self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {
             (true, true) => self.selected.retain(|c| !group.contains(c)),

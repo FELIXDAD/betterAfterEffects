@@ -17,7 +17,7 @@ mod timeline;
 mod tools;
 mod zh;
 
-pub use session::{EditSession, SharedEdit, Tool, View};
+pub use session::{EditSession, Points, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::action::ids;

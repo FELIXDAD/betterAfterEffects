@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bae_edit::query::Clip;
-use bae_edit::{Draft, Edge, Guest, Timeline, Trim, Way};
+use bae_edit::query::{Clip, TrackKind};
+use bae_edit::{Draft, Edge, Guest, Move, Timeline, Trim, Way};
 use bae_model::{PrimPath, Stage, Time};
 use egui::Pos2;
 use serde_json::{Value, json};
@@ -205,6 +205,12 @@ fn slipped(t: &Timeline, clip: &PrimPath, by: Time) -> Option<Time> {
     Some(Time((-by.0 as f64 * speed).round() as i64))
 }
 
+/// Up and down only those go that are like the one held: the sound of a picture stays on its
+/// track.
+fn kind(t: &Timeline, track: usize) -> Option<TrackKind> {
+    t.tracks.get(track).map(|t| t.info.kind)
+}
+
 fn paths(t: &Timeline, onto: [Option<usize>; 2]) -> [Option<&PrimPath>; 2] {
     onto.map(|track| Some(&t.tracks.get(track?)?.info.path))
 }
@@ -232,9 +238,18 @@ impl Drag {
                 let onto = paths(t, held.onto);
                 draft.put_in_turn(all, by, onto, way, true).map(drop)
             }
-            Drag::Move { clips, .. } => draft
-                .move_clips(clips, linked, by, held.up, way, held.copy)
-                .map(drop),
+            Drag::Move { clips, track } => {
+                let goes = Move {
+                    clips,
+                    linked,
+                    by,
+                    up: held.up,
+                    of: kind(t, *track),
+                    way,
+                    copies: held.copy,
+                };
+                draft.move_clips(&goes).map(drop)
+            }
             Drag::Trim { ends, how } => draft.trim(ends, linked, by, *how, true).map(drop),
             Drag::Slip { clip } => {
                 let by = slipped(t, clip, by)?;
@@ -267,9 +282,10 @@ impl Drag {
                 });
                 ("clip.place", params)
             }
-            Drag::Move { clips, .. } => {
+            Drag::Move { clips, track } => {
+                let of = kind(t, *track).map(TrackKind::as_str);
                 let params = json!({
-                    "clips": clips, "by": by, "up": held.up, "mode": mode,
+                    "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
                     "copy": held.copy, "linked": linked,
                 });
                 ("clip.move", params)
