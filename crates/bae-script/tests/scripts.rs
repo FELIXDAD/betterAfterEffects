@@ -3306,7 +3306,7 @@ fn properties_know_their_range_and_state() {
     );
 }
 
-/// A layer with sound has an Audio group, as in AE; one without has none.
+/// A layer with sound has audio levels; in one without they are hidden, as in AE.
 #[test]
 fn layers_with_sound_have_audio_levels() {
     let mut fx = Fx::new();
@@ -3315,8 +3315,17 @@ fn layers_with_sound_have_audio_levels() {
     fx.ok(made);
     let look = "var s = app.project.item(1).layer(1) || app.project.item(2).layer(1);";
     assert_eq!(
-        fx.ok(&format!("{look} [s.property('ADBE Audio Group'), s.audio]")),
-        json!([null, null])
+        fx.ok(&format!(
+            "{look} var p = s.audio.audioLevels, no = 'taken'; try {{ p.setValue([-6, -3]); }} catch (e) {{ no = e.message; }} \
+             [s.property('ADBE Audio Group').name, p.value, p.numKeys, no, s.property('Audio Levels')]"
+        )),
+        json!([
+            "Audio",
+            [0, 0],
+            0,
+            "After Effects error: Can not \u{201c}set value\u{201d} with this property, because the property or a parent property is hidden.",
+            null
+        ])
     );
     let layer = query::comps(&fx.stage)[0].child("layers").unwrap();
     let layer = fx.stage.children(&layer)[0].clone();
@@ -3847,5 +3856,129 @@ fn a_keyframe_on_every_frame_is_written_once() {
     assert!(
         sizes.iter().all(|(.., more)| *more < 2_000_000),
         "{sizes:?}"
+    );
+}
+
+/// Every kind of layer has the groups AE 26.2.1 counts in it, in AE's order and of AE's types,
+/// whatever it shows of them (#2246).
+#[test]
+fn a_layer_has_the_groups_of_after_effects() {
+    let mut fx = Fx::new();
+    let made = fx.ok(
+        r#"var c = app.project.items.addComp("C", 640, 360, 1, 4, 25), sub = app.project.items.addComp("S", 100, 80, 1, 2, 25);
+        var flat = c.layers.addSolid([1, 0, 0], "flat", 100, 80, 1), deep = c.layers.addSolid([1, 0, 0], "deep", 100, 80, 1);
+        deep.threeDLayer = true;
+        var adjust = c.layers.addSolid([1, 1, 1], "adjust", 640, 360, 1); adjust.adjustmentLayer = true;
+        var remapped = c.layers.add(sub); remapped.timeRemapEnabled = true;
+        var layers = { flat: flat, deep: deep, adjust: adjust, empty: c.layers.addNull(1), comp: c.layers.add(sub), remapped: remapped,
+            text: c.layers.addText("T"), shape: c.layers.addShape(), camera: c.layers.addCamera("cam", [0, 0]), light: c.layers.addLight("light", [0, 0]) };
+        var kinds = {}; kinds[PropertyType.PROPERTY] = "p"; kinds[PropertyType.NAMED_GROUP] = "n"; kinds[PropertyType.INDEXED_GROUP] = "i";
+        var out = {};
+        for (var k in layers) {
+            var l = layers[k], names = [];
+            for (var i = 1; i <= l.numProperties; i++) {
+                var q = l.property(i), same = l.property(q.matchName);
+                names.push(q.matchName.replace("ADBE ", "") + " " + kinds[q.propertyType] + (q.propertyType === PropertyType.PROPERTY ? "" : q.numProperties) +
+                    (q.propertyIndex === i && same.propertyIndex === i && q.propertyDepth === 1 ? "" : " misplaced"));
+            }
+            out[k] = names.join(", ");
+        }
+        out"#,
+    );
+    let file = "Marker p, Time Remapping p, MTrackers i0, Mask Parade i0, Effect Parade i0, Transform Group n12, \
+                Layer Styles n11, Plane Options Group n2, Extrsn Options Group n5, Material Options Group n17, \
+                Audio Group n1, Data Group i0, Layer Overrides i0, Layer Sets i0, Source Options Group n1";
+    for kind in ["flat", "deep", "adjust", "empty", "comp", "remapped"] {
+        assert_eq!(made[kind], file, "{kind}");
+    }
+    for (kind, own) in [
+        ("text", "Text Properties n4"),
+        ("shape", "Root Vectors Group i0"),
+    ] {
+        let drawn = format!(
+            "Marker p, {own}, Mask Parade i0, Effect Parade i0, Transform Group n12, Layer Styles n11, \
+             Extrsn Options Group n5, Material Options Group n17, Audio Group n1, Layer Sets i0"
+        );
+        assert_eq!(made[kind], drawn, "{kind}");
+    }
+    assert_eq!(
+        made["camera"],
+        "Marker p, Transform Group n12, Camera Options Group n13"
+    );
+    assert_eq!(
+        made["light"],
+        "Marker p, Transform Group n12, Light Options Group n14"
+    );
+}
+
+/// Geometry Options of text and shapes are BAE's extrusion; other layers keep the two of AE's
+/// Cinema 4D renderer, and refuse the hidden ones (#2246).
+#[test]
+fn scripts_reach_the_geometry_options() {
+    let mut fx = Fx::new();
+    let read = fx.ok(
+        r#"var c = app.project.items.addComp("C", 640, 360, 1, 4, 25);
+        var t = c.layers.addText("T"), h = c.layers.addShape(), s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1);
+        t.threeDLayer = h.threeDLayer = s.threeDLayer = true;
+        function no(f) { try { f(); return "taken"; } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        var g = t.property("ADBE Extrsn Options Group"), depth = g.property("ADBE Extrsn Depth"), was = [depth.value, depth.isModified, depth.minValue, depth.maxValue];
+        depth.setValue(40); g.property("ADBE Bevel Styles").setValue(3); g.property("Bevel Depth").expression = "1 + 2";
+        h.geometryOption.extrusionDepth.setValueAtTime(0, 0); h.geometryOption.extrusionDepth.setValueAtTime(1, 50);
+        var p = s.property("ADBE Plane Options Group"), bent = [p.property(1).value, p.property(2).value, p.property(1).isModified];
+        p.property("ADBE Plane Curvature").setValue(30); s.geometryOption.segments.setValue(12);
+        var solid = s.property("ADBE Extrsn Options Group").property("ADBE Extrsn Depth");
+        [was, [t.geometryOption.extrusionDepth.value, t.geometryOption.bevelStyle.value, t.geometryOption.bevelDepth.value, depth.isModified],
+         [h.geometryOption.extrusionDepth.numKeys, h.geometryOption.extrusionDepth.valueAtTime(1, false)],
+         bent, [p.property(1).value, p.property(2).value, p.property(1).isModified, p.property(1).maxValue],
+         [solid.value, solid.numKeys, solid.canSetExpression], no(function () { solid.setValue(3); }),
+         no(function () { t.geometryOption.bevelStyle.setValueAtTime(0, 2); }), no(function () { depth.setValue(-1); }),
+         s.property("Geometry Options").matchName, t.property("Geometry Options").matchName]"#,
+    );
+    assert_eq!(
+        read,
+        norm(json!([
+            [0.0, false, 0.0, 10000.0],
+            [40.0, 3, 3.0, true],
+            [2, 50.0],
+            [0, 4, false],
+            [30.0, 12.0, true, 100],
+            [0, 0, false],
+            "Can not \u{201c}set value\u{201d} with this property, because the property or a parent property is hidden.",
+            "Can not perform any keyframe operations on this property, because canVaryOverTime is false.",
+            "Unable to call \u{201c}setValue\u{201d} because of parameter 1. Value -1 out of range 0 to 10000.",
+            "ADBE Plane Options Group",
+            "ADBE Extrsn Options Group"
+        ]))
+    );
+}
+
+/// The Tracker panel's trackers are in the layer's Motion Trackers group (#2246).
+#[test]
+fn scripts_read_motion_trackers() {
+    let mut fx = Fx::new();
+    let read = fx.ok(
+        r#"var c = app.project.items.addComp("C", 640, 360, 1, 4, 25), s = c.layers.addSolid([1, 0, 0], "S", 100, 80, 1);
+        var none = s.motionTracker.numProperties;
+        bae.commands.invoke("tracker.create", { layer: s.primPath, center: [30, 20] });
+        var all = s.property("ADBE MTrackers"), one = all.property(1), point = one.property(1), at = point.property("ADBE MTracker Pt Attach Pt");
+        at.setValueAtTime(0, [1, 2]); at.setValueAtTime(1, [3, 4]); one.name = "Mine";
+        [none, all.numProperties, all.property("Mine").matchName, one.numProperties, point.matchName, point.numProperties, point.featureCenter.value,
+         at.numKeys, at.valueAtTime(1, false), one.propertyIndex, point.propertyDepth]"#,
+    );
+    assert_eq!(
+        read,
+        norm(json!([
+            0,
+            1,
+            "ADBE MTracker",
+            1,
+            "ADBE MTracker Pt",
+            7,
+            [30.0, 20.0],
+            2,
+            [3.0, 4.0],
+            1,
+            3
+        ]))
     );
 }

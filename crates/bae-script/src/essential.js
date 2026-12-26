@@ -85,11 +85,11 @@
         Object.defineProperties(p, { _essential: { value: e }, _from: { value: from } });
         return p;
       });
-    }, __lib.namedGroup);
+    });
     return group;
   };
   Object.defineProperty(g.AVLayer.prototype, "essentialProperty", {
-    configurable: true, get: function () { return __lib.essentialGroup(this); }
+    configurable: true, get: function () { return this._group("ADBE Layer Overrides"); }
   });
   function media(p) { return !!p._essential && p._essential.attr === "source"; }
   Object.defineProperties(g.Property.prototype, {

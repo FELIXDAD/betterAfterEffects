@@ -396,6 +396,29 @@ fn box_text_keeps_utf16_style_ranges_and_source_keys() {
     assert_eq!(d.box_position, Some([-100., -50.]));
 }
 
+/// The Geometry Options BAE does not draw are kept where a script puts them, and written.
+#[test]
+fn a_bent_layer_keeps_its_geometry_options() {
+    let mut doc = example();
+    let layer = &mut doc.prims[1].children[0].children[0].children[0];
+    let bend = [
+        ("ae:ADBE_Plane_Options_Group:ADBE_Plane_Curvature", 30.),
+        ("ae:ADBE_Plane_Options_Group:ADBE_Plane_Subdivision", 12.),
+    ];
+    for (key, v) in bend {
+        let v = AttrSpec::with_value(Value::Float(v));
+        layer.spec.attrs.insert(key.into(), v);
+    }
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+    let back = aep::read_aep(&bytes, "x.aep").unwrap();
+    let comps = back.prims.iter().find(|t| t.name == "comps").unwrap();
+    let layer = &comps.children[0].children[0].children[0];
+    for (key, v) in bend {
+        let read = layer.spec.attrs.get(key).and_then(|a| a.value.clone());
+        assert_eq!(read, Some(Value::Float(v)), "{key}");
+    }
+}
+
 #[test]
 fn orientation_and_jpeg_survive_a_rename_with_an_opaque_effect() {
     let mut doc = example();

@@ -1565,7 +1565,6 @@
     ["Y Rotation", "ADBE Rotate Y", "transform:rotation_y", "yRotation"],
     ["Rotation", "ADBE Rotate Z", "transform:rotation", "rotation", ["z rotation", "zrotation"]],
     ["Opacity", "ADBE Opacity", "transform:opacity", "opacity"],
-    ["Point of Interest", "ADBE Point of Interest", "transform:point_of_interest", "pointOfInterest"],
   ];
 
   // `parent`: the group it is in, else the layer; `adapt`: a property as this
@@ -1581,7 +1580,7 @@
         hide(p, "_alias", [d[3].toLowerCase()].concat(d[4] || []));
         return p;
       });
-    });
+    }, { get propertyType() { return g.PropertyType.NAMED_GROUP; } });
     fields.forEach(function (d) {
       Object.defineProperty(g0, d[3], { get: function () { return make(d); } });
     });
@@ -1591,11 +1590,18 @@
   // AE keeps a camera's or light's point of interest where others have the anchor point.
   var AIMED_TRANSFORM = [
     ["Point of Interest", "ADBE Anchor Point", "transform:point_of_interest", "pointOfInterest", ["anchor point", "adbe point of interest"]],
-  ].concat(TRANSFORM.slice(1, -1));
+  ].concat(TRANSFORM.slice(1));
+
+  // Of a layer that is the environment of others; hidden on the rest. (BAE does not keep it.)
+  var ENVIRONMENT = [["Appears in Reflections", "ADBE Envir Appear in Reflect", "transform:appears_in_reflections", "appearsInReflections"]];
 
   function transformGroup(layer) {
     var aimed = layer instanceof CameraLayer || layer instanceof LightLayer;
-    return namedProperties(layer, "Transform", "ADBE Transform Group", aimed ? AIMED_TRANSFORM : TRANSFORM);
+    var t = namedProperties(layer, "Transform", "ADBE Transform Group", (aimed ? AIMED_TRANSFORM : TRANSFORM).concat(ENVIRONMENT), null, function (p) {
+      return p._m === ENVIRONMENT[0][1] ? shownWhile(p, never, 1) : p;
+    });
+    // (AE's own defaults are not those of a new layer.)
+    return Object.defineProperty(t, "isModified", { value: true });
   }
 
   var CAMERA_OPTIONS = [
@@ -1643,11 +1649,94 @@
     return namedProperties(layer, "Material Options", "ADBE Material Options Group", MATERIAL_OPTIONS);
   }
 
-  // Of layers with sound.
+  // Hidden on a layer without sound.
   function audioGroup(layer) {
     return namedProperties(layer, "Audio", "ADBE Audio Group", [
       ["Audio Levels", "ADBE Audio Levels", "audio:levels", "audioLevels"],
-    ]);
+    ], null, function (p) { return layer.hasAudio ? p : shownWhile(p, never, [0, 0]); });
+  }
+  function never() { return false; }
+
+  // Text and shapes are extruded; the others have the group too, hidden.
+  var EXTRUSION = [
+    ["Bevel Style", "ADBE Bevel Styles", "geometry:bevel_style", "bevelStyle"],
+    ["Bevel Direction", "ADBE Bevel Direction", "geometry:bevel_direction", "bevelDirection"],
+    ["Bevel Depth", "ADBE Bevel Depth", "geometry:bevel_depth", "bevelDepth"],
+    ["Hole Bevel Depth", "ADBE Hole Bevel Depth", "geometry:hole_bevel_depth", "holeBevelDepth"],
+    ["Extrusion Depth", "ADBE Extrsn Depth", "geometry:extrusion_depth", "extrusionDepth"],
+  ];
+  var FLAT = [1, 1, 2, 100, 0];
+  function extrusionGroup(layer) {
+    var drawn = layer instanceof TextLayer || layer instanceof ShapeLayer;
+    return namedProperties(layer, "Geometry Options", "ADBE Extrsn Options Group", EXTRUSION, null, function (p) {
+      if (!drawn) return shownWhile(p, never, FLAT[EXTRUSION.map(function (d) { return d[1]; }).indexOf(p._m)]);
+      return p._m === "ADBE Bevel Styles" || p._m === "ADBE Bevel Direction" ? keyless(p) : p;
+    });
+  }
+  // The others are bent, by the Cinema 4D renderer. BAE does not draw that; it keeps what an
+  // .aep says of it, there too.
+  var PLANE = [
+    ["Curvature", "ADBE Plane Curvature", "ae:ADBE_Plane_Options_Group:ADBE_Plane_Curvature", "curvature"],
+    ["Segments", "ADBE Plane Subdivision", "ae:ADBE_Plane_Options_Group:ADBE_Plane_Subdivision", "segments"],
+  ];
+  function planeGroup(layer) {
+    return namedProperties(layer, "Geometry Options", "ADBE Plane Options Group", PLANE, null, function (p) {
+      var start = p._m === "ADBE Plane Curvature" ? 0 : 4;
+      var or = function (v) { return v === null || v === undefined ? start : v; };
+      return Object.defineProperties(p, {
+        value: { get: function () { return or(propertyValue.call(p)); } },
+        valueAtTime: { value: function () { return or(Property.prototype.valueAtTime.apply(p, arguments)); } },
+        isModified: { get: function () { return p.numKeys > 0 || p.value !== start; } },
+        propertyValueType: { value: 6417 },
+      });
+    });
+  }
+
+  // name, match name, attribute, shortcut: of a track point, as expressions have them.
+  var TRACK_POINT = [
+    ["Feature Center", "ADBE MTracker Pt Feature Center", "feature_center", "featureCenter"],
+    ["Feature Size", "ADBE MTracker Pt Feature Size", "feature_size", "featureSize"],
+    ["Search Offset", "ADBE MTracker Pt Search Ofst", "search_offset", "searchOffset"],
+    ["Search Size", "ADBE MTracker Pt Search Size", "search_size", "searchSize"],
+    ["Confidence", "ADBE MTracker Pt Confidence", "confidence", "confidence"],
+    ["Attach Point", "ADBE MTracker Pt Attach Pt", "attach_point", "attachPoint"],
+    ["Attach Point Offset", "ADBE MTracker Pt Attach Pt Ofst", "attach_offset", "attachPointOffset"],
+  ];
+  function trackersGroup(layer) {
+    // A name the user gives, and where it is in its list.
+    function own(group, path) {
+      hide(group, "_path", path);
+      return Object.defineProperty(group, "name", {
+        get: function () { return H("nameOf", { path: path }); }, set: function (v) { rename(path, v); },
+      });
+    }
+    var all = listGroup("Motion Trackers", "ADBE MTrackers", layer, function () { return partsOf("trackers", layer._p); }, function (t) {
+      var tracker = own(listGroup(t.name, "ADBE MTracker", all, function () { return partsOf("trackPoints", t.path); }, function (p) {
+        return own(namedProperties({ _p: p.path }, p.name, "ADBE MTracker Pt", TRACK_POINT, tracker), p.path);
+      }), t.path);
+      return tracker;
+    });
+    return all;
+  }
+
+  // Groups AE has and BAE keeps nothing in.
+  function emptyGroup(layer, name, matchName) {
+    return group(name, matchName, layer, function () { return []; });
+  }
+  // The layer's source, as Essential Graphics publishes it: no value to read.
+  function sourceOptionsGroup(layer) {
+    var gr = group("Replace Source", "ADBE Source Options Group", layer, function () {
+      var p = new Property(layer._p, "source", "Item Cache Entry", "ADBE Layer Source Alternate", gr);
+      var none = function () {
+        throw new Error("After Effects error: Can not get or set a value of this property (its matchname is \u201cADBE Layer Source Alternate\u201d).");
+      };
+      return [Object.defineProperties(p, {
+        value: { get: none }, valueAtTime: { value: none }, setValue: { value: none }, setValueAtTime: { value: none },
+        setValuesAtTimes: { value: none }, addKey: { value: none },
+        numKeys: { value: 0 }, isModified: { value: true }, propertyValueType: { value: 6412 },
+      })];
+    }, namedGroup);
+    return gr;
   }
 
   var effectGroup = function (layer, e, parent) {
@@ -2080,9 +2169,14 @@
         this._write(v);
       } },
     });
-    var start = p._a === "text:perpendicular_to_path" ? 1 : 0;
-    var members = { canSetExpression: { get: function () { return on() > 0; } } };
-    [["value", start], ["numKeys", 0], ["expression", ""], ["expressionEnabled", false], ["isModified", false]].forEach(function (m) {
+    return shownWhile(p, function () { return on() > 0; }, p._a === "text:perpendicular_to_path" ? 1 : 0);
+  }
+  // `p` while `on()`; else as AE has a property it hides: at `start`, with no keyframe and no
+  // expression, and it refuses changes.
+  function shownWhile(p, on, start) {
+    var members = { canSetExpression: { get: function () { return !!on(); } } };
+    [["value", start], ["numKeys", 0], ["expression", ""], ["expressionEnabled", false], ["isModified", false],
+     ["propertyValueType", Array.isArray(start) ? 6416 : 6417]].forEach(function (m) {
       var own = Object.getOwnPropertyDescriptor(Property.prototype, m[0]);
       members[m[0]] = { get: function () { return on() ? own.get.call(p) : m[1]; } };
       if (own.set) members[m[0]].set = function (v) {
@@ -2124,7 +2218,7 @@
     var tg = group("Text", "ADBE Text Properties", layer, function () {
       return [new Property(layer._p, "text:source", "Source Text", "ADBE Text Document", tg),
         options.pathOption(), options.moreOption(), animatorsGroup(layer, tg)];
-    });
+    }, { get propertyType() { return g.PropertyType.NAMED_GROUP; }, get isModified() { return true; } });
     for (var name in options) Object.defineProperty(tg, name, { get: options[name] });
     Object.defineProperty(tg, "sourceText", {
       get: function () { return new Property(layer._p, "text:source", "Source Text", "ADBE Text Document", tg); },
@@ -2200,6 +2294,34 @@
     return function (v) { H("setLayer", { path: this._p, field: field, value: toHost(v) }); };
   };
 
+  // A layer's groups as AE 26.2.1 counts them, whatever it shows of them: name, match name, what
+  // makes it; `true`: its members are found from the layer too.
+  var MARKER = ["Marker", "ADBE Marker", function (l) { return markerProperty(l); }];
+  var MASKS = ["Masks", "ADBE Mask Parade", function (l) { return masksGroup(l); }];
+  var EFFECTS = ["Effects", "ADBE Effect Parade", function (l) { return effectsGroup(l); }];
+  var PLACE = ["Transform", "ADBE Transform Group", function (l) { return transformGroup(l); }, true];
+  var STYLES = ["Layer Styles", "ADBE Layer Styles", function (l) { return layerStylesGroup(l); }, true];
+  var SOLIDITY = ["Geometry Options", "ADBE Extrsn Options Group", extrusionGroup];
+  var MATERIAL = ["Material Options", "ADBE Material Options Group", materialGroup, true];
+  var AUDIO = ["Audio", "ADBE Audio Group", audioGroup, true];
+  var SETS = ["Sets", "ADBE Layer Sets", function (l) { return emptyGroup(l, "Sets", "ADBE Layer Sets"); }];
+  function drawnGroups(first) { return [MARKER, first, MASKS, EFFECTS, PLACE, STYLES, SOLIDITY, MATERIAL, AUDIO, SETS]; }
+  var GROUPS = {
+    text: drawnGroups(["Text", "ADBE Text Properties", function (l) { return textGroup(l); }, true]),
+    shape: drawnGroups(["Contents", "ADBE Root Vectors Group", contentsGroup, true]),
+    camera: [MARKER, PLACE, ["Camera Options", "ADBE Camera Options Group", cameraGroup, true]],
+    light: [MARKER, PLACE, ["Light Options", "ADBE Light Options Group", function (l) { return l.lightOption; }, true]],
+  };
+  var OTHER_GROUPS = [MARKER, ["Time Remap", "ADBE Time Remapping", timeRemap],
+    ["Motion Trackers", "ADBE MTrackers", trackersGroup], MASKS, EFFECTS, PLACE, STYLES,
+    ["Geometry Options", "ADBE Plane Options Group", planeGroup], SOLIDITY, MATERIAL, AUDIO,
+    ["Data", "ADBE Data Group", function (l) { return emptyGroup(l, "Data", "ADBE Data Group"); }],
+    ["Essential Properties", "ADBE Layer Overrides", function (l) { return __lib.essentialGroup(l); }], SETS,
+    ["Replace Source", "ADBE Source Options Group", sourceOptionsGroup]];
+  function contentsGroup(layer) {
+    return vectorsGroup(layer._p + "/contents", layer._p, layer, "ADBE Root Vectors Group");
+  }
+
   var AUTO_ORIENT = { off: 4212, along_path: 4213, towards_point_of_interest: 4214 };
   function Layer(path) { hide(this, "_p", path); }
   Layer.prototype = {
@@ -2208,7 +2330,7 @@
     get name() { return (known().rows.get(this._p) || this._i()).name; },
     set name(v) { H("setLayer", { path: this._p, field: "name", value: String(v) }); },
     get index() { return layerRow(this._p).index; },
-    get layerStyle() { return layerStylesGroup(this); },
+    get layerStyle() { return this._group("ADBE Layer Styles"); },
     get autoOrient() { return AUTO_ORIENT[this._i().autoOrient || "off"]; },
     set autoOrient(v) {
       for (var mode in AUTO_ORIENT) {
@@ -2291,49 +2413,43 @@
       var a = this.index, b = other.index;
       H("moveLayer", { path: this._p, index: a < b ? b - 1 : b });
     },
+    _table: function () { return GROUPS[this._i().kind] || OTHER_GROUPS; },
     _groups: function () {
-      var kind = this._i().kind, out = [];
-      if (kind === "text") out.push(this.text);
-      if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
-      out.push(this.mask, this.effect, this.transform);
-      if (kind === "light") out.push(this.lightOption);
-      if (kind === "camera") out.push(this.cameraOption);
-      if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
-      if (this.materialOption) out.push(this.materialOption);
-      if (this.hasAudio) out.push(this.audio);
-      if (kind === "pre_comp") out.push(__lib.essentialGroup(this));
-      out.push(this.marker);
-      if (this._i().timeRemapEnabled) out.push(timeRemap(this));
-      return out;
+      return this._table().map(function (of) { return of[2](this); }, this);
     },
-    get numProperties() { return this._groups().length; },
+    // The group with that match name; AE has null where there is none.
+    _group: function (matchName) {
+      var of = this._table().filter(function (of) { return of[1] === matchName; })[0];
+      return of ? of[2](this) : null;
+    },
+    get numProperties() { return this._table().length; },
     property: function (which) {
-      if (typeof which === "number") return this._groups()[which - 1] || null;
+      var table = this._table(), i;
+      if (typeof which === "number") return table[which - 1] ? table[which - 1][2](this) : null;
       var key = String(which).toLowerCase();
-      var groups = this._groups();
-      for (var i = 0; i < groups.length; i++) {
-        var gr = groups[i];
-        if (gr.name.toLowerCase() === key || gr.matchName.toLowerCase() === key) return gr;
-      }
+      for (i = 0; i < table.length; i++)
+        if (table[i][0].toLowerCase() === key || table[i][1].toLowerCase() === key) return table[i][2](this);
       // Lenient: transform properties and Source Text directly on the layer.
-      for (var j = 0; j < groups.length; j++) {
-        if (!(groups[j] instanceof PropertyGroup) || NAMED_BY_USERS.indexOf(groups[j].matchName) >= 0) continue;
-        var p = groups[j].property(which);
+      for (i = 0; i < table.length; i++) {
+        if (!table[i][3] || table[i] === AUDIO && !this.hasAudio) continue;
+        var p = table[i][2](this).property(which);
         if (p) return p;
       }
       return null;
     },
     get transform() { return transformGroup(this); },
-    get audio() { return this.hasAudio ? audioGroup(this) : null; },
+    get audio() { return this._group("ADBE Audio Group"); },
+    get geometryOption() { return this._group("ADBE Plane Options Group") || this._group("ADBE Extrsn Options Group"); },
+    get motionTracker() { return this._group("ADBE MTrackers"); },
     get marker() { return markerProperty(this); },
     get selectedProperties() {
       var self = this._p;
       return selectedProperties(function (layer) { return layer === self; });
     },
-    get effect() { return effectsGroup(this); },
-    get Effects() { return effectsGroup(this); },
-    get mask() { return masksGroup(this); },
-    get Masks() { return masksGroup(this); },
+    get effect() { return this._group("ADBE Effect Parade"); },
+    get Effects() { return this.effect; },
+    get mask() { return this._group("ADBE Mask Parade"); },
+    get Masks() { return this.mask; },
     applyPreset: function (file) {
       if (!file) throw new Error("Layer.applyPreset: a preset File is required");
       H("applyPreset", { layer: this._p, path: String(file.fsName || file) });
@@ -2345,14 +2461,11 @@
     toString: function () { return "[object " + this.constructor.name + "]"; },
   };
   // Transform properties directly on the layer (`layer.position`), as AE allows.
-  TRANSFORM.forEach(function (d) {
+  TRANSFORM.concat([AIMED_TRANSFORM[0]]).forEach(function (d) {
     Object.defineProperty(Layer.prototype, d[3], {
       get: function () { return this.transform[d[3]]; },
     });
   });
-
-  // Groups whose members have names of the project's.
-  var NAMED_BY_USERS = ["ADBE Effect Parade", "ADBE Mask Parade", "ADBE Layer Overrides"];
 
   // Within the layer's time, and not left out by the solo switches of others.
   // A solo counts among the layers of its kind: pictures, lights, cameras, sounds.
@@ -2373,7 +2486,11 @@
     if (item instanceof FootageItem) return item._i().hasAudio;
     return cachedRead("audio", item._p, "hasAudio", { path: item._p });
   }
-  function timeRemap(layer) { return new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer); }
+  // Hidden while time remapping is off.
+  function timeRemap(layer) {
+    var p = new Property(layer._p, "time_remap", "Time Remap", "ADBE Time Remapping", layer);
+    return layer.timeRemapEnabled ? p : shownWhile(p, never, 0);
+  }
   function AVLayer(path) { return once(this, path, Layer); }
   var MATTES = { none: 5012, alpha: 5013, alpha_inverted: 5014, luma: 5015, luma_inverted: 5016 };
   var matteName = function (type) {
@@ -2384,10 +2501,9 @@
   var setMatte = function (layer, type, source) {
     H("invoke", { id: "layer.set_track_matte", params: { layers: [layer._p], matte: matteName(type), source: source } });
   };
-  var WITH_MATERIAL = ["shape", "text", "solid", "footage", "adjustment", "pre_comp", "mesh"];
   AVLayer.prototype = derive(Layer.prototype, {
     constructor: { value: AVLayer },
-    materialOption: { get: function () { return WITH_MATERIAL.indexOf(this._i().kind) >= 0 ? materialGroup(this) : null; } },
+    materialOption: { get: function () { return materialGroup(this); } },
     trackMatteType: {
       get: function () { return MATTES[matteOf(this).type || "none"]; },
       set: function (v) { setMatte(this, v, null); },
@@ -2439,8 +2555,7 @@
         if (!!v !== this.timeRemapEnabled) layerSetter("timeRemapEnabled").call(this, !!v);
       },
     },
-    // AE has the property only while time remapping is on.
-    timeRemap: { get: function () { return this.timeRemapEnabled ? timeRemap(this) : null; } },
+    timeRemap: { get: function () { return this._group("ADBE Time Remapping"); } },
     effectsActive: { get: function () { return this._i().effectsActive; }, set: function (v) { layerSetter("effectsActive").call(this, !!v); } },
     preserveTransparency: { get: function () { return this._i().preserveTransparency; }, set: function (v) { layerSetter("preserveTransparency").call(this, !!v); } },
     guideLayer: { get: function () { return this._i().guideLayer; }, set: function (v) { layerSetter("guideLayer").call(this, !!v); } },
@@ -2470,7 +2585,10 @@
   });
 
   function ShapeLayer(path) { return once(this, path, AVLayer); }
-  ShapeLayer.prototype = derive(AVLayer.prototype, { constructor: { value: ShapeLayer } });
+  ShapeLayer.prototype = derive(AVLayer.prototype, {
+    constructor: { value: ShapeLayer },
+    content: { get: function () { return contentsGroup(this); } },
+  });
   function CameraLayer(path) { return once(this, path, Layer); }
   CameraLayer.prototype = derive(Layer.prototype, {
     constructor: { value: CameraLayer },
