@@ -111,7 +111,11 @@ fn look_at_the_card() {
         let card = crate::media_foundation::on_the_card();
         let room = used.zip(card).map_or(0, |(used, card)| {
             let away = card.away >= 256 << 20;
-            let looks = if away { AWAY.load(Ordering::Relaxed) + 1 } else { 0 };
+            let looks = if away {
+                AWAY.load(Ordering::Relaxed) + 1
+            } else {
+                0
+            };
             AWAY.store(looks, Ordering::Relaxed);
             if away {
                 tracing::debug!(

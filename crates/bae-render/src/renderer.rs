@@ -1305,7 +1305,11 @@ impl Renderer {
     /// it out of the card, everything kept goes too ([`bae_media::memory::moved_away`]).
     #[cfg_attr(
         not(all(windows, feature = "media")),
-        allow(clippy::unnecessary_wraps, clippy::needless_pass_by_ref_mut, clippy::unused_self)
+        allow(
+            clippy::unnecessary_wraps,
+            clippy::needless_pass_by_ref_mut,
+            clippy::unused_self
+        )
     )]
     fn hold_back(&mut self) -> Result<(), RenderError> {
         #[cfg(all(windows, feature = "media"))]
