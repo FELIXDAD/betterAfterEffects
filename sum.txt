@@ -1,0 +1,2 @@
+0  cargo test -p bae-effects --test transitions
+0  cargo test -p bae-effects --lib transitions
