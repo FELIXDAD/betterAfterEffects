@@ -30,16 +30,20 @@ mod batch;
 mod bridge;
 mod clip;
 mod command;
+mod comp;
 mod doc;
 mod error;
+mod flat;
 pub mod footage;
 mod import;
 mod inks;
+mod letters;
 mod native;
 mod paste;
 mod pdf;
 #[cfg(feature = "render")]
 pub mod render;
+mod svg;
 mod unlike;
 
 use std::path::Path;
@@ -47,6 +51,9 @@ use std::path::Path;
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{ImportAi, ImportAiParams, register_commands};
+pub use comp::{
+    Became, Draw, Exported, Note, Picture, Shot, copied_artwork, copied_contents, frame_artwork,
+};
 pub use doc::{
     AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiLight, AiMask, AiPath, AiText,
     AiTextPath, AiTile, Artboard, SourceFormat,
@@ -56,12 +63,14 @@ pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
-pub use native::Board;
+pub use native::{Board, write_native};
+pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
     Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
     read_clipboard, read_native,
 };
+pub use svg::{outlined_in_svg, write_svg};
 pub use unlike::{Difference, Unlike};
 
 /// What a file looks like, from its first bytes.

@@ -30,6 +30,10 @@ struct State {
     /// clipboard's number, so `own` is what it is when it is done.
     copied_here: bool,
     fetching: bool,
+    /// How often something was copied in BAE: only the last copy goes to other programs.
+    copies: u64,
+    /// It is being put on the system clipboard, whose number rises then.
+    offering: bool,
     /// The number of the copy that was fetched last, or found to be nothing to fetch.
     looked: Option<u64>,
     fetched: Option<Fetched>,
@@ -87,7 +91,8 @@ impl Ahead {
     /// Something was copied in BAE. Does not wait for what is being fetched.
     pub fn copied_here(&self, source: &dyn Source) {
         let mut state = self.state.lock();
-        if state.fetching {
+        state.copies += 1;
+        if state.fetching || state.offering {
             state.copied_here = true;
         } else {
             state.own = source.sequence();
@@ -98,7 +103,40 @@ impl Ahead {
     pub fn is_last(&self, source: &dyn Source) -> bool {
         let state = self.state.lock();
         let (now, artwork) = source.glance();
-        artwork && now.is_some() && now != state.own && !(state.fetching && state.copied_here)
+        let waits = state.fetching && state.copied_here || state.offering;
+        artwork && now.is_some() && now != state.own && !waits
+    }
+
+    /// For [`Self::offer`], when something was copied in BAE just now.
+    pub fn turn_to_offer(&self) -> u64 {
+        self.state.lock().copies
+    }
+
+    /// Puts `data`, made of what was copied at `turn`, on the system clipboard. Not if something
+    /// else was copied since, here or elsewhere. Whether they are there.
+    pub fn offer(&self, turn: u64, source: &dyn Source, data: [Vec<u8>; 2]) -> bool {
+        let at = {
+            let mut state = self.state.lock();
+            while state.fetching {
+                self.changed.wait(&mut state);
+            }
+            if state.copies != turn || state.offering {
+                return false;
+            }
+            state.offering = true;
+            state.own
+        };
+        let put = source.offer(data, at);
+        // (Asked without the lock: another thread may have the clipboard.)
+        let now = put.or_else(|| source.sequence());
+        let mut state = self.state.lock();
+        state.offering = false;
+        if put.is_some() || std::mem::take(&mut state.copied_here) {
+            state.own = now;
+            state.copied_here = false;
+        }
+        self.changed.notify_all();
+        put.is_some()
     }
 
     /// A window of BAE came to the front, or left it.

@@ -1,6 +1,7 @@
 //! AE 26 text engine dictionaries. Run lengths include the final carriage return.
 use super::streams::mask_id;
 use super::*;
+use crate::aep_text::IllustratorText;
 use bae_model::TextDocument;
 use std::io::Write;
 
@@ -112,9 +113,27 @@ fn kerning(out: &mut Vec<u8>, d: &TextDocument) {
     out.extend(b"] >> ");
 }
 
-fn frame(out: &mut Vec<u8>, d: &TextDocument) {
+/// The frame `d` is in; Illustrator's is at a place in the document: `placed` says where.
+fn frame(out: &mut Vec<u8>, d: &TextDocument, placed: Option<&IllustratorText>) {
     out.extend(b"<< /0 << ");
-    if let Some([w, h]) = d.box_size {
+    let numbers = |all: &[f64]| all.iter().map(|v| format!("{v:.6} ")).collect::<String>();
+    let matrix = placed.map(|t| {
+        let ([[a, b], [c, e]], [x, y]) = (t.axes, t.position);
+        format!("/2 [ {}] ", numbers(&[a, b, c, e, x, y]))
+    });
+    let matrix = matrix.unwrap_or_default();
+    if let Some(on) = placed.and_then(|t| t.on_path.as_ref()) {
+        let points: Vec<f64> = on.curves.iter().flatten().copied().collect();
+        write!(
+            out,
+            "/1 << /0 [ {}] >> /2 << /0 2 {matrix}/6 [ {}] /11 << /4 11 /18 {:.6} /6 {} /22 .025 >> ",
+            numbers(&points),
+            numbers(&on.range),
+            d.style.font_size,
+            on.flipped
+        )
+        .expect("buffer");
+    } else if let Some([w, h]) = d.box_size {
         let [x, y] = d.box_position.unwrap_or([-w / 2., -h / 2.]);
         out.extend(b"/1 << /0 [ ");
         let points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
@@ -123,14 +142,19 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument) {
                 write!(out, "{u:.6} {v:.6} {u:.6} {v:.6} ").expect("buffer");
             }
         }
-        out.extend(b"] >> /2 << /0 1 /6 [ -2.0 -2.0 ] ");
+        match placed {
+            Some(_) => write!(out, "] >> /2 << /0 1 {matrix}").expect("buffer"),
+            None => out.extend(b"] >> /2 << /0 1 /6 [ -2.0 -2.0 ] "),
+        }
         // As AE: only what is not at its default.
         let b = &d.text_box;
         let [align, first] = crate::aep_text::box_numbers(b);
         if b.inset != 0. {
             write!(out, "/9 {:.6} ", b.inset).expect("buffer");
         }
-        if b.first_baseline != Default::default() || b.first_baseline_min != 0. {
+        // (Illustrator's default is another one in every language.)
+        let default = b.first_baseline == Default::default() && b.first_baseline_min == 0.;
+        if !default || placed.is_some() {
             let min = b.first_baseline_min;
             write!(out, "/10 << /0 {first} /1 {min:.6} >> ").expect("buffer");
         }
@@ -138,7 +162,10 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument) {
             write!(out, "/13 {align} ").expect("buffer");
         }
     } else {
-        out.extend(b"/2 << /6 [ -1.0 -1.0 ] ");
+        match placed {
+            Some(_) => write!(out, "/0 [ 0.0 0.0 ] /2 << {matrix}").expect("buffer"),
+            None => out.extend(b"/2 << /6 [ -1.0 -1.0 ] "),
+        }
     }
     if d.line_orientation == bae_model::LineOrientation::Vertical {
         out.extend(match d.columns_left_to_right {
@@ -157,6 +184,22 @@ pub(in crate::aep) fn fingerprint(data: &[u8]) -> u64 {
 }
 
 fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
+    engine_with(docs, &|_| None)
+}
+
+/// The texts of a document of Illustrator's in one piece, as [`crate::illustrator_texts`] reads
+/// them: the text with the number `n` of what is drawn is `texts[n]`. The box of each, if it has
+/// one, is where its document says, from the text's own origin.
+pub fn illustrator_text_data(texts: &[IllustratorText]) -> Result<Vec<u8>> {
+    let docs: Vec<&TextDocument> = texts.iter().map(|t| &t.document).collect();
+    engine_with(&docs, &|i| texts.get(i))
+}
+
+/// `placed`: where the document with this number is, in Illustrator.
+fn engine_with<'t>(
+    docs: &[&TextDocument],
+    placed: &dyn Fn(usize) -> Option<&'t IllustratorText>,
+) -> Result<Vec<u8>> {
     let mut out = b" /98 << /0 13 >> /0 << /1 << /0 [ ".to_vec();
     let mut fonts = Vec::new();
     for d in docs {
@@ -170,8 +213,8 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
         }
     }
     out.extend(b"] >> /5 << /0 [ << /0 << /0 (\xfe\xff) /6 << /0 0 /1 12.0 >> >> >> ] /1 [ << /0 0 >> ] >> /6 << /0 [ << /0 << /0 (\xfe\xff) /5 << /0 0 >> >> >> ] /1 [ << /0 0 >> ] >> /8 << /0 [ ");
-    for d in docs {
-        frame(&mut out, d);
+    for (i, d) in docs.iter().enumerate() {
+        frame(&mut out, d, placed(i));
     }
     out.extend(b"] >> >> /1 << /0 << /0 << /0 3 /1 [ ");
     // Text engine whitespace classes for paragraph endings, tabs and soft hyphens.

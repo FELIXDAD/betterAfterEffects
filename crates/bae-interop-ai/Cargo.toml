@@ -20,13 +20,18 @@ render = ["bae-vector/render", "dep:bae-render", "dep:parking_lot", "dep:rustc-h
 [dependencies]
 # Illustrator keeps its texts as After Effects does.
 bae-interop-ae.workspace = true
+bae-anim.workspace = true
 bae-model.workspace = true
+# The outlines of letters, where Illustrator cannot have the letters.
+bae-text.workspace = true
 bae-vector.workspace = true
 # PDF stream decompression; the same zlib-rs build bae-model's zip already links.
 flate2.workspace = true
 kurbo.workspace = true
 # The key of PDF files with permissions; what bae-cep uses.
 md5 = "0.7.0"
+# The images in an SVG.
+png.workspace = true
 # Illustrator's own data (`native.rs`).
 ruzstd.workspace = true
 schemars.workspace = true
@@ -40,7 +45,6 @@ rustc-hash = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
-bae-anim.workspace = true
 bae-color.workspace = true
 # Tests always run with the `render` feature (`cargo test -p bae-interop-ai`).
 bae-interop-ai = { path = ".", features = ["render"] }

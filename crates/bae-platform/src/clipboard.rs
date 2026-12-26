@@ -127,6 +127,29 @@ pub fn illustrator() -> Option<Vec<u8>> {
     imp::read(Kind::Illustrator)
 }
 
+/// Puts artwork on the clipboard as Illustrator does: its own data (`native`) and a PDF for every
+/// other program, unless something was copied since its number was `at`. The new number.
+pub fn put_artwork(native: Vec<u8>, pdf: Vec<u8>, at: Option<u64>) -> Option<u64> {
+    let _alone = alone();
+    if imp::sequence() != at {
+        return None;
+    }
+    let kinds = [(ILLUSTRATOR, native), (PDF, pdf)];
+    let item = kinds.map(|(kind, data)| (kind.to_owned(), data)).to_vec();
+    imp::replace(&[item]).then(imp::sequence)?
+}
+
+/// What Illustrator itself calls the two on the clipboard. The number is the format's, the same
+/// since Illustrator CS4.
+#[cfg(windows)]
+const ILLUSTRATOR: &str = "Adobe Illustrator PGF 14.0";
+#[cfg(windows)]
+const PDF: &str = "Portable Document Format";
+#[cfg(not(windows))]
+const ILLUSTRATOR: &str = "com.adobe.illustrator.pgf.14.0";
+#[cfg(not(windows))]
+const PDF: &str = "com.adobe.pdf";
+
 /// The plain text on the clipboard.
 pub fn text() -> Option<String> {
     let data = {
@@ -929,6 +952,26 @@ mod saved_tests {
         assert_eq!(saved(&[&mac[..], &[own]].concat()), [mac[2], own]);
         let windows = ["#13", "#14", "Adobe Illustrator PGF 14.0", "PNG"];
         assert_eq!(saved(&windows), ["#13", "Adobe Illustrator PGF 14.0"]);
+    }
+
+    /// Under the names Illustrator looks for, and only where nobody copied anything meanwhile.
+    #[test]
+    fn artwork_is_put_where_illustrator_finds_it() {
+        if !may_change() {
+            return;
+        }
+        let _turn = TURN.lock();
+        let (native, page) = (b"%!PS-Adobe-3.0 \0\xff".to_vec(), b"%PDF-1.6 x".to_vec());
+        let before = sequence();
+        let at = put_artwork(native.clone(), page.clone(), before);
+        assert!(at.is_some() && at != before, "{before:?} {at:?}");
+        assert_eq!(sequence(), at);
+        assert!(has_artwork());
+        assert_eq!(illustrator(), Some(native));
+        assert_eq!(pdf(), Some(page));
+        // (The number is an old one now.)
+        assert_eq!(put_artwork(b"%!PS".to_vec(), Vec::new(), before), None);
+        assert_eq!(sequence(), at);
     }
 
     #[test]
