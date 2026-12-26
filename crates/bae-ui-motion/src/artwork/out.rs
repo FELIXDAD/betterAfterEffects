@@ -4,11 +4,12 @@
 //! The frame is worked out from a copy of the project on a thread of its own; the window gives
 //! that only the project's version.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use bae_interop_ai::{
     AiDocument, Became, Exported, Note, Picture, Shot, copied_artwork, copied_contents,
-    frame_artwork, write_native, write_pdf, write_svg,
+    frame_artwork, write_native, write_pdf, write_plain_pdf, write_svg,
 };
 use bae_model::{PrimPath, PrimType, Stage, Time};
 use bae_motion::query;
@@ -31,6 +32,11 @@ enum What {
     Contents(Vec<PrimPath>),
 }
 
+/// How many pixels the pictures of one copy may have, and those of a file: a pre-comp can be full
+/// of footage, and each takes four bytes several times over.
+const COPIED_PIXELS: usize = 60_000_000;
+const EXPORTED_PIXELS: usize = 200_000_000;
+
 /// A comp at one time, in a copy of the project that is still to be made.
 struct Frame {
     project: PreviewSnapshot,
@@ -51,9 +57,12 @@ impl Frame {
         })
     }
 
-    /// What `make` makes of it, with somebody who draws the layers that are pictures.
+    /// What `make` makes of it, with somebody who draws the layers that are pictures: up to
+    /// `most` pixels, and no more once `over` says that nobody wants them.
     fn make(
         &self,
+        most: usize,
+        over: &dyn Fn() -> bool,
         make: impl FnOnce(
             &bae_anim::EvaluatedComp,
             &mut dyn FnMut(&Shot<'_>) -> Option<Picture>,
@@ -62,7 +71,17 @@ impl Frame {
         let stage = self.project.restore()?;
         let comp = bae_anim::evaluate_comp(&stage, &self.comp, self.time);
         let comp = comp.map_err(|e| e.to_string())?;
-        let mut draw = |shot: &Shot<'_>| self.picture(&stage, shot);
+        let left = Cell::new(most);
+        let mut draw = |shot: &Shot<'_>| {
+            if left.get() == 0 || over() {
+                return None;
+            }
+            let picture = self.picture(&stage, shot)?;
+            let pixels = picture.pixels.len() / 4;
+            // (Whatever comes after one that is too large is not drawn, either.)
+            left.set(left.get().saturating_sub(pixels));
+            (pixels <= most).then_some(picture)
+        };
         Ok(make(&comp, &mut draw))
     }
 
@@ -112,7 +131,8 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
     let turn = ahead.turn_to_offer();
     let work = move || {
         let began = std::time::Instant::now();
-        let made = frame.make(|comp, draw| match &what {
+        let over = || ahead.turn_to_offer() != turn;
+        let made = frame.make(COPIED_PIXELS, &over, |comp, draw| match &what {
             What::Layers(layers) => copied_artwork(comp, &frame.name, layers, draw),
             What::Contents(all) => copied_contents(comp, &frame.name, all),
         });
@@ -124,10 +144,10 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
             }
         };
         let objects: usize = layers_of(&made.doc).map(|l| l.items.len()).sum();
-        if objects == 0 {
+        if objects == 0 || over() {
             return;
         }
-        let data = [write_native(&made.doc), write_pdf(&made.doc)];
+        let data = [write_native(&made.doc), write_plain_pdf(&made.doc)];
         let ms = began.elapsed().as_millis();
         let put = ahead.offer(turn, &*source, data);
         let all = began.elapsed().as_millis();
@@ -223,7 +243,9 @@ pub(crate) fn export(
     };
     let outlines = params["outlines"].as_bool() == Some(true);
     let work = move || {
-        let made = frame.make(|comp, draw| frame_artwork(comp, &frame.name, outlines, draw));
+        let made = frame.make(EXPORTED_PIXELS, &|| false, |comp, draw| {
+            frame_artwork(comp, &frame.name, outlines, draw)
+        });
         let written = made.and_then(|made| {
             let data = match format {
                 Format::Pdf => write_pdf(&made.doc),

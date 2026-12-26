@@ -39,7 +39,7 @@ use crate::unlike::{Difference, Unlike};
 use content::{Clip, Drawn, DrawnKind, Interp, Warnings};
 use file::PdfFile;
 use lexer::{Dict, Obj, text_string};
-pub use write::write_pdf;
+pub use write::{write_pdf, write_plain_pdf};
 
 /// Gap between artboards in the reconstructed layout (PDF does not record
 /// where the artboards sit in the Illustrator document).

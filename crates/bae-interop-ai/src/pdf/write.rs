@@ -22,9 +22,18 @@ const PIECE: usize = 65_536;
 
 /// `doc` as a PDF that Illustrator opens as its own.
 pub fn write_pdf(doc: &AiDocument) -> Vec<u8> {
+    write(doc, true)
+}
+
+/// The same without what only Illustrator reads: beside its own data on the clipboard.
+pub fn write_plain_pdf(doc: &AiDocument) -> Vec<u8> {
+    write(doc, false)
+}
+
+fn write(doc: &AiDocument, own: bool) -> Vec<u8> {
     let mut file = File::default();
     let [catalog, pages, resources] = [file.next(), file.next(), file.next()];
-    let native = native_data(&mut file, doc);
+    let native = own.then(|| native_data(&mut file, doc)).flatten();
     let mut groups = Vec::new();
     let mut kids = Vec::new();
     let mut resources_of = Resources::default();

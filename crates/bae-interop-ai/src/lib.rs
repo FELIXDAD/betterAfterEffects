@@ -63,7 +63,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 pub use native::{Board, write_native};
-pub use pdf::write_pdf;
+pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
     Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,

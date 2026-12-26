@@ -402,6 +402,15 @@ impl<'d> Maker<'d> {
             !extruded && !letters && !is_lit(comp, layer) && layer.kind != LayerKind::Mesh
         });
         let to_page = by * place.ok_or(Became::PictureOfThreeD)?;
+        // (Before anything is drawn that a picture of it all would have, too.)
+        if has_soft_masks(layer) {
+            return Err(Became::PictureOfMasks);
+        }
+        let matte = self.matte(comp, layer, by, depth)?;
+        let hidden = |m: &AiMask| m.items.is_empty() && !m.inverted;
+        if matte.as_ref().is_some_and(hidden) {
+            return Ok(None);
+        }
         let mut group = AiGroup::new(None);
         group.items = self.drawing(layer, to_page, depth)?;
         // (In a layer things blend with each other only.)
@@ -415,14 +424,11 @@ impl<'d> Maker<'d> {
             let all = seen.fold(by.transform_rect_bbox(page), |a, b| a.union(b));
             to_page.inverse().transform_rect_bbox(all).inflate(1.0, 1.0)
         };
-        if let Some(clip) = clip_of(layer, &within)? {
+        if let Some(clip) = clip_of(layer, &within) {
             group.clip = Some(clip.outlines(to_page));
             group.opacity = clip.opacity;
         }
-        if let Some(matte) = self.matte(comp, layer, by, depth)? {
-            if matte.items.is_empty() && !matte.inverted {
-                return Ok(None);
-            }
+        if let Some(matte) = matte {
             // (A group has either: what the masks leave is seen through the matte.)
             if group.clip.is_some() || group.opacity < 1.0 {
                 let mut outer = AiGroup::new(None);
@@ -982,22 +988,31 @@ fn painted_outline(mut items: Vec<ShapeItem>) -> BezPath {
     }
 }
 
-/// The masks of `layer` as one clipping path. `within` is a box around all it draws. `Err`: they
-/// have soft edges.
-fn clip_of(layer: &EvaluatedLayer, within: &dyn Fn() -> Rect) -> Result<Option<Clip>, Became> {
+/// The masks of `layer` that hide something of it: not the line of its text, nor what an effect
+/// is limited to.
+fn masks_of(layer: &EvaluatedLayer) -> Vec<&bae_anim::EvaluatedMask> {
     let along = layer.text_path.as_ref().map(|t| &t.mask);
     let limits = |mask: &PrimPath| layer.effects.iter().any(|e| e.mask.as_ref() == Some(mask));
-    let masks: Vec<_> = (layer.masks.iter())
-        .filter(|m| m.mode != "none" && along != Some(&m.path) && !limits(&m.path))
-        .collect();
-    if masks.is_empty() {
-        return Ok(None);
-    }
-    let soft = |m: &&bae_anim::EvaluatedMask| {
-        m.feather != [0.0; 2] || !m.shape.feather.is_empty() || masks.len() > 1 && m.opacity < 1.0
+    let hides = |m: &&bae_anim::EvaluatedMask| {
+        m.mode != "none" && along != Some(&m.path) && !limits(&m.path)
     };
-    if masks.iter().any(|m| soft(m)) {
-        return Err(Became::PictureOfMasks);
+    layer.masks.iter().filter(hides).collect()
+}
+
+/// Whether the masks let something half through that is not all the same.
+fn has_soft_masks(layer: &EvaluatedLayer) -> bool {
+    let masks = masks_of(layer);
+    masks.iter().any(|m| {
+        let half = m.opacity < 1.0 && (masks.len() > 1 || m.mode == "subtract" || m.inverted);
+        m.feather != [0.0; 2] || !m.shape.feather.is_empty() || half
+    })
+}
+
+/// The masks of `layer` as one clipping path. `within` is a box around all it draws.
+fn clip_of(layer: &EvaluatedLayer, within: &dyn Fn() -> Rect) -> Option<Clip> {
+    let masks = masks_of(layer);
+    if masks.is_empty() {
+        return None;
     }
     // One that shows what is in it stays the path it is.
     let outline = |m: &bae_anim::EvaluatedMask| {
@@ -1012,10 +1027,10 @@ fn clip_of(layer: &EvaluatedLayer, within: &dyn Fn() -> Rect) -> Result<Option<C
         && one.expansion == 0.0
         && one.mode != "subtract"
     {
-        return Ok(Some(Clip {
+        return Some(Clip {
             paths: outline(one),
             opacity: one.opacity.clamp(0.0, 1.0),
-        }));
+        });
     }
     let all = within().to_path(0.1);
     let mut seen: Option<BezPath> = None;
@@ -1048,5 +1063,5 @@ fn clip_of(layer: &EvaluatedLayer, within: &dyn Fn() -> Rect) -> Result<Option<C
         _ => 1.0,
     };
     let paths = from_bez_path(&seen.unwrap_or_default());
-    Ok(Some(Clip { paths, opacity }))
+    Some(Clip { paths, opacity })
 }
