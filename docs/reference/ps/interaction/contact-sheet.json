@@ -1,0 +1,505 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CONTACTSHEET-001",
+      "covers": [
+        "ps:menu/file-d729"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 自动 → 联系表 II",
+      "result": "窗口 922 × 1054 物理像素，折算 614.67 × 702.67 px。源为文件夹，包含子文件夹开，按文件夹编组关。文档 20.32 × 25.4 厘米，118.11 像素/厘米。拼合所有图层开，RGB 8 位，sRGB IEC61966-2.1。先横向，5 列 6 行。自动间距开，垂直和水平各 0.035 cm。旋转关。题注开，黑体 Regular，12 点。",
+      "screenshot": "contact-sheet.png"
+    },
+    {
+      "id": "PS-CONTACTSHEET-002",
+      "covers": [
+        "ps:menu/file-d729"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        922,
+        1054
+      ],
+      "size": [
+        614.67,
+        702.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "源目录",
+          "rect": [
+            126.67,
+            90.67,
+            320.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含子文件夹",
+          "rect": [
+            34.67,
+            118.67,
+            414.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "按文件夹编组图像",
+          "rect": [
+            34.67,
+            148.67,
+            414.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 20.32",
+          "rect": [
+            126.67,
+            360.67,
+            76.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 25.4",
+          "rect": [
+            126.67,
+            388.67,
+            76.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "分辨率 118.11",
+          "rect": [
+            126.67,
+            416.67,
+            76.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "拼合所有图层",
+          "rect": [
+            324.67,
+            330.67,
+            260.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "列数 5",
+          "rect": [
+            126.67,
+            535.33,
+            46.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "行数 6",
+          "rect": [
+            126.67,
+            563.33,
+            46.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "旋转以调整到最佳位置",
+          "rect": [
+            34.67,
+            589.33,
+            550.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用自动间距",
+          "rect": [
+            324.67,
+            505.33,
+            108.67,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "垂直间距",
+          "rect": [
+            416.67,
+            535.33,
+            70.67,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "水平间距",
+          "rect": [
+            416.67,
+            563.33,
+            70.67,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用文件名作题注",
+          "rect": [
+            34.67,
+            643.33,
+            26.67,
+            35.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字号 12",
+          "rect": [
+            490.67,
+            650.67,
+            26.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#282828",
+        "#262626",
+        "#3A3A3A",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "使用",
+          "rect": [
+            125.33,
+            61.33,
+            124.0,
+            21.33
+          ]
+        },
+        {
+          "label": "选择目录",
+          "rect": [
+            34.67,
+            88.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "单位",
+          "rect": [
+            125.33,
+            331.33,
+            119.33,
+            21.33
+          ]
+        },
+        {
+          "label": "模式",
+          "rect": [
+            415.33,
+            359.33,
+            119.33,
+            21.33
+          ]
+        },
+        {
+          "label": "位深",
+          "rect": [
+            415.33,
+            387.33,
+            119.33,
+            21.33
+          ]
+        },
+        {
+          "label": "分辨率单位",
+          "rect": [
+            204.0,
+            414.67,
+            125.33,
+            22.0
+          ]
+        },
+        {
+          "label": "配置文件",
+          "rect": [
+            125.33,
+            443.33,
+            154.0,
+            21.33
+          ]
+        },
+        {
+          "label": "缩略图顺序",
+          "rect": [
+            125.33,
+            506.0,
+            119.33,
+            21.33
+          ]
+        },
+        {
+          "label": "字体",
+          "rect": [
+            99.33,
+            649.33,
+            199.33,
+            21.33
+          ]
+        },
+        {
+          "label": "字形",
+          "rect": [
+            309.33,
+            649.33,
+            169.33,
+            21.33
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            478.0,
+            46.0,
+            110.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            478.0,
+            76.0,
+            110.67,
+            24.0
+          ]
+        },
+        {
+          "label": "载入",
+          "rect": [
+            478.0,
+            136.0,
+            110.67,
+            24.0
+          ]
+        },
+        {
+          "label": "存储",
+          "rect": [
+            478.0,
+            166.0,
+            110.67,
+            24.0
+          ]
+        },
+        {
+          "label": "复位",
+          "rect": [
+            478.0,
+            196.0,
+            110.67,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "contact-sheet.png",
+      "fields": [
+        {
+          "label": "源目录",
+          "display": null
+        },
+        {
+          "label": "宽度",
+          "display": "20.32"
+        },
+        {
+          "label": "高度",
+          "display": "25.4"
+        },
+        {
+          "label": "分辨率",
+          "display": "118.11"
+        },
+        {
+          "label": "列数",
+          "display": "5"
+        },
+        {
+          "label": "垂直间距",
+          "display": null
+        },
+        {
+          "label": "行数",
+          "display": "6"
+        },
+        {
+          "label": "水平间距",
+          "display": null
+        },
+        {
+          "label": "字号",
+          "display": "12"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 750957
+        },
+        {
+          "color": "#292929",
+          "pixels": 75238
+        },
+        {
+          "color": "#282828",
+          "pixels": 9756
+        },
+        {
+          "color": "#262626",
+          "pixels": 7750
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4128
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 4075
+        },
+        {
+          "color": "#474747",
+          "pixels": 3469
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1236
+        }
+      ]
+    }
+  ]
+}
