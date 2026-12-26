@@ -1,0 +1,110 @@
+# Smaller builds of the version without a window (docs/headless.md): every line of
+# tools/headless/tries.txt (`mac hot`, `windows std,hot`) is built when that file changes. The
+# numbers go to a branch tmp/headless-try-<commit>, the programs are kept for a week.
+name: headless try
+
+on:
+  push:
+    branches: [headless]
+    paths: ['tools/headless/tries.txt']
+
+concurrency:
+  group: headless-try-${{ github.sha }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      tries: ${{ steps.list.outputs.tries }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          grep -v '^#' tools/headless/tries.txt | jq -Rnc '[inputs | select(length > 0) | split(" ") | {
+            name: (.[0] + "-" + (.[1] | gsub(","; "-"))), system: .[0], options: .[1],
+            os: (if .[0] == "mac" then "macos-latest" else "windows-latest" end)}]' | sed 's/^/tries=/' >> "$GITHUB_OUTPUT"
+
+  try:
+    needs: list
+    name: ${{ matrix.try.name }}
+    runs-on: ${{ matrix.try.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        try: ${{ fromJSON(needs.list.outputs.tries) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install || rustup show
+      - name: The linker's map has the functions' names
+        if: runner.os == 'Windows'
+        run: |
+          mkdir probe && cd probe
+          printf '#[inline(never)]\nfn quiet(x: usize) -> usize { x * 3 + std::process::id() as usize }\nfn main() { println!("{}", quiet(std::env::args().count())); }\n' > p.rs
+          LINK="/MAP:$(cygpath -m "$PWD")/p.map" rustc -O -Clto=fat -Csymbol-mangling-version=v0 -Cstrip=none p.rs
+          grep -oE '\b_R[A-Za-z0-9_.$]+' p.map | grep quiet
+      - name: Build
+        run: tools/headless/build.sh ${{ matrix.try.options }} out
+      - name: Numbers
+        if: always()
+        run: |
+          mkdir -p results
+          for f in out/before/sizes.tsv out/sizes.tsv; do
+            [ -f $f ] && { echo "${{ matrix.try.name }} $f"; cat $f; } >> results/${{ matrix.try.name }}.txt
+          done
+          cat results/*.txt >> "$GITHUB_STEP_SUMMARY" || true
+          rm -rf out/before/*.dSYM out/before/*.pdb
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.try.name }}
+          path: results
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Programs
+        run: |
+          mkdir programs && cp out/bae-cli* out/bae-aex-runner* programs/ 2>/dev/null || true
+          rm -rf programs/*.dSYM
+      - uses: actions/upload-artifact@v4
+        with:
+          name: programs-${{ matrix.try.name }}
+          path: programs
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: before-${{ matrix.try.name }}
+          path: out/before
+          if-no-files-found: ignore
+          retention-days: 7
+
+  collect:
+    needs: try
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          merge-multiple: true
+          path: results
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          mkdir -p results && echo "${{ needs.try.result }}" > results/result.txt
+          git checkout -q --orphan results && git rm -rfq --cached . && git add -f results
+          git commit -qm "headless: sizes of ${GITHUB_SHA:0:9}" -- results
+          git push -f origin HEAD:refs/heads/tmp/headless-try-${GITHUB_SHA:0:9}

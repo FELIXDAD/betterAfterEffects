@@ -70,7 +70,6 @@ def run(program, home, lang, *args, data=b""):
 
 def scripts(program, home, lang):
     (home / "OUT").mkdir()
-    prefs = home / "config"
     messages = [{"id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "same", "version": "1"}}},
                 {"method": "notifications/initialized"}]
     for n, source in enumerate(SCRIPTS.values(), 1):
@@ -95,10 +94,11 @@ def reads(program, home, files):
 
 
 def commands(program, home):
+    # Subcommands only: anything else opens the full version's window.
     found = {}
     for lang in ("en", "zh"):
         for args in (["render", "none.bae"], ["export-json", "none.aep"], ["pack", "none.bae"], ["mcp", "none.aep"], ["mcp", "--attach"],
-                     ["plugin", "list"], ["gpu-info", "--json"], ["render"], ["nonsense"], ["--version"]):
+                     ["plugin", "list"], ["gpu-info", "--json"], ["render"], ["--version"]):
             found[f"{lang} {' '.join(args)}"] = "\n".join(map(str, run(program, home, lang, *args)))
     return found
 
@@ -110,12 +110,13 @@ def main():
     a.add_argument("--quick", action="store_true", help="four of the After Effects projects only")
     a = a.parse_args()
     aep = AEP[::max(1, len(AEP) // 4)] if a.quick else AEP
-    with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(4) as pool:
+    with tempfile.TemporaryDirectory() as tmp, concurrent.futures.ThreadPoolExecutor(3) as pool, \
+            concurrent.futures.ThreadPoolExecutor(1) as drawing:  # (One at a time: they use the GPU.)
         # (The same length and depth of path on both sides: messages may be cut.)
         def job(side, program, name, work, *args):
             home = Path(tmp).resolve() / side / name
             home.mkdir(parents=True)
-            return side, pool.submit(work, program.resolve(), home, *args)
+            return side, (pool if work is reads else drawing).submit(work, program.resolve(), home, *args)
         jobs = [j for side, program in (("a", a.full), ("b", a.cli)) for j in (
             job(side, program, "en", scripts, "en"), job(side, program, "zh", scripts, "zh"), job(side, program, "commands", commands),
             *(job(side, program, f"aep{i}", reads, aep[i::3]) for i in range(3)))]

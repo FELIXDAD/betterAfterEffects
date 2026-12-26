@@ -3748,6 +3748,7 @@ pub(crate) fn channels_label(channels: Channels) -> &'static str {
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Current Settings", "当前设置"),
     (
         BARS_MISSING,
         "“{file}”的文件丢失，渲染成了彩条（图层 {layers}，第 {frames} 帧）",
