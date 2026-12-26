@@ -7,7 +7,7 @@ mod common;
 use bae_edit::Timeline;
 use bae_edit::query::TrackKind;
 use bae_interop_edit::{Choice, Make};
-use bae_model::{FrameRate, PrimPath, Time, Value};
+use bae_model::{FrameRate, PrimPath, PrimType, Time, Value};
 use common::{Item, Made, import_as, linear, mask_path, number, project};
 
 fn import(bytes: &[u8]) -> Made {
@@ -340,4 +340,113 @@ fn a_project_premiere_saved() {
             assert!(def.is_some(), "{name}");
         }
     }
+}
+
+/// What is kept of the file with `prim`, unpacked.
+fn kept(m: &Made, prim: &PrimPath) -> Option<String> {
+    let view = m.stage.prim(prim)?;
+    let Some(Value::Bytes(packed)) = view.value("pr:raw") else {
+        return None;
+    };
+    let mut text = String::new();
+    let mut unpacked = flate2::read::ZlibDecoder::new(&packed[..]);
+    std::io::Read::read_to_string(&mut unpacked, &mut text).unwrap();
+    Some(text)
+}
+
+fn all(m: &Made, from: &PrimPath, out: &mut Vec<PrimPath>) {
+    for child in m.stage.children(from) {
+        all(m, &child, out);
+        out.push(child);
+    }
+}
+
+/// What BAE does not know is there word for word, with all it is made of, and
+/// what BAE knows is not.
+#[test]
+fn what_is_not_understood_is_kept() {
+    let m = import(include_bytes!("data/premiere_check.prproj"));
+    let mut prims = Vec::new();
+    all(&m, &PrimPath::root(), &mut prims);
+    let effect = |prim: &PrimPath| {
+        let view = m.stage.prim(prim)?;
+        let name = view.value("match_name")?.as_str()?.to_owned();
+        view.is_a(&PrimType::EFFECT).then_some(name)
+    };
+    let effects: Vec<_> = prims
+        .iter()
+        .filter_map(|p| Some((effect(p)?, kept(&m, p).is_some())))
+        .collect();
+    assert!(
+        effects.contains(&("PR.ADBE Levels".into(), true)),
+        "{effects:?}"
+    );
+    assert!(
+        effects.contains(&("ADBE AECrop".into(), false)),
+        "{effects:?}"
+    );
+    whole(&m, &prims);
+}
+
+/// Every object one of them refers to is in it, and every value.
+fn whole(m: &Made, prims: &[PrimPath]) -> usize {
+    let mut found = 0;
+    for text in prims.iter().filter_map(|p| kept(m, p)) {
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        let root = doc.root_element();
+        assert_eq!(root.attribute("version"), Some("45"));
+        let ids: std::collections::HashSet<_> = root
+            .children()
+            .filter_map(|n| n.attribute("ObjectID").or(n.attribute("ObjectUID")))
+            .collect();
+        let of = root.attribute("of").unwrap();
+        assert!(of.split(' ').all(|id| ids.contains(id)));
+        let values: std::collections::HashSet<_> = root
+            .children()
+            .filter_map(|n| n.attribute("hash"))
+            .collect();
+        for n in root.descendants() {
+            if let Some(id) = n.attribute("ObjectRef") {
+                assert!(ids.contains(id), "{id}");
+            }
+            if let Some(hash) = n.attribute("BinaryHash") {
+                let here = n.text().is_some_and(|t| !t.trim().is_empty());
+                assert!(here || values.contains(hash), "{hash}");
+            }
+        }
+        found += 1;
+    }
+    found
+}
+
+/// Seven tracks of captions, one of each format Premiere has: they are where
+/// they were (on a frame, as Premiere puts them), and their words are kept.
+#[test]
+fn captions_keep_their_places() {
+    let m = import(include_bytes!("data/premiere_sample.prproj"));
+    let loud = m
+        .report
+        .sequences
+        .iter()
+        .find(|s| m.word(s.as_str(), "name") == "Loud");
+    let t = m.read(loud.unwrap().as_str());
+    let tracks: Vec<_> = t
+        .tracks
+        .iter()
+        .filter(|t| t.info.kind == TrackKind::Caption)
+        .collect();
+    assert_eq!(tracks.len(), 7);
+    for track in tracks {
+        let times = track
+            .clips()
+            .iter()
+            .map(|c| [c.place.start(), c.place.end()].map(|t| t.as_seconds()));
+        assert_eq!(times.collect::<Vec<_>>(), [[1.0, 2.0], [3.0, 4.48]]);
+        let text = kept(&m, &track.info.path).unwrap();
+        assert!(text.contains("<FormattedTextData") && text.contains("<binary hash="));
+    }
+    assert!(m.said("captions"));
+    let mut prims = Vec::new();
+    all(&m, &PrimPath::root(), &mut prims);
+    assert_eq!(whole(&m, &prims), 7);
 }

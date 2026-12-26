@@ -3,6 +3,7 @@
 //! masks and keyed values as attributes.
 
 use std::collections::{HashMap, HashSet};
+use std::io::Write as _;
 use std::path::Path as FilePath;
 use std::sync::Arc;
 
@@ -199,6 +200,8 @@ pub(crate) struct Items<'t> {
     entries: Vec<AssetEntry>,
     linked: Projects,
     lookup: EffectLookup<'t>,
+    /// What of the file is not understood goes along ([`RAW`]).
+    pub(crate) keeps: bool,
 }
 
 pub(crate) const NO_LINKED: &str =
@@ -218,6 +221,7 @@ impl<'t> Items<'t> {
             entries: Vec::new(),
             linked: Projects::new(file),
             lookup,
+            keeps: false,
         };
         for n in &t.notes {
             made.note("", n.what.clone(), n.detail);
@@ -356,9 +360,11 @@ impl<'t> Items<'t> {
 
     /// What the editing application makes itself.
     pub(crate) fn generated(&mut self, i: usize, what: &str, size: (u32, u32)) -> PrimPath {
+        let raw = self.t.sources[i].raw.as_deref();
         let p = self.asset(i, "generator", size);
         if let Some(t) = self.assets.trees.iter_mut().find(|t| t.name == p.name()) {
             set(t, "generator:type", Value::String(what.to_owned()));
+            keep(t, raw);
         }
         p
     }
@@ -478,6 +484,9 @@ impl<'t> Items<'t> {
                 if a.value.is_some() || !a.keyframes.is_empty() {
                     put(&mut t, format!("param:{id:04}"), a);
                 }
+            }
+            if self.keeps {
+                keep(&mut t, e.raw.as_deref());
             }
             out.push(t);
         }
@@ -720,6 +729,19 @@ pub(crate) fn marker(i: usize, m: &edit::Marker) -> PrimTree {
     }
     t
 }
+
+/// What the file has of something, for writing it back: [`RAW`], deflated.
+pub(crate) fn keep(t: &mut PrimTree, raw: Option<&str>) {
+    if let Some(raw) = raw {
+        let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        let packed = out.write_all(raw.as_bytes()).and_then(|()| out.finish());
+        set(t, RAW, Value::Bytes(packed.expect("writing to memory")));
+    }
+}
+
+/// The attribute with what a Premiere project has of something BAE does not
+/// know all of.
+pub(crate) const RAW: &str = "pr:raw";
 
 /// Time Remapping: from where, what of the source, and whether the speed
 /// changes evenly from there on.

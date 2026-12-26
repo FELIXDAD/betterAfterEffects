@@ -11,6 +11,8 @@
 //!   the sequence's, an anchor point, mask or effect point of the picture's.
 //!   Their speeds are of the same fractions.
 //! - Percent, degrees and dB are as the applications show them.
+//! - `raw`: what the file has of something, as it is there, where not all of
+//!   it is understood ([`crate::prproj`] says how). It is for writing it back.
 
 use bae_model::{FrameRate, Time};
 
@@ -108,6 +110,7 @@ pub struct Source {
     /// The timecode of the first frame.
     pub start_timecode: Time,
     pub markers: Vec<Marker>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -152,10 +155,14 @@ pub struct Sequence {
     /// The bottom one (V1) first.
     pub video: Vec<Track>,
     pub audio: Vec<Track>,
+    /// Captions: when each is there, and all else in `raw` of its track.
+    pub captions: Vec<Track>,
     pub markers: Vec<Marker>,
     /// A multi-camera source sequence.
     pub multicam: bool,
     pub notes: Vec<Note>,
+    /// The effects of the sequence itself.
+    pub raw: Option<String>,
 }
 
 impl Default for Sequence {
@@ -174,9 +181,11 @@ impl Default for Sequence {
             audio_rate: None,
             video: Vec::new(),
             audio: Vec::new(),
+            captions: Vec::new(),
             markers: Vec::new(),
             multicam: false,
             notes: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -210,6 +219,8 @@ pub struct Track {
     pub clips: Vec<Clip>,
     pub transitions: Vec<Transition>,
     pub notes: Vec<Note>,
+    /// The effects of the whole track; of captions the track.
+    pub raw: Option<String>,
 }
 
 impl Default for Track {
@@ -223,6 +234,7 @@ impl Default for Track {
             clips: Vec::new(),
             transitions: Vec::new(),
             notes: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -559,6 +571,7 @@ pub struct Effect {
     pub enabled: bool,
     pub params: Vec<EffectParam>,
     pub masks: Vec<Mask>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -586,6 +599,7 @@ pub struct Transition {
     /// How slowly it starts and ends, 0–1 (0: evenly).
     pub ease: (f64, f64),
     pub params: Vec<EffectParam>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

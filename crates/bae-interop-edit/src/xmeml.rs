@@ -706,6 +706,7 @@ fn effect(e: Node<'_, '_>, id: &str, enabled: bool, rate: FrameRate) -> Effect {
         enabled,
         params: params.collect(),
         masks: Vec::new(),
+        raw: None,
     }
 }
 
@@ -748,6 +749,7 @@ fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
         kind,
         match_name: String::new(),
         params: Vec::new(),
+        raw: None,
         name: name.to_owned(),
         outgoing: false,
         incoming: false,
