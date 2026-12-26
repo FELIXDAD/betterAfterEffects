@@ -1,0 +1,46 @@
+[package]
+name = "bae-photo"
+description = "BAE photo documents (Photoshop-style): layers of pixels, brushes, selections; commands and queries"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+bae-gpu.workspace = true
+bae-model.workspace = true
+blake3.workspace = true
+bytemuck.workspace = true
+flate2.workspace = true
+# In the program already, through Loro.
+lz4_flex = { version = "0.11.7", default-features = false }
+rayon.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# benches/window.rs: a window whose pictures the system says the time of.
+block2 = "0.6"
+libc.workspace = true
+objc2.workspace = true
+objc2-core-foundation = { workspace = true, features = ["CFCGTypes"] }
+objc2-metal = { workspace = true, features = ["MTLDevice", "MTLDrawable", "MTLPixelFormat", "MTLResource", "MTLTexture", "block2", "objc2-core-foundation"] }
+objc2-quartz-core = { workspace = true, features = ["CABase", "CALayer", "CAMetalLayer", "objc2-core-foundation", "objc2-metal"] }
+winit.workspace = true
+
+[[bench]]
+name = "brush"
+harness = false
+
+[[bench]]
+name = "tiles"
+harness = false
+
+[[bench]]
+name = "window"
+harness = false
