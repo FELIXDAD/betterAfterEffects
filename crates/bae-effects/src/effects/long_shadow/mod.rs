@@ -407,10 +407,12 @@ impl Effect for Shadow {
         if input.is_empty() {
             return input;
         }
-        // (A mask makes the picture smaller, but not the layer.)
+        // (A mask makes the picture smaller, but not the layer, with what an effect before
+        // this one drew around it.)
+        let all = params.input_all.map_or(input, |all| all.union(&input));
         let input = match params.layer_bounds.is_empty() {
-            true => input,
-            false => input.union(&image_grid::layer_rect(params)),
+            true => all,
+            false => all.union(&image_grid::layer_rect(params)),
         };
         let size = input.size().map(f64::from);
         let [left, top, right, bottom] = self.look(params).around;
