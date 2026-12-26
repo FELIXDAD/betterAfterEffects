@@ -1,0 +1,499 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-REPLACECOLOR-001",
+      "covers": [
+        "ps:menu/image-1806",
+        "ps:filter/image-1806"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 替换颜色",
+      "result": "窗口 695 × 747 物理像素，折算 463.33 × 498.0 px。左上三支吸管，第一支选中。本地化颜色簇关，颜色容差 40。中部选区预览，取蓝色样本，原色和结果色相同。色相、饱和度、明度均为 0，预览开。",
+      "screenshot": "replace-color.png"
+    },
+    {
+      "id": "PS-REPLACECOLOR-002",
+      "covers": [
+        "ps:menu/image-1806",
+        "ps:filter/image-1806"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        695,
+        747
+      ],
+      "size": [
+        463.33,
+        498.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "本地化颜色簇",
+          "rect": [
+            17.33,
+            74.0,
+            134.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            258.0,
+            58.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "颜色容差",
+          "rect": [
+            17.33,
+            104.67,
+            79.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "颜色容差 40",
+          "rect": [
+            301.33,
+            104.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选区",
+          "rect": [
+            91.33,
+            349.33,
+            83.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "图像",
+          "rect": [
+            182.67,
+            349.33,
+            85.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "色相",
+          "rect": [
+            17.33,
+            400.0,
+            54.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "色相 0",
+          "rect": [
+            253.33,
+            399.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "饱和度",
+          "rect": [
+            17.33,
+            430.67,
+            66.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "饱和度 0",
+          "rect": [
+            253.33,
+            430.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "明度",
+          "rect": [
+            17.33,
+            462.0,
+            54.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "明度 0",
+          "rect": [
+            253.33,
+            461.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "结果",
+          "rect": [
+            306.0,
+            454.67,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            357.33,
+            40.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            357.33,
+            74.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            357.33,
+            108.67,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储...",
+          "rect": [
+            357.33,
+            143.33,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            361.33,
+            177.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#000000",
+        "#F3F3F3",
+        "#292929",
+        "#3669AD",
+        "#575757",
+        "#FFFFFF"
+      ],
+      "ink": [
+        {
+          "label": "取样",
+          "rect": [
+            18.0,
+            40.67,
+            29.33,
+            25.33
+          ]
+        },
+        {
+          "label": "添加样本",
+          "rect": [
+            54.0,
+            45.33,
+            16.67,
+            16.67
+          ]
+        },
+        {
+          "label": "减去样本",
+          "rect": [
+            84.0,
+            45.33,
+            16.67,
+            16.0
+          ]
+        },
+        {
+          "label": "颜色",
+          "rect": [
+            302.67,
+            46.0,
+            40.0,
+            40.0
+          ]
+        },
+        {
+          "label": "容差滑轨",
+          "rect": [
+            112.67,
+            108.0,
+            169.33,
+            14.67
+          ]
+        },
+        {
+          "label": "选区预览",
+          "rect": [
+            80.0,
+            160.67,
+            199.33,
+            140.67
+          ]
+        },
+        {
+          "label": "分隔",
+          "rect": [
+            17.33,
+            386.0,
+            325.33,
+            1.33
+          ]
+        },
+        {
+          "label": "色相滑轨",
+          "rect": [
+            100.67,
+            403.33,
+            134.0,
+            14.67
+          ]
+        },
+        {
+          "label": "饱和度滑轨",
+          "rect": [
+            100.67,
+            434.67,
+            134.0,
+            14.67
+          ]
+        },
+        {
+          "label": "明度滑轨",
+          "rect": [
+            100.67,
+            465.33,
+            134.0,
+            14.67
+          ]
+        },
+        {
+          "label": "结果",
+          "rect": [
+            302.67,
+            407.33,
+            40.0,
+            40.0
+          ]
+        }
+      ],
+      "screenshot": "replace-color.png",
+      "fields": [
+        {
+          "label": "颜色容差",
+          "display": "40"
+        },
+        {
+          "label": "色相",
+          "display": "0"
+        },
+        {
+          "label": "饱和度",
+          "display": "0"
+        },
+        {
+          "label": "明度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 355994
+        },
+        {
+          "color": "#000000",
+          "pixels": 58869
+        },
+        {
+          "color": "#292929",
+          "pixels": 7088
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 6728
+        },
+        {
+          "color": "#575757",
+          "pixels": 4303
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 3593
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1174
+        },
+        {
+          "color": "#262626",
+          "pixels": 991
+        }
+      ]
+    }
+  ]
+}
