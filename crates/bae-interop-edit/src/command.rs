@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::Timeline;
-use crate::{Choice, Error, to_comps};
+use crate::{Choice, ClipPlace, Error, to_comps};
 
 /// Registers `timeline.import`; `effects` finds BAE's effect definitions.
 pub fn register_commands(r: &mut CommandRegistry, effects: Effects) -> Result<(), CommandError> {
@@ -35,6 +35,10 @@ pub struct ImportTimelineParams {
     /// there twice).
     #[serde(default)]
     pub indexes: Option<Vec<usize>>,
+    /// Only these clips, of the one sequence that is chosen: a comp that
+    /// starts with the first of them.
+    #[serde(default)]
+    pub clips: Option<Vec<ClipPlace>>,
     /// Import the sound tracks (default true).
     #[serde(default = "yes")]
     pub audio: bool,
@@ -90,6 +94,22 @@ impl Command for ImportTimeline {
         let choice = Choice {
             sequences: p.indexes.or(chosen),
             audio: p.audio,
+        };
+        let timeline = match &p.clips {
+            None => timeline,
+            Some(clips) => {
+                let only = choice.sequences.as_deref().unwrap_or(&[0]);
+                let mut own = Timeline::clone(&timeline);
+                let kept = match only {
+                    [one] => own.keep(*one, clips),
+                    _ => 0,
+                };
+                if kept == 0 {
+                    let why = "none of the clips is in the sequence";
+                    return Err(CommandError::Failed(why.into()));
+                }
+                Arc::new(own)
+            }
         };
         let options = ImportOptions {
             project_dir: p.project_dir,

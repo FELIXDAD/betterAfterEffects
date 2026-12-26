@@ -800,7 +800,7 @@ mod tests {
         assert_eq!(s.render(), 4);
         let now = s.one();
         assert_eq!(now.file.as_deref(), Some(&*s.folder.join("main 2.mov")));
-        assert_eq!(now.old, [first.clone()]);
+        assert_eq!(now.old, std::slice::from_ref(&first));
         let colors = s.colors();
         if !colors.is_empty() {
             let is = |c: &[u8; 3], i: usize| c[i] > 180 && c[(i + 1) % 3] < 90;
@@ -809,7 +809,7 @@ mod tests {
             assert!(colors[6..].iter().all(|c| is(c, 2)), "{colors:?}");
         }
         // The old one goes when Premiere does not show it any more.
-        s.live.shown(&[first.clone()]);
+        s.live.shown(std::slice::from_ref(&first));
         assert!(first.exists());
         s.live.shown(&[]);
         assert!(!first.exists());

@@ -198,6 +198,49 @@ fn motion_and_opacity() {
     );
 }
 
+/// Some clips of a sequence: from the first of them on, with the dissolve
+/// between two of them and not the one to a clip that stays behind.
+#[test]
+fn clips_that_are_selected() {
+    use bae_interop_edit::{ClipKind, ClipPlace};
+    let text = project(|p| {
+        let a = p.media("shot 1.mp4", 20.0);
+        let dissolve = |at: f64| {
+            let name = "AE.ADBE Cross Dissolve New";
+            Item::transition(name, "Cross Dissolve", at - 0.5, at + 0.5, true, true)
+        };
+        p.video(&[
+            Item::clip(a, 0.0, 4.0, 2.0),
+            dissolve(4.0),
+            Item::clip(a, 4.0, 6.0, 5.0),
+            dissolve(6.0),
+            Item::clip(a, 6.0, 9.0, 8.0),
+        ]);
+        p.audio(&[Item::clip(a, 0.0, 9.0, 0.0)]);
+    });
+    let mut t = read_bytes(text.as_bytes()).unwrap();
+    let place = |kind, seconds: i64| ClipPlace {
+        kind,
+        track: 0,
+        start: (seconds * 254_016_000_000).to_string(),
+    };
+    let both = [place(ClipKind::Video, 4), place(ClipKind::Video, 6)];
+    assert_eq!(t.clone().keep(0, &[place(ClipKind::Video, 5)]), 0);
+    t.sequences[0].video[0].clips[1].name = "shot 1.mp4".into();
+    assert_eq!(t.keep(0, &both), 2);
+    let s = &t.sequences[0];
+    assert_eq!(s.name, "shot 1");
+    let at = |t: Time| t.as_seconds();
+    let clips: Vec<_> = s
+        .clips()
+        .map(|c| (at(c.start), at(c.end), at(c.source_in)))
+        .collect();
+    assert_eq!(clips, [(0.0, 2.0, 5.0), (2.0, 5.0, 8.0)]);
+    let between: Vec<_> = s.video[0].transitions.iter().map(|x| at(x.start)).collect();
+    assert_eq!(between, [1.5]);
+    assert!(s.audio.iter().all(|t| t.clips.is_empty()));
+}
+
 /// The speeds of a point are of its fractions: 0.4 a second is 768 pixels
 /// across this frame and 432 down it. (Premiere's own keys say so: the speed
 /// of evenly spaced ones is the difference of their fractions.)

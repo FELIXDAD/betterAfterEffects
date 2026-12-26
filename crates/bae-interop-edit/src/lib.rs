@@ -26,6 +26,7 @@ mod decibels;
 mod from_comp;
 mod linked;
 pub mod otio;
+mod part;
 pub mod prproj;
 pub mod timeline;
 mod to_comp;
@@ -35,6 +36,7 @@ pub use command::{
     ImportTimeline, ImportTimelineParams, Imported, plan, preview, read_once, register_commands,
 };
 pub use from_comp::{Abilities, Exported, Render, from_comp};
+pub use part::{ClipKind, ClipPlace};
 pub use timeline::Timeline;
 pub use to_comp::{Choice, to_comps};
 

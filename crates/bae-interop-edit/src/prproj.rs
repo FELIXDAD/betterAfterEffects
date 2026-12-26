@@ -22,7 +22,7 @@ mod write;
 pub use write::write;
 
 /// Premiere counts 254016000000 ticks a second, 360 to a flick.
-const TICKS_PER_FLICK: i64 = 360;
+pub(crate) const TICKS_PER_FLICK: i64 = 360;
 
 /// The most a project may unpack to. (A feature film's is a few hundred MB.)
 const LARGEST: u64 = 1 << 31;
