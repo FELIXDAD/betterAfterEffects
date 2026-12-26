@@ -56,6 +56,12 @@ public static class BaeWindows {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int most);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    // Whether keys go to this process now. (Windows may refuse to bring a window forward.)
+    public static bool HasKeys(int process) {
+        uint owner; GetWindowThreadProcessId(GetForegroundWindow(), out owner);
+        return owner == (uint)process;
+    }
     static void Look(int process, Action<IntPtr, string, string> f) {
         EnumWindows(delegate(IntPtr window, IntPtr more) {
             uint owner; GetWindowThreadProcessId(window, out owner);
@@ -114,7 +120,10 @@ function Tend($process, $windows, [string]$at, [double]$patience) {
     try {
         if ($script:asked -eq 1) { [BaeWindows]::Close($process.Id, 'Adobe Premiere', $false); return }
         [BaeWindows]::Close($process.Id, 'Adobe Premiere', $true)
+        Start-Sleep -Milliseconds 300
         Add-Type -AssemblyName System.Windows.Forms
+        # The key goes to whatever is in front: only where that is the Premiere opened here.
+        if (-not [BaeWindows]::HasKeys($process.Id)) { Say '最前面不是这里打开的 Premiere，不按键。'; return }
         [System.Windows.Forms.SendKeys]::SendWait($(if ($script:asked -eq 2) { '{ESC}' } else { '{ENTER}' }))
     } catch { Say "关不掉：$($_.Exception.Message)" }
 }
