@@ -1,0 +1,29 @@
+name: shell linux
+on:
+  push:
+    branches: ['tmp/linux-*']
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: shell-linux, cache-all-crates: true }
+      - run: cargo test --locked --no-fail-fast -p bae-prefs -p bae-model -p bae-package
+      - if: always()
+        run: cargo test --locked -p xtask
+      - if: always()
+        run: cargo clippy --locked -p bae-prefs -p bae-model -p bae-package -p xtask -p bae-ui -p bae-ui-motion --all-targets --keep-going -- -D warnings
