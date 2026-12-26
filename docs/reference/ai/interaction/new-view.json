@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "新建视图",
+  "english": "New View",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "打开",
+      "screenshot": "new-view.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [298.67, 179.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#0078D4",
+        "#46A0F5"
+      ],
+      "edges": [
+        [52.0, "#464646"],
+        [72.0, "#464646"],
+        [72.67, "#3C3C3C"]
+      ],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [85.33, 54.0, 188.0, 16.0]
+      ],
+      "visibleGroups": [
+        [23.33, 57.33, 26.0, 12.0],
+        [54.67, 57.33, 15.33, 12.0],
+        [74.0, 61.33, 2.0, 6.67],
+        [81.33, 52.0, 195.33, 21.33],
+        [87.33, 116.0, 92.0, 26.0],
+        [184.0, 116.0, 92.67, 26.0]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "名称",
+      "rect": [81.33, 52.0, 195.33, 21.33],
+      "value": "新建视图1，全选"
+    },
+    {
+      "label": "确定",
+      "rect": [87.33, 116.0, 92.67, 26.0],
+      "value": "粗框"
+    },
+    {
+      "label": "取消",
+      "rect": [184.0, 116.0, 92.67, 26.0],
+      "value": "可用"
+    }
+  ],
+  "layout": [
+    "输入框底边至按钮顶边约 42.67。数字和名称之间没看见空格。"
+  ],
+  "hasResizeStyle": false,
+  "cases": [
+    {
+      "id": "AI-NEWVIEW-001",
+      "covers": [
+        "ai:menu/newview"
+      ],
+      "before": "RGB，1200 × 720 pt，画布 47.06%。选中无描边的红色矩形，160 × 100 pt",
+      "action": "点视图 ▸ 新建视图",
+      "result": "新建视图，外框 298.67 × 179.33。名称框全选「新建视图1」。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-NEWVIEW-002",
+      "covers": [
+        "ai:menu/newview"
+      ],
+      "before": "对话框打开",
+      "action": "按 Esc",
+      "result": "对话框关闭，回到同一文档。",
+      "status": "实测"
+    }
+  ]
+}
