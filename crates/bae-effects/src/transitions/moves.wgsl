@@ -12,7 +12,7 @@ struct Moves {
     // (`Store`, z); the shape of what comes (w).
     modes: vec4<u32>,
     frame: vec4<f32>,
-    // The shape: a box, two rays, how many bands.
+    // The shape: a box, two rays, how many bands or cells and how many of them.
     shape: vec4<f32>,
     // Where its middle is (xy); the numbers of the round ones (zw).
     middle: vec4<f32>,
@@ -36,6 +36,17 @@ const SECTOR: u32 = 5u;
 const WEDGE: u32 = 6u;
 const BANDS: u32 = 7u;
 const BLINDS: u32 = 8u;
+const AROUND: u32 = 9u;
+const CELLS: u32 = 10u;
+const STAGGERED: u32 = 11u;
+const POINTS: u32 = 12u;
+const SHAPES: u32 = 13u;
+const STAR: u32 = 14u;
+const PINWHEEL: u32 = 15u;
+const RAGGED: u32 = 16u;
+const INVERTED: u32 = 17u;
+const TRAILS: u32 = 18u;
+const TURN: f32 = 6.283185307;
 
 fn premultiplied(c: vec4<f32>, mode: u32) -> vec4<f32> {
     if mode == 2u { return vec4(c.rgb, 1.0); }
@@ -75,6 +86,61 @@ fn part_of(at: f32, whole: f32, count: f32) -> f32 {
     return ceil((at + 1.0) * count / whole) - 1.0;
 }
 
+// A number from 0 to 1 for each of them, always the same.
+fn chance(a: vec2<u32>, seed: u32) -> f32 {
+    var h = (a.x * 0x9E3779B1u) ^ (a.y * 0x85EBCA77u) ^ seed;
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777216.0;
+}
+
+// Whose turn it is among the cells of a frame `n` wide and high (u.shape.w: 0 the fields of a
+// chessboard, first one colour, then the other; 1 around and inwards; 2 there and back).
+fn turn_of(i: vec2<f32>, n: vec2<f32>) -> f32 {
+    if u.shape.w == 0.0 {
+        let other = (i.x + i.y) % 2.0;
+        return other * n.x * n.y / 2.0 + floor((i.y * n.x + i.x) / 2.0);
+    }
+    if u.shape.w == 2.0 { return i.y * n.x + select(i.x, n.x - 1.0 - i.x, i.y % 2.0 == 1.0); }
+    let far = n - 1.0 - i;
+    let ring = min(min(i.x, i.y), min(far.x, far.y));
+    let start = ring * (2.0 * (n.x + n.y) - 4.0) - 4.0 * ring * (ring - 1.0);
+    let w = n - 2.0 * ring;
+    if i.y == ring { return start + i.x - ring; }
+    if far.x == ring { return start + w.x - 1.0 + i.y - ring; }
+    if far.y == ring { return start + w.x + w.y - 2.0 + far.x - ring; }
+    return start + 2.0 * w.x + w.y - 3.0 + far.y - ring;
+}
+
+// How much of the one that comes there is at `d` from the middle, of a star with five points:
+// u.shape.x of them is how far its corners are inside, u.shape.y how far outside.
+fn in_star(d: vec2<f32>) -> bool {
+    let fifth = TURN / 5.0;
+    let turn = atan2(d.x, -d.y) / fifth;
+    let a = (turn - round(turn)) * fifth;
+    let at = length(d) * vec2(cos(a), abs(sin(a)));
+    let inner = u.shape.x * vec2(cos(fifth / 2.0), sin(fifth / 2.0));
+    return turned(inner - vec2(u.shape.y, 0.0), at - vec2(u.shape.y, 0.0)) >= 0.0;
+}
+
+// The one that goes, smaller and smaller inside itself: u.shape.x of them were as many as there
+// are frames, from u.shape.y to u.shape.z are there.
+fn trailing(p: vec2<i32>, q: vec2<f32>) -> vec4<f32> {
+    let size = u.frame.zw;
+    let at = (q + 0.5) / size;
+    let near = min(min(at.x, at.y), min(1.0 - at.x, 1.0 - at.y));
+    var j = min(floor(near * u.shape.x) + 1.0, u.shape.z);
+    for (; j >= u.shape.y; j -= 1.0) {
+        let low = floor(size * j / u.shape.x);
+        let high = floor(size * (1.0 - j / u.shape.x));
+        if all(q >= low) && all(q < high) {
+            let from_ = clamp((q + 0.5 - low) / (high - low) * size, vec2(0.5), size - 0.5);
+            return goes(p, q + 0.5 - from_);
+        }
+    }
+    return comes_at(p);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(vec2<i32>(id.xy) >= u.dst.zw) { return; }
@@ -104,6 +170,51 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             let inside = select(min(after, before), max(after, before), u.middle.z > 0.0);
             m = select(saturate(inside + 0.5), f32(inside > 0.0), u.modes.w == WEDGE);
         }
+        case AROUND: {
+            let over = clamp(min(q + 1.0, u.shape.zw) - max(q, u.shape.xy), vec2(0.0), vec2(1.0));
+            m = 1.0 - over.x * over.y;
+        }
+        case CELLS, INVERTED: {
+            let i = vec2(
+                part_of(q.x, u.frame.z, u.shape.x),
+                part_of(q.y, u.frame.w, u.shape.y),
+            );
+            if u.modes.w == CELLS && u.shape.w < 3.0 {
+                m = f32(turn_of(i, u.shape.xy) < u.shape.z);
+            } else {
+                m = f32(chance(vec2<u32>(i), 0u) < u.shape.z);
+            }
+        }
+        case STAGGERED: {
+            let each = u.frame.z / u.shape.x;
+            let x = q.x + (part_of(q.y, u.frame.w, u.shape.y) % 2.0) * each / 2.0;
+            m = f32(x - floor(x / each) * each < u.shape.z);
+        }
+        case POINTS: {
+            let far = abs(d) / u.frame.zw;
+            let near = min(q + 0.5, u.frame.zw - q - 0.5) / u.frame.zw;
+            m = f32(min(far.x + near.y, far.y + near.x) < u.shape.x);
+        }
+        case SHAPES: {
+            let each = u.frame.z / u.shape.y;
+            let x = q.x + 0.5 - (floor((q.x + 0.5) / each) + 0.5) * each;
+            m = f32(abs(x) / each + abs(d.y) / u.frame.w <= u.shape.x);
+        }
+        case STAR: {
+            m = f32(in_star(d));
+        }
+        case PINWHEEL: {
+            m = f32(fract(atan2(d.x, -d.y) / TURN * u.shape.y) < u.shape.x);
+        }
+        case RAGGED: {
+            let column = part_of(q.x, u.frame.z, u.shape.x);
+            let less = floor(4.0 * chance(vec2(u32(column), 0u), bitcast<u32>(u.shape.w)));
+            m = f32(part_of(q.y, u.frame.w, u.shape.y) < u.shape.z - less);
+        }
+        case TRAILS: {
+            textureStore(out, id.xy, fx_stored(trailing(p, q), u.modes.z));
+            return;
+        }
         case BANDS, BLINDS, default: {
             // Bands beside each other that grow along themselves; blinds after each other.
             let sideways = u.shape.x > 0.0;
@@ -123,6 +234,17 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     var c = vec4(0.0);
+    if u.modes.w == INVERTED {
+        // (u.shape.w: whether all of them are and the other picture comes.)
+        c = goes_at(p);
+        if (m > 0.0) != (u.shape.w > 0.0) {
+            c = vec4(c.a - c.rgb, c.a);
+        } else if m > 0.0 {
+            c = comes_at(p);
+        }
+        textureStore(out, id.xy, fx_stored(c, u.modes.z));
+        return;
+    }
     if m < 1.0 {
         // Halves that part go each its own way.
         let way = select(vec2(1.0), sign(d), u.gone.zw > vec2(0.0));

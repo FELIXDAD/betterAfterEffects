@@ -7,6 +7,7 @@
 mod mix;
 mod moves;
 mod newer;
+mod placed;
 
 use std::sync::{Arc, OnceLock};
 
@@ -22,8 +23,9 @@ use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect, in_texel_space, on_texels};
 use crate::{Builtin, rust_builtin};
 use mix::{Mix, Tone, ease};
-use moves::{Move, Side};
+use moves::{Move, Order, Side};
 use newer::{Along, Newer, Push, Wipe, eased};
+use placed::Placed;
 
 /// A transition as lists and commands know it.
 #[derive(Clone, Debug, PartialEq)]
@@ -52,6 +54,7 @@ pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(),
     mix::kernel(&rt, format)?;
     mix::average_kernel(&rt, format)?;
     moves::kernel(&rt, format)?;
+    placed::kernel(&rt, format)?;
     newer::kernel(&rt, format).map(drop)
 }
 
@@ -81,6 +84,8 @@ enum Way {
     From(Sides, usize, fn(Side) -> Move),
     /// From left to right, or from top to bottom (8), as a new one does or not.
     Along(bool, fn(bool) -> Move),
+    /// Stretched, turned or in pieces.
+    Placed(Placed),
     /// Premiere 26's wipes, with parameters each numbers its own way.
     Wipes(&'static WipeIds),
     /// Its push.
@@ -183,7 +188,7 @@ enum Eased {
 struct Listed(&'static str, &'static str, &'static str, &'static str, Way);
 
 #[rustfmt::skip]
-const LIST: [Listed; 36] = [
+const LIST: [Listed; 64] = [
     Listed("AE_Impact_Dissolve", "cross-dissolve", "Cross Dissolve", "交叉溶解", Way::Eased(Eased::Dissolve, 34.0)),
     Listed("ADBE Cross Dissolve New", "cross-dissolve-legacy", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
     Listed("ADBE Cross Dissolve", "cross-dissolve-native", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
@@ -220,6 +225,34 @@ const LIST: [Listed; 36] = [
     Listed("ADBE Inset", "inset", "Inset", "插入", Way::From(Sides::Corners, 0, Move::Inset)),
     Listed("ADBE Clock Wipe", "clock-wipe-legacy", "Clock Wipe (Legacy)", "时钟擦除（旧版）", Way::From(Sides::All, 0, Move::Clock)),
     Listed("ADBE Radial Wipe", "radial-wipe-legacy", "Radial Wipe (Legacy)", "径向擦除（旧版）", Way::From(Sides::Corners, 0, Move::Radial)),
+    Listed("ADBE CheckerBoard", "checkerboard-native", "CheckerBoard", "棋盘", Way::Moves(Move::Cells([8, 6], Order::Chess))),
+    Listed("ADBE Checker Wipe", "checker-wipe-native", "Checker Wipe", "棋盘擦除", Way::Moves(Move::Staggered)),
+    Listed("ADBE Spiral Boxes", "spiral-boxes-native", "Spiral Boxes", "螺旋框", Way::Moves(Move::Cells([16, 8], Order::Spiral))),
+    Listed("ADBE Zig-Zag Blocks", "zig-zag-blocks-native", "Zig-Zag Blocks", "水波块", Way::Moves(Move::Cells([16, 8], Order::ZigZag))),
+    Listed("ADBE Random Blocks", "random-blocks-native", "Random Blocks", "随机块", Way::Moves(Move::Cells([20, 15], Order::Random))),
+    Listed("ADBE Random Wipe", "random-wipe-native", "Random Wipe", "随机擦除", Way::Moves(Move::Ragged)),
+    Listed("ADBE Pinwheel", "pinwheel-native", "Pinwheel", "风车", Way::Moves(Move::Pinwheel)),
+    Listed("ADBE Iris Points", "iris-points-native", "Iris Points", "点划像", Way::Moves(Move::Points)),
+    Listed("ADBE Iris Shapes", "iris-shapes-native", "Iris Shapes", "划像形状", Way::Moves(Move::Shapes)),
+    Listed("ADBE Iris Star", "iris-star-native", "Iris Star", "星形划像", Way::Moves(Move::Star)),
+    Listed("ADBE Random Invert", "random-invert-native", "Random Invert", "随机反转", Way::Moves(Move::Inverted)),
+    Listed("ADBE Center Merge", "center-merge-native", "Center Merge", "中心合并", Way::Moves(Move::Together)),
+    Listed("ADBE Zoom Trails", "zoom-trails-native", "Zoom Trails", "缩放轨迹", Way::Moves(Move::Trails)),
+    Listed("ADBE Cross Stretch", "cross-stretch-native", "Cross Stretch", "交叉伸展", Way::Placed(Placed::CrossStretch)),
+    Listed("ADBE Stretch", "stretch-native", "Stretch", "伸展", Way::Placed(Placed::Stretch)),
+    Listed("ADBE Stretch In", "stretch-in-native", "Stretch In", "伸展进入", Way::Placed(Placed::StretchIn)),
+    Listed("ADBE Stretch Over", "stretch-over-native", "Stretch Over", "伸展覆盖", Way::Placed(Placed::StretchOver)),
+    Listed("ADBE Spin", "spin-native", "Spin", "旋转", Way::Placed(Placed::Spin)),
+    Listed("ADBE Spin Away", "spin-away-native", "Spin Away", "旋转离开", Way::Placed(Placed::SpinAway)),
+    Listed("ADBE Tumble Away", "tumble-away-native", "Tumble Away", "筋斗过渡", Way::Placed(Placed::TumbleAway)),
+    Listed("ADBE Swap", "swap-native", "Swap", "互换", Way::Placed(Placed::Swap)),
+    Listed("ADBE Swing In", "swing-in-native", "Swing In", "摆入", Way::Placed(Placed::SwingIn)),
+    Listed("ADBE Swing Out", "swing-out-native", "Swing Out", "摆出", Way::Placed(Placed::SwingOut)),
+    Listed("ADBE Doors", "doors-native", "Doors", "门", Way::Placed(Placed::Doors)),
+    Listed("ADBE Zoom", "zoom-native", "Zoom", "缩放", Way::Placed(Placed::Zoom)),
+    Listed("ADBE Zoom Boxes", "zoom-boxes-native", "Zoom Boxes", "缩放框", Way::Placed(Placed::ZoomBoxes)),
+    Listed("ADBE Multi-Spin", "multi-spin-native", "Multi-Spin", "多旋转", Way::Placed(Placed::MultiSpin)),
+    Listed("ADBE Sliding Boxes", "sliding-boxes-native", "Sliding Boxes", "内滑框", Way::Placed(Placed::SlidingBoxes)),
 ];
 
 const EASE_IN: u32 = 16;
@@ -254,6 +287,7 @@ impl Listed {
             Way::Moves(Move::Quarters) | Way::Along(..) if name.contains("Split") => "Slide",
             Way::Pushes | Way::Rolls => "Slide",
             Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Wipes(_) => "Wipe",
+            Way::Placed(_) => "Slide",
             _ => "Dissolve",
         };
         let b = DefBuilder::new(match_name, name, category);
@@ -365,7 +399,7 @@ impl Listed {
                 )
             }
             Way::Dissolve | Way::Film | Way::Additive | Way::Dip(_) => b,
-            Way::Moves(_) | Way::Lighter => b,
+            Way::Moves(_) | Way::Placed(_) | Way::Lighter => b,
         };
         let (def, names) = b.build();
         let mut builtin = rust_builtin(
@@ -481,6 +515,7 @@ enum Done {
     Mix(Mix),
     Move(Move),
     Newer(Newer),
+    Placed(Placed),
 }
 
 impl Transition {
@@ -495,6 +530,7 @@ impl Transition {
         let part = |id| of.f(id) / 100.0;
         Done::Mix(match self.way {
             Way::Moves(how) => return Done::Move(how),
+            Way::Placed(how) => return Done::Placed(how),
             Way::From(some, _, how) => {
                 let list = some.list();
                 let i = (of.f(DIRECTION).max(1.0) as usize).min(list.len());
@@ -618,8 +654,12 @@ impl TargetEffect for Transition {
                 Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, frame, roi),
                 Done::Newer(what) => newer::draw(target, params, [goes, &comes], frame, what, roi),
                 Done::Move(how) => {
-                    let how = (how, p, counted(at));
+                    let how = (how, p, counted(at), at.step.abs());
                     moves::draw(target, params, [goes, &comes], frame, how, roi)
+                }
+                Done::Placed(how) => {
+                    let how = (how, p, at.step.abs());
+                    placed::draw(target, params, [goes, &comes], frame, how, roi)
                 }
             }
         })
