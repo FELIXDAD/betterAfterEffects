@@ -209,7 +209,10 @@ fn wide_characters_are_kerned_as_after_effects_does() {
                 let mut glyphs = layout.runs.iter().flat_map(|r| &r.glyphs);
                 let glyph = glyphs.find(|g| g.char_index == first).unwrap();
                 if column {
-                    [f64::from(glyph.y), last.origin.y + last.advance]
+                    // (A mark with less than no room ends above the character before it.)
+                    let ends = l.chars.clone().map(|i| &layout.chars[i]);
+                    let ends = ends.map(|c| c.origin.y + c.advance).fold(l.x, f64::max);
+                    [f64::from(glyph.y), ends]
                 } else {
                     [f64::from(glyph.x), last.origin.x + last.advance]
                 }
@@ -235,8 +238,10 @@ fn wide_characters_are_kerned_as_after_effects_does() {
                 ours[1] = theirs[1];
             }
         }
-        if ["ArialMT", "TimesNewRomanPSMT"].contains(&font) {
-            // AE's end counts the kerning with the return, where nothing is seen.
+        let spaced = column && case["settings"]["part_tracking"][0] == 0;
+        if ["ArialMT", "TimesNewRomanPSMT"].contains(&font) || spaced {
+            // AE's end counts the kerning with the return, where nothing is seen,
+            // and not the space after the last character.
             ours.iter_mut().zip(&theirs).for_each(|(o, t)| o[1] = t[1]);
         }
         let near =

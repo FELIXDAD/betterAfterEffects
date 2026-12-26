@@ -78,6 +78,19 @@
     add("ArialMT", "HA", "line", { auto_kern: "metrics", justification: "right", kerning: [1, 2, 0] });
     add("ArialMT", "HA", "line", { auto_kern: "metrics", justification: "right", part_size: [1, 2, 50] });
     add("TimesNewRomanPSMT", "HY", "line", { auto_kern: "metrics", justification: "center" });
+    // With much Tsume punctuation takes less than no room: a column is as long as it ever got.
+    var marks = ["あ、", "あ。", "中」", "「あ」", "あ。い", "あ、\rい。", "。、", "あ。。。。い"], tight = [0.7, 0.8, 1];
+    for (i = 0; i < marks.length; i++) {
+        for (k = 0; k < tight.length; k++) add(fonts[0], marks[i], "column", { auto_kern: "metrics", tsume: tight[k] });
+        add(fonts[1], marks[i], "column", { auto_kern: "metrics", tsume: 1 });
+        add(fonts[0], marks[i], "column", { auto_kern: "none", tsume: 1 });
+        add(fonts[0], marks[i], "column", { auto_kern: "metrics", tsume: 1, justification: "right" });
+        add(fonts[0], marks[i], "column", { auto_kern: "metrics", tsume: 1, justification: "center" });
+        add(fonts[0], marks[i], "line", { auto_kern: "metrics", tsume: 1 });
+    }
+    // (Pushed apart or together, too: where such a column starts says how long it is.)
+    var spaced = ["あ。", "あ。、", "あ。い"];
+    for (i = 0; i < spaced.length; i++) for (k = -500; k <= 500; k += 1000) add(fonts[0], spaced[i], "column", { auto_kern: "metrics", tsume: 1, part_tracking: [0, spaced[i].length, k], justification: "right" });
     var file = new File(Folder.temp.fsName + "/bae-text-proportional.json");
     file.encoding = "UTF-8";
     file.lineFeed = "Unix";
