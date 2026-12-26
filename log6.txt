@@ -1,0 +1,13 @@
+   Compiling bae-effects v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+    Finished `test` profile [unoptimized] target(s) in 3.56s
+     Running tests\deep_glow.rs (target\debug\build\bae-effects/5d77fbf38ff0e601\out\deep_glow-5d77fbf38ff0e601.exe)
+
+running 5 tests
+test values_above_white_glow_more ... ok
+test half_floats_are_enough ... ok
+test a_moving_point_does_not_flicker ... ok
+test what_is_around_an_image_does_not_show ... ok
+test light_falls_off_with_the_square_of_the_distance ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.38s
+

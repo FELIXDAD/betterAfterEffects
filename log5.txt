@@ -1,0 +1,39 @@
+   Compiling windows-sys v0.61.2
+   Compiling once_cell v1.21.4
+   Compiling bae-prefs v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-prefs)
+   Compiling tempfile v3.27.0
+    Finished `test` profile [unoptimized] target(s) in 2.82s
+     Running unittests src\lib.rs (target\debug\build\bae-prefs/3a3f211d7e1b19ff\out\bae_prefs-3a3f211d7e1b19ff.exe)
+
+running 13 tests
+test schema::unsupported_tests::unsupported_settings_come_from_the_generated_pages ... ok
+test i18n::tests::text_defaults_have_chinese ... ok
+test tests::ae_defaults ... ok
+test tests::enable_conditions ... ok
+test tests::every_string_translated ... ok
+test expr_themes::tests::all_factory_palettes_and_saved_colors_round_trip ... ok
+test tests::keys_unique_and_defaults_valid ... FAILED
+test tests::custom_skins_are_kept_with_the_file_and_a_reset ... ok
+test tests::lenient_reading ... ok
+test tests::pages_in_ae_order ... ok
+test tests::set_validates ... ok
+test tests::store_notifies ... ok
+test tests::measured_limits_follow_the_machine_until_the_user_sets_a_value ... ok
+
+failures:
+
+---- tests::keys_unique_and_defaults_valid stdout ----
+
+thread 'tests::keys_unique_and_defaults_valid' (3976) panicked at crates\bae-prefs\src\tests.rs:42:5:
+assertion `left == right` failed
+  left: 226
+ right: 225
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::keys_unique_and_defaults_valid
+
+test result: FAILED. 12 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p bae-prefs --lib`
