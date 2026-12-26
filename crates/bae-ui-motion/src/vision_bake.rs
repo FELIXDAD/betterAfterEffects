@@ -59,10 +59,19 @@ pub(crate) fn renderer(cx: &PanelContext<'_>) -> Result<Arc<Mutex<Renderer>>, St
 }
 
 pub(crate) fn renderer_of(resources: &bae_app::Resources) -> Result<Arc<Mutex<Renderer>>, String> {
-    resources
-        .get::<Arc<BakeRenderer>>()
-        .and_then(|r| r.0.lock().ok()?.clone())
-        .ok_or_else(|| tr("The sequence renderer is warming up.").to_owned())
+    renderer_later(resources)()
+}
+
+/// Asks for it again and again, on a worker that can wait.
+pub(crate) fn renderer_later(
+    resources: &bae_app::Resources,
+) -> impl Fn() -> Result<Arc<Mutex<Renderer>>, String> + Send + use<> {
+    let own = resources.get::<Arc<BakeRenderer>>().cloned();
+    move || {
+        own.as_ref()
+            .and_then(|r| r.0.lock().ok()?.clone())
+            .ok_or_else(|| tr("The sequence renderer is warming up.").to_owned())
+    }
 }
 
 pub(super) fn register(app: &mut bae_app::AppBuilder) {

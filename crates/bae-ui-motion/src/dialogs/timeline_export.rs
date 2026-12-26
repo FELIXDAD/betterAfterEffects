@@ -149,7 +149,7 @@ fn start(
     let size = |c: &(PathBuf, PathBuf)| std::fs::metadata(&c.0).map_or(0, |m| m.len());
     room_for(&folder, rendered + copies.iter().map(size).sum::<u64>())?;
     let total = made.renders.iter().map(|r| frames(cx, r)).sum();
-    let layers = LayerRenderer::new(cx.resources)?;
+    let layers = LayerRenderer::later(cx.resources);
     let snapshot = cx.stage.snapshot_reader();
     let (tx, updates) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
@@ -162,6 +162,9 @@ fn start(
             for (from, to) in &copies {
                 std::fs::copy(from, to).map_err(failed)?;
             }
+            let Some(layers) = layers(&stopped)? else {
+                return Ok(false);
+            };
             let mut stage = snapshot().map_err(|e| e.to_string())?;
             for r in &made.renders {
                 let file = made.timeline.sources[r.source].path.clone();

@@ -99,6 +99,34 @@ impl LayerRenderer {
         })
     }
 
+    /// The same for a worker, that waits for the renderer: it is there some
+    /// seconds after the application was started. `None`: stopped before.
+    pub(crate) fn later(
+        resources: &Resources,
+    ) -> impl FnOnce(&AtomicBool) -> Result<Option<Self>, String> + Send + use<> {
+        let renderer = crate::vision_bake::renderer_later(resources);
+        let (sources, effects) = (resources.get().cloned(), resources.get().cloned());
+        let project = crate::common::project_place(resources);
+        move |stop| {
+            let mut left = 600;
+            let renderer = loop {
+                match renderer() {
+                    Ok(renderer) => break renderer,
+                    Err(e) if left == 0 => return Err(e),
+                    Err(_) if stop.load(Ordering::Acquire) => return Ok(None),
+                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+                }
+                left -= 1;
+            };
+            Ok(Some(LayerRenderer {
+                renderer,
+                sources,
+                effects,
+                project,
+            }))
+        }
+    }
+
     /// Renders `r` of `stage` (a copy of the project, which is as it was
     /// afterwards) to `path`; `Ok(false)` when it was stopped. The file is
     /// written under another name and gets its own once it is whole.
