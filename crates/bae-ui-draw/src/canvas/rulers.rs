@@ -10,7 +10,7 @@ pub const WIDTH: f32 = 16.0;
 const APART: f64 = 50.0;
 
 /// Points in one of a unit, and into how many parts its marks go.
-fn unit(name: &str) -> (f64, [f64; 3]) {
+pub fn unit(name: &str) -> (f64, [f64; 3]) {
     const TEN: [f64; 3] = [1.0, 2.0, 5.0];
     match name {
         "pc" => (12.0, TEN),

@@ -1,0 +1,582 @@
+# The dialogs of the Object, Select and View menus. Defaults and ranges are not measured yet.
+
+dialog ai.move "Move" "移动" runs=art.move preview
+  group "Position" "位置"
+    number x "Horizontal:" "水平：" in=length decimals=4
+    number y "Vertical:" "垂直：" in=length decimals=4
+    number distance "Distance:" "距离：" in=length decimals=4
+    number angle "Angle:" "角度：" -360..360 in=angle decimals=2
+  group "Options" "选项"
+    row
+      check objects "Transform Objects" "变换对象" is=on
+      check patterns "Transform Patterns" "变换图案" is=on
+  button copy "Copy" "复制" ends
+
+dialog ai.rotate "Rotate" "旋转" runs=art.rotate preview
+  group "Rotate" "旋转"
+    number angle "Angle:" "角度：" -360..360 in=angle decimals=2
+  group "Options" "选项"
+    row
+      check objects "Transform Objects" "变换对象" is=on
+      check patterns "Transform Patterns" "变换图案" is=on
+  button copy "Copy" "复制" ends
+
+dialog ai.reflect "Reflect" "镜像" runs=art.reflect preview
+  group "Axis" "轴"
+    radio axis "Axis:" "轴：" is=vertical
+      - horizontal "Horizontal" "水平"
+      - vertical "Vertical" "垂直"
+      - angle "Angle" "角度"
+    number angle "Angle:" "角度：" -360..360 in=angle decimals=2 is=90 when=axis:angle
+  group "Options" "选项"
+    row
+      check objects "Transform Objects" "变换对象" is=on
+      check patterns "Transform Patterns" "变换图案" is=on
+  button copy "Copy" "复制" ends
+
+dialog ai.scale "Scale" "比例缩放" runs=art.scale preview
+  group "Scale" "比例缩放"
+    radio how "Scale:" "比例缩放："
+      - uniform "Uniform" "等比"
+      - non_uniform "Non-Uniform" "不等比"
+    number uniform "Uniform:" "等比：" -20000..20000 in=percent decimals=2 is=100 when=how:uniform
+    number horizontal "Horizontal:" "水平：" -20000..20000 in=percent decimals=2 is=100 when=how:non_uniform
+    number vertical "Vertical:" "垂直：" -20000..20000 in=percent decimals=2 is=100 when=how:non_uniform
+  group "Options" "选项"
+    check scale_corners "Scale Corners" "缩放圆角" is=on
+    check scale_strokes "Scale Strokes & Effects" "比例缩放描边和效果" is=on
+    row
+      check objects "Transform Objects" "变换对象" is=on
+      check patterns "Transform Patterns" "变换图案" is=on
+  button copy "Copy" "复制" ends
+
+dialog ai.shear "Shear" "倾斜" runs=art.shear preview
+  number angle "Shear Angle:" "倾斜角度：" -360..360 in=angle decimals=2
+  group "Axis" "轴"
+    radio axis "Axis:" "轴："
+      - horizontal "Horizontal" "水平"
+      - vertical "Vertical" "垂直"
+      - angle "Angle" "角度"
+    number axis_angle "Angle:" "角度：" -360..360 in=angle decimals=2 when=axis:angle
+  group "Options" "选项"
+    row
+      check objects "Transform Objects" "变换对象" is=on
+      check patterns "Transform Patterns" "变换图案" is=on
+  button copy "Copy" "复制" ends
+
+dialog ai.transform_each "Transform Each" "分别变换" runs=art.transform_each preview
+  group "Scale" "缩放"
+    number scale_x "Horizontal:" "水平：" -4000..4000 in=percent decimals=2 slider is=100
+    number scale_y "Vertical:" "垂直：" -4000..4000 in=percent decimals=2 slider is=100
+  group "Move" "移动"
+    number move_x "Horizontal:" "水平：" -4000..4000 in=length decimals=4 slider
+    number move_y "Vertical:" "垂直：" -4000..4000 in=length decimals=4 slider
+  group "Rotate" "旋转"
+    number angle "Angle:" "角度：" -360..360 in=angle decimals=2
+  group "Options" "选项"
+    check objects "Transform Objects" "变换对象" is=on
+    check patterns "Transform Patterns" "变换图案" is=on
+    check scale_strokes "Scale Strokes & Effects" "缩放描边和效果" is=on
+    check scale_corners "Scale Corners" "缩放圆角" is=on
+    check reflect_x "Reflect X" "对称 X"
+    check reflect_y "Reflect Y" "对称 Y"
+    check random "Random" "随机"
+  own origin "Reference Point" "参考点" high=40 wide=40
+  button copy "Copy" "复制" ends
+
+dialog ai.expand "Expand" "扩展" runs=art.expand
+  group "Expand" "扩展"
+    check object "Object" "对象" is=on
+    check fill "Fill" "填充" is=on
+    check stroke "Stroke" "描边" is=on
+  group "Expand Gradient To" "将渐变扩展为"
+    radio gradient "Gradient:" "渐变：" is=steps
+      - mesh "Gradient Mesh" "渐变网格"
+      - steps "Specify Objects" "指定对象"
+    number steps "Specify:" "指定：" 1..256 is=255 when=gradient:steps
+
+dialog ai.rasterize "Rasterize" "栅格化" runs=art.rasterize
+  choice space "Color Model:" "颜色模型："
+    - rgb "RGB" "RGB"
+    - cmyk "CMYK" "CMYK"
+    - gray "Grayscale" "灰度"
+    - bitmap "Bitmap" "位图"
+  choice ppi "Resolution:" "分辨率：" is=document
+    - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
+    - 150 "Medium (150 ppi)" "中（150 ppi）"
+    - 300 "High (300 ppi)" "高（300 ppi）"
+    - document "Use Document Raster Effects Resolution" "使用文档栅格效果分辨率"
+    - other "Other" "其它"
+  number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
+  group "Background" "背景"
+    radio background "Background:" "背景："
+      - white "White" "白色"
+      - transparent "Transparent" "透明"
+  group "Options" "选项"
+    choice antialias "Anti-aliasing:" "消除锯齿："
+      - art "Art Optimized (Supersampling)" "优化图稿（超像素取样）"
+      - type "Type Optimized (Hinted)" "优化文字（提示）"
+      - none "None" "无"
+    check clip "Create Clipping Mask" "创建剪切蒙版"
+    number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4
+    check spot "Preserve spot colors" "保留专色" is=on
+
+dialog ai.gradient_mesh "Create Gradient Mesh" "创建渐变网格" runs=art.create_mesh preview
+  number rows "Rows:" "行数：" 1..50 is=4
+  number columns "Columns:" "列数：" 1..50 is=4
+  choice look "Appearance:" "外观："
+    - flat "Flat" "平淡色"
+    - center "To Center" "至中心"
+    - edge "To Edge" "至边缘"
+  number highlight "Highlight:" "高光：" 0..100 in=percent is=100
+
+dialog ai.mosaic "Create Object Mosaic" "创建对象马赛克" runs=art.create_mosaic
+  row
+    group "Current Size" "当前大小"
+      note width_now
+      note height_now
+    group "New Size" "新建大小"
+      number width "Width:" "宽度：" 0.01..16383 in=length decimals=4 is=100
+      number height "Height:" "高度：" 0.01..16383 in=length decimals=4 is=100
+  row
+    group "Tile Spacing" "拼贴间距"
+      number space_x "Width:" "宽度：" 0..1000 in=length decimals=4
+      number space_y "Height:" "高度：" 0..1000 in=length decimals=4
+    group "Number of Tiles" "拼贴数量"
+      number tiles_x "Width:" "宽度：" 1..1000 is=10
+      number tiles_y "Height:" "高度：" 1..1000 is=10
+  group "Options" "选项"
+    radio constrain "Constrain Ratio:" "约束比例："
+      - width "Width" "宽度"
+      - height "Height" "高度"
+    radio result "Result:" "结果："
+      - color "Color" "颜色"
+      - gray "Gray" "灰度"
+    check percent "Resize using Percentages" "使用百分比更改大小"
+    check delete "Delete Raster" "删除栅格"
+  button use_ratio "Use Ratio" "使用比率"
+
+dialog ai.flatten_transparency "Flatten Transparency" "拼合透明度" runs=art.flatten_transparency preview
+  choice preset "Preset:" "预设：" is=medium
+    - high "[High Resolution]" "[高分辨率]"
+    - medium "[Medium Resolution]" "[中分辨率]"
+    - low "[Low Resolution]" "[低分辨率]"
+  number balance "Raster/Vector Balance:" "栅格/矢量平衡：" 0..100 slider is=75
+  number line_ppi "Line Art and Text Resolution:" "线稿图和文本分辨率：" 1..9600 in=ppi is=300
+  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..1200 in=ppi is=150
+  check text_to_outlines "Convert All Text to Outlines" "将所有文本转换为轮廓"
+  check strokes_to_outlines "Convert All Strokes to Outlines" "将所有描边转换为轮廓"
+  check clip "Clip Complex Regions" "剪切复杂区域"
+  check alpha "Preserve Alpha Transparency" "保留 Alpha 透明度"
+  check spot "Preserve Overprints and Spot Colors" "保留叠印和专色"
+
+dialog ai.divide_slices "Divide Slice" "划分切片" runs=slice.divide preview
+  check across "Divide Horizontally into" "水平划分为" is=on
+  row
+    number rows "Slices down, evenly spaced" "个纵向切片，均匀分隔" 1..100 is=1 when=across
+  check down "Divide Vertically into" "垂直划分为"
+  row
+    number columns "Slices across, evenly spaced" "个横向切片，均匀分隔" 1..100 is=1 when=down
+
+dialog ai.slice_options "Slice Options" "切片选项" runs=slice.set
+  choice type "Slice Type:" "切片类型："
+    - image "Image" "图像"
+    - no_image "No Image" "无图像"
+    - html "HTML Text" "HTML 文本"
+  text name "Name:" "名称："
+  text url "URL:" "URL："
+  text target "Target:" "目标："
+  text message "Message:" "信息："
+  text alt "Alt:" "替代文字："
+  choice background "Background:" "背景："
+    - none "None" "无"
+    - white "White" "白色"
+    - black "Black" "黑色"
+    - matte "Matte" "杂边"
+    - other "Other..." "其它..."
+
+dialog ai.average "Average" "平均" runs=path.average
+  radio axis "Axis:" "轴：" is=both
+    - horizontal "Horizontal" "水平"
+    - vertical "Vertical" "垂直"
+    - both "Both" "两者兼有"
+
+dialog ai.offset_path "Offset Path" "偏移路径" runs=path.offset preview
+  number offset "Offset:" "位移：" -4000..4000 in=length decimals=4 is=10
+  choice joins "Joins:" "连接："
+    - miter "Miter" "斜接"
+    - round "Round" "圆角"
+    - bevel "Bevel" "斜角"
+  number miter_limit "Miter limit:" "斜接限制：" 1..500 decimals=2 is=4 when=joins:miter
+
+dialog ai.simplify "Simplify" "简化" runs=path.simplify preview
+  number curve "Simplify Curve:" "简化曲线：" 0..100 in=percent slider is=50
+  number corner "Corner Point Angle Threshold:" "角点角度阈值：" 0..180 in=angle slider is=90
+  check straight "Convert to Straight Lines" "转换为直线"
+  check original "Show Original Path" "显示原始路径" is=on
+  check keep "Keep my latest settings and open this dialog directly" "保留我的最新设置并直接打开此对话框"
+  note points
+
+dialog ai.smooth "Smooth" "平滑" runs=path.smooth preview
+  number amount "Smooth:" "平滑：" 0..100 in=percent slider is=50
+
+dialog ai.split_grid "Split Into Grid" "分割为网格" runs=path.split_grid preview
+  row
+    group "Rows" "行"
+      number rows "Number:" "数量：" 1..250 is=1
+      number row_height "Height:" "高度：" 0..16383 in=length decimals=4
+      number row_gutter "Gutter:" "栏间距：" 0..16383 in=length decimals=4 is=12
+      number row_total "Total:" "总计：" 0..16383 in=length decimals=4
+    group "Columns" "列"
+      number columns "Number:" "数量：" 1..250 is=1
+      number column_width "Width:" "宽度：" 0..16383 in=length decimals=4
+      number column_gutter "Gutter:" "间距：" 0..16383 in=length decimals=4 is=12
+      number column_total "Total:" "总计：" 0..16383 in=length decimals=4
+  check guides "Add Guides" "添加参考线"
+
+dialog ai.clean_up "Clean Up" "清理" runs=art.clean_up
+  check points "Stray Points" "游离点" is=on
+  check unpainted "Unpainted Objects" "未上色对象" is=on
+  check texts "Empty Text Paths" "空文本路径" is=on
+
+dialog ai.tile_edge_color "Tile Edge Color" "拼贴边缘颜色" runs=prefs.pattern_edge
+  color color "Color:" "颜色："
+
+dialog ai.repeat_options "Repeat Options" "重复选项" runs=repeat.set preview
+  tabs kind
+    tab "Radial" "径向"
+      number instances "Number of instances:" "实例数：" 2..1000 is=8
+      number radius "Radius:" "半径：" 0..16383 in=length decimals=4
+      check reverse_overlap "Reverse Overlap" "反向重叠"
+    tab "Grid" "网格"
+      number horizontal "Horizontal spacing:" "水平间距：" -1000..16383 in=length decimals=4
+      number vertical "Vertical spacing:" "垂直间距：" -1000..16383 in=length decimals=4
+      icons type "Grid type:" "网格类型："
+        - grid "Grid" "网格"
+        - brick_row "Brick by row" "砖形（按行）"
+        - brick_column "Brick by column" "砖形（按列）"
+      icons flip_row "Flip row:" "翻转行："
+        - none "None" "无"
+        - horizontal "Flip horizontal" "水平翻转"
+        - vertical "Flip vertical" "垂直翻转"
+      icons flip_column "Flip column:" "翻转列："
+        - none "None" "无"
+        - horizontal "Flip horizontal" "水平翻转"
+        - vertical "Flip vertical" "垂直翻转"
+    tab "Mirror" "镜像"
+      number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90
+
+dialog ai.objects_on_path "Objects on Path Options" "路径上的对象选项" runs=on_path.set preview
+  number spacing "Spacing:" "间距：" 0..1000 in=length decimals=4
+  number rotation "Rotation:" "旋转：" -360..360 in=angle decimals=2
+  choice align "Align:" "对齐：" is=center
+    - top "Top" "顶部"
+    - center "Center" "居中"
+    - bottom "Bottom" "底部"
+  check follow "Rotate with path" "随路径旋转" is=on
+  check reverse "Reverse" "反向"
+
+dialog ai.blend_options "Blend Options" "混合选项" runs=blend.set preview
+  choice spacing "Spacing:" "间距："
+    - smooth "Smooth Color" "平滑颜色"
+    - steps "Specified Steps" "指定的步数"
+    - distance "Specified Distance" "指定的距离"
+  number steps "Steps:" "步数：" 1..1000 is=8 when=spacing:steps
+  number distance "Distance:" "距离：" 0.1..1000 in=length decimals=4 is=1 when=spacing:distance
+  icons orientation "Orientation:" "取向："
+    - page "Align to Page" "对齐页面"
+    - path "Align to Path" "对齐路径"
+
+dialog ai.warp "Warp Options" "变形选项" runs=envelope.warp preview
+  choice style "Style:" "样式："
+    - arc "Arc" "弧形"
+    - arc_lower "Arc Lower" "下弧形"
+    - arc_upper "Arc Upper" "上弧形"
+    - arch "Arch" "拱形"
+    - bulge "Bulge" "凸出"
+    - shell_lower "Shell Lower" "凹壳"
+    - shell_upper "Shell Upper" "凸壳"
+    - flag "Flag" "旗形"
+    - wave "Wave" "波形"
+    - fish "Fish" "鱼形"
+    - rise "Rise" "上升"
+    - fisheye "Fisheye" "鱼眼"
+    - inflate "Inflate" "膨胀"
+    - squeeze "Squeeze" "挤压"
+    - twist "Twist" "扭转"
+  radio axis "Axis:" "轴："
+    - horizontal "Horizontal" "水平"
+    - vertical "Vertical" "垂直"
+  number bend "Bend:" "弯曲：" -100..100 in=percent slider is=50
+  group "Distortion" "扭曲"
+    number horizontal "Horizontal:" "水平：" -100..100 in=percent slider
+    number vertical "Vertical:" "垂直：" -100..100 in=percent slider
+
+dialog ai.envelope_mesh "Envelope Mesh" "封套网格" runs=envelope.mesh preview
+  group "Mesh" "网格"
+    number rows "Rows:" "行数：" 1..50 is=4
+    number columns "Columns:" "列数：" 1..50 is=4
+
+dialog ai.envelope_options "Envelope Options" "封套选项" runs=envelope.set preview
+  group "Rasters" "栅格"
+    check antialias "Anti-Alias" "消除锯齿" is=on
+    radio preserve "Preserve Shape Using:" "保留形状，使用："
+      - clip "Clipping Mask" "剪切蒙版"
+      - alpha "Transparency" "透明度"
+  number fidelity "Fidelity:" "保真度：" 0..100 slider is=50
+  check appearance "Distort Appearance" "扭曲外观" is=on
+  check gradients "Distort Linear Gradient Fills" "扭曲线性渐变填充" when=appearance
+  check patterns "Distort Pattern Fills" "扭曲图案填充" when=appearance
+
+dialog ai.gap_options "Gap Options" "间隙选项" runs=live_paint.gaps preview
+  check detect "Gap Detection" "间隙检测"
+  choice stops "Paint stops at:" "上色停止在：" when=detect
+    - small "Small Gaps" "小间隙"
+    - medium "Medium Gaps" "中等间隙"
+    - large "Large Gaps" "大间隙"
+  row
+    check custom "Custom:" "自定：" when=detect
+    number custom_gap "Custom Gap" "自定间隙" 0.01..72 in=length decimals=2 is=3 bare when=custom
+  row
+    color preview_color "Gap Preview Color:" "间隙预览颜色："
+    button close_gaps "Close gaps with paths" "用路径封闭间隙"
+  note found
+
+dialog ai.text_wrap "Text Wrap Options" "文本绕排选项" runs=art.text_wrap preview
+  number offset "Offset:" "位移：" -1000..1000 in=length decimals=4 is=6
+  check invert "Invert Wrap" "反向绕排"
+
+# Measured: docs/reference/ai/interaction/graph-type.md.
+dialog ai.graph_type "Graph Type" "图表类型" runs=graph.set_type wide=490
+  choice page "Options" "选项" bare wide=90
+    - options "Graph Options" "图表选项"
+    - value "Value Axis" "数值轴"
+    - category "Category Axis" "类别轴"
+  group "Type" "类型"
+    icons type "Type" "类型" bare
+      - column "Column" "柱形图"
+      - stacked_column "Stacked Column" "堆积柱形图"
+      - bar "Bar" "条形图"
+      - stacked_bar "Stacked Bar" "堆积条形图"
+      - line "Line" "折线图"
+      - area "Area" "面积图"
+      - scatter "Scatter" "散点图"
+      - pie "Pie" "饼图"
+      - radar "Radar" "雷达图"
+    choice axis "Value Axis:" "数值轴：" shown=type:column|stacked_column|line|area|scatter
+      - left "On Left Side" "位于左侧"
+      - right "On Right Side" "位于右侧"
+      - both "On Both Sides" "位于两侧"
+    choice bar_axis "Value Axis:" "数值轴：" is=bottom shown=type:bar|stacked_bar
+      - top "On Top Side" "位于上侧"
+      - bottom "On Bottom Side" "位于下侧"
+      - both "On Both Sides" "位于两侧"
+    note "Each side has an axis." "每侧都有数值轴。" shown=type:radar
+  group "Style" "样式"
+    row
+      column
+        check shadow "Add Drop Shadow" "添加投影"
+        check legend_top "Add Legend Across Top" "在顶部添加图例"
+      column
+        check first_row "First Row in Front" "第一行在前" shown=!type:pie
+        check first_column "First Column in Front" "第一列在前" is=on shown=!type:pie
+  group "Options" "选项"
+    number column_width "Column Width:" "列宽：" 1..1000 in=percent is=90 shown=type:column|stacked_column
+    number bar_width "Bar Width:" "条形宽度：" 1..1000 in=percent is=90 shown=type:bar|stacked_bar
+    number cluster_width "Cluster Width:" "簇宽度：" 1..1000 in=percent is=80 shown=type:column|stacked_column|bar|stacked_bar
+    row
+      column
+        check mark_points "Mark Data Points" "标记数据点" is=on shown=type:line|scatter|radar
+        check edge_to_edge "Edge-to-Edge Lines" "线段边到边跨 X 轴" shown=type:line|radar
+      column
+        check connect_points "Connect Data Points" "连接数据点" is=on shown=type:line|scatter|radar
+        check filled_lines "Draw Filled Lines" "绘制填充线" shown=type:line|scatter|radar
+        number line_width "Line Width:" "线宽：" 0..1000 in=pt decimals=2 is=3 shown=type:line|scatter|radar when=filled_lines
+    choice legend "Legend:" "图例：" shown=type:pie
+      - standard "Standard Legend" "标准图例"
+      - wedges "Legends in Wedges" "楔形图例"
+      - none "No Legend" "无图例"
+    choice sort "Sort:" "排序：" shown=type:pie
+      - none "None" "无"
+      - all "All" "全部"
+      - first "First" "第一个"
+    choice position "Position:" "位置：" shown=type:pie
+      - ratio "Ratio" "比例"
+      - even "Even" "相等"
+      - stacked "Stacked" "堆积"
+
+dialog ai.graph_data "Graph Data" "图表数据" runs=graph.set_data wide=520
+  row
+    text cell "Cell" "单元格" bare wide=260
+    button import "Import data" "导入数据"
+    button transpose "Transpose row/column" "换位行/列"
+    button switch "Switch x/y" "切换 x/y"
+    button style "Cell style" "单元格样式"
+    button revert "Revert" "恢复"
+  own table "Data" "数据" high=260
+
+dialog ai.graph_design "Graph Design" "图表设计" runs=graph.new_design wide=420
+  row
+    own list "Designs" "设计" high=160 wide=180
+    own preview "Preview" "预览" high=160 wide=100
+    column
+      button new "New Design" "新建设计"
+      button delete "Delete Design" "删除设计"
+      button rename "Rename" "重命名"
+      button paste "Paste Design" "粘贴设计"
+      button select_unused "Select Unused" "选择未使用的设计"
+
+dialog ai.graph_column "Graph Column" "图表列" runs=graph.set_column
+  row
+    own list "Choose Column Design" "选取列设计" high=150 wide=180
+    own preview "Preview" "预览" high=150 wide=100
+  choice type "Column Type:" "列类型："
+    - vertical "Vertically Scaled" "垂直缩放"
+    - uniform "Uniformly Scaled" "一致缩放"
+    - repeating "Repeating" "重复堆叠"
+    - sliding "Sliding" "局部缩放"
+  check rotate "Rotate Legend Design" "旋转图例设计" is=on
+  number each "Each Design Represents:" "每个设计表示：" 0.0001.. decimals=4 is=1 when=type:repeating
+  choice fractions "For Fractions:" "对于分数：" when=type:repeating
+    - chop "Chop Design" "截断设计"
+    - scale "Scale Design" "缩放设计"
+
+dialog ai.graph_marker "Graph Marker" "图表标记" runs=graph.set_marker
+  row
+    own list "Choose Marker Design" "选取标记设计" high=150 wide=180
+    own preview "Preview" "预览" high=150 wide=100
+
+dialog ai.save_selection "Save Selection" "存储所选对象" runs=selection.save
+  text name "Name:" "名称："
+
+dialog ai.edit_selection "Edit Selection" "编辑所选对象" runs=selection.edit
+  own list "Selections" "所选对象" high=120
+  text name "Name:" "名称："
+  button delete "Delete" "删除"
+
+dialog ai.new_view "New View" "新建视图" runs=view.save
+  text name "Name:" "名称："
+
+dialog ai.edit_views "Edit Views" "编辑视图" runs=view.edit
+  own list "Views" "视图" high=120
+  text name "Name:" "名称："
+  button delete "Delete" "删除"
+
+dialog ai.perspective_grid "Define Perspective Grid" "定义透视网格" runs=perspective.set
+  choice preset "Name:" "名称：" is=2p
+    - 1p "[1P-Normal View]" "[一点-正常视图]"
+    - 2p "[2P-Normal View]" "[两点-正常视图]"
+    - 3p "[3P-Normal View]" "[三点-正常视图]"
+  group "Perspective Grid Settings" "透视网格设置"
+    choice type "Type:" "类型：" is=2p
+      - 1p "One Point Perspective" "一点透视"
+      - 2p "Two Point Perspective" "两点透视"
+      - 3p "Three Point Perspective" "三点透视"
+    choice units "Units:" "单位：" is=pt
+      - pt "Points" "点"
+      - px "Pixels" "像素"
+      - in "Inches" "英寸"
+      - ft "Feet" "英尺"
+      - cm "Centimeters" "厘米"
+      - mm "Millimeters" "毫米"
+    number scale "Scale:" "缩放：" 0.01..100 decimals=2 is=1
+    number gridline "Gridline every:" "网格线间隔：" 1..1000 in=length decimals=2 is=30
+    number angle "Viewing Angle:" "视角：" 0..90 in=angle is=45
+    number distance "Viewing Distance:" "视距：" 1..16383 in=length is=700
+    number horizon "Horizon Height:" "水平高度：" -16383..16383 in=length is=70
+    number third "Third Vanishing Point X:" "第三个消失点 X：" -16383..16383 in=length when=type:3p
+    number third_y "Third Vanishing Point Y:" "第三个消失点 Y：" -16383..16383 in=length when=type:3p
+  group "Grid Color & Opacity" "网格颜色和不透明度"
+    color left "Left Grid:" "左侧网格："
+    color right "Right Grid:" "右侧网格："
+    color horizontal "Horizontal Grid:" "水平网格："
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent slider is=50
+
+dialog ai.save_perspective "Save Perspective Grid Preset" "存储透视网格预设" runs=perspective.save_preset
+  text name "Name:" "名称："
+
+dialog ai.artboard_options "Artboard Options" "画板选项" runs=artboard.set
+  text name "Name:" "名称："
+  choice preset "Preset:" "预设："
+    - custom "Custom" "自定"
+  row
+    number width "Width:" "宽度：" 1..227 in=length decimals=4
+    number height "Height:" "高度：" 1..227 in=length decimals=4
+  icons orientation "Orientation:" "方向："
+    - portrait "Portrait" "纵向"
+    - landscape "Landscape" "横向"
+  check constrain "Constrain Proportions" "约束比例"
+  group "Position" "位置"
+    row
+      own origin "Reference Point" "参考点" high=40 wide=40
+      number x "X:" "X：" in=length decimals=4
+      number y "Y:" "Y：" in=length decimals=4
+  group "Display" "显示"
+    check center "Show Center Mark" "显示中心标记"
+    check cross "Show Cross Hairs" "显示十字线"
+    check safe "Show Video Safe Areas" "显示视频安全区域"
+    number ratio "Video Ruler Pixel Aspect Ratio:" "标尺像素长宽比：" 0.1..10 decimals=4 is=1
+  group "Global" "全局"
+    check fade "Fade region outside Artboard" "渐隐画板之外的区域" is=on
+    check update "Update while dragging" "拖动时更新" is=on
+
+dialog ai.rearrange_artboards "Rearrange All Artboards" "重新排列所有画板" runs=artboard.rearrange
+  icons layout "Layout:" "版面："
+    - grid_row "Grid by Row" "按行设置网格"
+    - grid_column "Grid by Column" "按列设置网格"
+    - row "Arrange by Row" "按行排列"
+    - column "Arrange by Column" "按列排列"
+  toggle right_to_left "Change to Right-to-Left Layout" "更改为从右至左的版面"
+  number columns "Columns:" "列数：" 1..1000 is=2
+  number spacing "Spacing:" "间距：" 0..16383 in=length decimals=4 is=20
+  check move_art "Move Artwork with Artboard" "随画板移动图稿" is=on
+
+dialog ai.layer_options "Layer Options" "图层选项" runs=layer.set
+  text name "Name:" "名称："
+  row
+    choice color_name "Color:" "颜色："
+      - custom "Custom" "自定"
+    color color "Color" "颜色" bare
+  row
+    check template "Template" "模板"
+    check locked "Lock" "锁定"
+  row
+    check visible "Show" "显示" is=on
+    check prints "Print" "打印" is=on
+  row
+    check preview "Preview" "预览" is=on
+    check dims "Dim Images to:" "变暗图像至："
+    number dim_to "Dim Images to" "变暗图像至" 0..100 in=percent is=50 bare when=dims
+
+dialog ai.pathfinder_options "Pathfinder Options" "路径查找器选项" runs=prefs.pathfinder
+  number precision "Precision:" "精度：" 0.001..100 in=length decimals=3 is=0.028
+  check redundant "Remove Redundant Points" "删除冗余点"
+  check unpainted "Divide and Outline Will Remove Unpainted Artwork" "分割和轮廓将删除未上色图稿"
+  button defaults "Defaults" "默认值"
+
+dialog ai.swatch_options "Swatch Options" "色板选项" runs=swatch.set preview
+  text name "Swatch Name:" "色板名称："
+  choice type "Color Type:" "颜色类型："
+    - process "Process Color" "印刷色"
+    - spot "Spot Color" "专色"
+  check global "Global" "全局色"
+  choice mode "Color Mode:" "颜色模式："
+    - cmyk "CMYK" "CMYK"
+    - rgb "RGB" "RGB"
+    - hsb "HSB" "HSB"
+    - lab "Lab" "Lab"
+    - gray "Grayscale" "灰度"
+    - web "Web Safe RGB" "Web 安全 RGB"
+  own sliders "Color Sliders" "颜色滑块" high=90
+  check to_library "Add to my Library" "添加到我的库"
+
+dialog ai.symbol_options "Symbol Options" "符号选项" runs=symbol.set
+  text name "Name:" "名称："
+  choice export "Export Type:" "导出类型：" is=movie
+    - movie "Movie Clip" "影片剪辑"
+    - graphic "Graphic" "图形"
+  radio type "Symbol Type:" "符号类型："
+    - dynamic "Dynamic Symbol" "动态符号"
+    - static "Static Symbol" "静态符号"
+  own origin "Registration:" "套版色：" high=40 wide=40
+  check slicing "Enable Guides for 9-Slice Scaling" "启用 9 格切片缩放的参考线"

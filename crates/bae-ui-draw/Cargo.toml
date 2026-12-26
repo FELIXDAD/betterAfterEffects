@@ -19,6 +19,7 @@ bae-platform.workspace = true
 bae-render.workspace = true
 bae-text.workspace = true
 bae-ui.workspace = true
+bae-ui-panels.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
 egui.workspace = true
 parking_lot.workspace = true
@@ -27,6 +28,10 @@ serde_json.workspace = true
 tracing.workspace = true
 vello.workspace = true
 vello_cpu.workspace = true
+
+[build-dependencies]
+# build.rs packs the tables of the windows into $OUT_DIR/windows.bin.
+flate2.workspace = true
 
 [lints]
 workspace = true

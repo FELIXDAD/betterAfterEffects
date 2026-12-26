@@ -1,0 +1,231 @@
+# Illustrator's Preferences, a page a tab. Names from Illustrator 2026; defaults and ranges are not
+# measured yet.
+
+dialog ai.preferences "Preferences" "首选项" runs=prefs.set_drawing wide=640
+  tabs page
+    tab "General" "常规"
+      number nudge "Keyboard Increment:" "键盘增量：" 0..1296 in=length decimals=4 is=1
+      number constrain_angle "Constrain Angle:" "约束角度：" -360..360 in=angle decimals=2
+      number corner_radius "Corner Radius:" "圆角半径：" 0..8192 in=length decimals=4 is=12
+      row
+        column
+          check no_auto_add "Disable Auto Add/Delete" "停用自动添加/删除"
+          check precise_cursors "Use Precise Cursors" "使用精确光标"
+          check tool_tips "Show Tool Tips" "显示工具提示" is=on
+          check show_guides "Show/Hide Guides" "显示/隐藏参考线"
+          check antialias "Anti-aliased Artwork" "消除锯齿图稿" is=on
+          check same_tint "Select Same Tint %" "选择相同色调百分比"
+          check home "Show The Home Screen When No Documents Are Open" "未打开任何文档时显示主屏幕" is=on
+          check legacy_new "Use Legacy “File New” Interface" "使用旧版“新建文件”界面"
+          check preview_bounds "Use Preview Bounds" "使用预览边界"
+        column
+          check append "Append [Converted] Upon Opening Legacy Files" "打开旧版文件时追加 [已转换]" is=on
+          check double_click "Double Click To Isolate" "双击以隔离" is=on
+          check japanese_marks "Use Japanese Crop Marks" "使用日式裁剪标记"
+          check transform_tiles "Transform Pattern Tiles" "变换图案拼贴" is=on
+          check scale_corners "Scale Corners" "缩放圆角" is=on
+          check scale_strokes "Scale Strokes & Effects" "缩放描边和效果" is=on
+          check content_aware "Enable Content Aware Defaults" "启用内容识别默认设置" is=on
+          check honor_scale "Honor Scale on PDF Import" "导入 PDF 时保持缩放"
+          check mouse_zoom "Zoom with Mouse Wheel" "使用鼠标滚轮缩放"
+      button reset_warnings "Reset All Warning Dialogs" "重置所有警告对话框"
+      button reset_preferences "Reset Preferences" "重置首选项"
+    tab "Selection & Anchor Display" "选择和锚点显示"
+      group "Selection" "选择"
+        number tolerance "Tolerance:" "容差：" 1..8 in=px is=3
+        check path_only "Object Selection by Path Only" "仅按路径选择对象"
+        check snap_point "Snap to Point" "对齐点" is=on
+        number snap_within "Snap to Point" "对齐点" 1..8 in=px is=2 bare when=snap_point
+        check ctrl_behind "Command/Control Click to Select Objects Behind" "按住 Command/Ctrl 键并单击选择下方的对象"
+        check constrain_handles "Constrain Path Dragging on Segment Reshape" "在“线段改变形状”中限制路径拖动"
+        check move_locked "Select and Unlock Objects on Canvas" "选择和解锁画布上的对象"
+        check anchor_tools "Show Anchor Points in Selection Tool and Shape Tools" "在选择工具和形状工具中显示锚点" is=on
+        check zoom_selection "Zoom to Selection" "缩放至选区" is=on
+        check move_labels "Move locked and hidden artwork with Artboard" "随画板移动已锁定和隐藏的图稿"
+      group "Anchor Points, Handle, and Bounding Box Display" "锚点、手柄和定界框显示"
+        number anchor_size "Size:" "大小：" 1..10 slider is=5
+        check highlight_anchors "Highlight anchors on mouse over" "鼠标移过时突出显示锚点" is=on
+        check many_handles "Show handles when multiple anchors are selected" "选择多个锚点时显示手柄" is=on
+        icons handle_style "Handle Style:" "手柄样式："
+          - solid "Solid" "实心"
+          - hollow "Hollow" "空心"
+        row "Enable Rubber Band for:" "为以下对象启用橡皮筋："
+          check rubber_pen "Pen Tool" "钢笔工具" is=on
+          check rubber_curvature "Curvature Tool" "曲率工具" is=on
+    tab "Type" "文字"
+      number size_leading "Size/Leading:" "大小/行距：" 0.1..1296 in=pt decimals=3 is=2
+      number tracking "Tracking:" "字距调整：" 1..1000 is=20
+      number baseline_shift "Baseline Shift:" "基线偏移：" 0..1296 in=pt decimals=3 is=2
+      number greeking "Greeking:" "文字显示阈值：" 0..1296 in=pt is=6
+      choice language "Language Options:" "语言选项：" is=east_asian
+        - east_asian "Show East Asian Options" "显示东亚文字选项"
+        - indic "Show Indic Options" "显示印度语系选项"
+      check type_path_only "Type Object Selection by Path Only" "仅按路径选择文字对象"
+      check font_names "Show Font Names in English" "以英文显示字体名称"
+      check auto_size "Auto Size New Area Type" "自动调整新区域文字大小"
+      number recent_fonts "Number of Recent Fonts:" "最近使用的字体数目：" 0..15 is=10
+      check japanese_find "Enable Japanese Font Preview in “Find More”" "在“查找更多”中启用日语字体预览"
+      check missing_glyphs "Enable Missing Glyph Protection" "启用丢失字形保护" is=on
+      check highlight_alternates "Show Character Alternates" "显示字符替代字" is=on
+      check placeholder "Fill New Type Objects With Placeholder Text" "用占位符文本填充新文字对象" is=on
+      check list_indent "Auto-Detect Bullets and Numbers" "自动检测项目符号和编号" is=on
+    tab "Units" "单位"
+      choice general "General:" "常规：" is=pt
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - in "Inches" "英寸"
+        - mm "Millimeters" "毫米"
+        - cm "Centimeters" "厘米"
+        - ha "Ha" "级"
+        - px "Pixels" "像素"
+      choice stroke "Stroke:" "描边：" is=pt
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - in "Inches" "英寸"
+        - mm "Millimeters" "毫米"
+        - cm "Centimeters" "厘米"
+        - ha "H" "级"
+        - px "Pixels" "像素"
+      choice type "Type:" "文字：" is=pt
+        - pt "Points" "点"
+        - in "Inches" "英寸"
+        - mm "Millimeters" "毫米"
+        - q "Q" "级"
+        - px "Pixels" "像素"
+      choice east_asian_type "East Asian Type:" "东亚文字：" is=pt
+        - pt "Points" "点"
+        - in "Inches" "英寸"
+        - mm "Millimeters" "毫米"
+        - ha "Ha" "齿"
+        - px "Pixels" "像素"
+      check numbers_are_points "Numbers Without Units Are Points" "无单位的数字以点为单位"
+      radio identify "Identify Objects By:" "对象识别依据："
+        - name "Object Name" "对象名称"
+        - id "XML ID" "XML ID"
+    tab "Guides & Grid" "参考线和网格"
+      group "Guides" "参考线"
+        color guide_color "Color:" "颜色："
+        choice guide_style "Style:" "样式："
+          - lines "Lines" "直线"
+          - dots "Dots" "点线"
+      group "Grid" "网格"
+        color grid_color "Color:" "颜色："
+        choice grid_style "Style:" "样式："
+          - lines "Lines" "直线"
+          - dots "Dots" "点线"
+        number grid_every "Gridline every:" "网格线间隔：" 0.01..1000 in=length decimals=4 is=72
+        number grid_parts "Subdivisions:" "次分隔线：" 1..1000 is=8
+        check grid_behind "Grids In Back" "网格置后" is=on
+        check pixel_grid "Show Pixel Grid (Above 600% Zoom)" "显示像素网格（放大至 600% 以上）" is=on
+    tab "Smart Guides" "智能参考线"
+      group "Object Guides" "对象参考线"
+        color object_color "Color:" "颜色："
+        row
+          column
+            check alignment "Alignment Guides" "对齐参考线" is=on
+            check anchor_labels "Anchor/Path Labels" "锚点/路径标签" is=on
+            check object_highlight "Object Highlighting" "对象突出显示" is=on
+          column
+            check measurements "Measurement Labels" "度量标签" is=on
+            check transform_tools "Transform Tools" "变换工具"
+            check spacing "Spacing Guides" "间距参考线" is=on
+      group "Construction Guides" "构造参考线"
+        check construction "Construction Guides" "构造参考线"
+        choice angles "Angles:" "角度：" when=construction
+          - 90_45 "90° & 45° Angles" "90° 和 45° 角"
+          - 60 "60° Angles" "60° 角"
+          - 30 "30° Angles" "30° 角"
+          - custom "Custom Angles" "自定角度"
+      group "Glyph Guides" "字形参考线"
+        check glyph_guides "Glyph Guides" "字形参考线" is=on
+        color glyph_color "Color:" "颜色："
+      number snapping "Snapping Tolerance:" "对齐容差：" 0..10 in=pt is=4
+    tab "Slices" "切片"
+      check slice_numbers "Show Slice Numbers" "显示切片编号" is=on
+      color slice_color "Line Color:" "线条颜色："
+    tab "Hyphenation" "连字"
+      choice hyphen_language "Default Language:" "默认语言："
+      own exceptions "Exceptions" "连字例外项" high=120
+      row
+        text new_entry "New Entry:" "新建项："
+        button add "Add" "添加"
+        button delete "Delete" "删除"
+    tab "Plug-ins & Scratch Disks" "增效工具和暂存盘"
+      check more_plugins "Additional Plug-ins Folder" "其它增效工具文件夹"
+      row
+        text plugins_folder "Folder" "文件夹" bare when=more_plugins
+        button choose_plugins "Choose..." "选取..."
+      group "Scratch Disks" "暂存盘"
+        choice scratch_1 "Primary:" "主要："
+          - startup "Startup" "启动盘"
+        choice scratch_2 "Secondary:" "次要："
+          - none "None" "无"
+    tab "User Interface" "用户界面"
+      icons brightness "Brightness:" "亮度："
+        - dark "Dark" "深色"
+        - medium_dark "Medium Dark" "中等深色"
+        - medium_light "Medium Light" "中等浅色"
+        - light "Light" "浅色"
+      radio canvas "Canvas Color:" "画布颜色："
+        - match "Match User Interface Brightness" "与用户界面亮度匹配"
+        - white "White" "白色"
+      check auto_collapse "Auto-Collapse Iconic Panels" "自动折叠图标面板"
+      check tabs "Open Documents As Tabs" "以选项卡方式打开文档" is=on
+      check large_tabs "Large Tabs" "大选项卡"
+      group "UI Scaling" "UI 缩放"
+        number scaling "UI Scaling" "UI 缩放" 1..3 slider bare
+        check scale_cursor "Scale Cursor Proportionately" "按比例缩放光标"
+        note "Changes take effect when the application is started again." "更改将在重新启动应用程序后生效。"
+    tab "Performance" "性能"
+      group "GPU Performance" "GPU 性能"
+        check gpu "GPU Performance" "GPU 性能" is=on
+        note gpu_name
+        check animated_zoom "Animated Zoom" "动画缩放" is=on when=gpu
+        check rich_black "Real-Time Drawing and Editing" "实时绘图和编辑" is=on
+      group "Others" "其他"
+        number undo_count "Undo Counts:" "还原计数：" 1..200 is=100
+    tab "File Handling" "文件处理"
+      group "File Save Options" "文件存储选项"
+        check auto_save "Automatically Save Recovery Data Every:" "自动存储恢复数据的时间间隔：" is=on
+        choice auto_save_every "Every" "间隔" bare is=5 when=auto_save
+          - 1 "1 Minute" "1 分钟"
+          - 2 "2 Minutes" "2 分钟"
+          - 5 "5 Minutes" "5 分钟"
+          - 10 "10 Minutes" "10 分钟"
+          - 15 "15 Minutes" "15 分钟"
+          - 30 "30 Minutes" "30 分钟"
+          - 60 "1 Hour" "1 小时"
+        text recovery_folder "Folder:" "文件夹："
+        check complex "Turn off Data Recovery for complex documents" "为复杂文档关闭数据恢复"
+        check background_save "Save in Background" "在后台存储" is=on
+        check background_export "Export in Background" "在后台导出" is=on
+      group "Files" "文件"
+        number recent_files "Number of Recent Files to Display:" "要显示的最近使用的文件数：" 0..30 is=20
+        check low_proxies "Use Low Resolution Proxy for Linked EPS" "对链接的 EPS 使用低分辨率代理"
+        check bitmaps "Display Bitmaps as Anti-aliased Images in Pixel Preview" "在“像素预览”中将位图显示为消除了锯齿的图像"
+        choice update_links "Update Links:" "更新链接：" is=ask
+          - automatically "Automatically" "自动"
+          - manually "Manually" "手动"
+          - ask "Ask When Modified" "修改时提问"
+        check system_editor "Use System Defaults for “Edit Original”" "对“编辑原稿”使用系统默认值" is=on
+    tab "Clipboard Handling" "剪贴板处理"
+      group "On Copy" "复制时"
+        check copy_svg "Include SVG Code" "包括 SVG 代码"
+        check copy_pdf "PDF" "PDF" is=on
+        check copy_aicb "AICB (no transparency support)" "AICB（不支持透明度）" is=on
+        radio copy_keeps "Preserve:" "保留：" is=look when=copy_aicb
+          - paths "Preserve Paths" "保留路径"
+          - look "Preserve Appearance and Overprints" "保留外观和叠印"
+      group "On Paste" "粘贴时"
+        check paste_plain "Paste Text without Formatting" "粘贴文本而不带格式"
+    tab "Appearance of Black" "黑色外观"
+      choice screen_black "On Screen:" "屏幕：" is=rich
+        - accurate "Display All Blacks Accurately" "精确显示所有黑色"
+        - rich "Display All Blacks as Rich Black" "将所有黑色显示为复色黑"
+      choice output_black "Printing / Exporting:" "打印/导出：" is=rich
+        - accurate "Output All Blacks Accurately" "精确输出所有黑色"
+        - rich "Output All Blacks as Rich Black" "将所有黑色输出为复色黑"
+    tab "Devices" "设备"
+      check wacom "Enable Wacom" "启用 Wacom" is=on
+    tab "Touch Workspace" "触摸工作区"
+      check auto_touch "Automatically Switch to Touch Workspace when Keyboard is Detached" "分离键盘时自动切换到触摸工作区"

@@ -1,0 +1,240 @@
+# The dialogs of the File and Edit menus that are not the system's file windows. Defaults and
+# ranges are not measured yet. Printing, color settings and image formats are Photoshop's.
+
+dialog ai.new_document "New Document" "新建文档" runs=drawing.create wide=640
+  row
+    column wide=360
+      tabs category
+        tab "Recent" "最近使用"
+          own presets_recent "Recent Items" "最近使用的项目" high=260
+        tab "Saved" "已保存"
+          own presets_saved "Saved Presets" "已保存的预设" high=260
+        tab "Mobile" "移动设备"
+          own presets_mobile "Mobile Presets" "移动设备预设" high=260
+        tab "Web" "Web"
+          own presets_web "Web Presets" "Web 预设" high=260
+        tab "Print" "打印"
+          own presets_print "Print Presets" "打印预设" high=260
+        tab "Film & Video" "胶片和视频"
+          own presets_film "Film & Video Presets" "胶片和视频预设" high=260
+        tab "Art & Illustration" "图稿和插图"
+          own presets_art "Art & Illustration Presets" "图稿和插图预设" high=260
+    column
+      note "Preset Details" "预设详细信息"
+      text name "Name:" "名称："
+      number width "Width:" "宽度：" 0.1..16383 decimals=4 in=length is=595.28
+      choice units "Units:" "单位：" is=pt
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - in "Inches" "英寸"
+        - ft "Feet" "英尺"
+        - ft_in "Feet and Inches" "英尺和英寸"
+        - yd "Yards" "码"
+        - mm "Millimeters" "毫米"
+        - cm "Centimeters" "厘米"
+        - m "Meters" "米"
+        - px "Pixels" "像素"
+      number height "Height:" "高度：" 0.1..16383 decimals=4 in=length is=841.89
+      row
+        icons orientation "Orientation:" "方向："
+          - portrait "Portrait" "纵向"
+          - landscape "Landscape" "横向"
+        number artboards "Artboards:" "画板：" 1..1000 is=1
+      group "Bleed" "出血"
+        row
+          number bleed_top "Top" "上" 0..72 decimals=4 in=length
+          number bleed_bottom "Bottom" "下" 0..72 decimals=4 in=length
+          number bleed_left "Left" "左" 0..72 decimals=4 in=length
+          number bleed_right "Right" "右" 0..72 decimals=4 in=length
+          toggle bleed_link "Make all settings the same" "使所有设置相同" icon=Pickwhip is=on
+      fold "Advanced Options" "高级选项"
+        choice color_mode "Color Mode:" "颜色模式：" is=cmyk
+          - cmyk "CMYK Color" "CMYK 颜色"
+          - rgb "RGB Color" "RGB 颜色"
+        choice raster_ppi "Raster Effects:" "光栅效果：" is=300
+          - 300 "High (300 ppi)" "高（300 ppi）"
+          - 150 "Medium (150 ppi)" "中（150 ppi）"
+          - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
+        choice preview "Preview Mode:" "预览模式："
+          - default "Default" "默认值"
+          - pixel "Pixel" "像素"
+          - overprint "Overprint" "叠印"
+      button more "More Settings" "更多设置"
+
+dialog ai.document_setup "Document Setup" "文档设置" runs=drawing.set wide=420
+  tabs page
+    tab "General" "常规"
+      choice units "Units:" "单位：" is=pt
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - in "Inches" "英寸"
+        - ft "Feet" "英尺"
+        - ft_in "Feet and Inches" "英尺和英寸"
+        - yd "Yards" "码"
+        - mm "Millimeters" "毫米"
+        - cm "Centimeters" "厘米"
+        - m "Meters" "米"
+        - px "Pixels" "像素"
+      button edit_artboards "Edit Artboards" "编辑画板"
+      row "Bleed:" "出血："
+        number bleed_top "Top" "上" 0..72 decimals=4 in=length
+        number bleed_bottom "Bottom" "下" 0..72 decimals=4 in=length
+        number bleed_left "Left" "左" 0..72 decimals=4 in=length
+        number bleed_right "Right" "右" 0..72 decimals=4 in=length
+        toggle bleed_link "Make all settings the same" "使所有设置相同" icon=Pickwhip is=on
+      check outline_images "Show Images In Outline Mode" "以轮廓模式显示图像"
+      check highlight_glyphs "Highlight Substituted Glyphs" "突出显示替代的字形"
+      group "Transparency and Overprint Options" "透明度和叠印选项"
+        choice grid_size "Grid Size:" "网格大小：" is=medium
+          - small "Small" "小"
+          - medium "Medium" "中"
+          - large "Large" "大"
+        choice grid_colors "Grid Colors:" "网格颜色："
+          - light "Light" "淡色"
+          - medium "Medium" "中间色"
+          - dark "Dark" "深色"
+          - custom "Custom..." "自定..."
+        row
+          color grid_1 "Grid Color 1" "网格颜色 1" bare
+          color grid_2 "Grid Color 2" "网格颜色 2" bare
+        check colored_paper "Simulate Colored Paper" "模拟彩纸"
+        choice flattener "Preset:" "预设：" is=medium
+          - high "[High Resolution]" "[高分辨率]"
+          - medium "[Medium Resolution]" "[中分辨率]"
+          - low "[Low Resolution]" "[低分辨率]"
+        check discard_white "Discard White Overprint in Output" "放弃输出中的白色叠印" is=on
+    tab "Type" "文字"
+      check typographers_quotes "Use Typographer's Quotes" "使用弯引号" is=on
+      choice language "Language:" "语言："
+      choice double_quotes "Double Quotes:" "双引号："
+        - curly "“ ”"
+        - straight "'' ''"
+        - angle "« »"
+        - low "„ “"
+      choice single_quotes "Single Quotes:" "单引号："
+        - curly "‘ ’"
+        - straight "' '"
+        - angle "‹ ›"
+        - low "‚ ‘"
+      row "Superscript:" "上标："
+        number super_size "Size:" "大小：" 1..200 in=percent decimals=1 is=58.3
+        number super_position "Position:" "位置：" -100..200 in=percent decimals=1 is=33.3
+      row "Subscript:" "下标："
+        number sub_size "Size:" "大小：" 1..200 in=percent decimals=1 is=58.3
+        number sub_position "Position:" "位置：" -100..200 in=percent decimals=1 is=33.3
+      number small_caps "Small Caps:" "小型大写字母：" 1..200 in=percent decimals=1 is=70
+      radio export "Export:" "导出：" is=editability
+        - editability "Preserve Text Editability" "保留文本可编辑性"
+        - appearance "Preserve Text Appearance" "保留文本外观"
+
+dialog ai.export_for_screens "Export for Screens" "导出为多种屏幕所用格式" runs=export.for_screens wide=760
+  row
+    column wide=430
+      tabs what
+        tab "Artboards" "画板"
+          own artboards "Artboards" "画板" high=330
+        tab "Assets" "资源"
+          own assets "Assets" "资源" high=330
+    column
+      radio select "Select:" "选择："
+        - all "All" "全部"
+        - range "Range:" "范围："
+        - document "Full Document" "整篇文档"
+      text range "Range" "范围" bare when=select:range
+      check bleed "Include Bleed" "包含出血" is=on
+      row "Export to:" "导出至："
+        text folder "Folder" "文件夹" bare
+        button choose "Choose Folder" "选择文件夹" icon=Folder
+      check open_after "Open Location after Export" "导出后打开位置" is=on
+      check sub_folders "Create Sub-folders" "创建子文件夹"
+      row "Formats:" "格式："
+        button ios "iOS"
+        button android "Android"
+        button settings "Advanced Settings" "高级设置"
+      own scales "Scale, Suffix and Format" "缩放、后缀和格式" high=90
+      button add_scale "+ Add Scale" "+ 添加缩放"
+      text prefix "Prefix:" "前缀："
+
+dialog ai.package "Package" "打包" runs=file.package wide=380
+  row "Location:" "位置："
+    text folder "Folder" "文件夹" bare
+    button choose "Choose Folder" "选择文件夹" icon=Folder
+  text name "Folder name:" "文件夹名称："
+  group "Options" "选项"
+    check links "Copy Links" "复制链接" is=on
+    check links_folder "Collect Links in separate folder" "收集不同文件夹中的链接" is=on when=links
+    check relink "Relink linked files to document" "将已链接的文件重新链接到文档" is=on when=links
+    check fonts "Copy Fonts" "复制字体" is=on
+    check report "Create Report" "创建报告" is=on
+
+dialog ai.recolor "Recolor Artwork" "重新着色图稿" runs=art.recolor wide=620
+  row
+    choice colors "Colors:" "颜色：" is=auto
+      - auto "Auto" "自动"
+    choice library "Color Library" "颜色库" bare
+      - document "Document Swatches" "文档色板"
+    button reset "Reset" "重置"
+  tabs page
+    tab "Edit" "编辑"
+      own wheel "Color Wheel" "色轮" high=220
+      row
+        number brightness "Brightness" "亮度" 0..100 in=percent slider is=100
+        toggle link "Unlink harmony colors" "取消链接协调颜色" icon=Pickwhip is=on
+    tab "Assign" "指定"
+      own table "Current Colors and New Colors" "当前颜色和新建颜色" high=220
+      row
+        button merge "Merges colors into a row" "将颜色合并到一行中"
+        button separate "Separates colors into different rows" "将颜色分离到不同的行中"
+        button exclude "Excludes selected colors so they will not be recolored" "排除选定的颜色以便不会将它们重新着色"
+        button new_row "New Row" "新建行"
+        button random_order "Randomly change color order" "随机更改颜色顺序"
+        button random_brightness "Randomly change saturation and brightness" "随机更改饱和度和亮度"
+  group "Color Groups" "颜色组"
+    own groups "Color Groups" "颜色组" high=80
+  check recolor "Recolor Art" "图稿重新着色" is=on
+
+dialog ai.overprint_black "Overprint Black" "叠印黑色" runs=art.overprint_black
+  choice do "Overprint:" "叠印："
+    - add "Add Black" "添加黑色"
+    - remove "Remove Black" "移去黑色"
+  number percent "Percentage:" "百分比：" 1..100 in=percent is=100
+  row "Apply To:" "应用于："
+    check fill "Fill" "填色" is=on
+    check stroke "Stroke" "描边" is=on
+  group "Options" "选项"
+    check cmy "Include Blacks with CMY" "包括黑色和 CMY"
+    check spot "Include Spot Blacks" "包括黑色专色"
+
+dialog ai.color_balance "Adjust Colors" "调整颜色" runs=art.color_balance preview
+  choice mode "Color Mode:" "颜色模式："
+    - cmyk "CMYK" "CMYK"
+    - rgb "RGB" "RGB"
+    - gray "Grayscale" "灰度"
+    - global "Global" "全局"
+  number one "Cyan / Red:" "青色 / 红色：" -100..100 in=percent slider
+  number two "Magenta / Green:" "洋红色 / 绿色：" -100..100 in=percent slider
+  number three "Yellow / Blue:" "黄色 / 蓝色：" -100..100 in=percent slider
+  number four "Black:" "黑色：" -100..100 in=percent slider when=mode:cmyk
+  group "Adjust Options" "调整选项"
+    row
+      check fill "Fill" "填色" is=on
+      check stroke "Stroke" "描边" is=on
+      check convert "Convert" "转换"
+
+dialog ai.saturate "Saturate" "饱和度" runs=art.saturate preview
+  number intensity "Intensity:" "强度：" -100..100 in=percent slider
+
+dialog ai.new_swatch "New Swatch" "新建色板" runs=swatch.create
+  text name "Swatch Name:" "色板名称："
+  choice type "Color Type:" "颜色类型："
+    - process "Process Color" "印刷色"
+    - spot "Spot Color" "专色"
+  check global "Global" "全局色" is=on
+  choice mode "Color Mode:" "颜色模式："
+    - cmyk "CMYK" "CMYK"
+    - rgb "RGB" "RGB"
+    - hsb "HSB" "HSB"
+    - lab "Lab" "Lab"
+    - gray "Grayscale" "灰度"
+    - web "Web Safe RGB" "Web 安全 RGB"
+  own sliders "Color Sliders" "颜色滑块" high=90

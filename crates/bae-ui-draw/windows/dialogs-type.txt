@@ -1,0 +1,217 @@
+# The dialogs of the Type menu and of the text panels.
+
+dialog ai.area_type "Area Type Options" "区域文字选项" runs=text.area_options preview
+  row
+    number width "Width:" "宽度：" 0..16383 in=length decimals=4
+    number height "Height:" "高度：" 0..16383 in=length decimals=4
+  row
+    group "Rows" "行"
+      number rows "Number:" "数量：" 1..100 is=1
+      number row_span "Span:" "跨距：" 0..16383 in=length decimals=4
+      check rows_fixed "Fixed" "固定"
+      number row_gutter "Gutter:" "间距：" 0..16383 in=length decimals=4 is=18
+    group "Columns" "列"
+      number columns "Number:" "数量：" 1..100 is=1
+      number column_span "Span:" "跨距：" 0..16383 in=length decimals=4
+      check columns_fixed "Fixed" "固定"
+      number column_gutter "Gutter:" "间距：" 0..16383 in=length decimals=4 is=18
+  group "Offset" "位移"
+    number inset "Inset Spacing:" "内边距：" 0..16383 in=length decimals=4
+    choice first_baseline "First Baseline:" "首行基线："
+      - ascent "Ascent" "字母上缘"
+      - cap_height "Cap Height" "大写字母高度"
+      - leading "Leading" "行距"
+      - x_height "x Height" "x 高度"
+      - em_box "Em Box Height" "全角字框高度"
+      - fixed "Fixed" "固定"
+      - legacy "Legacy" "旧版"
+    number first_min "Min:" "最小值：" 0..16383 in=length decimals=4
+  group "Align" "对齐"
+    choice horizontal "Horizontal:" "水平："
+      - top "Top" "顶"
+      - center "Center" "居中"
+      - bottom "Bottom" "底"
+      - justify "Justify" "对齐"
+  group "Options" "选项"
+    icons flow "Text Flow:" "文本排列："
+      - rows "By Rows, Left to Right" "按行，从左到右"
+      - columns "By Columns, Left to Right" "按列，从左到右"
+    check auto_size "Auto Size" "自动调整大小"
+
+dialog ai.type_on_path "Type on a Path Options" "路径文字选项" runs=text.path_options preview
+  choice effect "Effect:" "效果："
+    - rainbow "Rainbow" "彩虹效果"
+    - skew "Skew" "倾斜效果"
+    - ribbon "3D Ribbon" "3D 带状效果"
+    - stairs "Stair Step" "阶梯效果"
+    - gravity "Gravity" "重力效果"
+  choice align "Align to Path:" "对齐路径：" is=baseline
+    - ascender "Ascender" "字母上缘"
+    - descender "Descender" "字母下缘"
+    - center "Center" "居中"
+    - baseline "Baseline" "基线"
+  number spacing "Spacing:" "间距：" -36..36 in=pt decimals=3
+  check flip "Flip" "翻转"
+
+dialog ai.find_replace "Find And Replace" "查找和替换" runs=text.replace_all wide=360
+  text find "Find:" "查找："
+  text replace "Replace With:" "替换为："
+  check case "Match Case" "区分大小写"
+  check whole "Find Whole Word" "全字匹配"
+  check backwards "Search Backwards" "向后搜索"
+  check hidden "Check Hidden Layers" "检查隐藏图层"
+  check locked "Check Locked Layers" "检查锁定图层"
+  row
+    button find_next "Find Next" "查找下一个"
+    button replace_one "Replace" "替换"
+    button replace_find "Replace & Find" "替换和查找"
+    button replace_all "Replace All" "全部替换"
+
+dialog ai.find_font "Find/Replace Font" "查找/替换字体" runs=text.replace_font wide=380
+  note "Fonts in Document" "文档中的字体"
+  own document_fonts "Fonts in Document" "文档中的字体" high=110
+  choice from "Replace With Font From:" "替换字体来自：" is=document
+    - document "Document" "文档"
+    - recent "Recent" "最近使用"
+    - system "System" "系统"
+  own fonts "Fonts" "字体" high=110
+  row
+    button find "Find" "查找"
+    button change "Change" "更改"
+    button change_all "Change All" "全部更改"
+    button save_list "Save List..." "存储列表..."
+
+dialog ai.missing_fonts "Missing Fonts" "缺少字体" runs=text.resolve_fonts wide=380
+  own list "Missing Fonts" "缺少的字体" high=140
+  row
+    button find "Find Fonts..." "查找字体..."
+
+dialog ai.smart_punctuation "Smart Punctuation" "智能标点" runs=text.smart_punctuation
+  group "Replace Punctuation" "替换标点"
+    check ligature_ff "ff, fi, ffi Ligatures" "ff、fi、ffi 连字" is=on
+    check ligature_fl "ff, fl, ffl Ligatures" "ff、fl、ffl 连字" is=on
+    check quotes "Smart Quotes (“ ”)" "智能引号（“ ”）" is=on
+    check spaces "Smart Spaces (. )" "智能空格（. ）" is=on
+    check dashes "En, Em Dashes (--)" "全角、半角破折号（--）" is=on
+    check ellipses "Ellipses (...)" "省略号（...）" is=on
+    check fractions "Expert Fractions" "专业分数符号"
+  group "Replace In" "替换范围"
+    radio where "Replace In:" "替换范围：" is=document
+      - selection "Selected Text Only" "仅所选文本"
+      - document "Entire Document" "整个文档"
+  check report "Report Results" "报告结果" is=on
+
+dialog ai.check_spelling "Check Spelling" "拼写检查" runs=text.change_word wide=380
+  own words "Not in Dictionary" "未找到单词" high=90
+  own suggestions "Suggested Corrections" "建议单词" high=90
+  text change_to "Change To:" "更改为："
+  row
+    button start "Start" "开始"
+    button ignore "Ignore" "忽略"
+    button ignore_all "Ignore All" "全部忽略"
+    button change "Change" "更改"
+    button change_all "Change All" "全部更改"
+    button add "Add" "添加"
+  fold "Options" "选项"
+    check repeated "Repeated Words" "重复的单词"
+    check sentences "Uncapitalized Start of Sentence" "句首未大写"
+    check uppercase "Ignore Words That Are All Uppercase" "忽略全部大写的单词"
+    check roman "Ignore Roman Numerals" "忽略罗马数字"
+    check numbers "Ignore Words with Numbers" "忽略带数字的单词"
+
+dialog ai.dictionary "Edit Custom Dictionary" "编辑自定词典" runs=text.dictionary_done
+  text word "Entry:" "词条："
+  own list "Words" "词条" high=140
+  row
+    button add "Add" "添加"
+    button change "Change" "更改"
+    button delete "Delete" "删除"
+
+dialog ai.composite_font "Composite Font" "复合字体" runs=text.composite_font wide=480
+  row
+    choice font "Composite Font:" "复合字体："
+    choice unit "Unit:" "单位："
+      - percent "%" "%"
+      - q "Q" "级"
+  own table "Fonts by Kind of Character" "按字符类型的字体" high=140
+  own sample "Sample" "样本" high=80
+  row
+    button new "New..." "新建..."
+    button delete "Delete Font" "删除字体"
+    button import "Import..." "导入..."
+
+dialog ai.kinsoku "Kinsoku Shori Settings" "避头尾法则设置" runs=text.kinsoku_set wide=480
+  choice set "Kinsoku Set:" "避头尾集：" is=hard
+    - hard "Hard" "严格"
+    - soft "Soft" "宽松"
+  own cannot_begin "Cannot Begin a Line" "不能位于行首的字符" high=60
+  own cannot_end "Cannot End a Line" "不能位于行尾的字符" high=60
+  own hanging "Hanging Punctuation" "中文悬挂标点" high=40
+  own inseparable "Unbreakable" "不可分开的字符" high=40
+  row
+    text add "Input:" "输入："
+    button insert "Add" "添加"
+    button delete_set "Delete Set" "删除集"
+    button new_set "New Set..." "新建集..."
+
+dialog ai.mojikumi "Mojikumi Settings" "标点挤压设置" runs=text.mojikumi_set wide=520
+  row
+    choice set "Name:" "名称："
+    choice unit "Units:" "单位："
+      - percent "%" "%"
+      - em "em" "全角"
+  own table "Mojikumi" "标点挤压" high=260
+  row
+    button new "New..." "新建..."
+    button delete "Delete" "删除"
+    button import "Import..." "导入..."
+    button export "Export..." "导出..."
+
+dialog ai.other_size "Font Size" "字体大小" runs=text.size
+  number size "Size:" "大小：" 0.1..1296 in=pt decimals=3 is=12
+
+dialog ai.justification "Justification" "字距调整" runs=text.justification preview
+  row "Word Spacing:" "单词间距："
+    number word_min "Minimum" "最小值" 0..1000 in=percent is=80
+    number word "Desired" "所需值" 0..1000 in=percent is=100
+    number word_max "Maximum" "最大值" 0..1000 in=percent is=133
+  row "Letter Spacing:" "字符间距："
+    number letter_min "Minimum" "最小值" -100..500 in=percent
+    number letter "Desired" "所需值" -100..500 in=percent
+    number letter_max "Maximum" "最大值" -100..500 in=percent
+  row "Glyph Scaling:" "字形缩放："
+    number glyph_min "Minimum" "最小值" 50..200 in=percent is=100
+    number glyph "Desired" "所需值" 50..200 in=percent is=100
+    number glyph_max "Maximum" "最大值" 50..200 in=percent is=100
+  number auto_leading "Auto Leading:" "自动行距：" 0..500 in=percent is=120
+  choice single_word "Single Word Justification:" "单字对齐：" is=full
+    - full "Full Justify" "全部对齐"
+    - left "Align Left" "左对齐"
+    - center "Align Center" "居中对齐"
+    - right "Align Right" "右对齐"
+
+dialog ai.hyphenation "Hyphenation" "连字" runs=text.hyphenation preview
+  check on "Hyphenation" "连字" is=on
+  number words "Words Longer Than:" "单词长度超过：" 3..25 is=6 when=on
+  number after "After First:" "断开首字前：" 1..15 is=2 when=on
+  number before "Before Last:" "断开尾字后：" 1..15 is=2 when=on
+  number limit "Hyphen Limit:" "连字符限制：" 0..25 is=2 when=on
+  number zone "Hyphenation Zone:" "连字区：" 0..8640 in=pt decimals=3 is=36 when=on
+  number better "Better Spacing / Fewer Hyphens" "更好的间距 / 更少的连字符" 0..100 slider is=50 when=on
+  check capitals "Hyphenate Capitalized Words" "连字大写的单词" is=on when=on
+
+dialog ai.tate_chu_yoko "Tate-Chu-Yoko Settings" "直排内横排设置" runs=text.tate_chu_yoko preview
+  number up "Up/Down:" "上/下：" -1296..1296 in=pt decimals=3
+  number right "Left/Right:" "左/右：" -1296..1296 in=pt decimals=3
+
+dialog ai.warichu "Warichu Settings" "分行缩排设置" runs=text.warichu preview
+  number lines "Lines:" "行：" 2..5 is=2
+  number gap "Line Gap:" "行距：" -1296..1296 in=pt decimals=3
+  number scale "Scale:" "缩放：" 1..100 in=percent is=50
+  choice align "Alignment:" "对齐方式："
+    - auto "Auto" "自动"
+    - left "Left Align" "左对齐"
+    - center "Center Align" "居中对齐"
+    - right "Right Align" "右对齐"
+  number before "Characters Before Break:" "换行前字符数：" 1..5 is=2
+  number after "Characters After Break:" "换行后字符数：" 1..5 is=2

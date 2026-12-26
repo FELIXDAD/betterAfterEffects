@@ -1,0 +1,527 @@
+# Panels about objects: where they are, what is in the document. Menus, order and first values as
+# measured in Illustrator 30.1 (docs/reference/ai/interaction/); ranges are not measured yet.
+
+panel ai.transform "Transform" "变换"
+  menu
+    item options "Hide Options" "隐藏选项"
+    item on_creation "Show on Shape Creation" "创建形状时显示"
+    line
+    item flip_h "Flip Horizontal" "水平翻转"
+    item flip_v "Flip Vertical" "垂直翻转"
+    line
+    item scale_strokes "Scale Strokes & Effects" "缩放描边和效果"
+    line
+    item transform_object "Transform Object Only" "仅变换对象"
+    item transform_pattern "Transform Pattern Only" "仅变换图案"
+    item transform_both "Transform Both" "变换两者"
+    line
+    item registration "Use Registration Point for Symbol" "使用符号的套版色点"
+  row
+    own origin "Reference Point" "参考点" high=40 wide=40
+    column
+      row
+        number x "X:" "X：" in=length decimals=4
+        number w "W:" "宽：" 0..16383 in=length decimals=4
+      row
+        number y "Y:" "Y：" in=length decimals=4
+        number h "H:" "高：" 0..16383 in=length decimals=4
+    toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
+  row
+    number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2
+      - 0
+      - 45
+      - 90
+      - 135
+      - 180
+      - -45
+      - -90
+      - -135
+    number shear "Shear:" "倾斜：" -89..89 in=angle decimals=2
+      - 0
+      - 10
+      - 20
+      - 30
+      - -10
+      - -20
+      - -30
+  line
+  own shape "No Shape Properties" "无形状属性" high=150
+  line
+  check scale_corners "Scale Corners" "缩放圆角"
+  check scale_strokes "Scale Strokes & Effects" "缩放描边和效果"
+
+panel ai.align "Align" "对齐"
+  menu
+    item options "Show Options" "显示选项"
+    line
+    item cancel_key "Cancel Key Object" "取消关键对象"
+    item preview_bounds "Use Preview Bounds" "使用预览边界"
+    line
+    menu glyph_bounds "Align to Glyph Bounds" "对齐字形边界"
+  row "Align Objects:" "对齐对象："
+    button left "Horizontal Align Left" "水平左对齐"
+    button center "Horizontal Align Center" "水平居中对齐"
+    button right "Horizontal Align Right" "水平右对齐"
+    space
+    button top "Vertical Align Top" "垂直顶对齐"
+    button middle "Vertical Align Center" "垂直居中对齐"
+    button bottom "Vertical Align Bottom" "垂直底对齐"
+  row "Distribute Objects:" "分布对象："
+    button dist_top "Vertical Distribute Top" "垂直顶分布"
+    button dist_middle "Vertical Distribute Center" "垂直居中分布"
+    button dist_bottom "Vertical Distribute Bottom" "垂直底分布"
+    space
+    button dist_left "Horizontal Distribute Left" "水平左分布"
+    button dist_center "Horizontal Distribute Center" "水平居中分布"
+    button dist_right "Horizontal Distribute Right" "水平右分布"
+  row "Distribute Spacing:" "分布间距："
+    button space_v "Vertical Distribute Space" "垂直分布间距"
+    button space_h "Horizontal Distribute Space" "水平分布间距"
+    number spacing "Spacing" "间距" -16383..16383 in=length decimals=4 bare
+  choice to "Align To:" "对齐：" is=selection
+    - selection "Align to Selection" "对齐所选对象"
+    - key "Align to Key Object" "对齐关键对象"
+    - artboard "Align to Artboard" "对齐画板"
+
+panel ai.pathfinder "Pathfinder" "路径查找器"
+  menu
+    item trap "Trap..." "陷印..."
+    line
+    item again "Repeat Pathfinder" "重复路径查找器"
+    item options "Pathfinder Options..." "路径查找器选项..."
+    line
+    item make "Make Compound Shape" "建立复合形状"
+    item release "Release Compound Shape" "释放复合形状"
+    item expand_shape "Expand Compound Shape" "扩展复合形状"
+  note "Shape Modes:" "形状模式："
+  row
+    button unite "Unite" "联集"
+    button minus_front "Minus Front" "减去顶层"
+    button intersect "Intersect" "交集"
+    button exclude "Exclude" "差集"
+    button expand "Expand" "扩展"
+  note "Pathfinders:" "路径查找器："
+  row
+    button divide "Divide" "分割"
+    button trim "Trim" "修边"
+    button merge "Merge" "合并"
+    button crop "Crop" "裁剪"
+    button outline "Outline" "轮廓"
+    button minus_back "Minus Back" "减去后方对象"
+
+panel ai.layers "Layers" "图层"
+  menu
+    item new "New Layer..." "新建图层..."
+    item new_sub "New Sublayer..." "新建子图层..."
+    item duplicate "Duplicate Current Layer" "复制当前层"
+    item delete "Delete Current Layer" "删除当前层"
+    item delete_hidden "Delete Hidden Layers" "删除隐藏图层"
+    line
+    item options "Options for Current Layer..." "当前层的选项..."
+    line
+    item mask "Make Clipping Mask" "建立剪切蒙版"
+    item isolate "Enter Isolation Mode" "进入隔离模式"
+    item exit_isolation "Exit Isolation Mode" "退出隔离模式"
+    line
+    item locate "Locate Object" "定位对象"
+    line
+    item merge "Merge Selected" "合并所选图层"
+    item flatten "Flatten Artwork" "拼合图稿"
+    item collect "Collect in New Layer" "收集到新图层中"
+    line
+    item release_sequence "Release to Layers (Sequence)" "释放到图层(顺序)"
+    item release_build "Release to Layers (Build)" "释放到图层(累积)"
+    item reverse "Reverse Order" "反向顺序"
+    line
+    item template "Template" "模板"
+    item show_all "Show All Layers" "显示所有图层"
+    item outline_others "Outline Others" "轮廓化其它图层"
+    item lock_others "Lock Others" "锁定其它图层"
+    line
+    item paste_remembers "Paste Remembers Layers" "粘贴时记住图层"
+    line
+    item panel_options "Panel Options..." "面板选项..."
+  own list "Layers" "图层" high=260
+  row
+    note count
+    button export "Collect For Export" "收集以导出"
+    button locate "Locate Object" "定位对象" icon=Zoom
+    button mask "Make/Release Clipping Mask" "建立/释放剪切蒙版"
+    button new_sub "Create New Sublayer" "创建新子图层"
+    button new "Create New Layer" "创建新图层"
+    button delete "Delete Selection" "删除所选图层" icon=Trash
+
+panel ai.artboards "Artboards" "画板"
+  menu
+    item new "New Artboard" "新建画板"
+    item duplicate "Duplicate Artboards" "复制画板"
+    item delete "Delete Artboards" "删除画板"
+    item rename "Rename" "重命名"
+    line
+    item delete_empty "Delete Empty Artboards" "删除空画板"
+    line
+    item convert "Convert to Artboards" "转换为画板"
+    item options "Artboard Options..." "画板选项..."
+    line
+    item rearrange "Rearrange..." "重新排列..."
+  own list "Artboards" "画板" high=200
+  row
+    button rearrange "Rearrange All Artboards" "重新排列所有画板"
+    button up "Move Up" "上移"
+    button down "Move Down" "下移"
+    button new "New Artboard" "新建画板"
+    button delete "Delete Artboard" "删除画板" icon=Trash
+
+panel ai.links "Links" "链接"
+  menu
+    item relink "Relink..." "重新链接..."
+    item go_to "Go To Link" "转到链接"
+    item edit "Edit Original" "编辑原稿"
+    item update "Update Link" "更新链接"
+    item placement "Placement Options..." "置入选项..."
+    line
+    item embed "Embed Image" "嵌入图像"
+    line
+    item reveal "Reveal in Explorer..." "显示在资源管理器中..."
+    item info "Link File Info..." "链接文件信息..."
+    line
+    item show_all "Show All Links" "显示全部链接"
+    item show_missing "Show Missing Links" "显示丢失的链接"
+    item show_modified "Show Modified Links" "显示修改的链接"
+    item show_embedded "Show Embedded Links" "显示嵌入的链接"
+    item show_damaged "Show Damaged Documents" "显示已损坏文档"
+    line
+    item sort_name "Sort by Name" "按名称排序"
+    item sort_kind "Sort by Kind" "按类型排序"
+    item sort_status "Sort by Status" "按状态排序"
+    menu sort_size "Sort by Size" "按大小排序"
+    menu copy_info "Copy Info" "复制信息"
+    line
+    item panel_options "Panel Options..." "面板选项..."
+  own list "Links" "链接" high=160
+  row
+    button relink "Relink" "重新链接"
+    button go_to "Go To Link" "转至链接"
+    button update "Update Link" "更新链接"
+    button edit "Edit Original" "编辑原稿"
+  fold "Link Info" "链接信息"
+    note link_name
+    note link_format
+    note link_space
+    note link_ppi
+    note link_size
+    note link_scale
+    note link_path
+
+panel ai.info "Info" "信息"
+  menu
+    item area "Area Options" "面积选项"
+    item options "Show Options" "显示选项"
+  row
+    note "X:" "X："
+    note x
+    note "W:" "宽："
+    note w
+  row
+    note "Y:" "Y："
+    note y
+    note "H:" "高："
+    note h
+  row
+    note "D:" "距离："
+    note distance
+    note "∠" "∠"
+    note angle
+  line
+  row
+    note "Fill" "填色"
+    note fill
+    note "Stroke" "描边"
+    note stroke
+
+panel ai.document_info "Document Info" "文档信息"
+  menu
+    item selection_only "Selection Only" "仅所选对象"
+    line
+    item document "Document" "文档"
+    item objects "Objects" "对象"
+    item styles "Graphic Styles" "图形样式"
+    item brushes "Brushes" "画笔"
+    item spot_colors "Spot Color Objects" "专色对象"
+    item patterns "Pattern Objects" "图案对象"
+    item gradients "Gradient Objects" "渐变对象"
+    item fonts "Fonts" "字体"
+    item linked "Linked Images" "链接的图像"
+    item embedded "Embedded Images" "嵌入的图像"
+    item font_details "Font Details" "字体详细信息"
+    item repeats "Repeat Objects" "重复对象"
+    line
+    item save "Save..." "存储..."
+  own list "Document Info" "文档信息" high=200
+
+panel ai.asset_export "Asset Export" "资源导出"
+  menu
+    item grid_view "Grid View" "网格视图"
+    item list_view "List View" "列表视图"
+    line
+    item settings "Format Settings..." "格式设置..."
+    line
+    item open_after "Open Location after Export" "导出后打开位置"
+    item sub_folders "Create Sub-folders" "创建子文件夹"
+  own list "Assets" "资源" high=150
+  note "Export Settings" "导出设置"
+  row
+    button ios "iOS"
+    button android "Android"
+  own scales "Scale, Suffix and Format" "缩放、后缀和格式" high=56
+  row
+    button add_scale "+ Add Scale" "+ 添加缩放"
+    space
+    button for_screens "Launch the Export for Screens dialog" "启动“导出为多种屏幕所用格式”对话框"
+    button export "Export..." "导出..."
+
+panel ai.variables "Variables" "变量"
+  menu
+    item make_object "Make Object Dynamic" "建立动态对象"
+    item make_visibility "Make Visibility Dynamic" "建立动态可视性"
+    line
+    item new "New Variable..." "新建变量..."
+    item delete "Delete Variable" "删除变量"
+    item options "Variable Options..." "变量选项..."
+    line
+    item load "Load Variable Library..." "载入变量库..."
+    item save "Save Variable Library..." "存储变量库..."
+    line
+    item unbind "Unbind Variable" "取消绑定变量"
+    line
+    item capture "Capture Data Set" "捕捉数据组"
+    item delete_set "Delete Data Set" "删除数据组"
+    item update "Update Data Set" "更新数据组"
+    item rename_set "Rename Data Set..." "重命名数据组..."
+    line
+    item previous "Previous Data Set" "上一数据组"
+    item next "Next Data Set" "下一数据组"
+    line
+    item select_bound "Select Bound Object" "选择绑定对象"
+    item select_all_bound "Select All Bound Objects" "选择所有绑定对象"
+  row
+    button capture "Capture Data Set" "捕捉数据组"
+    choice data_set "Data Set" "数据组" bare
+    button previous "Previous Data Set" "上一数据组" icon=ChevronLeft
+    button next "Next Data Set" "下一数据组" icon=ChevronRight
+    button import "Import" "导入"
+  own list "Variables" "变量" high=150
+  row
+    button lock "Lock Variables" "锁定变量"
+    button make_object "Make Object Dynamic" "建立动态对象"
+    button make_visibility "Make Visibility Dynamic" "建立动态的可视性"
+    button unbind "Unbind Variable" "取消绑定变量"
+    button new "New Variable" "新建变量"
+    button delete "Delete Variable" "删除变量" icon=Trash
+
+panel ai.3d "3D and Materials" "3D 和材质"
+  tabs page
+    tab "Object" "对象"
+      icons type "3D Type" "3D 类型"
+        - plane "Plane" "平面"
+        - extrude "Extrude" "凸出"
+        - revolve "Revolve" "绕转"
+        - inflate "Inflate" "膨胀"
+      number depth "Depth:" "深度：" 0..2000 in=length slider is=50 when=type:extrude
+      number twist "Twist:" "扭转：" 0..360 in=angle slider when=type:extrude
+      number taper "Taper:" "锥度：" 1..100 in=percent slider is=100 when=type:extrude
+      number volume "Volume:" "音量：" 0..100 in=percent slider is=25 when=type:inflate
+      row "Cap:" "端点："
+        icons cap "Cap" "端点" bare
+          - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
+          - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+      check bevel "Bevel" "斜角"
+      number bevel_width "Width:" "宽度：" 0..100 in=percent slider is=50 when=bevel
+      number bevel_height "Height:" "高度：" 0..100 in=percent slider is=50 when=bevel
+      choice preset "Presets:" "预设："
+        - front "Front" "正面"
+        - back "Back" "背面"
+        - left "Left" "左侧"
+        - right "Right" "右侧"
+        - top "Top" "顶部"
+        - bottom "Bottom" "底部"
+        - off_front "Off-Axis Front" "离轴 - 前方"
+        - iso_left "Isometric Left" "等角 - 左方"
+        - iso_right "Isometric Right" "等角 - 右方"
+        - iso_top "Isometric Top" "等角 - 上方"
+      number rotate_x "X:" "X：" -180..180 in=angle slider
+      number rotate_y "Y:" "Y：" -180..180 in=angle slider
+      number rotate_z "Z:" "Z：" -180..180 in=angle slider
+      number perspective "Perspective:" "透视：" 0..160 in=angle slider
+    tab "Materials" "材质"
+      own materials "Materials and Graphics" "材质和图形" high=160
+      number roughness "Roughness:" "粗糙度：" 0..100 slider is=50
+      number metallic "Metallic:" "金属感：" 0..100 slider
+    tab "Lighting" "光照"
+      icons light "Presets:" "预设："
+        - standard "Standard" "标准"
+        - diffuse "Diffuse" "扩散"
+        - top_left "Top Left" "左上"
+        - right "Right" "右"
+      color light_color "Color:" "颜色："
+      number intensity "Intensity:" "强度：" 0..100 in=percent slider is=100
+      number light_rotation "Rotation:" "旋转：" -180..180 in=angle slider is=145
+      number light_height "Height:" "高度：" 0..90 in=angle slider is=45
+      number softness "Softness:" "软化度：" 0..100 in=percent slider
+      check ambient "Ambient Light" "环境光" is=on
+      number ambient_intensity "Intensity:" "强度：" 0..200 in=percent slider is=100 when=ambient
+      check shadows "Shadows" "暗调"
+      number shadow_distance "Distance from Object:" "到对象的距离：" 0..100 in=percent slider when=shadows
+      number shadow_bounds "Shadow Bounds:" "阴影边界：" 10..400 in=percent slider is=200 when=shadows
+  row
+    toggle ray_tracing "Render with Ray Tracing" "使用光线追踪进行渲染"
+    button render "Render" "渲染"
+
+panel ai.separations "Separations Preview" "分色预览"
+  check overprint "Overprint Preview" "叠印预览"
+  own list "Separations" "分色" high=140
+  check used_only "Show Used Spot Colors Only" "仅显示使用的专色"
+
+panel ai.flattener "Flattener Preview" "拼合器预览"
+  menu
+    item options "Show Options" "显示选项"
+    line
+    item quick "Quick Preview" "快速预览"
+    item detailed "Detailed Preview" "详细预览"
+    line
+    item save_preset "Save Transparency Flattener Preset..." "存储透明度拼合器预设..."
+    item redefine "Redefine Preset" "重新定义预设"
+  row
+    button refresh "Refresh" "刷新"
+    choice highlight "Highlight:" "突出显示："
+      - none "None (Color Preview)" "无（彩色预览）"
+      - rasterized "Rasterized Complex Regions" "光栅化的复杂区域"
+      - transparent "Transparent Objects" "透明对象"
+      - affected "All Affected Objects" "所有受影响的对象"
+      - linked "Affected Linked EPS Files" "受影响的链接 EPS 文件"
+      - expanded "Expanded Patterns" "扩展的图案"
+      - outlined "Outlined Strokes" "轮廓化描边"
+  row "Overprints:" "叠印："
+    choice overprints "Overprints" "叠印" bare
+      - preserve "Preserve" "保留"
+      - simulate "Simulate" "模拟"
+      - discard "Discard" "放弃"
+  choice preset "Preset:" "预设：" is=medium
+    - high "[High Resolution]" "[高分辨率]"
+    - medium "[Medium Resolution]" "[中分辨率]"
+    - low "[Low Resolution]" "[低分辨率]"
+  number balance "Raster/Vector Balance:" "栅格/矢量平衡：" 0..100 slider is=75
+  number line_ppi "Line Art and Text Resolution:" "线稿图和文本分辨率：" 1..9600 in=ppi is=300
+  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..1200 in=ppi is=150
+  check text_to_outlines "Convert All Text to Outlines" "将所有文本转换为轮廓"
+  check strokes_to_outlines "Convert All Strokes to Outlines" "将所有描边转换为轮廓"
+  check clip "Clip Complex Regions" "剪切复杂区域"
+  own preview "Preview" "预览" high=160
+
+panel ai.svg "SVG Interactivity" "SVG 交互"
+  menu
+    item delete "Delete Event" "删除事件"
+    item clear "Clear Events" "清除事件"
+    line
+    item files "JavaScript Files..." "JavaScript 文件..."
+  choice event "Event:" "事件："
+    - onfocusin "onfocusin"
+    - onfocusout "onfocusout"
+    - onactivate "onactivate"
+    - onmousedown "onmousedown"
+    - onmouseup "onmouseup"
+    - onclick "onclick"
+    - onmouseover "onmouseover"
+    - onmousemove "onmousemove"
+    - onmouseout "onmouseout"
+    - onkeydown "onkeydown"
+    - onkeypress "onkeypress"
+    - onkeyup "onkeyup"
+    - onload "onload"
+    - onerror "onerror"
+    - onabort "onabort"
+    - onunload "onunload"
+    - onzoom "onzoom"
+    - onresize "onresize"
+    - onscroll "onscroll"
+  text script "JavaScript:" "JavaScript："
+  own list "Events" "事件" high=120
+  row
+    button files "Link JavaScript files" "链接 JavaScript 文件" icon=Folder
+    button delete "Remove selected entry" "移去所选项目" icon=Trash
+
+panel ai.css "CSS Properties" "CSS 属性"
+  menu
+    item copy "Copy Selected Style" "复制所选图层样式"
+    item generate "Generate CSS" "生成 CSS"
+    line
+    item export "Export Selected CSS..." "导出所选 CSS..."
+    item export_all "Export All..." "全部导出..."
+    line
+    item options "Export Options..." "导出选项..."
+  own list "Styles" "样式" high=115
+  own code "CSS" "CSS" high=200
+  row
+    button options "Export Options" "导出选项"
+    button export "Export Selected CSS" "导出所选 CSS"
+    button copy "Copy Selected Style" "复制所选样式"
+    button generate "Generate CSS" "生成 CSS"
+
+panel ai.properties "Properties" "属性"
+  note what
+  fold "Transform" "变换"
+    row
+      own origin "Reference Point" "参考点" high=40 wide=40
+      column
+        row
+          number x "X:" "X：" in=length decimals=4
+          number w "W:" "宽：" 0..16383 in=length decimals=4
+        row
+          number y "Y:" "Y：" in=length decimals=4
+          number h "H:" "高：" 0..16383 in=length decimals=4
+      toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
+    row
+      number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2
+      button flip_h "Flip Along Horizontal Axis" "水平轴翻转"
+      button flip_v "Flip Along Vertical Axis" "垂直轴翻转"
+  fold "Appearance" "外观"
+    row
+      own fill "Fill" "填色" high=20 wide=26
+      note "Fill" "填色"
+    row
+      own stroke "Stroke" "描边" high=20 wide=26
+      note "Stroke" "描边"
+      number stroke_weight "Stroke Weight" "描边粗细" 0..1000 in=length decimals=4 bare
+    row
+      number opacity "Opacity" "不透明度" 0..100 in=percent is=100
+    row
+      button effect "Choose an effect" "选取效果" icon=Fx
+      button more_appearance "Open the Appearance panel" "打开“外观”面板"
+  fold "Text" "文字"
+    own text "Character and Paragraph" "字符和段落" high=90
+  fold "Align" "对齐"
+    row
+      button left "Horizontal Align Left" "水平左对齐"
+      button center "Horizontal Align Center" "水平居中对齐"
+      button right "Horizontal Align Right" "水平右对齐"
+      button top "Vertical Align Top" "垂直顶对齐"
+      button middle "Vertical Align Center" "垂直居中对齐"
+      button bottom "Vertical Align Bottom" "垂直底对齐"
+  fold "Pathfinder" "路径查找器"
+    row
+      button unite "Unite" "联集"
+      button minus_front "Minus Front" "减去顶层"
+      button intersect "Intersect" "交集"
+      button exclude "Exclude" "差集"
+  fold "Quick Actions" "快速操作"
+    own actions "Quick Actions" "快速操作" high=70
+
+panel ai.retype "Retype" "Retype"
+  note "Find the fonts in a picture or an outlined text, and make the text live again." "在图片或转成轮廓的文字里找出字体，再变回能改的文字。"
+  row
+    button match "Match Fonts" "匹配字体"
+    button edit "Edit Text" "编辑文本"
+  own list "Fonts" "字体" high=160
+
+panel ai.reflow "Reflow Viewer" "Reflow 查看器"
+  own list "Texts that changed" "有变化的文字" high=160

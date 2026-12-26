@@ -1,0 +1,315 @@
+# Panels about text: menus, order and first values as measured in Illustrator 30.1
+# (docs/reference/ai/interaction/); ranges are not measured yet.
+
+panel ai.character "Character" "字符"
+  menu
+    item options "Show Options" "显示选项"
+    item glyph_options "Show Snap to Glyph Options" "显示对齐字形选项"
+    item height_options "Show Font Height Options" "显示字体高度选项"
+    line
+    item vertical_roman "Standard Vertical Roman Alignment" "标准垂直罗马对齐方式"
+    item touch_type "Touch Type Tool" "修饰文字工具"
+    item font_preview "Enable in Menu Font Previews" "启用菜单内字体预览"
+    item tate_chu_yoko "Tate-Chu-Yoko" "直排内横排"
+    item tate_chu_yoko_settings "Tate-Chu-Yoko Settings..." "直排内横排设置..." opens=ai.tate_chu_yoko
+    item warichu "Warichu" "分行缩排"
+    item warichu_settings "Warichu Settings..." "分行缩排设置..." opens=ai.warichu
+    menu align "Character Alignment" "字符对齐方式"
+      item align_em_top "Em Box, Top/Right" "全角字框，上/右"
+      item align_em_center "Em Box, Center" "全角字框，居中"
+      item align_em_bottom "Em Box, Bottom/Left" "全角字框，下/左"
+      item align_icf_top "ICF Box, Top/Right" "表意字框，上/右"
+      item align_icf_bottom "ICF Box, Bottom/Left" "表意字框，下/左"
+      item align_baseline "Roman Baseline" "罗马基线"
+    line
+    item all_caps "All Caps" "全部大写字母"
+    item small_caps "Small Caps" "小型大写字母"
+    item superscript "Superscript" "上标"
+    item subscript "Subscript" "下标"
+    line
+    item fractional "Fractional Widths" "比例宽度"
+    item system_layout "System Layout" "系统版面"
+    line
+    item no_break "No Break" "不断字"
+    line
+    item reset "Reset Panel" "重置面板"
+  own font "Font Family" "字体系列" high=22
+  choice style "Font Style" "字体样式" bare
+  row
+    number size "Font Size" "字体大小" 0.1..1296 in=pt decimals=3 is=12
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 14
+      - 18
+      - 21
+      - 24
+      - 36
+      - 48
+      - 60
+      - 72
+    number leading "Leading" "行距" 0..1296 in=pt decimals=3 is=14.4
+  row
+    choice kerning "Kerning" "字距微调"
+      - auto "Auto" "自动"
+      - optical "Optical" "视觉"
+      - metrics "Metrics - Roman Only" "原始设定 - 仅罗马字"
+    number tracking "Tracking" "字距调整" -1000..10000
+      - -100
+      - -75
+      - -50
+      - -25
+      - -10
+      - -5
+      - 0
+      - 5
+      - 10
+      - 25
+      - 50
+      - 75
+      - 100
+      - 200
+  row
+    number scale_v "Vertical Scale" "垂直缩放" 1..10000 in=percent decimals=2 is=100
+    number scale_h "Horizontal Scale" "水平缩放" 1..10000 in=percent decimals=2 is=100
+  row
+    number tsume "Tsume" "比例间距" 0..100 in=percent
+    number baseline "Baseline Shift" "基线偏移" -1296..1296 in=pt decimals=3
+    number rotation "Character Rotation" "字符旋转" -360..360 in=angle decimals=2
+  row
+    choice aki_left "Insert Aki (Left)" "插入空格（左）"
+      - auto "Auto" "自动"
+      - none "None" "无"
+      - 1/8 "1/8 em" "1/8 全角空格"
+      - 1/4 "1/4 em" "1/4 全角空格"
+      - 1/2 "1/2 em" "1/2 全角空格"
+      - 3/4 "3/4 em" "3/4 全角空格"
+      - 1 "1 em" "1 全角空格"
+    choice aki_right "Insert Aki (Right)" "插入空格（右）"
+      - auto "Auto" "自动"
+      - none "None" "无"
+      - 1/8 "1/8 em" "1/8 全角空格"
+      - 1/4 "1/4 em" "1/4 全角空格"
+      - 1/2 "1/2 em" "1/2 全角空格"
+      - 3/4 "3/4 em" "3/4 全角空格"
+      - 1 "1 em" "1 全角空格"
+  row
+    toggle all_caps "All Caps" "全部大写字母"
+    toggle small_caps "Small Caps" "小型大写字母"
+    toggle superscript "Superscript" "上标"
+    toggle subscript "Subscript" "下标"
+    toggle underline "Underline" "下划线"
+    toggle strikethrough "Strikethrough" "删除线"
+  row
+    choice language "Language" "语言" bare
+    choice antialias "Anti-aliasing" "消除锯齿"
+      - none "None" "无"
+      - sharp "Sharp" "锐化"
+      - crisp "Crisp" "明晰"
+      - strong "Strong" "强"
+  row "Snap to Glyph" "对齐字形"
+    toggle snap_baseline "Baseline" "基线"
+    toggle snap_x_height "x-height" "x 高度"
+    toggle snap_glyph "Glyph Bounds" "字形边界"
+    toggle snap_proximity "Proximity Guides" "邻近参考线"
+    toggle snap_angular "Angular Guides" "角度参考线"
+    toggle snap_anchor "Anchor Point" "锚点"
+
+panel ai.paragraph "Paragraph" "段落"
+  menu
+    item options "Hide Options" "隐藏选项"
+    line
+    menu burasagari "Burasagari" "中文标点溢出"
+      item burasagari_none "None" "无"
+      item burasagari_regular "Regular" "常规"
+      item burasagari_force "Force" "强制"
+    menu kinsoku_type "Kinsoku Shori Type" "避头尾法则类型"
+    item bunri_kinshi "Bunri-Kinshi" "禁止断字"
+    item repeated "Repeated Character Processing" "重复字符处理"
+    line
+    item hanging "Roman Hanging Punctuation" "罗马式悬挂标点"
+    line
+    item top_leading "Top-to-top Leading" "顶到顶行距"
+    item bottom_leading "Bottom-to-bottom Leading" "底到底行距"
+    line
+    item justification "Justification..." "字距调整..." opens=ai.justification
+    item hyphenation "Hyphenation..." "连字..." opens=ai.hyphenation
+    line
+    item single_line "Adobe Single-line Composer" "Adobe 中文单行书写器"
+    item every_line "Adobe Every-line Composer" "Adobe 中文逐行书写器"
+    line
+    item reset "Reset Panel" "重置面板"
+  icons align "Alignment" "对齐方式" bare
+    - left "Align left" "左对齐"
+    - center "Align center" "居中对齐"
+    - right "Align right" "右对齐"
+    - justify_left "Justify with last line aligned left" "两端对齐，末行左对齐"
+    - justify_center "Justify with last line aligned center" "两端对齐，末行居中对齐"
+    - justify_right "Justify with last line aligned right" "两端对齐，末行右对齐"
+    - justify_all "Justify all lines" "全部两端对齐"
+  row
+    icons bullets "Bullets and Numbering" "项目符号和编号"
+      - none "None" "无"
+      - bullets "Bullets" "项目符号"
+      - numbers "Numbers" "编号"
+    button list_options "Bullets and Numbering..." "项目符号和编号..."
+  row
+    number indent_left "Left indent" "左缩进" -1296..1296 in=pt decimals=3
+    number indent_right "Right indent" "右缩进" -1296..1296 in=pt decimals=3
+  number indent_first "First-line left indent" "首行左缩进" -1296..1296 in=pt decimals=3
+  row
+    number space_before "Space before paragraph" "段前间距" -1296..1296 in=pt decimals=3
+    number space_after "Space after paragraph" "段后间距" -1296..1296 in=pt decimals=3
+  choice kinsoku "Kinsoku Set:" "避头尾集："
+    - none "None" "无"
+    - hard "Hard" "严格"
+    - soft "Soft" "宽松"
+  choice mojikumi "Mojikumi:" "标点挤压集："
+    - none "None" "无"
+  check hyphenate "Hyphenate" "连字"
+
+panel ai.character_styles "Character Styles" "字符样式"
+  menu
+    item new "New Character Style..." "新建字符样式..."
+    item duplicate "Duplicate Character Styles" "复制字符样式"
+    item delete "Delete Character Styles" "删除字符样式"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的样式"
+    line
+    item redefine "Redefine Character Style" "重新定义字符样式"
+    item options "Character Style Options..." "字符样式选项..."
+    line
+    item clear "Clear Overrides" "清除优先选项"
+    line
+    item load "Load Character Styles..." "载入字符样式..."
+    item load_all "Load All Styles..." "载入所有样式..."
+    line
+    item small_list "Small List View" "小列表视图"
+    item large_list "Large List View" "大列表视图"
+    item reset "Reset Normal Character Style" "重置正常字符样式"
+  own list "Character Styles" "字符样式" high=160
+  row
+    button new "Create New Style" "创建新样式"
+    button delete "Delete Selected Styles" "删除所选样式" icon=Trash
+
+panel ai.paragraph_styles "Paragraph Styles" "段落样式"
+  menu
+    item new "New Paragraph Style..." "新建段落样式..."
+    item duplicate "Duplicate Paragraph Styles" "复制段落样式"
+    item delete "Delete Paragraph Styles" "删除段落样式"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的样式"
+    line
+    item redefine "Redefine Paragraph Style" "重新定义段落样式"
+    item options "Paragraph Style Options..." "段落样式选项..."
+    line
+    item clear "Clear Overrides" "清除优先选项"
+    line
+    item load "Load Paragraph Styles..." "载入段落样式..."
+    item load_all "Load All Styles..." "载入所有样式..."
+    line
+    item small_list "Small List View" "小列表视图"
+    item large_list "Large List View" "大列表视图"
+    line
+    item reset "Reset Normal Paragraph Style" "重置正常段落样式"
+  own list "Paragraph Styles" "段落样式" high=160
+  row
+    button new "Create New Style" "创建新样式"
+    button delete "Delete Selected Styles" "删除所选样式" icon=Trash
+
+panel ai.opentype "OpenType" "OpenType"
+  menu
+    item standard_ligatures "Standard Ligatures" "标准连字"
+    item contextual "Contextual Alternates" "上下文替代字"
+    item discretionary "Discretionary Ligatures" "自由连字"
+    item swash "Swash" "花饰字"
+    item stylistic "Stylistic Alternates" "文体替代字"
+    item titling "Titling Alternates" "标题替代字"
+    item ordinals "Ordinals" "序数字"
+    item fractions "Fractions" "分数字"
+    menu sets "Stylistic Sets" "风格组合"
+    line
+    item proportional_metrics "Proportional Metrics" "等比公制字"
+    item kana "Horizontal or Vertical Style" "水平或垂直样式字"
+    item roman_italics "Roman Italics" "罗马斜体字"
+    line
+    item reset "Reset Panel" "重置面板"
+  row "Figure:" "数字："
+    choice figure "Figure" "数字" bare
+      - default "Default Figure" "默认数字"
+      - tabular_lining "Tabular Lining" "定宽，全高"
+      - proportional_old "Proportional Oldstyle" "变宽，变高"
+      - proportional_lining "Proportional Lining" "变宽，全高"
+      - tabular_old "Tabular Oldstyle" "定宽，变高"
+  choice position "Position:" "位置："
+    - default "Default Position" "默认位置"
+    - super "Superscript/Superior" "上标"
+    - sub "Subscript/Inferior" "下标"
+    - numerator "Numerator" "分子"
+    - denominator "Denominator" "分母"
+  row
+    toggle standard_ligatures "Standard Ligatures" "标准连字"
+    toggle contextual "Contextual Alternates" "上下文替代字"
+    toggle discretionary "Discretionary Ligatures" "自由连字"
+    toggle swash "Swash" "花饰字"
+    toggle stylistic "Stylistic Alternates" "文体替代字"
+    toggle titling "Titling Alternates" "标题替代字"
+    toggle ordinals "Ordinals" "序数字"
+    toggle fractions "Fractions" "分数字"
+    button stylistic_sets "Stylistic Sets" "风格组合"
+  line
+  check proportional_metrics "Proportional Metrics" "等比公制字"
+  check kana "Horizontal or Vertical Style" "水平或垂直样式字"
+  check roman_italics "Roman Italics" "罗马斜体字"
+
+panel ai.glyphs "Glyphs" "字形"
+  menu
+    item reset "Reset Panel" "重置面板"
+    line
+    item traditional "Traditional Forms" "传统格式"
+    item expert "Expert Forms" "专业格式"
+    item jis78 "JIS 78 Forms" "JIS 78 格式"
+    item jis83 "JIS 83 Forms" "JIS 83 格式"
+    item jis90 "JIS 90 Forms" "JIS 90 格式"
+    item jis04 "JIS 04 Forms" "JIS 04 格式"
+    line
+    item full_width "Monospaced Full-Width Forms" "等宽全角格式"
+    item half_width "Monospaced Half-Width Forms" "等宽半角格式"
+    item third_width "Monospaced Third-Width Forms" "等宽三分之一宽度格式"
+    item quarter_width "Monospaced Quarter-Width Forms" "等宽四分之一宽度格式"
+    line
+    item default_form "Revert to Default Form" "恢复到默认格式"
+  own recent "Recently Used" "最近使用" high=30
+  row
+    choice show "Show:" "显示：" is=all
+      - alternates "Alternates for Current Selection" "当前所选字体的替代字"
+      - all "Entire Font" "整个字体"
+  own list "Glyphs" "字形" high=200
+  row
+    own font "Font Family" "字体系列" high=22 wide=140
+    choice style "Font Style" "字体样式" bare
+    button smaller "Zoom Out" "缩小"
+    button larger "Zoom In" "放大"
+
+panel ai.tabs "Tabs" "制表符"
+  menu
+    item clear "Clear All Tabs" "清除全部制表符"
+    item repeat "Repeat Tab" "重复制表符"
+    item delete "Delete Tab" "删除制表符"
+    line
+    item snap "Snap To Unit" "对齐单位"
+  row
+    icons kind "Tab" "制表符" bare
+      - left "Left-Justified Tab" "左对齐制表符"
+      - center "Center-Justified Tab" "居中对齐制表符"
+      - right "Right-Justified Tab" "右对齐制表符"
+      - decimal "Decimal-Justified Tab" "小数点对齐制表符"
+    number position "X:" "X：" 0..16383 in=length decimals=4
+    text leader "Leader:" "前导符：" wide=50
+    text align_on "Align On:" "对齐位置：" is=. wide=30 when=kind:decimal
+    button fit "Position Panel Above Text" "将面板置于文本上方"
+  own ruler "Tab Ruler" "定位标尺" high=40

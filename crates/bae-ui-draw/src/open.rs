@@ -1,5 +1,5 @@
-//! File ▸ Open Illustrator File: an .ai file as a document of its own. It is read on another
-//! thread; the document is there when that is done.
+//! File ▸ Open: a project, or an .ai file as a document of its own in the project there is. That is
+//! read on another thread; the document is there when it is done.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,20 +11,32 @@ use bae_ui::files::{OpenRequest, ProjectFile, SharedFilePicker};
 use bae_ui::{Actions, Invocation};
 use serde_json::json;
 
-pub const OPEN: &str = "draw.open_ai";
+pub const OPEN: &str = "draw.open";
 
 /// Asks for files and opens them.
 pub fn ask(resources: &Resources) {
     let request = OpenRequest {
-        title: tr("Open Illustrator File...")
-            .trim_end_matches('.')
-            .to_owned(),
-        filters: vec![("Illustrator".into(), vec!["ai".into()])],
+        title: tr("Open").to_owned(),
+        filters: vec![(
+            tr("Documents").into(),
+            ["ai", "bai", "bae", "baez"].map(String::from).to_vec(),
+        )],
         multiple: true,
         folders: false,
     };
     for file in SharedFilePicker::open(resources, &request) {
-        open(resources, file);
+        let is_art = file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("ai"));
+        match resources.get::<Actions>() {
+            // A project takes the place of the one that is open.
+            Some(actions) if !is_art => {
+                let open = bae_ui::action::ids::OPEN_PROJECT;
+                actions.send(Invocation::with_params(open, json!({ "path": file })));
+                return;
+            }
+            _ => open(resources, file),
+        }
     }
 }
 
@@ -153,8 +165,8 @@ fn title(kind: KeptKind) -> &'static str {
 }
 
 pub const ZH: &[(&str, &str)] = &[
-    ("Open Illustrator File...", "打开 Illustrator 文件..."),
-    ("Open Illustrator File", "打开 Illustrator 文件"),
+    ("Open", "打开"),
+    ("Documents", "文档"),
     (
         "{file} could not be opened: {error}",
         "打不开 {file}：{error}",

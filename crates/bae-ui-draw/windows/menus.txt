@@ -1,0 +1,821 @@
+# The menu bar, in the order of docs/reference/ai/menus.json. Without what only Adobe's servers can
+# (tools/packs/left_out.txt) and without the names of Adobe's libraries.
+
+menubar ai.menus "Menu Bar" "菜单栏"
+  menu file "File" "文件"
+    item new "New..." "新建..." key=Cmd+N opens=ai.new_document
+    item new_template "New from Template..." "从模板新建..." key=Cmd+Shift+N
+    item open "Open..." "打开..." key=Cmd+O
+    menu recent "Open Recent" "最近打开的文件"
+    line
+    item close "Close" "关闭" key=Cmd+W runs=window.close_panel
+    item close_all "Close All" "关闭全部" key=Cmd+Alt+W
+    item save "Save" "存储" key=Cmd+S runs=file.save
+    item save_as "Save As..." "存储为..." key=Cmd+Shift+S runs=file.save_as
+    item save_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=file.save_a_copy
+    item save_slices "Save Selected Slices..." "存储选中的切片..."
+    item versions "Version History" "版本历史记录" opens=panel:version_history
+    item save_template "Save as Template..." "存储为模板..."
+    item revert "Revert" "恢复" runs=file.revert
+    item place "Place..." "置入..." key=Cmd+Shift+P
+    line
+    menu export "Export" "导出"
+      item export_screens "Export for Screens..." "导出为多种屏幕所用格式..." key=Cmd+Alt+E opens=ai.export_for_screens
+      item export_as "Export As..." "导出为..."
+      item save_for_web "Save for Web (Legacy)..." "存储为 Web 所用格式（旧版）..." key=Cmd+Alt+Shift+S
+    item export_selection "Export Selection..." "导出所选项目..."
+    line
+    item package "Package..." "打包..." key=Cmd+Alt+Shift+P opens=ai.package
+    menu scripts "Scripts" "脚本"
+      item script_trace "Image Trace" "图像描摹"
+      item script_pdf "Save Docs as PDF" "将文档存储为 PDF"
+      item script_svg "Save Docs as SVG" "将文档存储为 SVG"
+      line
+      item script_other "Other Script..." "其它脚本..." key=Cmd+F12
+    line
+    item document_setup "Document Setup..." "文档设置..." key=Cmd+Alt+P opens=ai.document_setup
+    menu color_mode "Document Color Mode" "文档颜色模式"
+      item mode_cmyk "CMYK Color" "CMYK 颜色"
+      item mode_rgb "RGB Color" "RGB 颜色"
+    item file_info "File Info..." "文件信息..." key=Cmd+Alt+Shift+I
+    line
+    item print "Print..." "打印..." key=Cmd+P
+    line
+    item quit "Exit" "退出" key=Cmd+Q runs=app.quit on=windows
+  menu edit "Edit" "编辑"
+    item undo "Undo" "还原" key=Cmd+Z runs=edit.undo
+    item redo "Redo" "重做" key=Cmd+Shift+Z runs=edit.redo
+    line
+    item cut "Cut" "剪切" key=Cmd+X runs=edit.cut
+    item copy "Copy" "复制" key=Cmd+C runs=edit.copy
+    item paste "Paste" "粘贴" key=Cmd+V runs=edit.paste
+    item paste_front "Paste in Front" "贴在前面" key=Cmd+F
+    item paste_back "Paste in Back" "贴在后面" key=Cmd+B
+    item paste_in_place "Paste in Place" "就地粘贴" key=Cmd+Shift+V
+    item paste_all_artboards "Paste on All Artboards" "在所有画板上粘贴" key=Cmd+Alt+Shift+V
+    item paste_plain "Paste without Formatting" "粘贴时不包含格式" key=Cmd+Alt+V
+    item clear "Clear" "清除"
+    line
+    item find_replace "Find And Replace..." "查找和替换..." opens=ai.find_replace
+    item find_next "Find Next" "查找下一个"
+    menu spelling "Spelling" "拼写检查"
+      item auto_spelling "Auto Spell Check" "自动拼写检查"
+      item check_spelling "Check Spelling..." "拼写检查..." key=Cmd+I opens=ai.check_spelling
+    item dictionary "Edit Custom Dictionary..." "编辑自定词典..." opens=ai.dictionary
+    line
+    menu colors "Edit Colors" "编辑颜色"
+      item recolor "Recolor Artwork..." "重新着色图稿..." opens=ai.recolor
+      menu recolor_preset "Recolor With Preset" "使用预设值重新着色"
+        item recolor_library "Color Library..." "颜色库..."
+        item recolor_1 "1 Color Job" "单色"
+        item recolor_2 "2 Color Job" "双色"
+        item recolor_3 "3 Color Job" "三色"
+        item recolor_harmony "Color Harmony" "颜色协调"
+      line
+      item blend_depth "Blend Front to Back" "前后混合"
+      item invert_colors "Invert Colors" "反相颜色"
+      item overprint_black "Overprint Black..." "叠印黑色..." opens=ai.overprint_black
+      item blend_down "Blend Vertically" "垂直混合"
+      item blend_across "Blend Horizontally" "水平混合"
+      item color_balance "Adjust Color Balance..." "调整色彩平衡..." opens=ai.color_balance
+      item saturate "Saturate..." "调整饱和度..." opens=ai.saturate
+      item to_cmyk "Convert to CMYK" "转换为 CMYK"
+      item to_rgb "Convert to RGB" "转换为 RGB"
+      item to_gray "Convert to Grayscale" "转换为灰度"
+    line
+    item edit_original "Edit Original" "编辑原稿"
+    line
+    item flattener_presets "Transparency Flattener Presets..." "透明度拼合器预设..."
+    item print_presets "Print Presets..." "打印预设..."
+    item pdf_presets "Adobe PDF Presets..." "Adobe PDF 预设..."
+    item perspective_presets "Perspective Grid Presets..." "透视网格预设..."
+    line
+    item color_settings "Color Settings..." "颜色设置..." key=Cmd+Shift+K
+    item assign_profile "Assign Profile..." "指定配置文件..."
+    line
+    item shortcuts "Keyboard Shortcuts..." "键盘快捷键..." key=Cmd+Alt+Shift+K runs=app.keyboard_shortcuts
+    line
+    menu my_settings "My Settings" "我的设置"
+      item export_settings "Export Settings..." "导出设置..."
+      item import_settings "Import Settings..." "导入设置..."
+    line
+    menu preferences "Preferences" "首选项"
+      item pref_general "General..." "常规..." key=Cmd+K opens=ai.preferences
+      item pref_selection "Selection & Anchor Display..." "选择和锚点显示..." opens=ai.preferences
+      item pref_type "Type..." "文字..." opens=ai.preferences
+      item pref_units "Units..." "单位..." opens=ai.preferences
+      item pref_guides "Guides & Grid..." "参考线和网格..." opens=ai.preferences
+      item pref_smart_guides "Smart Guides..." "智能参考线..." opens=ai.preferences
+      item pref_slices "Slices..." "切片..." opens=ai.preferences
+      item pref_hyphenation "Hyphenation..." "连字..." opens=ai.preferences
+      item pref_plugins "Plug-ins & Scratch Disks..." "增效工具和暂存盘..." opens=ai.preferences
+      item pref_interface "User Interface..." "用户界面..." opens=ai.preferences
+      item pref_performance "Performance..." "性能..." opens=ai.preferences
+      item pref_files "File Handling..." "文件处理..." opens=ai.preferences
+      item pref_clipboard "Clipboard Handling..." "剪贴板处理..." opens=ai.preferences
+      item pref_black "Appearance of Black..." "黑色外观..." opens=ai.preferences
+      item pref_devices "Devices..." "设备..." opens=ai.preferences
+      item pref_touch "Touch Workspace..." "触摸工作区..." opens=ai.preferences
+  menu object "Object" "对象"
+    menu transform "Transform" "变换"
+      item transform_again "Transform Again" "再次变换" key=Cmd+D
+      line
+      item move "Move..." "移动..." key=Cmd+Shift+M opens=ai.move
+      item rotate "Rotate..." "旋转..." opens=ai.rotate
+      item reflect "Reflect..." "镜像..." opens=ai.reflect
+      item scale "Scale..." "缩放..." opens=ai.scale
+      item shear "Shear..." "倾斜..." opens=ai.shear
+      line
+      item transform_each "Transform Each..." "分别变换..." key=Cmd+Alt+Shift+D opens=ai.transform_each
+      line
+      item reset_box "Reset Bounding Box" "重置定界框"
+    menu arrange "Arrange" "排列"
+      item to_front "Bring to Front" "置于顶层" key=Cmd+Shift+]
+      item forward "Bring Forward" "前移一层" key=Cmd+]
+      item backward "Send Backward" "后移一层" key=Cmd+[
+      item to_back "Send to Back" "置于底层" key=Cmd+Shift+[
+      line
+      item to_layer "Send to Current Layer" "发送至当前图层"
+    menu align "Align" "对齐"
+      item align_left "Horizontal Align Left" "水平左对齐"
+      item align_center "Horizontal Align Center" "水平居中对齐"
+      item align_right "Horizontal Align Right" "水平右对齐"
+      item align_top "Vertical Align Top" "垂直顶对齐"
+      item align_middle "Vertical Align Center" "垂直居中对齐"
+      item align_bottom "Vertical Align Bottom" "垂直底对齐"
+    menu distribute "Distribute" "分布"
+      item dist_top "Vertical Distribute Top" "垂直顶分布"
+      item dist_middle "Vertical Distribute Center" "垂直居中分布"
+      item dist_bottom "Vertical Distribute Bottom" "垂直底分布"
+      item dist_left "Horizontal Distribute Left" "水平左分布"
+      item dist_center "Horizontal Distribute Center" "水平居中分布"
+      item dist_right "Horizontal Distribute Right" "水平右分布"
+    line
+    item group "Group" "编组" key=Cmd+G
+    item ungroup "Ungroup" "取消编组" key=Cmd+Shift+G
+    item ungroup_all "Ungroup All" "取消全部编组" key=Alt+Shift+G
+    menu lock "Lock" "锁定"
+      item lock "Selection" "所选对象" key=Cmd+2
+      item lock_above "All Artwork Above" "上方所有图稿"
+      item lock_layers "Other Layers" "其它图层"
+    item unlock_all "Unlock All" "全部解锁" key=Cmd+Alt+2
+    menu hide "Hide" "隐藏"
+      item hide "Selection" "所选对象" key=Cmd+3
+      item hide_above "All Artwork Above" "上方所有图稿"
+      item hide_layers "Other Layers" "其它图层"
+    item show_all "Show All" "显示全部" key=Cmd+Alt+3
+    line
+    item expand "Expand..." "扩展..." opens=ai.expand
+    item expand_look "Expand Appearance" "扩展外观"
+    item crop_image "Crop Image" "裁剪图像"
+    item rasterize "Rasterize..." "栅格化..." opens=ai.rasterize
+    item gradient_mesh "Create Gradient Mesh..." "创建渐变网格..." opens=ai.gradient_mesh
+    item mosaic "Create Object Mosaic..." "创建对象马赛克..." opens=ai.mosaic
+    item trim_marks "Create Trim Marks" "创建裁切标记"
+    item flatten_transparency "Flatten Transparency..." "拼合透明度..." opens=ai.flatten_transparency
+    line
+    item pixel_perfect "Make Pixel Perfect" "设为像素级优化"
+    line
+    menu slice "Slice" "切片"
+      item slice_make "Make" "建立"
+      item slice_release "Release" "释放"
+      line
+      item slice_guides "Create from Guides" "从参考线创建"
+      item slice_selection "Create from Selection" "从所选对象创建"
+      line
+      item slice_duplicate "Duplicate Slice" "复制切片"
+      item slice_combine "Combine Slices" "组合切片"
+      item slice_divide "Divide Slices..." "划分切片..." opens=ai.divide_slices
+      item slice_delete_all "Delete All" "全部删除"
+      line
+      item slice_options "Slice Options..." "切片选项..." opens=ai.slice_options
+      line
+      item slice_clip "Clip to Artboard" "剪切到画板"
+    line
+    menu path "Path" "路径"
+      item join "Join" "连接" key=Cmd+J
+      item average "Average..." "平均..." key=Cmd+Alt+J opens=ai.average
+      line
+      item outline_stroke "Outline Stroke" "轮廓化描边"
+      item offset_path "Offset Path..." "偏移路径..." opens=ai.offset_path
+      item reverse_path "Reverse Path Direction" "反转路径方向"
+      line
+      item simplify "Simplify..." "简化..." opens=ai.simplify
+      item smooth "Smooth..." "平滑..." opens=ai.smooth
+      item add_anchors "Add Anchor Points" "添加锚点"
+      item remove_anchors "Remove Anchor Points" "移去锚点"
+      item divide_below "Divide Objects Below" "分割下方对象"
+      line
+      item split_grid "Split Into Grid..." "分割为网格..." opens=ai.split_grid
+      line
+      item clean_up "Clean Up..." "清理..." opens=ai.clean_up
+    menu shape "Shape" "形状"
+      item to_shape "Convert to Shape" "转换为形状"
+      item expand_shape "Expand Shape" "扩展形状"
+    menu pattern "Pattern" "图案"
+      item pattern_make "Make" "建立"
+      line
+      item pattern_edit "Edit Pattern" "编辑图案" key=Cmd+Shift+F8
+      item pattern_edge "Tile Edge Color..." "拼贴边缘颜色..." opens=ai.tile_edge_color
+    menu intertwine "Intertwine" "缠绕"
+      item intertwine_make "Make" "建立"
+      item intertwine_release "Release" "释放"
+      item intertwine_edit "Edit" "编辑"
+    menu repeat "Repeat" "重复"
+      item repeat_radial "Radial" "径向"
+      item repeat_grid "Grid" "网格"
+      item repeat_mirror "Mirror" "镜像"
+      line
+      item repeat_release "Release" "释放"
+      item repeat_options "Options..." "选项..." opens=ai.repeat_options
+    menu on_path "Objects on Path" "路径上的对象"
+      item on_path_attach "Attach..." "附加..."
+      item on_path_options "Options..." "选项..." opens=ai.objects_on_path
+      item on_path_expand "Expand" "展开"
+    menu blend "Blend" "混合"
+      item blend_make "Make" "建立" key=Cmd+Alt+B
+      item blend_release "Release" "释放" key=Cmd+Alt+Shift+B
+      line
+      item blend_options "Blend Options..." "混合选项..." opens=ai.blend_options
+      line
+      item blend_expand "Expand" "扩展"
+      line
+      item blend_spine "Replace Spine" "替换混合轴"
+      item blend_reverse_spine "Reverse Spine" "反向混合轴"
+      item blend_reverse_order "Reverse Front to Back" "反向堆叠"
+    menu envelope "Envelope Distort" "封套扭曲"
+      item envelope_warp "Make with Warp..." "用变形建立..." key=Cmd+Alt+Shift+W opens=ai.warp
+      item envelope_mesh "Make with Mesh..." "用网格建立..." key=Cmd+Alt+M opens=ai.envelope_mesh
+      item envelope_top "Make with Top Object" "用顶层对象建立" key=Cmd+Alt+C
+      item envelope_release "Release" "释放"
+      line
+      item envelope_options "Envelope Options..." "封套选项..." opens=ai.envelope_options
+      line
+      item envelope_expand "Expand" "扩展"
+      line
+      item envelope_edit "Edit Contents" "编辑内容"
+    menu perspective "Perspective" "透视"
+      item perspective_attach "Attach to Active Plane" "附加到现用平面"
+      item perspective_release "Release with Perspective" "通过透视释放"
+      item perspective_plane "Move Plane to Match Object" "移动平面以匹配对象"
+      item perspective_text "Edit Text" "编辑文本"
+    menu live_paint "Live Paint" "实时上色"
+      item live_paint_make "Make" "建立" key=Cmd+Alt+X
+      item live_paint_merge "Merge" "合并"
+      item live_paint_release "Release" "释放"
+      line
+      item live_paint_gaps "Gap Options..." "间隙选项..." opens=ai.gap_options
+      line
+      item live_paint_expand "Expand" "扩展"
+    menu mockup "Mockup" "模型"
+      item mockup_make "Preview Mockup" "预览模型"
+      item mockup_release "Release" "释放"
+      item mockup_edit "Edit" "编辑"
+    menu trace "Image Trace" "图像描摹"
+      item trace_make "Make" "建立"
+      item trace_make_expand "Make and Expand" "建立并扩展"
+      item trace_release "Release" "释放"
+      line
+      item trace_expand "Expand" "扩展"
+    menu text_wrap "Text Wrap" "文本绕排"
+      item wrap_make "Make" "建立"
+      item wrap_release "Release" "释放"
+      line
+      item wrap_options "Text Wrap Options..." "文本绕排选项..." opens=ai.text_wrap
+    line
+    menu mask "Clipping Mask" "剪切蒙版"
+      item make_mask "Make" "建立" key=Cmd+7
+      item release_mask "Release" "释放" key=Cmd+Alt+7
+      item edit_mask "Edit Contents" "编辑内容"
+    menu compound "Compound Path" "复合路径"
+      item compound_make "Make" "建立" key=Cmd+8
+      item compound_release "Release" "释放" key=Cmd+Alt+Shift+8
+    menu artboards "Artboards" "画板"
+      item artboard_convert "Convert to Artboards" "转换为画板"
+      line
+      item artboard_rearrange "Rearrange All Artboards" "重新排列画板" opens=ai.rearrange_artboards
+      line
+      item artboard_fit_art "Fit to Artwork Bounds" "适合图稿边界"
+      item artboard_turn "Switch Orientation" "切换方向"
+      item artboard_fit_selection "Fit to Selected Art" "适合选中的图稿"
+    menu graph "Graph" "图表"
+      item graph_type "Type..." "类型..." opens=ai.graph_type
+      item graph_data "Data..." "数据..." opens=ai.graph_data
+      item graph_design "Design..." "设计..." opens=ai.graph_design
+      item graph_column "Column..." "柱形图..." opens=ai.graph_column
+      item graph_marker "Marker..." "标记..." opens=ai.graph_marker
+    line
+    menu collect "Collect For Export" "收集以导出"
+      item collect_one "As Single Asset" "作为单个资源"
+      item collect_many "As Multiple Assets" "作为多个资源"
+  menu type "Type" "文字"
+    menu font "Font" "字体"
+    menu recent_fonts "Recent Fonts" "最近使用的字体"
+    menu size "Size" "大小"
+      item size_other "Other..." "其它..." opens=ai.other_size
+      line
+      item size_6 "6 pt"
+      item size_7 "7 pt"
+      item size_8 "8 pt"
+      item size_9 "9 pt"
+      item size_10 "10 pt"
+      item size_11 "11 pt"
+      item size_12 "12 pt"
+      item size_14 "14 pt"
+      item size_18 "18 pt"
+      item size_21 "21 pt"
+      item size_24 "24 pt"
+      item size_36 "36 pt"
+      item size_48 "48 pt"
+      item size_60 "60 pt"
+      item size_72 "72 pt"
+    line
+    item glyphs "Glyphs" "字形" opens=ai.glyphs
+    line
+    item convert_type "Convert Type" "类型转换"
+    item area_options "Area Type Options..." "区域文字选项..." opens=ai.area_type
+    menu path_type "Type on a Path" "路径文字"
+      item path_rainbow "Rainbow" "彩虹效果"
+      item path_skew "Skew" "倾斜效果"
+      item path_ribbon "3D Ribbon" "3D 带状效果"
+      item path_stairs "Stair Step" "阶梯效果"
+      item path_gravity "Gravity" "重力效果"
+      line
+      item path_options "Type on a Path Options..." "路径文字选项..." opens=ai.type_on_path
+      line
+      item path_update "Update Legacy Type on a Path" "更新旧版路径文字"
+    line
+    item composite_fonts "Composite Fonts..." "复合字体..." opens=ai.composite_font
+    item kinsoku "Kinsoku Shori Settings..." "避头尾法则设置..." opens=ai.kinsoku
+    item mojikumi "Mojikumi Settings..." "标点挤压设置..." opens=ai.mojikumi
+    menu thread "Threaded Text" "串接文本"
+      item thread_create "Create" "创建"
+      item thread_release "Release Selection" "释放所选文字"
+      item thread_remove "Remove Threading" "移去串接文字"
+    line
+    item fit_headline "Fit Headline" "适合标题"
+    item missing_fonts "Resolve Missing Fonts..." "解决缺失字体..." opens=ai.missing_fonts
+    item find_font "Find/Replace Font..." "查找/替换字体..." opens=ai.find_font
+    menu case "Change Case" "更改大小写"
+      item case_upper "UPPERCASE" "大写"
+      item case_lower "lowercase" "小写"
+      item case_title "Title Case" "词首大写"
+      item case_sentence "Sentence case" "句首大写"
+    item smart_punctuation "Smart Punctuation..." "智能标点..." opens=ai.smart_punctuation
+    item create_outlines "Create Outlines" "创建轮廓" key=Cmd+Shift+O
+    item optical_margin "Optical Margin Alignment" "视觉边距对齐方式"
+    item retype "Retype" "Retype" opens=ai.retype
+    line
+    menu bullets "Bullets and Numbering" "项目符号和编号"
+      item bullets_apply "Apply Bullets" "应用项目符号"
+      item numbers_apply "Apply Numbering" "应用编号"
+      line
+      item list_to_text "Convert to Text" "转换为文本"
+    line
+    menu special "Insert Special Character" "插入特殊字符"
+      menu symbols "Symbols" "符号"
+        item char_bullet "Bullet" "项目符号" key=Alt+8
+        item char_copyright "Copyright Symbol" "版权符号" key=Alt+G
+        item char_ellipsis "Ellipsis" "省略号" key=Alt+;
+        item char_paragraph "Paragraph Symbol" "段落符号" key=Alt+7
+        item char_registered "Registered Trademark Symbol" "注册商标符号" key=Alt+R
+        item char_section "Section Symbol" "分节符" key=Alt+6
+        item char_trademark "Trademark Symbol" "商标符号" key=Alt+2
+      menu dashes "Hyphens And Dashes" "连字符和破折号"
+        item char_em_dash "Em Dash" "全角破折号" key=Alt+Shift+-
+        item char_en_dash "En Dash" "半角破折号" key=Alt+-
+        line
+        item char_soft_hyphen "Discretionary Hyphen" "自由连字符" key=Cmd+Shift+-
+      menu quotes "Quotation Marks" "引号"
+        item char_quote_1 "Double Left Quotation Mark" "左双引号" key=Alt+[
+        item char_quote_2 "Double Right Quotation Mark" "右双引号" key=Alt+Shift+[
+        item char_quote_3 "Single Left Quotation Mark" "左单引号" key=Alt+]
+        item char_quote_4 "Single Right Quotation Mark" "右单引号" key=Alt+Shift+]
+    menu spaces "Insert Whitespace Character" "插入空白字符"
+      item char_em_space "Em Space" "全角空格"
+      item char_en_space "En Space" "半角空格"
+      line
+      item char_no_break "Non-breaking Space" "不间断空格"
+      line
+      item char_hair_space "Hair Space" "微间隔"
+      item char_thin_space "Thin Space" "窄间隔"
+    menu breaks "Insert Break Character" "插入分隔符"
+      item char_line_break "Forced Line Break" "强制换行符"
+    item placeholder "Fill With Placeholder Text" "用占位符文本填充"
+    line
+    item hidden_characters "Show Hidden Characters" "显示隐藏字符" key=Cmd+Alt+I
+    menu direction "Type Orientation" "文字方向"
+      item text_horizontal "Horizontal" "水平"
+      item text_vertical "Vertical" "垂直"
+    line
+    menu legacy "Legacy Text" "旧版文本"
+      item legacy_all "Update All Legacy Text" "更新所有旧版文本"
+      item legacy_selected "Update Selected Legacy Text" "更新所选的旧版文本"
+      line
+      item legacy_hide "Hide Copies" "隐藏副本"
+      item legacy_delete "Delete Copies" "删除副本"
+      item legacy_select "Select Copies" "选择副本"
+  menu select "Select" "选择"
+    item select_all "All" "全部" key=Cmd+A
+    item select_artboard "All on Active Artboard" "现用画板上的全部对象" key=Cmd+Alt+A
+    item deselect "Deselect" "取消选择" key=Cmd+Shift+A
+    item reselect "Reselect" "重新选择" key=Cmd+6
+    item inverse "Inverse" "反向"
+    line
+    item next_above "Next Object Above" "上方的下一个对象" key=Cmd+Alt+]
+    item next_below "Next Object Below" "下方的下一个对象" key=Cmd+Alt+[
+    line
+    menu same "Same" "相同"
+      note "Shape and Text" "形状和文本"
+      item same_look "Appearance" "外观"
+      item same_attribute "Appearance Attribute" "外观属性"
+      item same_blend "Blending Mode" "混合模式"
+      item same_paint "Fill & Stroke" "填色和描边"
+      item same_fill "Fill Color" "填充颜色"
+      item same_opacity "Opacity" "不透明度"
+      item same_stroke "Stroke Color" "描边颜色"
+      item same_weight "Stroke Weight" "描边粗细"
+      item same_style "Graphic Style" "图形样式"
+      item same_shape "Shape" "形状"
+      item same_symbol "Symbol Instance" "符号实例"
+      item same_link "Link Block Series" "链接块系列"
+      line
+      note "Text" "文本"
+      item same_font "Font Family" "字体系列"
+      item same_font_style "Font Family & Style" "字体系列和样式"
+      item same_font_all "Font Family, Style & Size" "字体系列、样式和大小"
+      item same_font_size "Font Size" "字体大小"
+      item same_text_fill "Text Fill Color" "文本填充颜色"
+      item same_text_stroke "Text Stroke Color" "文本描边颜色"
+      item same_text_paint "Text Fill & Stroke Color" "文本填充和描边颜色"
+    menu select_object "Object" "对象"
+      item select_layer "All on Same Layers" "同一图层上的所有对象"
+      item select_handles "Direction Handles" "方向手柄"
+      line
+      item select_bristle "Bristle Brush Strokes" "毛刷画笔描边"
+      item select_brush "Brush Strokes" "画笔描边"
+      item select_masks "Clipping Masks" "剪切蒙版"
+      item select_stray "Stray Points" "游离点"
+      line
+      item select_text "All Text Objects" "所有文本对象"
+      item select_point_text "Point Text Objects" "点状文字对象"
+      item select_area_text "Area Text Objects" "区域文字对象"
+    item global_edit "Start Global Edit" "启动全局编辑"
+    line
+    item save_selection "Save Selection..." "存储所选对象..." opens=ai.save_selection
+    item edit_selection "Edit Selection..." "编辑所选对象..." opens=ai.edit_selection
+    item update_selection "Update Selection" "更新选区"
+  menu effect "Effect" "效果"
+    item effect_again "Apply Last Effect" "应用上一个效果" key=Cmd+Shift+E
+    item effect_last "Last Effect" "上一个效果" key=Cmd+Alt+Shift+E
+    line
+    item raster_settings "Document Raster Effects Settings..." "文档栅格效果设置..." opens=ai.raster_settings
+    line
+    note "Illustrator Effects" "Illustrator 效果"
+    menu fx_3d "3D and Materials" "3D 和材质"
+      item fx_3d_extrude "Extrude & Bevel..." "凸出和斜角..." opens=ai.3d
+      item fx_3d_revolve "Revolve..." "绕转..." opens=ai.3d
+      item fx_3d_inflate "Inflate..." "膨胀..." opens=ai.3d
+      item fx_3d_rotate "Rotate..." "旋转..." opens=ai.3d
+      item fx_3d_materials "Materials..." "材质..." opens=ai.3d
+      menu fx_3d_classic "3D (Classic)" "3D（经典）"
+        item fx_extrude "Extrude & Bevel (Classic)..." "凸出和斜角（经典）..." opens=ai.fx.extrude
+        item fx_revolve "Revolve (Classic)..." "绕转（经典）..." opens=ai.fx.revolve
+        item fx_rotate "Rotate (Classic)..." "旋转（经典）..." opens=ai.fx.rotate_3d
+    menu fx_svg "SVG Filters" "SVG 滤镜"
+      item fx_svg_apply "Apply SVG Filter..." "应用 SVG 滤镜..." opens=ai.fx.svg_filter
+      item fx_svg_import "Import SVG Filter..." "导入 SVG 滤镜..."
+    menu fx_warp "Warp" "变形"
+      item warp_arc "Arc..." "弧形..." opens=ai.fx.warp
+      item warp_arc_lower "Arc Lower..." "下弧形..." opens=ai.fx.warp
+      item warp_arc_upper "Arc Upper..." "上弧形..." opens=ai.fx.warp
+      item warp_arch "Arch..." "拱形..." opens=ai.fx.warp
+      item warp_bulge "Bulge..." "凸出..." opens=ai.fx.warp
+      item warp_shell_lower "Shell Lower..." "凹壳..." opens=ai.fx.warp
+      item warp_shell_upper "Shell Upper..." "凸壳..." opens=ai.fx.warp
+      item warp_flag "Flag..." "旗形..." opens=ai.fx.warp
+      item warp_wave "Wave..." "波形..." opens=ai.fx.warp
+      item warp_fish "Fish..." "鱼形..." opens=ai.fx.warp
+      item warp_rise "Rise..." "上升..." opens=ai.fx.warp
+      item warp_fisheye "Fisheye..." "鱼眼..." opens=ai.fx.warp
+      item warp_inflate "Inflate..." "膨胀..." opens=ai.fx.warp
+      item warp_squeeze "Squeeze..." "挤压..." opens=ai.fx.warp
+      item warp_twist "Twist..." "扭转..." opens=ai.fx.warp
+    menu fx_distort "Distort & Transform" "扭曲和变换"
+      item fx_transform "Transform..." "变换..." opens=ai.fx.transform
+      item fx_tweak "Tweak..." "扭拧..." opens=ai.fx.tweak
+      item fx_twist "Twist..." "扭转..." opens=ai.fx.twist
+      item fx_pucker "Pucker & Bloat..." "收缩和膨胀..." opens=ai.fx.pucker_bloat
+      item fx_zig_zag "Zig Zag..." "波纹效果..." opens=ai.fx.zig_zag
+      item fx_roughen "Roughen..." "粗糙化..." opens=ai.fx.roughen
+      item fx_free_distort "Free Distort..." "自由扭曲..." opens=ai.fx.free_distort
+    item fx_rasterize "Rasterize..." "栅格化..." opens=ai.fx.rasterize
+    item fx_crop_marks "Crop Marks" "裁剪标记"
+    menu fx_path "Path" "路径"
+      item fx_offset "Offset Path..." "偏移路径..." opens=ai.fx.offset_path
+      item fx_outline_object "Outline Object" "轮廓化对象"
+      item fx_outline_stroke "Outline Stroke" "轮廓化描边"
+    menu fx_pathfinder "Pathfinder" "路径查找器"
+      item fx_add "Add" "相加"
+      item fx_intersect "Intersect" "交集"
+      item fx_exclude "Exclude" "差集"
+      item fx_subtract "Subtract" "相减"
+      item fx_minus_back "Minus Back" "减去后方对象"
+      item fx_divide "Divide" "分割"
+      item fx_trim "Trim" "修边"
+      item fx_merge "Merge" "合并"
+      item fx_crop "Crop" "裁剪"
+      item fx_outline "Outline" "轮廓"
+      item fx_hard_mix "Hard Mix" "实色混合"
+      item fx_soft_mix "Soft Mix..." "透明混合..." opens=ai.fx.pathfinder
+      item fx_trap "Trap..." "陷印..." opens=ai.fx.trap
+    menu fx_shape "Convert to Shape" "转换为形状"
+      item fx_rectangle "Rectangle..." "矩形..." opens=ai.fx.shape
+      item fx_rounded "Rounded Rectangle..." "圆角矩形..." opens=ai.fx.shape
+      item fx_ellipse "Ellipse..." "椭圆..." opens=ai.fx.shape
+    menu fx_stylize "Stylize" "风格化"
+      item fx_inner_glow "Inner Glow..." "内发光..." opens=ai.fx.inner_glow
+      item fx_round_corners "Round Corners..." "圆角..." opens=ai.fx.round_corners
+      item fx_outer_glow "Outer Glow..." "外发光..." opens=ai.fx.outer_glow
+      item fx_drop_shadow "Drop Shadow..." "投影..." opens=ai.fx.drop_shadow
+      item fx_scribble "Scribble..." "涂抹..." opens=ai.fx.scribble
+      item fx_feather "Feather..." "羽化..." opens=ai.fx.feather
+    line
+    note "Photoshop Effects" "Photoshop 效果"
+    item ps_gallery "Effect Gallery..." "效果画廊..."
+    menu ps_pixelate "Pixelate" "像素化"
+      item ps_halftone "Color Halftone..." "彩色半调..."
+      item ps_crystallize "Crystallize..." "晶格化..."
+      item ps_pointillize "Pointillize..." "点状化..."
+      item ps_mezzotint "Mezzotint..." "铜版雕刻..."
+    menu ps_distort "Distort" "扭曲"
+      item ps_diffuse_glow "Diffuse Glow..." "扩散亮光..."
+      item ps_ocean "Ocean Ripple..." "海洋波纹..."
+      item ps_glass "Glass..." "玻璃..."
+    menu ps_blur "Blur" "模糊"
+      item ps_radial_blur "Radial Blur..." "径向模糊..."
+      item ps_smart_blur "Smart Blur..." "特殊模糊..."
+      item ps_gaussian_blur "Gaussian Blur..." "高斯模糊..."
+    menu ps_brush "Brush Strokes" "画笔描边"
+      item ps_spatter "Spatter..." "喷溅..."
+      item ps_sprayed "Sprayed Strokes..." "喷色描边..."
+      item ps_ink_outlines "Ink Outlines..." "墨水轮廓..."
+      item ps_accented "Accented Edges..." "强化的边缘..."
+      item ps_angled "Angled Strokes..." "成角的线条..."
+      item ps_dark "Dark Strokes..." "深色线条..."
+      item ps_sumi_e "Sumi-e..." "烟灰墨..."
+      item ps_crosshatch "Crosshatch..." "阴影线..."
+    menu ps_sketch "Sketch" "素描"
+      item ps_note_paper "Note Paper..." "便条纸..."
+      item ps_halftone_pattern "Halftone Pattern..." "半调图案..."
+      item ps_stamp "Stamp..." "图章..."
+      item ps_bas_relief "Bas Relief..." "基底凸现..."
+      item ps_photocopy "Photocopy..." "影印..."
+      item ps_torn_edges "Torn Edges..." "撕边..."
+      item ps_water_paper "Water Paper..." "水彩画纸..."
+      item ps_charcoal "Charcoal..." "炭笔..."
+      item ps_conte "Conté Crayon..." "炭精笔..."
+      item ps_plaster "Plaster..." "石膏效果..."
+      item ps_chalk "Chalk & Charcoal..." "粉笔和炭笔..."
+      item ps_graphic_pen "Graphic Pen..." "绘图笔..."
+      item ps_reticulation "Reticulation..." "网状..."
+      item ps_chrome "Chrome..." "铬黄..."
+    menu ps_texture "Texture" "纹理"
+      item ps_patchwork "Patchwork..." "拼缀图..."
+      item ps_stained_glass "Stained Glass..." "染色玻璃..."
+      item ps_texturizer "Texturizer..." "纹理化..."
+      item ps_grain "Grain..." "颗粒..."
+      item ps_mosaic_tiles "Mosaic Tiles..." "马赛克拼贴..."
+      item ps_craquelure "Craquelure..." "龟裂缝..."
+    menu ps_artistic "Artistic" "艺术效果"
+      item ps_plastic_wrap "Plastic Wrap..." "塑料包装..."
+      item ps_fresco "Fresco..." "壁画..."
+      item ps_dry_brush "Dry Brush..." "干画笔..."
+      item ps_underpainting "Underpainting..." "底纹效果..."
+      item ps_colored_pencil "Colored Pencil..." "彩色铅笔..."
+      item ps_cutout "Cutout..." "木刻..."
+      item ps_watercolor "Watercolor..." "水彩..."
+      item ps_poster_edges "Poster Edges..." "海报边缘..."
+      item ps_sponge "Sponge..." "海绵..."
+      item ps_smudge_stick "Smudge Stick..." "涂抹棒..."
+      item ps_rough_pastels "Rough Pastels..." "粗糙蜡笔..."
+      item ps_paint_daubs "Paint Daubs..." "绘画涂抹..."
+      item ps_film_grain "Film Grain..." "胶片颗粒..."
+      item ps_palette_knife "Palette Knife..." "调色刀..."
+      item ps_neon_glow "Neon Glow..." "霓虹灯光..."
+    menu ps_video "Video" "视频"
+      item ps_ntsc "NTSC Colors" "NTSC 颜色"
+      item ps_deinterlace "De-Interlace..." "逐行..."
+    menu ps_stylize "Stylize" "风格化"
+      item ps_glowing_edges "Glowing Edges..." "照亮边缘..."
+  menu view "View" "视图"
+    item view_gpu "View using GPU" "使用 GPU 查看" key=Cmd+E
+    item outline "Outline" "轮廓" key=Cmd+Y
+    line
+    item overprint_preview "Overprint Preview" "叠印预览" key=Cmd+Alt+Shift+Y
+    item pixel_preview "Pixel Preview" "像素预览" key=Cmd+Alt+Y
+    item trim_view "Trim View" "裁切视图"
+    line
+    item presentation "Presentation Mode" "显示文稿模式"
+    line
+    menu screen_mode "Screen Mode" "屏幕模式"
+      item screen_normal "Normal Screen Mode" "正常屏幕模式"
+      item screen_menu "Full Screen Mode with Menu Bar" "带有菜单栏的全屏模式"
+      item screen_full "Full Screen Mode" "全屏模式"
+    line
+    menu proof_setup "Proof Setup" "校样设置"
+      item proof_document "Working CMYK" "文档 CMYK"
+      line
+      item proof_mac "Legacy Macintosh RGB (Gamma 1.8)" "旧版 Macintosh RGB（灰度系数 1.8）"
+      item proof_srgb "Internet Standard RGB (sRGB)" "Internet 标准 RGB (sRGB)"
+      item proof_monitor "Monitor RGB" "显示器 RGB"
+      line
+      item proof_protan "Color blindness - Protanopia-type" "色盲 - 红色色盲类型"
+      item proof_deutan "Color blindness - Deuteranopia-type" "色盲 - 绿色色盲类型"
+      line
+      item proof_custom "Customize..." "自定..."
+    item proof_colors "Proof Colors" "校样颜色"
+    line
+    item zoom_in "Zoom In" "放大" key=Cmd+=
+    item zoom_out "Zoom Out" "缩小" key=Cmd+-
+    item fit_artboard "Fit Artboard in Window" "画板适合窗口大小" key=Cmd+0
+    item fit_all "Fit All in Window" "全部适合窗口大小" key=Cmd+Alt+0
+    line
+    menu rotate_view "Rotate View" "旋转视图"
+      item rotate_view_180 "180°"
+      item rotate_view_150 "150°"
+      item rotate_view_135 "135°"
+      item rotate_view_120 "120°"
+      item rotate_view_90 "90°"
+      item rotate_view_60 "60°"
+      item rotate_view_45 "45°"
+      item rotate_view_30 "30°"
+      item rotate_view_15 "15°"
+      line
+      item rotate_view_0 "0°"
+      line
+      item rotate_view_-15 "-15°"
+      item rotate_view_-30 "-30°"
+      item rotate_view_-45 "-45°"
+      item rotate_view_-60 "-60°"
+      item rotate_view_-90 "-90°"
+      item rotate_view_-120 "-120°"
+      item rotate_view_-135 "-135°"
+      item rotate_view_-150 "-150°"
+      item rotate_view_-180 "-180°"
+    item rotate_view_reset "Reset Rotate View" "重置旋转视图" key=Cmd+Shift+1
+    item rotate_view_selection "Rotate View to Selection" "针对所选对象旋转视图"
+    line
+    item show_slices "Show Slices" "显示切片"
+    item lock_slices "Lock Slices" "锁定切片"
+    item bounding_box "Show Bounding Box" "显示定界框" key=Cmd+Shift+B
+    item transparency_grid "Show Transparency Grid" "显示透明度网格" key=Cmd+Shift+D
+    line
+    item actual_size "Actual Size" "实际大小" key=Cmd+1
+    item live_paint_show_gaps "Show Live Paint Gaps" "显示实时上色间隙"
+    line
+    item gradient_annotator "Show Gradient Annotator" "显示渐变批注者" key=Cmd+Alt+G
+    item corner_widget "Show Corner Widget" "显示边角构件"
+    item edges "Show Edges" "显示边缘" key=Cmd+H
+    line
+    menu perspective_grid "Perspective Grid" "透视网格"
+      item perspective_show "Show Grid" "显示网格" key=Cmd+Shift+I
+      item perspective_rulers "Show Rulers" "显示标尺"
+      item perspective_snap "Snap to Grid" "对齐网格"
+      item perspective_lock "Lock Grid" "锁定网格"
+      item perspective_station "Lock Station Point" "锁定站点"
+      line
+      item perspective_define "Define Grid..." "定义网格..." opens=ai.perspective_grid
+      line
+      menu perspective_1 "One Point Perspective" "一点透视"
+        item perspective_1p "[1P-Normal View]" "[一点-正常视图]"
+      menu perspective_2 "Two Point Perspective" "两点透视"
+        item perspective_2p "[2P-Normal View]" "[两点-正常视图]"
+      menu perspective_3 "Three Point Perspective" "三点透视"
+        item perspective_3p "[3P-Normal View]" "[三点-正常视图]"
+      line
+      item perspective_save "Save Grid as Preset..." "将网格存储为预设..." opens=ai.save_perspective
+    item show_artboards "Show Artboards" "显示画板" key=Cmd+Shift+H
+    item print_tiling "Show Print Tiling" "显示打印拼贴"
+    line
+    item show_template "Show Template" "显示模板" key=Cmd+Shift+W
+    line
+    menu rulers "Rulers" "标尺"
+      item rulers "Show Rulers" "显示标尺" key=Cmd+R
+      item ruler_origin "Change to Global Rulers" "更改为全局标尺" key=Cmd+Alt+R
+      line
+      item video_rulers "Show Video Rulers" "显示视频标尺"
+    item text_threads "Show Text Threads" "显示文本串接" key=Cmd+Shift+Y
+    line
+    menu guides "Guides" "参考线"
+      item guides_show "Show Guides" "显示参考线" key=Cmd+;
+      item guides_lock "Lock Guides" "锁定参考线" key=Cmd+Alt+;
+      item guides_make "Make Guides" "建立参考线" key=Cmd+5
+      item guides_release "Release Guides" "释放参考线" key=Cmd+Alt+5
+      item guides_clear "Clear Guides" "清除参考线"
+    item grid_show "Show Grid" "显示网格" key=Cmd+'
+    line
+    item grid_snap "Snap to Grid" "对齐网格" key=Cmd+Shift+'
+    item pixel_snap "Snap to Pixel" "对齐像素"
+    line
+    item point_snap "Snap to Point" "对齐点" key=Cmd+Alt+'
+    line
+    item smart_guides "Smart Guides" "智能参考线" key=Cmd+U
+    item glyph_snap "Snap to Glyph" "对齐字形"
+    line
+    item new_view "New View..." "新建视图..." opens=ai.new_view
+    item edit_views "Edit Views..." "编辑视图..." opens=ai.edit_views
+  menu window "Window" "窗口"
+    item new_window "New Window" "新建窗口"
+    line
+    menu arrange_windows "Arrange" "排列"
+      item window_cascade "Cascade" "层叠"
+      item window_tile "Tile" "平铺"
+      line
+      item window_float "Float in Window" "在窗口中浮动"
+      item window_float_all "Float All in Windows" "全部在窗口中浮动"
+      item window_merge "Consolidate All Windows" "合并所有窗口"
+    line
+    menu extensions "Extensions" "扩展功能"
+    line
+    item context_bar "Contextual Task Bar" "上下文任务栏"
+    menu toolbars "Toolbars" "工具栏"
+      item toolbar_basic "Basic" "基本"
+      item toolbar_start "Getting Started" "快速入门"
+      item toolbar_advanced "Advanced" "高级"
+      line
+      item toolbar_new "New Toolbar..." "新建工具栏..."
+      item toolbar_manage "Manage Toolbar..." "管理工具栏..."
+    item help_bar "Help Bar" "帮助栏"
+    item control_bar "Control" "控制"
+    line
+    item panel_3d "3D and Materials" "3D 和材质" opens=ai.3d
+    item panel_actions "Actions" "动作"
+    item panel_align "Align" "对齐" key=Shift+F7 opens=ai.align
+    item panel_appearance "Appearance" "外观" key=Shift+F6 opens=ai.appearance
+    item panel_artboards "Artboards" "画板" opens=ai.artboards
+    item panel_assets "Asset Export" "资源导出" opens=ai.asset_export
+    item panel_attributes "Attributes" "特性" key=Cmd+F11 opens=ai.attributes
+    item panel_brushes "Brushes" "画笔" key=F5 opens=ai.brushes
+    item panel_color "Color" "颜色" key=F6 opens=ai.color
+    item panel_color_guide "Color Guide" "颜色参考" key=Shift+F3 opens=ai.color_guide
+    item panel_comments "Comments" "注释"
+    item panel_css "CSS Properties (Deprecated)" "CSS 属性（已弃用）" opens=ai.css
+    item panel_document_info "Document Info" "文档信息" opens=ai.document_info
+    item panel_flattener "Flattener Preview" "拼合器预览" opens=ai.flattener
+    item panel_gradient "Gradient" "渐变" key=Cmd+F9 opens=ai.gradient
+    item panel_styles "Graphic Styles" "图形样式" key=Shift+F5 opens=ai.graphic_styles
+    item panel_history "History" "历史记录" opens=panel:history
+    item panel_trace "Image Trace" "图像描摹" opens=ai.vectorize
+    item panel_info "Info" "信息" key=Cmd+F8 opens=ai.info
+    item panel_layers "Layers" "图层" key=F7 opens=ai.layers
+    item panel_links "Links" "链接" opens=ai.links
+    item panel_wand "Magic Wand" "魔棒" opens=ai.magic_wand
+    item panel_mockup "Mockup" "模型"
+    item panel_navigator "Navigator" "导航器"
+    item panel_pathfinder "Pathfinder" "路径查找器" key=Cmd+Shift+F9 opens=ai.pathfinder
+    item panel_pattern "Pattern Options" "图案选项" opens=ai.pattern_options
+    item panel_properties "Properties" "属性" opens=ai.properties
+    item panel_retype "Retype" "Retype" opens=ai.retype
+    item panel_separations "Separations Preview" "分色预览" opens=ai.separations
+    item panel_stroke "Stroke" "描边" key=Cmd+F10 opens=ai.stroke
+    item panel_svg "SVG Interactivity" "SVG 交互" opens=ai.svg
+    item panel_swatches "Swatches" "色板" opens=ai.swatches
+    item panel_symbols "Symbols" "符号" key=Cmd+Shift+F11 opens=ai.symbols
+    item panel_transform "Transform" "变换" key=Shift+F8 opens=ai.transform
+    item panel_transparency "Transparency" "透明度" key=Cmd+Shift+F10 opens=ai.transparency
+    menu panels_type "Type" "文字"
+      item panel_character "Character" "字符" key=Cmd+T opens=ai.character
+      item panel_character_styles "Character Styles" "字符样式" opens=ai.character_styles
+      item panel_glyphs "Glyphs" "字形" opens=ai.glyphs
+      item panel_opentype "OpenType" "OpenType" key=Cmd+Alt+Shift+T opens=ai.opentype
+      item panel_paragraph "Paragraph" "段落" key=Cmd+Alt+T opens=ai.paragraph
+      item panel_paragraph_styles "Paragraph Styles" "段落样式" opens=ai.paragraph_styles
+      item panel_reflow "Reflow Viewer" "Reflow 查看器" opens=ai.reflow
+      item panel_tabs "Tabs" "制表符" key=Cmd+Shift+T opens=ai.tabs
+    item panel_variables "Variables" "变量" opens=ai.variables
+    item panel_versions "Version History" "版本历史记录" opens=panel:version_history
+    line
+    menu style_libraries "Graphic Style Libraries" "图形样式库"
+      menu style_user "User Defined" "用户定义"
+      item style_other "Other Library..." "其它库..."
+    menu brush_libraries "Brush Libraries" "画笔库"
+      menu brush_user "User Defined" "用户定义"
+      item brush_other "Other Library..." "其它库..."
+    menu symbol_libraries "Symbol Libraries" "符号库"
+      menu symbol_user "User Defined" "用户定义"
+      item symbol_other "Other Library..." "其它库..."
+    menu swatch_libraries "Swatch Libraries" "色板库"
+      menu swatch_user "User Defined" "用户定义"
+      item swatch_other "Other Library..." "其它库..."
+  menu help "Help" "帮助"
+    item help "BAI Help..." "BAI 帮助..." key=F1 runs=help.docs
+    item tutorials "Tutorials..." "教程..."
+    item news "What's New..." "新增功能..."
+    line
+    item community "Support Community" "支持社区"
+    item report "Submit Bug/Feature Request..." "提交错误/功能请求..."
+    item system_info "System Info..." "系统信息..."
+    item about "About BAI..." "关于 BAI..." runs=app.about on=windows
+    line
+    item updates "Updates..." "更新..."

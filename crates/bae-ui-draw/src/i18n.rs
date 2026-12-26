@@ -12,7 +12,6 @@ const ALL: &[Words] = &[
     crate::ZH,
     crate::layers::ZH,
     crate::names::ZH,
-    crate::objects::ZH,
     crate::open::ZH,
     crate::properties::ZH,
 ];

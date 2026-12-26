@@ -1,0 +1,404 @@
+# The dialogs of the Effect menu's Illustrator effects. Each OK runs one command, with the effect's
+# name; the Photoshop effects are Photoshop's filters and come from there. Defaults and ranges are
+# not measured yet.
+
+dialog ai.raster_settings "Document Raster Effects Settings" "文档栅格效果设置" runs=drawing.set_raster_effects
+  choice space "Color Model:" "颜色模型："
+    - rgb "RGB" "RGB"
+    - cmyk "CMYK" "CMYK"
+    - gray "Grayscale" "灰度"
+    - bitmap "Bitmap" "位图"
+  choice ppi "Resolution:" "分辨率：" is=300
+    - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
+    - 150 "Medium (150 ppi)" "中（150 ppi）"
+    - 300 "High (300 ppi)" "高（300 ppi）"
+    - other "Other" "其它"
+  number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
+  radio background "Background:" "背景："
+    - white "White" "白色"
+    - transparent "Transparent" "透明"
+  check antialias "Anti-alias" "消除锯齿"
+  check clip "Create Clipping Mask" "创建剪切蒙版"
+  number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4 is=36
+  check spot "Preserve spot colors when possible" "可能时保留专色" is=on
+
+dialog ai.fx.warp "Warp Options" "变形选项" runs=art.add_effect preview
+  choice style "Style:" "样式："
+    - arc "Arc" "弧形"
+    - arc_lower "Arc Lower" "下弧形"
+    - arc_upper "Arc Upper" "上弧形"
+    - arch "Arch" "拱形"
+    - bulge "Bulge" "凸出"
+    - shell_lower "Shell Lower" "凹壳"
+    - shell_upper "Shell Upper" "凸壳"
+    - flag "Flag" "旗形"
+    - wave "Wave" "波形"
+    - fish "Fish" "鱼形"
+    - rise "Rise" "上升"
+    - fisheye "Fisheye" "鱼眼"
+    - inflate "Inflate" "膨胀"
+    - squeeze "Squeeze" "挤压"
+    - twist "Twist" "扭转"
+  radio axis "Axis:" "轴："
+    - horizontal "Horizontal" "水平"
+    - vertical "Vertical" "垂直"
+  number bend "Bend:" "弯曲：" -100..100 in=percent slider is=50
+  group "Distortion" "扭曲"
+    number horizontal "Horizontal:" "水平：" -100..100 in=percent slider
+    number vertical "Vertical:" "垂直：" -100..100 in=percent slider
+
+dialog ai.fx.transform "Transform Effect" "变换效果" runs=art.add_effect preview
+  group "Scale" "缩放"
+    number scale_x "Horizontal:" "水平：" -4000..4000 in=percent decimals=2 slider is=100
+    number scale_y "Vertical:" "垂直：" -4000..4000 in=percent decimals=2 slider is=100
+  group "Move" "移动"
+    number move_x "Horizontal:" "水平：" -4000..4000 in=length decimals=4 slider
+    number move_y "Vertical:" "垂直：" -4000..4000 in=length decimals=4 slider
+  group "Rotate" "旋转"
+    number angle "Angle:" "角度：" -360..360 in=angle decimals=2
+  group "Options" "选项"
+    check objects "Transform Objects" "变换对象" is=on
+    check patterns "Transform Patterns" "变换图案" is=on
+    check scale_strokes "Scale Strokes & Effects" "缩放描边和效果" is=on
+    check reflect_x "Reflect X" "对称 X"
+    check reflect_y "Reflect Y" "对称 Y"
+    check random "Random" "随机"
+  row
+    own origin "Reference Point" "参考点" high=40 wide=40
+    number copies "Copies" "副本" 0..1000
+
+dialog ai.fx.tweak "Tweak" "扭拧" runs=art.add_effect preview
+  group "Amount" "数量"
+    number horizontal "Horizontal:" "水平：" 0..100 decimals=1 slider is=10
+    number vertical "Vertical:" "垂直：" 0..100 decimals=1 slider is=10
+    radio measure "Amount:" "数量："
+      - relative "Relative" "相对"
+      - absolute "Absolute" "绝对"
+  group "Modify" "修改"
+    check anchors "Anchor Points" "锚点" is=on
+    check handles_in "“In” Control Points" "“导入”控制点" is=on
+    check handles_out "“Out” Control Points" "“导出”控制点" is=on
+
+dialog ai.fx.twist "Twist" "扭转" runs=art.add_effect preview
+  number angle "Angle:" "角度：" -3600..3600 in=angle decimals=2
+
+dialog ai.fx.pucker_bloat "Pucker & Bloat" "收缩和膨胀" runs=art.add_effect preview
+  row
+    note "Pucker" "收缩"
+    number amount "Amount" "数量" -200..200 in=percent slider bare
+    note "Bloat" "膨胀"
+
+dialog ai.fx.zig_zag "Zig Zag" "波纹效果" runs=art.add_effect preview
+  group "Options" "选项"
+    number size "Size:" "大小：" 0..100 in=length decimals=2 slider is=10
+    radio measure "Size:" "大小：" is=absolute
+      - relative "Relative" "相对"
+      - absolute "Absolute" "绝对"
+    number ridges "Ridges per segment:" "每段的隆起数：" 0..100 slider is=4
+  group "Points" "点"
+    radio points "Points:" "点：" is=corner
+      - smooth "Smooth" "平滑"
+      - corner "Corner" "尖锐"
+
+dialog ai.fx.roughen "Roughen" "粗糙化" runs=art.add_effect preview
+  group "Options" "选项"
+    number size "Size:" "大小：" 0..100 decimals=2 slider is=5
+    radio measure "Size:" "大小："
+      - relative "Relative" "相对"
+      - absolute "Absolute" "绝对"
+    number detail "Detail:" "细节：" 0..100 slider is=10
+    note "per inch" "/英寸"
+  group "Points" "点"
+    radio points "Points:" "点：" is=corner
+      - smooth "Smooth" "平滑"
+      - corner "Corner" "尖锐"
+
+dialog ai.fx.free_distort "Free Distort" "自由扭曲" runs=art.add_effect
+  own corners "Drag the corners" "拖动四角" high=200 wide=260
+  button reset "Reset" "重置"
+
+dialog ai.fx.offset_path "Offset Path" "偏移路径" runs=art.add_effect preview
+  number offset "Offset:" "位移：" -4000..4000 in=length decimals=4 is=10
+  choice joins "Joins:" "连接："
+    - miter "Miter" "斜接"
+    - round "Round" "圆角"
+    - bevel "Bevel" "斜角"
+  number miter_limit "Miter limit:" "斜接限制：" 1..500 decimals=2 is=4 when=joins:miter
+
+dialog ai.fx.pathfinder "Pathfinder Options" "路径查找器选项" runs=art.add_effect preview
+  choice operation "Operation:" "操作："
+    - add "Add" "相加"
+    - intersect "Intersect" "交集"
+    - exclude "Exclude" "差集"
+    - subtract "Subtract" "相减"
+    - minus_back "Minus Back" "减去后方对象"
+    - divide "Divide" "分割"
+    - trim "Trim" "修边"
+    - merge "Merge" "合并"
+    - crop "Crop" "裁剪"
+    - outline "Outline" "轮廓"
+    - hard_mix "Hard Mix" "实色混合"
+    - soft_mix "Soft Mix" "透明混合"
+    - trap "Trap" "陷印"
+  group "Options" "选项"
+    number precision "Precision:" "精度：" 0.001..100 in=length decimals=3 is=0.028
+    check redundant "Remove Redundant Points" "删除冗余点"
+    check unpainted "Divide and Outline Will Extract Unpainted Artwork" "分割和轮廓将提取未上色图稿"
+    number rate "Mixing Rate:" "混合比率：" 0..100 in=percent slider is=50 when=operation:soft_mix
+
+dialog ai.fx.trap "Trap" "陷印" runs=art.add_effect preview
+  group "Settings" "设置"
+    number thickness "Thickness:" "厚度：" 0.01..5000 in=length decimals=2 is=0.25
+    number ratio "Height/Width:" "高度/宽度：" 25..400 in=percent is=100
+    number tint "Tint Reduction:" "色调减淡：" 0..100 in=percent is=40
+  group "Options" "选项"
+    check process "Traps with Process Color" "印刷色陷印"
+    check reverse "Reverse Traps" "反向陷印"
+
+dialog ai.fx.shape "Shape Options" "形状选项" runs=art.add_effect preview
+  choice shape "Shape:" "形状："
+    - rectangle "Rectangle" "矩形"
+    - rounded "Rounded Rectangle" "圆角矩形"
+    - ellipse "Ellipse" "椭圆"
+  radio size "Options:" "选项：" is=relative
+    - absolute "Absolute" "绝对"
+    - relative "Relative" "相对"
+  number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=36 when=size:absolute
+  number height "Height:" "高度：" 0..16383 in=length decimals=4 is=36 when=size:absolute
+  number extra_width "Extra Width:" "额外宽度：" -16383..16383 in=length decimals=4 is=18 when=size:relative
+  number extra_height "Extra Height:" "额外高度：" -16383..16383 in=length decimals=4 is=18 when=size:relative
+  number radius "Corner Radius:" "圆角半径：" 0..16383 in=length decimals=4 is=9 when=shape:rounded
+
+dialog ai.fx.inner_glow "Inner Glow" "内发光" runs=art.add_effect preview
+  choice blend "Mode:" "模式：" is=screen
+    - normal "Normal" "正常"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "混色"
+    - luminosity "Luminosity" "明度"
+  color color "Color:" "颜色："
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=75
+  number blur "Blur:" "模糊：" 0..144 in=length decimals=2 is=5
+  radio from "From:" "从：" is=edge
+    - center "Center" "中心"
+    - edge "Edge" "边缘"
+
+dialog ai.fx.outer_glow "Outer Glow" "外发光" runs=art.add_effect preview
+  choice blend "Mode:" "模式：" is=screen
+    - normal "Normal" "正常"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "混色"
+    - luminosity "Luminosity" "明度"
+  color color "Color:" "颜色："
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=75
+  number blur "Blur:" "模糊：" 0..144 in=length decimals=2 is=5
+
+dialog ai.fx.drop_shadow "Drop Shadow" "投影" runs=art.add_effect preview
+  choice blend "Mode:" "模式：" is=multiply
+    - normal "Normal" "正常"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "混色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=75
+  number x "X Offset:" "X 位移：" -1000..1000 in=length decimals=2 is=7
+  number y "Y Offset:" "Y 位移：" -1000..1000 in=length decimals=2 is=7
+  number blur "Blur:" "模糊：" 0..144 in=length decimals=2 is=5
+  radio paint "Color:" "颜色："
+    - color "Color:" "颜色："
+    - darkness "Darkness:" "暗度："
+  color color "Color" "颜色" when=paint:color
+  number darkness "Darkness:" "暗度：" 0..100 in=percent is=100 when=paint:darkness
+
+dialog ai.fx.round_corners "Round Corners" "圆角" runs=art.add_effect preview
+  number radius "Radius:" "半径：" 0..16383 in=length decimals=4 is=10
+
+dialog ai.fx.feather "Feather" "羽化" runs=art.add_effect preview
+  number radius "Radius:" "半径：" 0.1..250 in=length decimals=2 is=5
+
+dialog ai.fx.scribble "Scribble Options" "涂抹选项" runs=art.add_effect preview
+  choice settings "Settings:" "设置："
+    - default "Default" "默认值"
+    - childlike "Childlike" "涂鸦"
+    - dense "Dense" "密集"
+    - loose "Loose" "松散"
+    - moire "Moire" "波纹"
+    - sharp "Sharp" "锐利"
+    - sketch "Sketch" "素描"
+    - snarl "Snarl" "缠结"
+    - swash "Swash" "泼溅"
+    - tight "Tight" "紧密"
+    - zig_zag "Zig-Zag" "蜿蜒"
+    - custom "Custom" "自定"
+  number angle "Angle:" "角度：" -180..180 in=angle is=30
+  number overlap "Path Overlap:" "路径重叠：" -1000..1000 in=length decimals=2 slider
+  number overlap_variation "Variation:" "变化：" 0..1000 in=length decimals=2 slider is=5
+  group "Line Options" "线条选项"
+    number stroke "Stroke Width:" "描边宽度：" 0..1000 in=length decimals=2 slider is=3
+    number curviness "Curviness:" "曲度：" 0..100 in=percent slider is=5
+    number curviness_variation "Variation:" "变化：" 0..100 in=percent slider is=1
+    number spacing "Spacing:" "间距：" 0..1000 in=length decimals=2 slider is=5
+    number spacing_variation "Variation:" "变化：" 0..1000 in=length decimals=2 slider is=0.5
+
+dialog ai.fx.rasterize "Rasterize" "栅格化" runs=art.add_effect preview
+  choice space "Color Model:" "颜色模型："
+    - rgb "RGB" "RGB"
+    - cmyk "CMYK" "CMYK"
+    - gray "Grayscale" "灰度"
+    - bitmap "Bitmap" "位图"
+  choice ppi "Resolution:" "分辨率：" is=document
+    - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
+    - 150 "Medium (150 ppi)" "中（150 ppi）"
+    - 300 "High (300 ppi)" "高（300 ppi）"
+    - document "Use Document Raster Effects Resolution" "使用文档栅格效果分辨率"
+    - other "Other" "其它"
+  number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
+  radio background "Background:" "背景："
+    - white "White" "白色"
+    - transparent "Transparent" "透明"
+  choice antialias "Anti-aliasing:" "消除锯齿："
+    - art "Art Optimized (Supersampling)" "优化图稿（超像素取样）"
+    - type "Type Optimized (Hinted)" "优化文字（提示）"
+    - none "None" "无"
+  check clip "Create Clipping Mask" "创建剪切蒙版"
+  number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4
+
+dialog ai.fx.extrude "3D Extrude & Bevel Options (Classic)" "3D 凸出和斜角选项（经典）" runs=art.add_effect preview
+  choice position "Position:" "位置：" is=off_front
+    - off_front "Off-Axis Front" "离轴 - 前方"
+    - off_back "Off-Axis Back" "离轴 - 后方"
+    - off_left "Off-Axis Left" "离轴 - 左方"
+    - off_right "Off-Axis Right" "离轴 - 右方"
+    - off_top "Off-Axis Top" "离轴 - 上方"
+    - off_bottom "Off-Axis Bottom" "离轴 - 下方"
+    - front "Front" "前方"
+    - iso_left "Isometric Left" "等角 - 左方"
+    - iso_right "Isometric Right" "等角 - 右方"
+    - iso_top "Isometric Top" "等角 - 上方"
+    - iso_bottom "Isometric Bottom" "等角 - 下方"
+    - custom "Custom Rotation" "自定旋转"
+  row
+    own cube "Rotation" "旋转" high=110 wide=110
+    column
+      number x "X:" "X：" -180..180 in=angle is=-18
+      number y "Y:" "Y：" -180..180 in=angle is=-26
+      number z "Z:" "Z：" -180..180 in=angle is=8
+      number perspective "Perspective:" "透视：" 0..160 in=angle
+  group "Extrude & Bevel" "凸出与斜角"
+    number depth "Extrude Depth:" "凸出厚度：" 0..2000 in=length decimals=2 is=50
+    icons cap "Cap:" "端点："
+      - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
+      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+    choice bevel "Bevel:" "斜角："
+      - none "None" "无"
+      - classic "Classic" "经典"
+      - complex_1 "Complex 1" "复杂 1"
+      - complex_2 "Complex 2" "复杂 2"
+      - complex_3 "Complex 3" "复杂 3"
+      - complex_4 "Complex 4" "复杂 4"
+      - jaggy "Jaggy" "长圆角"
+      - rolling "Rolling" "滚动"
+      - rounded "Rounded" "圆形"
+      - tall_round "Tall-Round" "高圆角"
+    number bevel_height "Height:" "高度：" 0..100 in=length decimals=2 is=4
+    icons bevel_side "Bevel" "斜角" bare
+      - out "Bevel Extent Out" "斜角外扩"
+      - in "Bevel Extent In" "斜角内缩"
+  choice surface "Surface:" "表面：" is=plastic
+    - wireframe "Wireframe" "线框"
+    - none "No Shading" "无底纹"
+    - diffuse "Diffuse Shading" "扩散底纹"
+    - plastic "Plastic Shading" "塑料效果底纹"
+  button map_art "Map Art..." "贴图..."
+
+dialog ai.fx.revolve "3D Revolve Options (Classic)" "3D 绕转选项（经典）" runs=art.add_effect preview
+  row
+    own cube "Rotation" "旋转" high=110 wide=110
+    column
+      number x "X:" "X：" -180..180 in=angle is=-18
+      number y "Y:" "Y：" -180..180 in=angle is=-26
+      number z "Z:" "Z：" -180..180 in=angle is=8
+      number perspective "Perspective:" "透视：" 0..160 in=angle
+  group "Revolve" "绕转"
+    number angle "Angle:" "角度：" 0..360 in=angle is=360
+    icons cap "Cap:" "端点："
+      - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
+      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+    number offset "Offset:" "位移：" 0..1000 in=length decimals=2
+    choice from "from:" "自："
+      - left "Left Edge" "左边"
+      - right "Right Edge" "右边"
+  choice surface "Surface:" "表面：" is=plastic
+    - wireframe "Wireframe" "线框"
+    - none "No Shading" "无底纹"
+    - diffuse "Diffuse Shading" "扩散底纹"
+    - plastic "Plastic Shading" "塑料效果底纹"
+  button map_art "Map Art..." "贴图..."
+
+dialog ai.fx.rotate_3d "3D Rotate Options (Classic)" "3D 旋转选项（经典）" runs=art.add_effect preview
+  row
+    own cube "Rotation" "旋转" high=110 wide=110
+    column
+      number x "X:" "X：" -180..180 in=angle is=-18
+      number y "Y:" "Y：" -180..180 in=angle is=-26
+      number z "Z:" "Z：" -180..180 in=angle is=8
+      number perspective "Perspective:" "透视：" 0..160 in=angle
+  choice surface "Surface:" "表面：" is=none
+    - none "No Shading" "无底纹"
+    - diffuse "Diffuse Shading" "扩散底纹"
+
+dialog ai.fx.svg_filter "Apply SVG Filter" "应用 SVG 滤镜" runs=art.add_effect preview
+  own list "SVG Filters" "SVG 滤镜" high=180
+  row
+    button edit "Edit SVG Filter" "编辑 SVG 滤镜"
+    button new "New SVG Filter" "新建 SVG 滤镜"
+    button delete "Delete SVG Filter" "删除 SVG 滤镜" icon=Trash

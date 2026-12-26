@@ -1,0 +1,593 @@
+
+# Panels about how objects are painted: menus, order and first values as measured in Illustrator
+# 30.1 (docs/reference/ai/interaction/, a file a panel). What a panel shows only with its options
+# out, and all ranges, are not measured yet.
+
+panel ai.color "Color" "颜色"
+  menu
+    item options "Show Options" "显示选项"
+    line
+    item mode_gray "Grayscale" "灰度"
+    item mode_rgb "RGB" "RGB"
+    item mode_hsb "HSB" "HSB"
+    item mode_cmyk "CMYK" "CMYK"
+    item mode_web "Web Safe RGB" "Web 安全 RGB"
+    line
+    item invert "Invert" "反相"
+    item complement "Complement" "补色"
+    line
+    item recent "Show Recent Colors" "显示最近使用的颜色"
+    line
+    item new_swatch "Create New Swatch..." "创建新色板..."
+  note "Recent Colors" "最近使用的颜色"
+  own recent_colors "Recent Colors" "最近使用的颜色" high=16
+  line
+  row
+    own paint "Fill and Stroke" "填色和描边" high=44 wide=48
+    own sliders "Color Sliders" "颜色滑块" high=84
+  row
+    own none "None, Black, White" "无、黑、白" high=14 wide=40
+    text hex "#" "#" wide=60
+  own spectrum "Color Spectrum" "色谱" high=60
+
+panel ai.swatches "Swatches" "色板"
+  menu
+    item new_swatch "New Swatch..." "新建色板..."
+    item new_group "New Color Group..." "新建色板组..."
+    item duplicate "Duplicate Swatch" "复制色板"
+    item merge "Merge Swatches" "合并色板"
+    item delete "Delete Swatch" "删除色板"
+    item ungroup "Ungroup Color Group" "取消编组色板组"
+    line
+    item make_gradient "Create Gradient" "创建渐变"
+    item swatch_info "Create Swatch Info... (New)" "创建色板信息... (新建)"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的色板"
+    item add_used "Add Used Colors" "添加使用的颜色"
+    line
+    item recent "Show Recent Colors" "显示最近使用的颜色"
+    line
+    item sort_name "Sort by Name" "按名称排序"
+    item sort_kind "Sort by Kind" "按类型排序"
+    item find "Show Find Field" "显示查找栏位"
+    line
+    item view_small "Small Thumbnail View" "小缩览图视图"
+    item view_medium "Medium Thumbnail View" "中缩览图视图"
+    item view_large "Large Thumbnail View" "大缩览图视图"
+    item view_small_list "Small List View" "小列表视图"
+    item view_large_list "Large List View" "大列表视图"
+    line
+    item options "Swatch Options..." "色板选项..."
+    item spot_colors "Spot Colors..." "专色..."
+    line
+    menu libraries "Open Swatch Library" "打开色板库"
+    item save_ase "Save Swatch Library as ASE..." "将色板库存储为 ASE..."
+    item save_ai "Save Swatch Library as AI..." "将色板库存储为 AI..."
+  row
+    own paint "Fill and Stroke" "填色和描边" high=30 wide=48
+    space
+    icons view "View" "视图" bare is=thumbnails
+      - list "List View" "列表视图"
+      - thumbnails "Thumbnail View" "缩览图视图"
+  note "Recent Colors" "最近使用的颜色"
+  own recent_colors "Recent Colors" "最近使用的颜色" high=16
+  line
+  note "Swatches" "色板"
+  own list "Swatches" "色板" high=160
+  row
+    button library "Swatch Libraries Menu" "“色板库”菜单" icon=Folder
+    button kinds "Show Swatch Kinds Menu" "显示“色板类型”菜单" icon=Tag
+    button options "Swatch Options" "色板选项"
+    button new_group "New Color Group" "新建颜色组"
+    button new_swatch "New Swatch" "新建色板"
+    button delete "Delete Swatch" "删除色板" icon=Trash
+
+panel ai.color_guide "Color Guide" "颜色参考"
+  menu
+    item options "Hide Options" "隐藏选项"
+    line
+    item edit "Edit Colors..." "编辑颜色..."
+    item save_colors "Save Colors as Swatches" "将颜色存储为色板"
+    item guide_options "Color Guide Options..." "颜色参考选项..."
+    line
+    item show_tints "Show Tints/Shades" "显示淡色/暗色"
+    item show_warm "Show Warm/Cool" "显示冷色/暖色"
+    item show_vivid "Show Vivid/Muted" "显示亮光/暗光"
+  row
+    button base "Set base color to the current color" "将基色设置为当前颜色"
+    choice rule "Harmony Rules" "协调规则" bare is=complementary
+      - complementary "Complementary" "补色"
+      - complementary_2 "Complementary 2" "补色 2"
+      - split "Split Complementary" "分裂补色"
+      - left "Left Complement" "左补色"
+      - right "Right Complement" "右补色"
+      - analogous "Analogous" "近似色"
+      - analogous_2 "Analogous 2" "近似色 2"
+      - monochromatic "Monochromatic" "单色"
+      - monochromatic_2 "Monochromatic 2" "单色 2"
+      - shades "Shades" "暗色"
+      - triad "Triad" "三色组合"
+      - triad_2 "Triad 2" "三色组合 2"
+      - triad_3 "Triad 3" "三色组合 3"
+      - tetrad "Tetrad" "四色组合"
+      - tetrad_2 "Tetrad 2" "四色组合 2"
+      - tetrad_3 "Tetrad 3" "四色组合 3"
+      - compound "Compound" "合成色"
+      - compound_2 "Compound 2" "合成色 2"
+      - high "High Contrast" "高对比色"
+      - high_2 "High Contrast 2" "高对比色 2"
+      - high_3 "High Contrast 3" "高对比色 3"
+      - high_4 "High Contrast 4" "高对比色 4"
+      - pentagram "Pentagram" "五色组合"
+  own variations "Variations" "变体" high=150
+  row
+    button limit "Limits the color group to colors in a swatch library" "将颜色组限制为某一色板库中的颜色"
+    button edit "Edit or Apply Colors" "编辑或应用颜色"
+    button save_group "Save color group to Swatches panel" "将颜色保存到“色板”面板"
+
+panel ai.gradient "Gradient" "渐变"
+  menu
+    item options "Hide Options" "隐藏选项"
+    item presets "Hide Presets" "隐藏预设"
+  choice library "Preset:" "预设：" is=document
+    - document "Document Swatches" "文档库"
+  own presets "Gradient Swatches" "渐变色板" high=70
+  row
+    column wide=90
+      own preview "Gradient" "渐变" high=32 wide=33
+      own paint "Fill and Stroke" "填色和描边" high=30 wide=34
+    column
+      icons type "Type" "类型" bare
+        - linear "Linear Gradient" "线性渐变"
+        - radial "Radial Gradient" "径向渐变"
+        - freeform "Freeform Gradient" "任意形状渐变"
+      icons stroke_as "Stroke" "描边" bare
+        - within "Apply gradient within stroke" "在描边中应用渐变"
+        - along "Apply gradient along stroke" "沿描边应用渐变"
+        - across "Apply gradient across stroke" "跨描边应用渐变"
+      number angle "Angle" "角度" -180..180 in=angle decimals=2 bare
+        - -90
+        - -60
+        - -45
+        - -30
+        - 0
+        - 30
+        - 45
+        - 60
+        - 90
+        - 120
+        - 135
+        - 150
+        - 180
+      number aspect "Aspect Ratio" "长宽比" 0.5..32767 in=percent decimals=2 is=100 bare when=type:radial
+      choice method "Method:" "方法："
+        - classic "Classic" "经典"
+        - perceptual "Perceptual" "可感知"
+        - smooth "Smooth" "平滑"
+      check dither "Dither" "仿色"
+  row
+    button reverse "Reverse Gradient" "反向渐变"
+    own ramp "Gradient Slider" "渐变滑块" high=44
+    button delete_stop "Delete Stop" "删除色标" icon=Trash
+  number stop_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  number location "Location:" "位置：" 0..100 in=percent decimals=4
+  number spread "Spread:" "扩展：" 0..100 in=percent shown=type:freeform
+
+panel ai.stroke "Stroke" "描边"
+  menu
+    item options "Show Options" "显示选项"
+  number weight "Weight:" "粗细：" 0..1000 in=length decimals=4 is=1
+    - 0.25
+    - 0.5
+    - 0.75
+    - 1
+    - 2
+    - 3
+    - 4
+    - 5
+    - 6
+    - 7
+    - 8
+    - 9
+    - 10
+    - 20
+    - 30
+    - 40
+    - 50
+    - 60
+    - 70
+    - 80
+    - 90
+    - 100
+  icons cap "Cap:" "端点："
+    - butt "Butt Cap" "平头端点"
+    - round "Round Cap" "圆头端点"
+    - projecting "Projecting Cap" "方头端点"
+  row "Corner:" "边角："
+    icons join "Corner" "边角" bare
+      - miter "Miter Join" "斜接连接"
+      - round "Round Join" "圆角连接"
+      - bevel "Bevel Join" "斜角连接"
+    number miter_limit "Limit:" "限制：" 1..500 decimals=2 is=10 when=join:miter
+  icons align "Align Stroke:" "对齐描边："
+    - center "Align Stroke to Center" "使描边居中对齐"
+    - inside "Align Stroke to Inside" "使描边内侧对齐"
+    - outside "Align Stroke to Outside" "使描边外侧对齐"
+  row
+    check dashed "Dashed Line" "虚线"
+    icons dash_fit "Dash Alignment" "虚线对齐" bare when=dashed
+      - exact "Preserves exact dash and gap lengths" "保留虚线和间隙的精确长度"
+      - corners "Aligns dashes to corners and path ends, adjusting lengths to fit" "使虚线与边角和路径终端对齐，并调整到适合长度"
+  row
+    number dash_1 "dash" "虚线" 0..1000 in=length decimals=2 is=12 wide=40 when=dashed
+    number gap_1 "gap" "间隙" 0..1000 in=length decimals=2 wide=40 when=dashed
+    number dash_2 "dash" "虚线" 0..1000 in=length decimals=2 wide=40 when=dashed
+    number gap_2 "gap" "间隙" 0..1000 in=length decimals=2 wide=40 when=dashed
+    number dash_3 "dash" "虚线" 0..1000 in=length decimals=2 wide=40 when=dashed
+    number gap_3 "gap" "间隙" 0..1000 in=length decimals=2 wide=40 when=dashed
+  row "Arrowheads:" "箭头："
+    choice arrow_start "Start Arrowhead" "起点箭头" bare wide=80
+      - none "None" "无"
+    choice arrow_end "End Arrowhead" "终点箭头" bare wide=80
+      - none "None" "无"
+    button swap_arrows "Swap start and end arrowheads" "互换箭头起始处和结束处"
+  row "Scale:" "缩放："
+    number arrow_start_scale "Start Scale" "起点缩放" bare 1..1000 in=percent decimals=2 is=100
+    number arrow_end_scale "End Scale" "终点缩放" bare 1..1000 in=percent decimals=2 is=100
+    toggle link_scales "Link start and end arrowheads scales" "链接箭头起始处和结束处缩放" icon=Pickwhip
+  icons arrow_align "Align:" "对齐："
+    - extend "Extend arrow tip beyond end of path" "将箭头提示扩展到路径终点外"
+    - place "Place arrow tip at end of path" "将箭头提示放置于路径终点处"
+  row "Profile:" "配置文件："
+    choice profile "Profile" "配置文件" bare
+      - uniform "Uniform" "等比"
+    button flip_along "Flip Along" "纵向翻转"
+    button flip_across "Flip Across" "横向翻转"
+
+panel ai.transparency "Transparency" "透明度"
+  menu
+    item thumbnails_shown "Hide Thumbnails" "隐藏缩览图"
+    item options "Show Options" "显示选项"
+    line
+    item make_mask "Make Opacity Mask" "建立不透明蒙版"
+    item release_mask "Release Opacity Mask" "释放不透明蒙版"
+    line
+    item disable_mask "Disable Opacity Mask" "停用不透明蒙版"
+    item unlink_mask "Unlink Opacity Mask" "取消链接不透明蒙版"
+    line
+    item new_clipping "New Opacity Masks Are Clipping" "新建不透明蒙版为剪切蒙版"
+    item new_inverted "New Opacity Masks Are Inverted" "新建不透明蒙版为反相蒙版"
+    line
+    item page_isolated "Page Isolated Blending" "页面隔离混合"
+    item page_knockout "Page Knockout Group" "页面挖空组"
+  row
+    choice blend "Blending Mode" "混合模式" bare
+      - normal "Normal" "正常"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "混色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  row
+    own thumbnails "Artwork and Mask" "图稿和蒙版" high=64 wide=140
+    column
+      button mask "Make Mask" "制作蒙版"
+      check clip "Clip" "剪切"
+      check invert "Invert Mask" "反相蒙版"
+  check isolate "Isolate Blending" "隔离混合"
+  check knockout "Knockout Group" "挖空组"
+  check shape "Opacity & Mask Define Knockout Shape" "不透明度和蒙版用来定义挖空形状"
+
+panel ai.appearance "Appearance" "外观"
+  menu
+    item new_fill "Add New Fill" "添加新填色"
+    item new_stroke "Add New Stroke" "添加新描边"
+    item duplicate "Duplicate Item" "复制项目"
+    item remove "Remove Item" "移去项目"
+    line
+    item clear "Clear Appearance" "清除外观"
+    item reduce "Reduce to Basic Appearance" "简化至基本外观"
+    line
+    item new_basic "New Art Has Basic Appearance" "新建图稿具有基本外观"
+    line
+    item thumbnail "Hide Thumbnail" "隐藏缩览图"
+    line
+    item redefine "Redefine Graphic Style" "重新定义图形样式"
+    line
+    item show_hidden "Show All Hidden Attributes" "显示所有隐藏的属性"
+  own list "Fills, strokes and effects" "填色、描边和效果" high=220
+  row
+    button new_stroke "Add New Stroke" "添加新描边"
+    button new_fill "Add New Fill" "添加新填色"
+    button new_effect "Add New Effect" "添加新效果" icon=Fx
+    button clear "Clear Appearance" "清除外观"
+    button duplicate "Duplicate Selected Item" "复制所选项目"
+    button remove "Delete Selected Item" "删除所选项目" icon=Trash
+
+panel ai.graphic_styles "Graphic Styles" "图形样式"
+  menu
+    item new "New Graphic Style..." "新建图形样式..."
+    item duplicate "Duplicate Graphic Style" "复制图形样式"
+    item merge "Merge Graphic Styles" "合并图形样式"
+    item delete "Delete Graphic Style" "删除图形样式"
+    line
+    item break "Break Link to Graphic Style" "断开图形样式链接"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的样式"
+    line
+    item sort_name "Sort by Name" "按名称排序"
+    line
+    item square "Use Square for Preview" "使用方格进行预览"
+    item text "Use Text for Preview" "使用文本进行预览"
+    line
+    item view_thumbnails "Thumbnail View" "缩览图视图"
+    item view_small_list "Small List View" "小列表视图"
+    item view_large_list "Large List View" "大列表视图"
+    line
+    item override "Override Character Color" "覆盖字符颜色"
+    item options "Graphic Style Options..." "图形样式选项..."
+    line
+    menu libraries "Open Graphic Style Library" "打开图形样式库"
+    item save_library "Save Graphic Style Library..." "存储图形样式库..."
+  own list "Graphic Styles" "图形样式" high=160
+  row
+    button library "Graphic Styles Libraries Menu" "图形样式库菜单" icon=Folder
+    button break "Break Link to Graphic Style" "断开图形样式链接"
+    button new "New Graphic Style" "新建图形样式"
+    button delete "Delete Graphic Style" "删除图形样式" icon=Trash
+
+panel ai.brushes "Brushes" "画笔"
+  menu
+    item new "New Brush..." "新建画笔..."
+    item duplicate "Duplicate Brush" "复制画笔"
+    item delete "Delete Brush" "删除画笔"
+    line
+    item remove_stroke "Remove Brush Stroke" "移去画笔描边"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的画笔"
+    line
+    item show_calligraphic "Show Calligraphic Brushes" "显示 书法画笔"
+    item show_scatter "Show Scatter Brushes" "显示 散点画笔"
+    item show_pattern "Show Pattern Brushes" "显示 图案画笔"
+    item show_bristle "Show Bristle Brushes" "显示 毛刷画笔"
+    item show_art "Show Art Brushes" "显示 艺术画笔"
+    line
+    item view_thumbnails "Thumbnail View" "缩览图视图"
+    item view_list "List View" "列表视图"
+    line
+    item object_options "Options of Selected Object..." "所选对象的选项..."
+    item options "Brush Options..." "画笔选项..."
+    line
+    menu libraries "Open Brush Library" "打开画笔库"
+    item save_library "Save Brush Library..." "存储画笔库..."
+  own list "Brushes" "画笔" high=180
+  row
+    button library "Brush Libraries Menu" "画笔库菜单" icon=Folder
+    button remove_stroke "Remove Brush Stroke" "移去画笔描边"
+    button object_options "Options of Selected Object" "所选对象的选项"
+    button new "New Brush" "新建画笔"
+    button delete "Delete Brush" "删除画笔" icon=Trash
+
+panel ai.symbols "Symbols" "符号"
+  menu
+    item new "New Symbol..." "新建符号..."
+    item redefine "Redefine Symbol" "重新定义符号"
+    item duplicate "Duplicate Symbol" "复制符号"
+    item delete "Delete Symbol" "删除符号"
+    item edit "Edit Symbol" "编辑符号"
+    line
+    item place "Place Symbol Instance" "放置符号实例"
+    item replace "Replace Symbol" "替换符号"
+    item break "Break Link to Symbol" "断开符号链接"
+    item reset "Reset Transformation" "重置变换"
+    line
+    item select_unused "Select All Unused" "选择所有未使用的符号"
+    item select_instances "Select All Instances" "选择所有实例"
+    line
+    item sort_name "Sort by Name" "按名称排序"
+    line
+    item view_thumbnails "Thumbnail View" "缩览图视图"
+    item view_small_list "Small List View" "小列表视图"
+    item view_large_list "Large List View" "大列表视图"
+    line
+    item options "Symbol Options..." "符号选项..."
+    line
+    menu libraries "Open Symbol Library" "打开符号库"
+    item save_library "Save Symbol Library..." "存储符号库..."
+  own list "Symbols" "符号" high=160
+  row
+    button library "Symbol Libraries Menu" "符号库菜单" icon=Folder
+    button place "Place Symbol Instance" "置入符号实例"
+    button break "Break Link to Symbol" "断开符号链接"
+    button options "Symbol Options" "符号选项"
+    button new "New Symbol" "新建符号"
+    button delete "Delete Symbol" "删除符号" icon=Trash
+
+panel ai.pattern_options "Pattern Options" "图案选项"
+  menu
+    item make "Make Pattern" "制作图案"
+    item edit "Edit Pattern" "编辑图案"
+    item save_copy "Save a Copy" "存储副本"
+    line
+    item edge_color "Tile Edge Color..." "拼贴边缘颜色..."
+    line
+    item auto_exit "Close Automatically When Exiting Editing Mode" "退出编辑模式时自动关闭"
+    item exit "Exit Pattern Editing Mode" "退出图案编辑模式"
+  text name "Name:" "名称："
+  choice tile "Tile Type:" "拼贴类型："
+    - grid "Grid" "网格"
+    - brick_row "Brick by Row" "砖形（按行）"
+    - brick_column "Brick by Column" "砖形（按列）"
+    - hex_column "Hex by Column" "十六进制（按列）"
+    - hex_row "Hex by Row" "十六进制（按行）"
+  choice brick_offset "Brick Offset:" "砖形位移：" is=1/2
+    - 1/4 "1/4"
+    - 1/3 "1/3"
+    - 1/2 "1/2"
+    - 2/3 "2/3"
+    - 3/4 "3/4"
+    - 1/5 "1/5"
+    - 2/5 "2/5"
+    - 3/5 "3/5"
+    - 4/5 "4/5"
+  row
+    number width "Width:" "宽度：" 0.01..16383 in=length decimals=4 is=100
+    number height "Height:" "高度：" 0.01..16383 in=length decimals=4 is=100
+    toggle link "Maintain Width and Height Proportions" "保持宽度和高度比例" icon=Pickwhip
+  check size_to_art "Size Tile to Art" "将拼贴调整为图稿大小"
+  check move_with_art "Move Tile with Art" "将拼贴与图稿一起移动" is=on
+  row
+    number h_spacing "H Spacing:" "水平间距：" -16383..16383 in=length decimals=4 when=size_to_art
+    number v_spacing "V Spacing:" "垂直间距：" -16383..16383 in=length decimals=4 when=size_to_art
+  row "Overlap:" "重叠："
+    icons overlap_x "Horizontal Overlap" "水平重叠" bare
+      - left "Left in Front" "左侧在前"
+      - right "Right in Front" "右侧在前"
+    icons overlap_y "Vertical Overlap" "垂直重叠" bare
+      - top "Top in Front" "顶部在前"
+      - bottom "Bottom in Front" "底部在前"
+  choice copies "Copies:" "份数：" is=5x5
+    - 1x1 "1 x 1"
+    - 1x3 "1 x 3"
+    - 3x1 "3 x 1"
+    - 3x3 "3 x 3"
+    - 3x5 "3 x 5"
+    - 5x3 "5 x 3"
+    - 5x5 "5 x 5"
+    - 5x7 "5 x 7"
+    - 7x5 "7 x 5"
+    - 7x7 "7 x 7"
+    - 7x9 "7 x 9"
+    - 9x7 "9 x 7"
+    - 9x9 "9 x 9"
+  row
+    check dim "Dim Copies to:" "副本变暗至：" is=on
+    number dim_to "Dim Copies to" "副本变暗至" bare 0..100 in=percent is=70 when=dim
+  check show_tile "Show Tile Edge" "显示拼贴边缘" is=on
+  check show_bounds "Show Swatch Bounds" "显示色板边界"
+
+panel ai.attributes "Attributes" "特性"
+  menu
+    item show_all "Show All" "显示全部"
+    item show_note "Show Note" "显示注释"
+  check overprint_fill "Overprint Fill" "叠印填充"
+  check overprint_stroke "Overprint Stroke" "叠印描边"
+  row
+    button center_off "Don't Show Center" "不显示中心点"
+    button center_on "Show Center" "显示中心点"
+    space
+    button direction_off "Reverse Path Direction Off" "反转路径方向（关）"
+    button direction_on "Reverse Path Direction On" "反转路径方向（开）"
+    space
+    icons rule "Fill Rule" "填充规则" bare
+      - nonzero "Use Non-Zero Winding Fill Rule" "使用非零缠绕填充规则"
+      - evenodd "Use Even-Odd Fill Rule" "使用奇偶填充规则"
+  choice map "Image Map:" "图像映射："
+    - none "None" "无"
+    - rectangle "Rectangle" "矩形"
+    - polygon "Polygon" "多边形"
+  row
+    choice url "URL:" "URL："
+    button browser "Browser..." "浏览器..."
+  text note "Note" "注释"
+
+panel ai.vectorize "Image Trace" "图像描摹"
+  row
+    button auto_color "Auto-Color" "自动着色"
+    button high_color "High Color" "高色"
+    button low_color "Low Color" "低色"
+    button grayscale "Grayscale" "灰度"
+    button black_white "Black and White" "黑白"
+    button outline "Outline" "轮廓"
+  choice preset "Preset:" "预设："
+    - default "[Default]" "[默认]"
+    - high_photo "High Fidelity Photo" "高保真度照片"
+    - low_photo "Low Fidelity Photo" "低保真度照片"
+    - 3_colors "3 Colors" "3 色"
+    - 6_colors "6 Colors" "6 色"
+    - 16_colors "16 Colors" "16 色"
+    - shades "Shades of Gray" "灰阶"
+    - logo "Black and White Logo" "黑白徽标"
+    - sketched "Sketched Art" "素描图稿"
+    - silhouettes "Silhouettes" "剪影"
+    - line_art "Line Art" "线稿图"
+    - technical "Technical Drawing" "技术绘图"
+  choice view "View:" "视图："
+    - result "Tracing Result" "描摹结果"
+    - result_outlines "Tracing Result with Outlines" "描摹结果（带轮廓）"
+    - outlines "Outlines" "轮廓"
+    - outlines_source "Outlines with Source Image" "轮廓（带源图像）"
+    - source "Source Image" "源图像"
+  choice mode "Mode:" "模式：" is=bw
+    - color "Color" "彩色"
+    - gray "Grayscale" "灰度"
+    - bw "Black and White" "黑白"
+  choice palette "Palette:" "调板：" is=limited when=mode:color
+    - automatic "Automatic" "自动"
+    - limited "Limited" "受限"
+    - full "Full Tone" "全色调"
+    - library "Document Library" "文档库"
+  number threshold "Threshold:" "阈值：" 1..255 slider is=128 when=mode:bw
+  number colors "Colors:" "颜色：" 2..30 slider is=6 when=mode:color
+  fold "Advanced" "高级"
+    number paths "Paths:" "路径：" 0..100 in=percent slider is=50
+    number corners "Corners:" "边角：" 0..100 in=percent slider is=75
+    number noise "Noise:" "杂色：" 1..100 in=px slider is=25
+    radio method "Method:" "方法："
+      - abutting "Abutting (creates cutout paths)" "邻接（创建木刻路径）"
+      - overlapping "Overlapping (creates stacked paths)" "重叠（创建堆积路径）"
+    check fills "Fills" "填色" is=on when=mode:bw
+    check strokes "Strokes" "描边" when=mode:bw
+    number stroke_width "Stroke:" "描边：" 1..100 in=px is=10 when=strokes
+    check snap "Snap Curves To Lines" "将曲线与线条对齐" is=on
+    check ignore_color "Ignore Color" "忽略颜色"
+    row
+      note "Paths:" "路径："
+      note info_paths
+      note "Anchors:" "锚点："
+      note info_anchors
+      note "Colors:" "颜色："
+      note info_colors
+  row
+    check preview "Preview" "预览" is=on
+    button trace "Trace" "描摹"
+
+# Measured: docs/reference/ai/interaction/magic-wand.md.
+panel ai.magic_wand "Magic Wand" "魔棒"
+  menu
+    item stroke_options "Hide Stroke Options" "隐藏描边选项"
+    item transparency_options "Hide Transparency Options" "隐藏透明选项"
+    line
+    item reset "Reset" "重置"
+    item all_layers "Use All Layers" "使用所有图层"
+  row
+    check fill_color "Fill Color" "填充颜色" is=on
+    number fill_tolerance "Tolerance:" "容差：" 0..255 is=32 when=fill_color
+  line
+  row
+    check stroke_color "Stroke Color" "描边颜色"
+    number stroke_tolerance "Tolerance:" "容差：" 0..255 is=32 when=stroke_color
+  row
+    check stroke_weight "Stroke Weight" "描边粗细"
+    number weight_tolerance "Tolerance:" "容差：" 0..1000 in=length decimals=2 is=5 when=stroke_weight
+  line
+  row
+    check opacity "Opacity" "不透明度"
+    number opacity_tolerance "Tolerance:" "容差：" 0..100 in=percent is=5 when=opacity
+  check blend "Blending Mode" "混合模式"
