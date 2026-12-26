@@ -59,6 +59,21 @@ pub const PROJECT_VERSION_WITH_SIDE_DOCS: u32 = 2;
 pub const BAEZ_EXTENSION: &str = "baez";
 /// Extension of a project.
 pub const BAE_EXTENSION: &str = "bae";
+/// What a project in one file is called: `.bae`, or `.bai` and `.bpr` when BAI or BPR made
+/// it, on their own. The files are the same, and each program opens all of them.
+pub const PROJECT_EXTENSIONS: [&str; 3] = [BAE_EXTENSION, "bai", "bpr"];
+
+/// `path` has the name of a project: one of [`PROJECT_EXTENSIONS`]. By name, no disk access.
+pub fn is_named_project(path: &Path) -> bool {
+    let named = |e: &std::ffi::OsStr| PROJECT_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x));
+    path.extension().is_some_and(named)
+}
+
+/// [`is_named_project`], or a package (`.baez`).
+pub fn is_named_project_or_package(path: &Path) -> bool {
+    let package = |e: &std::ffi::OsStr| e.eq_ignore_ascii_case(BAEZ_EXTENSION);
+    is_named_project(path) || path.extension().is_some_and(package)
+}
 
 const MANIFEST: &str = "project.json";
 const SUBLAYERS: &str = "sublayers";
@@ -860,11 +875,7 @@ pub fn find_project(folder: &Path, id: Option<&str>, inode: Option<Inode>) -> Op
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| {
-                e.eq_ignore_ascii_case(BAE_EXTENSION) || e.eq_ignore_ascii_case(BAEZ_EXTENSION)
-            })
-        })
+        .filter(|p| is_named_project_or_package(p))
         .filter(|p| match id {
             Some(id) => file_id(p).as_deref() == Some(id),
             None => inode.is_some() && inode_of(p) == inode,

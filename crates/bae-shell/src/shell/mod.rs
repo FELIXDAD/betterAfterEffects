@@ -4574,8 +4574,7 @@ pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
     if let Some(project) = paths.iter().find(|p| {
-        p.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
+        bae_model::project::is_named_project_or_package(p)
             || p.file_name().is_some_and(|n| n == "project.json")
             || crate::files::opens_as_ae(p)
     }) {

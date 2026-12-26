@@ -42,6 +42,16 @@ impl Native {
     }
 }
 
+/// What this program's own projects are called in the Save dialog.
+#[cfg(any(target_os = "macos", windows))]
+fn own_project() -> &'static str {
+    tr(match bae_platform::product().extension {
+        "bai" => "BAI Project",
+        "bpr" => "BPR Project",
+        _ => "BAE Project",
+    })
+}
+
 #[cfg(any(target_os = "macos", windows))]
 impl FileDialogs for Native {
     fn pick_project(&mut self) -> Option<PathBuf> {
@@ -49,17 +59,20 @@ impl FileDialogs for Native {
         let dialog = self.files().set_title(tr("Open Project"));
         #[cfg(target_os = "macos")]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep", "mogrt"])
+            .add_filter(
+                tr("All Acceptable Files"),
+                &["bae", "bai", "bpr", "baez", "aep", "mogrt"],
+            )
             .pick_file_or_folder();
         #[cfg(windows)]
         return dialog
             .add_filter(
                 tr("All Acceptable Files"),
-                &["bae", "baez", "json", "aep", "mogrt"],
+                &["bae", "bai", "bpr", "baez", "json", "aep", "mogrt"],
             )
             .add_filter(
                 tr("BAE Project (.bae, .baez, project.json)"),
-                &["bae", "baez", "json"],
+                &["bae", "bai", "bpr", "baez", "json"],
             )
             .add_filter(tr("After Effects Project (.aep)"), &["aep"])
             .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
@@ -74,7 +87,7 @@ impl FileDialogs for Native {
                 .set_title(tr("Save As"))
                 .set_file_name(name)
                 .set_format_label(tr("Format:"))
-                .add_filter(tr("BAE Project"), &["bae"])
+                .add_filter(own_project(), &[bae_platform::product().extension])
                 .add_filter(tr("BAE Package"), &["baez"])
                 .add_filter(tr("After Effects Project (.aep)"), &["aep"]);
             if let Some(dir) = dir {
@@ -90,7 +103,7 @@ impl FileDialogs for Native {
                 name,
                 dir,
                 types: &[
-                    (tr("BAE Project"), "bae"),
+                    (own_project(), bae_platform::product().extension),
                     (tr("BAE Package"), "baez"),
                     (tr("After Effects Project (.aep)"), "aep"),
                 ],

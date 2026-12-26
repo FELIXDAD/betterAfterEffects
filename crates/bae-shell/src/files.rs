@@ -1196,22 +1196,25 @@ fn is_foreign_folder(path: &Path) -> bool {
         && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
-/// `MyFilm` → `MyFilm.bae`; `.bae` and `.baez` names are kept (the extension
+/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`); names that have one of our
+/// extensions are kept (the extension
 /// lower-cased: the model recognizes exactly `.baez`).
 fn with_project_extension(path: PathBuf) -> PathBuf {
     if is_ae_project(&path) {
         return path;
     }
     let known = path.extension().and_then(|e| e.to_str()).and_then(|e| {
-        ["bae", "baez"]
+        bae_model::project::PROJECT_EXTENSIONS
             .into_iter()
+            .chain([bae_model::project::BAEZ_EXTENSION])
             .find(|k| e.eq_ignore_ascii_case(k))
     });
     match known {
         Some(ext) => path.with_extension(ext),
         None => {
             let mut name = path.into_os_string();
-            name.push(".bae");
+            name.push(".");
+            name.push(bae_platform::product().extension);
             PathBuf::from(name)
         }
     }
@@ -1921,6 +1924,15 @@ mod tests {
     #[test]
     fn project_extensions() {
         assert_eq!(with_project_extension("a".into()), PathBuf::from("a.bae"));
+        // Another of our programs' project stays what it is.
+        assert_eq!(
+            with_project_extension("a.bai".into()),
+            PathBuf::from("a.bai")
+        );
+        assert_eq!(
+            with_project_extension("a.BPR".into()),
+            PathBuf::from("a.bpr")
+        );
         assert_eq!(
             with_project_extension("a.BAE".into()),
             PathBuf::from("a.bae")

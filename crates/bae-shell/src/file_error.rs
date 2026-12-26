@@ -137,10 +137,7 @@ fn from_project_error(path: &Path, error: &ProjectError) -> Problem {
 }
 
 fn named_like_a_project(path: &Path) -> bool {
-    path.extension().is_some_and(|e| {
-        e.eq_ignore_ascii_case(bae_model::project::BAE_EXTENSION)
-            || e.eq_ignore_ascii_case(bae_model::project::BAEZ_EXTENSION)
-    })
+    bae_model::project::is_named_project_or_package(path)
 }
 
 fn from_io(error: &std::io::Error) -> Problem {

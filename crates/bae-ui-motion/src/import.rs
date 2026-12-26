@@ -621,8 +621,7 @@ pub fn is_aep(path: &std::path::Path) -> bool {
 /// A BAE project (a `.bae` folder or a `.baez` file), which a drop opens
 /// wherever it lands.
 pub fn is_bae_project(path: &std::path::Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("bae") || e.eq_ignore_ascii_case("baez"))
+    bae_model::project::is_named_project_or_package(path)
 }
 
 /// A file a drop outside the Project panel opens instead of importing.

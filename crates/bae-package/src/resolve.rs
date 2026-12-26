@@ -128,9 +128,7 @@ impl FileSource {
 /// project is a file too, with nothing in it to look in.)
 fn is_single_file(location: &Path) -> bool {
     use std::io::Read as _;
-    let named = location
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("bae"));
+    let named = bae_model::project::is_named_project(location);
     let zip = || {
         let mut start = [0; 2];
         std::fs::File::open(location)

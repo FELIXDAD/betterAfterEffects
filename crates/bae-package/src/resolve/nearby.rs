@@ -185,7 +185,7 @@ impl Chosen<'_> {
         }
 
         let beside = base
-            .filter(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case("bae")))
+            .filter(|p| bae_model::project::is_named_project(p))
             .and_then(Path::parent);
         let folder = self.directory.parent();
         let roots = [folder, project_dir, base, beside];
