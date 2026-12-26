@@ -1,0 +1,297 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SHAPEBLUR-001",
+      "covers": [
+        "ps:menu/filter-d523",
+        "ps:filter/filter-d523"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 模糊 → 形状模糊",
+      "result": "窗口 560 × 747 物理像素，折算 373.33 × 498.0 px。半径 10 像素。右侧显示当前形状缩览图，底部为形状分组列表和设置入口。预览已勾选，框下为缩小、100%、放大。",
+      "screenshot": "shape-blur.png"
+    },
+    {
+      "id": "PS-SHAPEBLUR-002",
+      "covers": [
+        "ps:menu/filter-d523",
+        "ps:filter/filter-d523"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        560,
+        747
+      ],
+      "size": [
+        373.33,
+        498.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "100%",
+          "rect": [
+            86.0,
+            255.33,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            275.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            275.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            275.33,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "形状",
+          "rect": [
+            275.33,
+            166.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "半径",
+          "rect": [
+            17.33,
+            292.67,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "半径 10",
+          "rect": [
+            86.0,
+            292.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "像素",
+          "rect": [
+            143.33,
+            292.67,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            307.33,
+            350.67,
+            16.0,
+            128.0
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#262626",
+        "#F3F3F3",
+        "#2B2B2B",
+        "#292929",
+        "#000000"
+      ],
+      "ink": [
+        {
+          "label": "预览区",
+          "rect": [
+            17.33,
+            40.0,
+            208.0,
+            208.0
+          ]
+        },
+        {
+          "label": "缩小",
+          "rect": [
+            60.0,
+            256.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            168.0,
+            256.0,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "形状缩览",
+          "rect": [
+            276.67,
+            171.33,
+            60.67,
+            62.0
+          ]
+        },
+        {
+          "label": "形状组列表",
+          "rect": [
+            18.0,
+            348.67,
+            305.33,
+            130.67
+          ]
+        }
+      ],
+      "screenshot": "shape-blur.png",
+      "fields": [
+        {
+          "label": "半径",
+          "display": "10"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 163193
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 97793
+        },
+        {
+          "color": "#262626",
+          "pixels": 70999
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 11135
+        },
+        {
+          "color": "#292929",
+          "pixels": 6665
+        },
+        {
+          "color": "#000000",
+          "pixels": 2022
+        },
+        {
+          "color": "#575757",
+          "pixels": 1446
+        },
+        {
+          "color": "#D4D4D4",
+          "pixels": 1061
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            25.33,
+            318.67,
+            192.0,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
