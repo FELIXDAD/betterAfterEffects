@@ -565,6 +565,10 @@ fn differences(new: &Project, edited: &Project) -> Vec<String> {
         names.dedup();
         for name in names {
             let (x, y) = (attrs.get(name), other.get(name));
+            // What was not read is not in a new file, nor is the note of it.
+            if name == aep::UNREAD {
+                continue;
+            }
             // Set to what it is without: AE writes some of these, BAE none.
             let effect = || {
                 let mn = attrs.get("match_name")?.value.as_ref()?.as_str()?;
