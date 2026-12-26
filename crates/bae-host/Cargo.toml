@@ -16,11 +16,12 @@ bae-catalog.workspace = true
 bae-effects.workspace = true
 bae-i18n.workspace = true
 bae-interop-ae.workspace = true
+bae-media.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
 bae-package.workspace = true
 bae-platform.workspace = true
-bae-prefs.workspace = true
+bae-prefs = { workspace = true, features = ["file"] }
 bae-sync.workspace = true
 bae-text.workspace = true
 serde_json.workspace = true
