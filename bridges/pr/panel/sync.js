@@ -87,7 +87,11 @@
         // While Premiere plays nothing is changed under it.
         var plays = playhead !== null && at !== null && at !== playhead;
         playhead = at;
-        if (now.id !== project) { project = now.id; given = {}; wanted = []; }
+        if (now.id !== project) {
+          if (project !== null) { wanted = []; }
+          project = now.id;
+          given = {};
+        }
         return bae.ask('comps').then(function (reply) {
           if (!reply) { show({state: 'no-bae'}); return null; }
           if (reply.error) { throw new Error(reply.error); }
