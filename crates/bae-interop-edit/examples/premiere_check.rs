@@ -83,8 +83,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slow,
         clip(a, 18.0, 20.0, 1.0, 1.0),
     ];
-    // One effect each.
+    // Keys on a clip that runs backwards: do they, too?
+    let mut keyed = back(clip(a, 25.0, 27.0, 1.0, 1.0));
+    keyed.opacity = keys(&[(1.0, 0.0), (3.0, 100.0)]);
+    // (And a fast one, below.) One effect each.
     first.extend((20..25).map(|s| clip(a, f64::from(s), f64::from(s) + 1.0, 1.0, 1.0)));
+    first.push(keyed);
+    let mut quick = clip(a, 27.0, 28.0, 1.0, 2.0);
+    quick.opacity = keys(&[(1.0, 0.0), (3.0, 100.0)]);
+    first.push(quick);
     // Pictures with nothing around them, one into the other at 9 s.
     let small = |start: f64, scale: f64| {
         let mut c = clip(still, start, start + 1.0, 0.0, 1.0);

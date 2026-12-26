@@ -4,7 +4,7 @@
 
 ## 要什么
 
-- Windows，装了 Premiere 2026。更老的版本打不开这里的 `.prproj`，脚本会改用 XML 接着跑，但最想知道的那一条就问不到了。有 After Effects 2026 更好，没有就跳过那一半。
+- Windows，装了 Premiere 2026。更老的版本打不开这里的 `.prproj`，脚本会改用 XML 接着跑。有 After Effects 2026 更好，没有就跳过那一半。
 - 已经登录好 Adobe 账号，Premiere 自己打开时不会停在登录、更新或者欢迎页。
 - Premiere 和 After Effects 都关着。脚本发现它们开着就不开始，不会去关别人的。
 - 文件夹放在只有英文的路径里，例如 `D:\AITEMP\bae-pr-check`。磁盘至少剩 8 GB。
@@ -21,7 +21,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1
 只跑其中几步，写它们的名字，用逗号隔开，中间不要空格。一步要靠前面哪一步，会自己先做；不要 After Effects 那一半就加 `-NoAfterEffects`：
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Only import_xml,frames_xml,open_older
+powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Only import_xml,frames_xml,sound_xml
 ```
 
 它会临时在当前用户下装一个看不见的 Premiere 扩展，打开 Adobe 的“允许没有签名的扩展”开关，跑完两样都还原。
@@ -44,8 +44,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Onl
 | `open_comp`、`movie_comp`、`save_comp` | BAE 导出的合成打开以后，和 BAE 自己渲的画面比；带透明的片段边缘有没有黑边；Premiere 再存一次，看它改了什么 |
 | `import_xml`、`frames_xml`、`movie_xml`；`import_otio`、`frames_otio`、`movie_otio` | 同一个合成的另外两种格式。Premiere 导入 XML 以后写的“FCP 转换结果”也读进这一步的结果 |
 | `import_base_xml`、`frames_base_xml` | `open_base` 那条序列的 XML：变速、倒放、关键帧 |
-| `open_older` | 按 Premiere 25.6 的版本号写的工程，26 会不会要求转换 |
-| `import_otio_named` | OTIO 里有一段视频是脱机的：换个名字、第二次再导，看是不是还这样 |
 | `sound_base`、`sound_xml` | 声音在不在 |
 | `panel_place`、`panel_swap` | “改了就更新”靠不靠得住：视频放上时间轴，换成新文件以后多久画面变，片段的长度和位置变不变，旧文件多久能删 |
 | `panel_take` | 选中的片段交给 BAE 要多久，存出来的工程里有没有选中的内容 |
