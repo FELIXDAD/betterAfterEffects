@@ -80,6 +80,8 @@ pub struct Plugin {
     asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
     asks_keys: std::sync::atomic::AtomicBool,
+    /// It calls the other effects on its layer (AEGP_EffectCallGeneric), as the others.
+    calls_effects: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
@@ -1080,6 +1082,7 @@ impl Plugin {
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
             asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
+            calls_effects: learned.layers(&match_name, LayerDetail::Effects).into(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -1123,6 +1126,7 @@ impl Plugin {
             LayerDetail::Facts => &self.asks_layers,
             LayerDetail::Keys => &self.asks_keys,
             LayerDetail::Trees => &self.walks_layers,
+            LayerDetail::Effects => &self.calls_effects,
         };
         seen.store(true, std::sync::atomic::Ordering::Relaxed);
         self.learned.learn_layers(&self.match_name, what);
@@ -2003,7 +2007,49 @@ impl AexEffect {
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
             sounds: Vec::new(),
             ahead: false,
+            place: Self::own_place(params).map(|(_, place)| place),
+            beside: Self::beside(params),
         }
+    }
+
+    /// The effect's layer in its comp, and which of the layer's effects it is.
+    fn own_place<'a>(
+        params: &EffectParams<'a>,
+    ) -> Option<(&'a bae_render::effect::SceneLayer, u32)> {
+        params.comp_layers.iter().find_map(|l| {
+            let at = l
+                .effects
+                .iter()
+                .position(|(path, _)| *path == params.effect.path)?;
+            Some((l, at as u32))
+        })
+    }
+
+    /// The effects on its layer as the plug-ins they are would get them, once the plug-in
+    /// called one ([`LayerDetail::Effects`]).
+    fn beside(params: &EffectParams<'_>) -> Vec<bae_aex_host::ipc::BesideEffect> {
+        let given = Self::own_place(params).and_then(|(layer, _)| layer.given.as_ref());
+        let given = given.map_or(&[][..], |g| g);
+        let one = |g: &bae_render::effect::GivenEffect| {
+            let Some(other) = dialog::find(&g.effect.effect) else {
+                return Default::default();
+            };
+            let params = EffectParams {
+                effect: &g.effect,
+                parameter_keys: &g.keys,
+                parameter_samples: &[],
+                seed: EffectParams::new(&g.effect).seed,
+                ..*params
+            };
+            bae_aex_host::ipc::BesideEffect {
+                plugin: Some((other.plugin.path.clone(), other.plugin.effect)),
+                instance: params.seed,
+                values: other.values(&params, 1.0 / params.scale),
+                params: other.animation(&params).params,
+                kept: Self::kept(&params),
+            }
+        };
+        given.iter().map(one).collect()
     }
 
     /// Whether arbitrary data is between two keyframes now: the plug-in says
@@ -3010,7 +3056,12 @@ impl AexEffect {
                 ahead.discarded += 1;
                 // What it asked about layers for the first time the next ones get.
                 let asks = result.as_ref().err().and_then(|e| {
-                    let all = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
+                    let all = [
+                        LayerDetail::Facts,
+                        LayerDetail::Keys,
+                        LayerDetail::Trees,
+                        LayerDetail::Effects,
+                    ];
                     let says =
                         |what: &LayerDetail| *e == RunnerError::NeedsLayers(*what).to_string();
                     let untold = f.document.is_none() && *e == RunnerError::NeedsTimes.to_string();
@@ -3751,7 +3802,8 @@ fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     layers.iter().any(|l| l.ae_id.is_some())
         && (asked(LayerDetail::Facts) && layers.iter().all(|l| l.facts.is_none())
             || asked(LayerDetail::Keys) && layers.iter().all(|l| l.curves.is_none())
-            || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none()))
+            || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none())
+            || asked(LayerDetail::Effects) && layers.iter().all(|l| l.given.is_none()))
 }
 
 /// What AE's Layer suite reports of comp layer `l` besides its pixels.
@@ -4003,7 +4055,9 @@ impl Effect for AexEffect {
         use bae_render::effect::LayerDetail as Detail;
         let on =
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
-        if on(&self.plugin.walks_layers) {
+        if on(&self.plugin.calls_effects) {
+            Detail::Effects
+        } else if on(&self.plugin.walks_layers) {
             Detail::Trees
         } else if on(&self.plugin.asks_keys) {
             Detail::Keys
@@ -4158,7 +4212,12 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 }
                 let own = self.own.as_ref();
-                let asks = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
+                let asks = [
+                    LayerDetail::Facts,
+                    LayerDetail::Keys,
+                    LayerDetail::Trees,
+                    LayerDetail::Effects,
+                ];
                 let asks = asks.map(|what| RunnerError::NeedsLayers(what).to_string());
                 let own = own.filter(|_| !asks.contains(&e));
                 let Some(own) = own else {

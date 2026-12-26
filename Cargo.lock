@@ -559,6 +559,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-actions"
+version = "0.2.4"
+dependencies = [
+ "bae-app",
+ "bae-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bae-aex"
 version = "0.2.4"
 dependencies = [
@@ -1219,6 +1229,7 @@ dependencies = [
 name = "bae-ui"
 version = "0.2.4"
 dependencies = [
+ "bae-actions",
  "bae-app",
  "bae-i18n",
  "bae-model",

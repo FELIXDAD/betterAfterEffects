@@ -88,9 +88,26 @@ use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 const CANCEL_SAVE: &str = "file.cancel_save";
 /// The alert after a failed GPU allocation.
 pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
+/// Other programs have the graphics card's memory, and BAE gave some back for them.
+pub(crate) const CROWDED_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.";
+/// The same, where the program that has most is known.
+pub(crate) const CROWDED_BY_NOTICE: &str = "Other programs have {others} of the graphics card's {total} of memory, {program} the most ({most}). BAE takes less for now and is slower.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
 use bae_ui::history::HistoryLog;
 use window_state::{WindowState, WorkbenchSettings};
+
+/// [`CROWDED_NOTICE`] with its numbers.
+fn crowded_notice(crowded: &bae_media::memory::Crowded) -> String {
+    let gb = |bytes: u64| format!("{:.1} GB", bytes as f64 / (1u64 << 30) as f64);
+    let text = match &crowded.most {
+        Some((program, most)) => tr(CROWDED_BY_NOTICE)
+            .replace("{program}", program)
+            .replace("{most}", &gb(*most)),
+        None => tr(CROWDED_NOTICE).to_owned(),
+    };
+    text.replace("{others}", &gb(crowded.others))
+        .replace("{total}", &gb(crowded.total))
+}
 
 /// The shell's app module (depends on the GPU module).
 #[derive(Debug, Default)]
@@ -2735,6 +2752,9 @@ impl Shell {
                 AlertKind::Warning,
                 tr(GPU_MEMORY_NOTICE),
             )));
+        }
+        if let Some(crowded) = bae_media::memory::take_crowded() {
+            self.set_notice(crowded_notice(&crowded));
         }
     }
 

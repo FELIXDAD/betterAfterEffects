@@ -353,6 +353,11 @@ static EFFECTS: Mutex<Option<HashMap<u64, Arc<[Known]>>>> = Mutex::new(None);
 /// last message had them: an effect that is just set up asks, before there is a frame.
 static LAYERS: Mutex<Vec<(u32, Vec<String>)>> = Mutex::new(Vec::new());
 
+/// How many members every effect ends with after its parameters (Compositing Options).
+pub(crate) fn effect_ending() -> usize {
+    trees().effect.len()
+}
+
 /// The place of layer `id` in its comp, 0 the top one.
 pub(crate) fn place(id: u32) -> Option<usize> {
     let layers = LAYERS.lock().unwrap_or_else(PoisonError::into_inner);

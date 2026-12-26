@@ -35,6 +35,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+pub(crate) mod beside;
 mod blur;
 #[cfg(test)]
 mod copy_test;
@@ -991,6 +992,10 @@ impl Call {
                 renders_read: Vec::new(),
                 mixed: None,
                 missed: 0,
+                place: None,
+                beside: Vec::new(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: Vec::new(),
                 heard: Vec::new(),
                 handed: Vec::new(),
@@ -1274,6 +1279,14 @@ pub(crate) struct FrameCall {
     mixed: Option<u64>,
     /// [`Instance::missed`].
     pub(crate) missed: u32,
+    /// Which of its layer's effects it is.
+    pub(crate) place: Option<u32>,
+    /// The effects on its layer ([`beside`]), and the calls of them it made: what they
+    /// handed it goes with the frame.
+    beside: Vec<bae_aex_host::ipc::BesideEffect>,
+    called: Vec<(&'static Module, Box<Call>)>,
+    /// The comp's layers as BAE sent them, which outlive the frame.
+    layers: *const [CompLayer],
     /// The sounds BAE sent, and what the plug-in asked for besides.
     pub(crate) sounds: Vec<Sound>,
     /// Which of them it asked for.
@@ -1710,6 +1723,15 @@ impl FrameCall {
 }
 
 impl FrameCall {
+    /// The depth of its pixels.
+    fn depth(&self) -> Depth {
+        match world_format(&self.input) {
+            ARGB128 => Depth::Float,
+            ARGB64 => Depth::Sixteen,
+            _ => Depth::Eight,
+        }
+    }
+
     /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
     /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
     /// before its layer starts too, empty ones, and none when it is set to none. Of a
@@ -5946,6 +5968,10 @@ impl Module {
                 renders_read: Vec::new(),
                 mixed: None,
                 missed: instance.missed,
+                place: context.place,
+                beside: context.beside.clone(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: context.sounds.clone(),
                 heard: vec![false; context.sounds.len()],
                 handed: Vec::new(),
@@ -5978,6 +6004,11 @@ impl Module {
             )
         };
         self.dispose_arbitrary(made);
+        // SAFETY: as above.
+        let called = unsafe { (*call).frame.as_mut() }.map(|f| std::mem::take(&mut f.called));
+        for (module, mut call) in called.unwrap_or_default() {
+            let _ = module.end_frame(&raw mut *call, Ok(()));
+        }
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
         }
