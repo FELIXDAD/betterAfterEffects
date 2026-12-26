@@ -642,6 +642,7 @@ dependencies = [
 name = "bae-anim"
 version = "0.2.4"
 dependencies = [
+ "bae-edit",
  "bae-model",
  "flate2",
  "glam",

@@ -293,6 +293,9 @@ impl RenderComp {
             for (_, nested) in &layer.read_precomps {
                 nested.collect_dependencies(out);
             }
+            if let Some(comes) = layer.transition.as_ref().and_then(|t| t.comes.as_ref()) {
+                comes.collect_dependencies(out);
+            }
         }
     }
 }
@@ -429,6 +432,17 @@ pub struct RenderLayer {
     /// otherwise than they show themselves: the read layer's comp with this
     /// layer's Essential Properties over its own ([`bae_anim::ReadPrecomp`]).
     pub read_precomps: Vec<(PrimPath, Arc<RenderComp>)>,
+    /// Its one effect is a transition, and what the layer shows is the picture
+    /// that goes (`crate::sequence`).
+    pub transition: Option<Arc<RenderTransition>>,
+}
+
+/// What a transition gets besides the picture that goes.
+#[derive(Clone, Debug)]
+pub struct RenderTransition {
+    pub at: crate::effect::TransitionAt,
+    /// The picture that comes, as large as the comp.
+    pub comes: Option<Arc<RenderComp>>,
 }
 
 impl RenderLayer {
@@ -598,6 +612,7 @@ impl RenderLayer {
             material: Material::default(),
             continuous: false,
             read_precomps: Vec::new(),
+            transition: None,
         }
     }
 
@@ -639,6 +654,12 @@ impl RenderLayer {
         for (layer, nested) in &self.read_precomps {
             layer.hash(h);
             nested.hash_content(h, effects);
+        }
+        if let Some(t) = &self.transition {
+            (t.at.progress.to_bits(), t.at.sides).hash(h);
+            if let Some(comes) = &t.comes {
+                comes.hash_content(h, effects);
+            }
         }
     }
 

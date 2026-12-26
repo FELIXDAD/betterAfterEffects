@@ -543,6 +543,7 @@ impl AnimEvaluator {
             }
             rc.layers.push(out);
         }
+        crate::sequence::assemble(&mut rc, ec);
         rc.photoshop_clipping_visibility(stage);
         // Layers that cannot show in this frame (outside their in/out points,
         // hidden, not a parent or an active layer's matte): the frame does not
@@ -1134,6 +1135,12 @@ impl AnimEvaluator {
                 }
             },
             LayerSource::Asset { asset, time, info } => Ok(match info.kind.as_str() {
+                // (Its effects apply to what is below all of it.)
+                "adjustment" => LayerContent::Solid {
+                    color: [1.0; 4],
+                    width: info.width,
+                    height: info.height,
+                },
                 "solid" => LayerContent::Solid {
                     color: info
                         .solid_color

@@ -385,7 +385,13 @@ pub fn segments(stage: &Stage, seq: &PrimPath, range: TimeRange) -> Vec<Segment>
 pub fn used_source_ranges(stage: &Stage, seq: &PrimPath) -> Vec<(PrimPath, TimeRange)>; // 给 21 打包裁片
 ```
 
-`bae-render` 把 `VideoItem` 转成 `RenderComp` 的图层（来源、变换、不透明度、混合模式、效果），过渡变成有两个输入的节点；`bae-media` 按 `AudioItem` 混音。#66 的 `query` 已经有"某时刻要叠的视频片段和能听到的音频片段"，扩展成上面的结构即可。
+**画面怎么来的**（2026-12-26 写成）：
+
+1. `bae-anim`（`eval/sequence.rs`）按 `Timeline::frame_at` 把此刻看得见的片段各变成一个图层，最上面的轨道排第一，交给原来画合成的那条路。序列因此和合成一样能当来源：序列放进序列、合成放进序列、序列放进合成，预览、缓存、导出都不另写。只算屏幕上的片段，和一共有多少片段无关。
+2. 片段自己的规矩也在那里：关键帧用源时间；没写位置时在画面正中；蒙版在效果之后（合成的图层是之前）；调整图层盖住下面所有轨道。
+3. 过渡是有两个输入的效果（`bae-render::effect::TransitionAt`）：`bae-render/src/sequence.rs` 把两边各画成一张满画幅的图，混合模式用先走的那个片段的。BAE 没有的过渡先按交叉溶解画。
+
+声音同样由 `Timeline` 说哪段什么时候响，`bae-media/src/mix/clips.rs` 混。
 
 ## 11. 命令约定
 

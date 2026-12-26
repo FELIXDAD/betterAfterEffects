@@ -1,0 +1,334 @@
+//! A sequence evaluated: the clips on screen as layers, with what each shows then.
+
+use bae_anim::{EvaluatedComp, EvaluatedLayer, Evaluator, LayerSource};
+use bae_model::{
+    AttrSpec, AuthorId, FrameRate, Keyframe, LayerKind, ModelError, Op, PrimPath, PrimType,
+    Specifier, Stage, Time, Transaction, Value,
+};
+use glam::DVec3;
+
+fn p(path: &str) -> PrimPath {
+    PrimPath::new(path).unwrap()
+}
+
+fn s(seconds: f64) -> Time {
+    Time::from_seconds(seconds)
+}
+
+fn edit(stage: &mut Stage, f: impl FnOnce(&mut Transaction<'_>)) {
+    let author = AuthorId::new("user:test").unwrap();
+    let done = stage.transact(&author, "test", |tx| {
+        f(tx);
+        Ok::<(), ModelError>(())
+    });
+    done.unwrap();
+}
+
+fn create(tx: &mut Transaction<'_>, path: &str, t: PrimType, attrs: &[(&str, Value)]) {
+    let op = Op::CreatePrim {
+        path: p(path),
+        specifier: Specifier::Def,
+        prim_type: Some(t),
+        index: None,
+    };
+    tx.apply(op).unwrap();
+    for (attr, value) in attrs {
+        set(tx, path, attr, value.clone());
+    }
+}
+
+fn set(tx: &mut Transaction<'_>, path: &str, attr: &str, value: Value) {
+    let op = Op::SetValue {
+        path: p(path),
+        attr: attr.to_owned(),
+        value: Some(value),
+    };
+    tx.apply(op).unwrap();
+}
+
+fn clip(
+    tx: &mut Transaction<'_>,
+    path: &str,
+    source: &str,
+    times: [f64; 3],
+    more: &[(&str, Value)],
+) {
+    let [start, end, from] = times.map(s);
+    let attrs = [
+        ("source", Value::PrimRef(p(source))),
+        ("anchor", Value::Time(start)),
+        ("anchor_source", Value::Time(from)),
+        ("tail", Value::Time(end - start)),
+    ];
+    create(tx, path, PrimType::CLIP, &attrs);
+    for (attr, value) in more {
+        set(tx, path, attr, value.clone());
+    }
+}
+
+/// 1920 × 1080 at 25 frames a second: a film of ten seconds at 24, half as large.
+fn project() -> Stage {
+    let mut stage = Stage::new();
+    edit(&mut stage, |tx| {
+        let film = [
+            ("frame_rate", Value::FrameRate(FrameRate::FPS_24)),
+            ("duration", Value::Time(s(10.0))),
+            ("width", Value::Int(960)),
+            ("height", Value::Int(540)),
+        ];
+        create(tx, "/film", PrimType::ASSET, &film);
+        let cut = [("frame_rate", Value::FrameRate(FrameRate::FPS_25))];
+        create(tx, "/cut", PrimType::SEQUENCE, &cut);
+        for track in ["v1", "v2"] {
+            create(tx, &format!("/cut/{track}"), PrimType::TRACK, &[]);
+        }
+    });
+    stage
+}
+
+fn at(stage: &Stage, path: &str, seconds: f64) -> EvaluatedComp {
+    Evaluator::new()
+        .evaluate_comp(stage, &p(path), s(seconds))
+        .unwrap()
+}
+
+fn names(comp: &EvaluatedComp) -> Vec<&str> {
+    let seen = comp.layers.iter().filter(|l| l.visible);
+    seen.map(|l| l.path.name()).collect()
+}
+
+/// Which frame of the film a layer shows.
+fn frame(l: &EvaluatedLayer) -> i64 {
+    match &l.source {
+        LayerSource::Asset { time, .. } => {
+            let n = FrameRate::FPS_24.time_to_frame(*time);
+            assert_eq!(FrameRate::FPS_24.frame_to_time(n), *time, "on a frame");
+            n
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn what_is_on_screen() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(tx, "/cut/v1/a", "/film", [0.0, 2.0, 1.0], &[]);
+        clip(
+            tx,
+            "/cut/v1/b",
+            "/film",
+            [2.0, 4.0, 5.0],
+            &[("speed", Value::Float(200.0))],
+        );
+        clip(tx, "/cut/v2/top", "/film", [1.0, 3.0, 0.0], &[]);
+        clip(
+            tx,
+            "/cut/v2/off",
+            "/film",
+            [3.0, 4.0, 0.0],
+            &[("enabled", Value::Bool(false))],
+        );
+        // It begins a second before the film does and ends one after it.
+        clip(tx, "/cut/v1/over", "/film", [5.0, 17.0, -1.0], &[]);
+    });
+    let first = at(&stage, "/cut", 0.5);
+    assert_eq!(
+        (first.width, first.height, first.duration),
+        (1920, 1080, s(17.0))
+    );
+    assert_eq!(names(&first), ["a"]);
+    // The top track first, as a comp has it.
+    let both = at(&stage, "/cut", 1.0);
+    assert_eq!(names(&both), ["top", "a"]);
+    assert_eq!([frame(&both.layers[0]), frame(&both.layers[1])], [0, 48]);
+    let fast = at(&stage, "/cut", 2.52);
+    assert_eq!(names(&fast), ["top", "b"]);
+    assert_eq!(frame(&fast.layers[1]), 144);
+    assert_eq!(names(&at(&stage, "/cut", 3.5)), ["b"]);
+    for (seconds, there) in [
+        (4.5, false),
+        (5.5, false),
+        (6.0, true),
+        (15.96, true),
+        (16.0, false),
+    ] {
+        assert_eq!(
+            names(&at(&stage, "/cut", seconds)).len(),
+            usize::from(there),
+            "{seconds}"
+        );
+    }
+}
+
+/// In the middle unless it says where, and its keys in the source's time.
+#[test]
+fn where_a_clip_is() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(
+            tx,
+            "/cut/v1/a",
+            "/film",
+            [0.0, 2.0, 3.0],
+            &[("speed", Value::Float(50.0))],
+        );
+        clip(
+            tx,
+            "/cut/v2/b",
+            "/film",
+            [0.0, 2.0, 0.0],
+            &[
+                ("fit", Value::Enum("scale_to_frame".into())),
+                ("transform:position", Value::Vec2([100.0, 200.0])),
+                ("transform:anchor_point", Value::Vec2([0.0, 0.0])),
+                ("transform:scale", Value::Vec2([50.0, 100.0])),
+                ("crop:left", Value::Float(25.0)),
+            ],
+        );
+        let keys = [(3.0, 0.0), (4.0, 100.0)];
+        let keys = keys.map(|(t, v)| (s(t), Keyframe::linear(Value::Float(v))));
+        let op = Op::SetAttr {
+            path: p("/cut/v1/a"),
+            attr: "transform:opacity".into(),
+            spec: Some(AttrSpec {
+                keyframes: keys.into_iter().collect(),
+                ..AttrSpec::default()
+            }),
+        };
+        tx.apply(op).unwrap();
+    });
+    let comp = at(&stage, "/cut", 1.0);
+    let [b, a] = &comp.layers[..] else { panic!() };
+    let corner = |l: &EvaluatedLayer, x: f64, y: f64| {
+        let q = l.world_matrix.transform_point3(DVec3::new(x, y, 0.0));
+        [q.x.round(), q.y.round()]
+    };
+    assert_eq!(corner(a, 0.0, 0.0), [480.0, 270.0]);
+    // Half a second of its source at half the speed.
+    assert!((a.opacity - 0.5).abs() < 1e-9, "{}", a.opacity);
+    // Twice as large fills the frame; of that half the width.
+    assert_eq!(corner(b, 0.0, 0.0), [100.0, 200.0]);
+    assert_eq!(corner(b, 960.0, 540.0), [1060.0, 1280.0]);
+    assert_eq!(b.masks[0].shape.vertices[0], [240.0, 0.0]);
+    assert_eq!((a.kind, a.masks.len()), (LayerKind::Footage, 0));
+}
+
+#[test]
+fn a_transition_has_both_its_sides() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(tx, "/cut/v1/a", "/film", [0.0, 2.0, 1.0], &[]);
+        // There is no more of the film before it.
+        clip(tx, "/cut/v1/b", "/film", [2.0, 4.0, 0.0], &[]);
+        create(
+            tx,
+            "/cut/v1/b/transition_in",
+            PrimType::TRANSITION,
+            &[
+                (
+                    "match_name",
+                    Value::String("ADBE Cross Dissolve New".into()),
+                ),
+                ("before", Value::Time(s(0.48))),
+                ("after", Value::Time(s(0.52))),
+                ("param:0016", Value::Float(30.0)),
+            ],
+        );
+    });
+    let comp = at(&stage, "/cut", 1.72);
+    assert_eq!(names(&comp), ["b"]);
+    let t = comp.layers[0].transition.as_deref().unwrap();
+    assert_eq!((t.from, t.to), (Some(1), Some(0)));
+    assert!((t.progress - 0.2).abs() < 1e-9 && (t.step - 0.04).abs() < 1e-9);
+    assert_eq!(t.effect.match_name, "ADBE Cross Dissolve New");
+    assert_eq!(t.effect.params["0016"], Value::Float(30.0));
+    // Its first frame again and again.
+    assert_eq!([frame(&comp.layers[0]), frame(&comp.layers[1])], [0, 65]);
+    assert!(
+        at(&stage, "/cut", 1.48)
+            .layers
+            .iter()
+            .all(|l| l.transition.is_none())
+    );
+    // The other way round it goes from what comes.
+    edit(&mut stage, |tx| {
+        set(tx, "/cut/v1/b/transition_in", "reverse", Value::Bool(true));
+    });
+    let comp = at(&stage, "/cut", 1.72);
+    let t = comp.layers[0].transition.as_deref().unwrap();
+    assert_eq!((t.from, t.to), (Some(0), Some(1)));
+    assert!((t.progress - 0.8).abs() < 1e-9);
+}
+
+/// A comp in a sequence, that sequence in another one, and a sequence in a comp.
+#[test]
+fn one_in_another() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        let rate = ("frame_rate", Value::FrameRate(FrameRate::FPS_24));
+        create(
+            tx,
+            "/comp",
+            PrimType::COMP,
+            &[rate, ("duration", Value::Time(s(3.0)))],
+        );
+        create(tx, "/comp/layers", PrimType::FOLDER, &[]);
+        let layer = [
+            ("kind", Value::Enum("solid".into())),
+            ("out_point", Value::Time(s(3.0))),
+        ];
+        create(tx, "/comp/layers/title", PrimType::LAYER, &layer);
+        clip(tx, "/cut/v1/comp", "/comp", [1.0, 6.0, 0.0], &[]);
+        create(tx, "/outer", PrimType::SEQUENCE, &[]);
+        create(tx, "/outer/v1", PrimType::TRACK, &[]);
+        clip(tx, "/outer/v1/cut", "/cut", [0.0, 9.0, 1.0], &[]);
+        create(
+            tx,
+            "/around",
+            PrimType::COMP,
+            &[("duration", Value::Time(s(9.0)))],
+        );
+        create(tx, "/around/layers", PrimType::FOLDER, &[]);
+        let layer = [
+            ("kind", Value::Enum("pre_comp".into())),
+            ("source", Value::PrimRef(p("/cut"))),
+            ("out_point", Value::Time(s(9.0))),
+        ];
+        create(tx, "/around/layers/edit", PrimType::LAYER, &layer);
+    });
+    let inner = |l: &EvaluatedLayer| match &l.source {
+        LayerSource::Comp { nested, time, .. } => (*time, nested.clone().unwrap()),
+        other => panic!("{other:?}"),
+    };
+    let outer = at(&stage, "/outer", 1.0);
+    let (time, cut) = inner(&outer.layers[0]);
+    assert_eq!((time, names(&cut)), (s(2.0), vec!["comp"]));
+    let (time, comp) = inner(&cut.layers[0]);
+    assert_eq!((time, names(&comp)), (s(1.0), vec!["title"]));
+    // Its three seconds are over then.
+    assert!(names(&at(&stage, "/cut", 4.5)).is_empty());
+    let around = at(&stage, "/around", 2.0);
+    assert_eq!(names(&inner(&around.layers[0]).1), ["comp"]);
+}
+
+/// What was evaluated before does not stay when something changes.
+#[test]
+fn after_an_edit() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(tx, "/cut/v1/a", "/film", [0.0, 2.0, 1.0], &[])
+    });
+    let mut evaluator = Evaluator::new();
+    let mut see = |stage: &Stage| {
+        let comp = evaluator.evaluate_comp(stage, &p("/cut"), s(1.0)).unwrap();
+        let shown = comp.layers.iter().filter(|l| l.visible);
+        shown.map(|l| (frame(l), l.opacity)).collect::<Vec<_>>()
+    };
+    assert_eq!(see(&stage), [(48, 1.0)]);
+    edit(&mut stage, |tx| {
+        set(tx, "/cut/v1/a", "anchor_source", Value::Time(s(2.0)));
+        set(tx, "/cut/v1/a", "transform:opacity", Value::Float(50.0));
+    });
+    assert_eq!(see(&stage), [(72, 0.5)]);
+}

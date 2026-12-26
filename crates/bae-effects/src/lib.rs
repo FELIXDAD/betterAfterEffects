@@ -415,6 +415,9 @@ pub fn register(defs: &mut EffectRegistry, library: &mut EffectLibrary) -> usize
         defs.register(b.registered_def());
         library.register(b.effect());
     }
+    for t in transitions::all() {
+        library.register(t.plain());
+    }
     library.set_frame_interpolator(effects::temporal::interpolator());
     builtins().len()
 }
