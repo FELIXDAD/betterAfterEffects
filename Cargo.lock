@@ -1289,6 +1289,7 @@ version = "0.2.4"
 dependencies = [
  "bae-app",
  "bae-edit",
+ "bae-model",
  "bae-ui",
  "egui",
  "serde_json",

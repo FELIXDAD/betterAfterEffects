@@ -12,6 +12,7 @@ publish.workspace = true
 bae-app.workspace = true
 bae-edit.workspace = true
 bae-ui.workspace = true
+bae-model.workspace = true
 egui.workspace = true
 serde_json.workspace = true
 

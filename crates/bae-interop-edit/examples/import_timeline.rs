@@ -2,6 +2,7 @@
 //!
 //! ```sh
 //! cargo run -p bae-interop-edit --example import_timeline -- edit.prproj out.bae
+//! cargo run -p bae-interop-edit --example import_timeline -- edit.prproj out.bae sequences
 //! ```
 //!
 //! Prints the layers and the report. Effects stay placeholders: this crate has
@@ -9,12 +10,17 @@
 
 use std::sync::Arc;
 
-use bae_interop_edit::{Choice, plan, read};
+use bae_interop_edit::{Choice, Make, plan, read};
 use bae_model::{AuthorId, Op, Project};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let file = args.next().ok_or("which file?")?;
+    let out = args.next();
+    let make = match args.next().as_deref() {
+        Some("sequences") => Make::Sequences,
+        _ => Make::Comps,
+    };
     let start = std::time::Instant::now();
     let timeline = read(file.as_ref())?;
     let parsed = start.elapsed();
@@ -27,7 +33,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let made = plan(
         &timeline,
         file.as_ref(),
-        &Choice::default(),
+        &Choice {
+            make,
+            ..Default::default()
+        },
         &project.stage,
         &effects,
         &options,
@@ -69,7 +78,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for e in &made.report.entries {
         println!("! {} — {}: {}", e.location, e.what, e.detail);
     }
-    if let Some(out) = args.next() {
+    if let Some(out) = out {
         project.save_as(out)?;
     }
     Ok(())

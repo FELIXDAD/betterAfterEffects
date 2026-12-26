@@ -1,0 +1,271 @@
+//! What the panels of the workspace share and no project has: which sequences are open,
+//! where the playhead is, what is selected, the tool.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use bae_edit::{Timeline, nearest_frame};
+use bae_model::{PrimPath, PrimType, Stage, Time};
+
+/// The session, as a resource of the app.
+#[derive(Clone, Debug, Default)]
+pub struct SharedEdit(Arc<Mutex<EditSession>>);
+
+impl SharedEdit {
+    pub fn lock(&self) -> MutexGuard<'_, EditSession> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Premiere's tools, with its names inside for them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tool {
+    #[default]
+    Selection,
+    TrackForward,
+    TrackBackward,
+    Ripple,
+    Roll,
+    Razor,
+    Slip,
+    Slide,
+    Hand,
+    Zoom,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 10] = [
+        Tool::Selection,
+        Tool::TrackForward,
+        Tool::TrackBackward,
+        Tool::Ripple,
+        Tool::Roll,
+        Tool::Razor,
+        Tool::Slip,
+        Tool::Slide,
+        Tool::Hand,
+        Tool::Zoom,
+    ];
+
+    /// What `edit.tool` calls it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Tool::Selection => "selection",
+            Tool::TrackForward => "track_select_forward",
+            Tool::TrackBackward => "track_select_backward",
+            Tool::Ripple => "ripple",
+            Tool::Roll => "roll",
+            Tool::Razor => "razor",
+            Tool::Slip => "slip",
+            Tool::Slide => "slide",
+            Tool::Hand => "hand",
+            Tool::Zoom => "zoom",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Tool::Selection => "Selection Tool",
+            Tool::TrackForward => "Track Select Forward Tool",
+            Tool::TrackBackward => "Track Select Backward Tool",
+            Tool::Ripple => "Ripple Edit Tool",
+            Tool::Roll => "Rolling Edit Tool",
+            Tool::Razor => "Razor Tool",
+            Tool::Slip => "Slip Tool",
+            Tool::Slide => "Slide Tool",
+            Tool::Hand => "Hand Tool",
+            Tool::Zoom => "Zoom Tool",
+        }
+    }
+
+    pub fn of(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|t| t.id() == id)
+    }
+}
+
+/// How a sequence is looked at.
+#[derive(Clone, Debug)]
+pub struct View {
+    pub playhead: Time,
+    /// The time at the left edge.
+    pub from: Time,
+    /// Points a second.
+    pub scale: f64,
+    /// Points the tracks are scrolled down.
+    pub down: f32,
+    /// What it was before all of it was asked for: that is gone back to.
+    pub before_fit: Option<(f64, Time)>,
+    /// It was not drawn yet: all of it is to be seen at first.
+    pub fresh: bool,
+    /// How many points of time fit in the panel.
+    pub wide: f32,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View {
+            playhead: Time::ZERO,
+            from: Time::ZERO,
+            scale: 40.0,
+            down: 0.0,
+            before_fit: None,
+            fresh: true,
+            wide: 800.0,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct EditSession {
+    pub open: Vec<PrimPath>,
+    pub active: Option<PrimPath>,
+    /// Clips of the sequence in front.
+    pub selected: HashSet<PrimPath>,
+    pub tool: Tool,
+    /// Dragged things stick to edges (Snap in Timeline).
+    pub snap: bool,
+    /// A clip brings what it is linked with (Linked Selection).
+    pub linked: bool,
+    views: HashMap<PrimPath, View>,
+    timelines: HashMap<PrimPath, Arc<Timeline>>,
+    /// The version of the project all of this is of.
+    synced: Option<u64>,
+}
+
+impl Default for EditSession {
+    fn default() -> Self {
+        EditSession {
+            open: Vec::new(),
+            active: None,
+            selected: HashSet::new(),
+            tool: Tool::default(),
+            snap: true,
+            linked: true,
+            views: HashMap::new(),
+            timelines: HashMap::new(),
+            synced: None,
+        }
+    }
+}
+
+impl EditSession {
+    /// As the project is now: what is gone is not open and not selected any more. A
+    /// project that has a sequence shows one. Nothing is done where nothing changed.
+    pub fn sync(&mut self, stage: &Stage) {
+        let read = |p: &PrimPath| self.timelines.contains_key(p);
+        if self.synced == Some(stage.revision()) && self.active.as_ref().is_none_or(read) {
+            return;
+        }
+        self.synced = Some(stage.revision());
+        let is = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::SEQUENCE));
+        self.open.retain(is);
+        self.views.retain(|p, _| is(p));
+        self.timelines.retain(|p, _| is(p));
+        if self.active.as_ref().is_some_and(|p| !is(p)) {
+            self.active = self.open.last().cloned();
+        }
+        if self.active.is_none()
+            && let Some(first) = stage.prims_of(&PrimType::SEQUENCE).first()
+        {
+            self.show(first);
+        }
+        if let Some(active) = self.active.clone() {
+            let there = self.timelines.get_mut(&active);
+            if !there.is_some_and(|t| Arc::make_mut(t).refresh(stage)) {
+                self.timelines.remove(&active);
+                if let Some(new) = Timeline::read(stage, &active) {
+                    self.timelines.insert(active.clone(), Arc::new(new));
+                }
+            }
+            if let Some(t) = self.timelines.get(&active) {
+                self.selected.retain(|c| t.clip(c).is_some());
+            }
+        }
+    }
+
+    /// Brings a sequence to the front.
+    pub fn show(&mut self, sequence: &PrimPath) {
+        if !self.open.contains(sequence) {
+            self.open.push(sequence.clone());
+        }
+        if self.active.as_ref() != Some(sequence) {
+            self.active = Some(sequence.clone());
+            self.selected.clear();
+            self.synced = None;
+        }
+    }
+
+    pub fn close(&mut self, sequence: &PrimPath) {
+        self.open.retain(|p| p != sequence);
+        if self.active.as_ref() == Some(sequence) {
+            self.active = self.open.last().cloned();
+            self.selected.clear();
+            self.synced = None;
+        }
+    }
+
+    /// The sequence in front, laid out.
+    pub fn timeline(&self) -> Option<&Arc<Timeline>> {
+        self.timelines.get(self.active.as_ref()?)
+    }
+
+    /// What is selected, always in the same order.
+    pub fn chosen(&self) -> Vec<PrimPath> {
+        let mut all: Vec<_> = self.selected.iter().cloned().collect();
+        all.sort_unstable();
+        all
+    }
+
+    pub fn view(&mut self) -> Option<&mut View> {
+        let active = self.active.clone()?;
+        Some(self.views.entry(active).or_default())
+    }
+
+    pub fn playhead(&self) -> Time {
+        let view = self.active.as_ref().and_then(|p| self.views.get(p));
+        view.map_or(Time::ZERO, |v| v.playhead)
+    }
+
+    /// To the frame nearest to `t`, not before the beginning.
+    pub fn go_to(&mut self, t: Time) {
+        let Some(rate) = self.timeline().map(|t| t.sequence.frame_rate) else {
+            return;
+        };
+        if let Some(view) = self.view() {
+            view.playhead = nearest_frame(rate, t.max(Time::ZERO));
+        }
+    }
+
+    pub fn step(&mut self, frames: i64) {
+        if let Some(rate) = self.timeline().map(|t| t.sequence.frame_rate) {
+            self.go_to(self.playhead() + Time(rate.frame_duration().0 * frames));
+        }
+    }
+
+    /// The cut nearest to the playhead behind it, or before it.
+    pub fn next_edit(&self, back: bool) -> Option<Time> {
+        let now = self.playhead();
+        let clips = self.timeline()?.clips();
+        let ends = clips.flat_map(|(_, c)| [c.place.start(), c.place.end()]);
+        match back {
+            true => ends.filter(|t| *t < now).max(),
+            false => ends.filter(|t| *t > now).min(),
+        }
+    }
+
+    /// Selects a clip with what goes along with it, or takes it out again (`more`: the
+    /// others stay). `alone`: only itself, whatever it is linked with.
+    pub fn select(&mut self, clip: &PrimPath, more: bool, alone: bool) {
+        let Some(t) = self.timeline() else { return };
+        let group: Vec<PrimPath> = match self.linked && !alone {
+            true => t.linked(clip).iter().map(|(_, c)| c.path.clone()).collect(),
+            false => vec![clip.clone()],
+        };
+        let on = self.selected.contains(clip);
+        match (more, on) {
+            (true, true) => self.selected.retain(|c| !group.contains(c)),
+            (true, false) => self.selected.extend(group),
+            (false, _) => self.selected = group.into_iter().collect(),
+        }
+    }
+}

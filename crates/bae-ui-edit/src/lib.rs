@@ -1,8 +1,19 @@
 //! BPR's workspace (docs/packs.md): monitors, timeline, tools and panels for editing. The commands
 //! behind it are in `bae-edit`.
 //!
-//! So far an empty workspace: panels register themselves as `PanelKind` under the ids
-//! the layout below uses, menu items and shortcuts as in `docs/spec/ui-shell.md`.
+//! The panels share a session ([`SharedEdit`]): the sequence in front, the playhead, what is
+//! selected, the tool. Those that are not there yet are placeholders under the ids of the
+//! layout below.
+
+mod actions;
+mod session;
+#[cfg(test)]
+mod tests;
+mod timeline;
+mod tools;
+mod zh;
+
+pub use session::{EditSession, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::action::ids;
@@ -26,9 +37,29 @@ impl AppModule for EditUiModule {
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_edit::EditModule);
         bae_ui::i18n::register(ZH);
+        bae_ui::i18n::register(zh::ZH);
+        let session = SharedEdit::default();
+        app.insert_resource(session.clone());
+        actions::register(app);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         for (id, title) in PANELS {
-            if let Err(error) = app.register(*id, PanelKind::placeholder(*title)) {
+            let session = session.clone();
+            let kind = match *id {
+                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no waveforms
+                // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
+                // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
+                // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
+                "edit_timeline" => PanelKind::new(*title, move |_| {
+                    Box::new(timeline::TimelinePanel::new(session.clone()))
+                })
+                .edits_project(),
+                "edit_tools" => PanelKind::new(*title, move |_| {
+                    Box::new(tools::ToolsPanel::new(session.clone()))
+                }),
+                _ => PanelKind::placeholder(*title),
+            };
+            if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
             }
         }
@@ -85,6 +116,7 @@ fn workspace() -> WorkspacePreset {
 
 fn keymap() -> Keymap {
     let mut keys = bae_ui::basics::bindings();
+    keys.extend(actions::bindings());
     keys.extend([
         Binding::new("Cmd+Alt+N", ids::NEW_PROJECT),
         Binding::new("Cmd+Alt+S", ids::SAVE_A_COPY),
@@ -102,7 +134,7 @@ const ZH: &[(&str, &str)] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+mod layout_tests {
     use super::*;
 
     #[test]
