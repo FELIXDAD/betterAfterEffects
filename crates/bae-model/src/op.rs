@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::attr::{AttrSpec, Expression, Keyframe};
 use crate::ids::SublayerId;
+use crate::outline::Outline;
 use crate::path::PrimPath;
+use crate::pieces::Change;
 use crate::prim::{PrimTree, PrimType, Reference, Specifier};
 use crate::time::Time;
 use crate::value::Value;
@@ -63,6 +65,14 @@ pub enum Op {
         attr: String,
         value: Option<Value>,
     },
+    /// Do again, or take back, what an edit changed in a value of many pieces: what others did
+    /// to it since stays. Only made of [`Op::SetValue`], as its inverse.
+    #[serde(skip)]
+    EditPieces {
+        path: PrimPath,
+        attr: String,
+        change: PiecesChange,
+    },
     /// Insert or replace the keyframe at `time`.
     SetKeyframe {
         path: PrimPath,
@@ -96,6 +106,12 @@ pub enum Op {
     SetMeta { key: String, value: Option<String> },
 }
 
+/// What an edit changed in a value of many pieces ([`crate::pieces`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PiecesChange {
+    Outline(Change<Outline>),
+}
+
 impl Op {
     /// The prim the op targets (for `MovePrim`, the source; for `SetMeta`,
     /// the pseudo-root).
@@ -107,6 +123,7 @@ impl Op {
             | Op::SetPrimType { path, .. }
             | Op::SetSpecifier { path, .. }
             | Op::SetValue { path, .. }
+            | Op::EditPieces { path, .. }
             | Op::SetKeyframe { path, .. }
             | Op::RemoveKeyframe { path, .. }
             | Op::SetExpression { path, .. }

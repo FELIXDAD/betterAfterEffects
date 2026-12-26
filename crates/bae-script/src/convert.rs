@@ -38,6 +38,8 @@ pub fn to_js(v: &Value) -> Json {
             "featherTypes": b.feather.iter().map(|f| u8::from(f.inner)).collect::<Vec<_>>(),
             "featherRelCornerAngles": b.feather.iter().map(|f| f.corner_angle).collect::<Vec<_>>(),
         }),
+        // (Scripts have paths of drawings from Illustrator's own objects.)
+        Value::Outline(o) => json!(**o),
         Value::TextDocument(d) => text_to_js(d),
         Value::Bytes(_) => Json::Null,
     }

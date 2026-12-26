@@ -66,7 +66,7 @@
 {"type": "bytes", "value": "AQID"}
 ```
 
-类型：`float`、`int`、`bool`、`string`、`vec2`、`vec3`、`color`、`bezier`（AE 的顶点 + 相对切线 + closed，可选遮罩羽化点 `feather: [{segment, t, radius, tension, hold, inner, corner_angle}]`，对应 AE 的可变宽度遮罩羽化）、`enum`、`asset_ref`、`prim_ref`、`bytes`（base64，对应 AE"任意数据"参数和插件状态）、`float_list`、`time`（整数 flicks，用于入点、出点、开始时间、时长）、`frame_rate`（`{"num": 30000, "den": 1001}`）、`text_document`（文字图层的源文本，每个关键帧是一整份文档：`text`、`font`（PostScript 名）、`font_size`、`fill_color`、`stroke_color`、`stroke_width`、`justification`、`tracking`、`leading`……逐字符样式以后再加）。
+类型：`float`、`int`、`bool`、`string`、`vec2`、`vec3`、`color`、`bezier`（AE 的顶点 + 相对切线 + closed，可选遮罩羽化点 `feather: [{segment, t, radius, tension, hold, inner, corner_angle}]`，对应 AE 的可变宽度遮罩羽化）、`enum`、`asset_ref`、`prim_ref`、`outline`（文档里路径的轮廓：`[{closed, anchors: [[x, y, 入手柄, 出手柄, 平滑]]}]`，一条或多条；几个人能同时改）、`bytes`（base64，对应 AE"任意数据"参数和插件状态）、`float_list`、`time`（整数 flicks，用于入点、出点、开始时间、时长）、`frame_rate`（`{"num": 30000, "den": 1001}`）、`text_document`（文字图层的源文本，每个关键帧是一整份文档：`text`、`font`（PostScript 名）、`font_size`、`fill_color`、`stroke_color`、`stroke_width`、`justification`、`tracking`、`leading`……逐字符样式以后再加）。
 
 关键帧（时间是 `AttrSpec.keyframes` 的键，单位 flicks）：
 
@@ -93,6 +93,7 @@
   - `refs`：引用列表的 JSON（可选）
   - `attrs`：可合并 map，属性名 → 可合并 map：`value`（Value 的 JSON）、`expr`（表达式 JSON）、`keys`（可合并 map，flicks 十进制字符串 → 关键帧 JSON）
 - map `meta`：工程层自己的元数据，键 → 字符串。读写用 `Sublayer::meta(key)` / `meta_with_prefix(prefix)` 和 Op `set_meta`。`child_order <父路径>` 存子项名称的 JSON 数组，参与子项排序。Agent 提案层另用它记指纹（见第 5 节“提案的指纹”）。没有这个 map 的旧版本读到它时直接忽略：Loro 只解出读取方要的根容器，旧版本照常读写 `prims`，保存时原样保留 `meta`。Hub 把每个文档当普通 Loro 文档转发，同样原样保留（有测试）。
+- 由很多小块组成的值（现在只有 `outline`，文档里路径的轮廓）不写 `value`，写成“版本”：`attrs/<属性>` 里键是 `p:<第几次改>.<哪台>`，值是 base64 的字节（`crates/bae-model/src/pieces.rs`）。每次修改写自己的键，删掉自己看到过的旧键，所以谁也不盖谁；读的时候把在的几份合成一份，结果只看有哪几份。没有这段代码的旧版本读不到这个属性，但原样保存。说明见 [draw-model.md](draw-model.md) 第 7 节。
 - 每个字段各自"后写者胜"，所以两个人改同一 Prim 的不同属性、同一属性的不同关键帧，都能干净合并。用"可合并容器"（`ensure_mergeable_map`），两端同时创建同一个属性时不会互相覆盖。
 - 两端并发创建同名的兄弟 Prim 时两者都保留，后出现的那个路径变成 `<名字>_<peer>_<counter>`，各端结果确定且一致；前面那个删掉或移走以后，后面的接过这个名字。撤销按节点找 Prim，不按路径（见 `docs/spec/sync.md` 5.3）。
 - 读取不经过 Loro：每层在内存里维护一份按路径索引的镜像；本地 Op 增量更新镜像，导入远端更新时重建镜像，并对比前后差异生成事件。
