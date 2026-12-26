@@ -252,11 +252,17 @@ impl Drag {
         let mode = if held.insert { "insert" } else { "overwrite" };
         Some(match self {
             Drag::Guests(all) => {
+                let part = |g: &Guest| {
+                    let out = g.source_in + g.duration;
+                    json!({"source": g.source, "source_in": g.source_in, "source_out": out})
+                };
                 let (first, then) = all.split_first()?;
-                let then: Vec<_> = then.iter().map(|g| &g.source).collect();
+                let then: Vec<_> = then.iter().map(part).collect();
                 let [video, audio] = paths(t, held.onto);
                 let params = json!({
-                    "source": first.source, "then": then, "at": by, "mode": mode,
+                    "source": first.source, "source_in": first.source_in,
+                    "source_out": first.source_in + first.duration,
+                    "then": then, "at": by, "mode": mode,
                     "video": video, "audio": audio,
                 });
                 ("clip.place", params)

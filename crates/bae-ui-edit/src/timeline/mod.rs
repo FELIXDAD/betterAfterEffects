@@ -278,7 +278,7 @@ impl TimelinePanel {
         let known = |(known, _): &(Vec<PrimPath>, Grip)| *known == items.0;
         if !self.guests.as_ref().is_some_and(known) {
             let sequence = &t.sequence.path;
-            let guest = |item| Guest::whole(cx.stage, sequence, item);
+            let guest = |item| Guest::of(cx.stage, sequence, item, (None, None));
             let all = items.0.iter().filter_map(guest).collect();
             let grip = Grip::new(Drag::Guests(all), at, t);
             self.guests = Some((items.0.clone(), grip));

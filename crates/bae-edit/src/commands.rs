@@ -82,8 +82,6 @@ fn yes() -> bool {
     true
 }
 
-/// What a source without a length gets: Premiere's still image default.
-
 #[derive(Debug, Serialize)]
 pub struct Edited {
     /// The clips it made or moved, where they are now.
@@ -443,6 +441,14 @@ impl Command for SetTrack {
 
 // ---- clips ----
 
+/// A source, or a part of it.
+#[derive(Deserialize, JsonSchema)]
+pub struct Part {
+    pub source: PrimPath,
+    pub source_in: Option<Time>,
+    pub source_out: Option<Time>,
+}
+
 pub struct PlaceClip;
 
 #[derive(Deserialize, JsonSchema)]
@@ -454,9 +460,9 @@ pub struct PlaceParams {
     /// The part of the source; all of it when left out.
     pub source_in: Option<Time>,
     pub source_out: Option<Time>,
-    /// Other sources that follow it, one behind the other, each all of it.
+    /// Other sources that follow it, one behind the other.
     #[serde(default)]
-    pub then: Vec<PrimPath>,
+    pub then: Vec<Part>,
     /// The track for its picture. Leave out for the sound alone.
     pub video: Option<PrimPath>,
     /// The track for its sound. Leave out for the picture alone.
@@ -499,9 +505,10 @@ impl Command for PlaceClip {
             picture: source.picture,
             sound: source.sound,
         }];
-        for item in &p.then {
-            let Some(guest) = Guest::whole(tx.stage(), &sequence, item) else {
-                return failed(format!("{item} cannot be a clip here"));
+        for part in &p.then {
+            let ends = (part.source_in, part.source_out);
+            let Some(guest) = Guest::of(tx.stage(), &sequence, &part.source, ends) else {
+                return failed(format!("{} cannot be a clip here", part.source));
             };
             all.push(guest);
         }

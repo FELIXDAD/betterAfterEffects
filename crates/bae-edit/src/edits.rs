@@ -63,13 +63,19 @@ pub struct Guest {
 }
 
 impl Guest {
-    /// All of `item`. `None`: it cannot be a clip of `sequence`.
-    pub fn whole(stage: &Stage, sequence: &PrimPath, item: &PrimPath) -> Option<Self> {
+    /// `item` from its in point to its out point, all of it without them. `None`: it cannot
+    /// be a clip of `sequence`.
+    pub fn of(
+        stage: &Stage,
+        sequence: &PrimPath,
+        item: &PrimPath,
+        (from, to): (Option<Time>, Option<Time>),
+    ) -> Option<Self> {
         let source = query::source(stage, item)?;
         if query::shows(stage, item, sequence) {
             return None;
         }
-        let (source_in, duration) = part_of(&source, None, None, STILL).ok()?;
+        let (source_in, duration) = part_of(&source, from, to, STILL).ok()?;
         Some(Guest {
             source: item.clone(),
             source_in,
