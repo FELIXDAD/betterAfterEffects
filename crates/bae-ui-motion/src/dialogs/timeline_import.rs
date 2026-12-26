@@ -157,6 +157,7 @@ impl ImportTimeline {
         let choice = Choice {
             sequences: self.chosen.checked_sub(1).map(|i| vec![i]),
             audio: self.audio,
+            ..Choice::default()
         };
         let mut params = json!({ "file": self.file, "audio": self.audio });
         if let Some(sequences) = &choice.sequences {

@@ -76,8 +76,8 @@ impl Place {
     }
 
     /// What of its source it uses, from the first moment to the last; `frame`:
-    /// how long one of the source's is. (Backwards it begins with the last
-    /// frame, whose end is that much later.)
+    /// how long one of the sequence's is. (Backwards it begins that much before
+    /// the last moment, whatever the speed and the source's own frames.)
     pub fn source_range(&self, frame: Time) -> (Time, Time) {
         let (first, last) = (self.clip_time(self.start()), self.clip_time(self.end()));
         if self.reverse {
@@ -125,23 +125,18 @@ impl Place {
     }
 
     /// At another speed, or the other way round: from the same start on, the
-    /// same part of its source. `source_frame`, `sequence_frame`: how long a
-    /// frame of each is. It ends on a frame and lasts one at least.
+    /// same part of its source. It ends on a frame of the sequence and lasts
+    /// one at least.
     #[must_use]
-    pub fn retimed(
-        self,
-        speed: f64,
-        reverse: bool,
-        source_frame: Time,
-        sequence: FrameRate,
-    ) -> Self {
-        let (from, to) = self.source_range(source_frame);
+    pub fn retimed(self, speed: f64, reverse: bool, sequence: FrameRate) -> Self {
+        let frame = sequence.frame_duration();
+        let (from, to) = self.source_range(frame);
         let long = Time(((to - from).0 as f64 * 100.0 / speed).round() as i64);
         let start = self.start();
-        let end = nearest_frame(sequence, start + long).max(start + sequence.frame_duration());
+        let end = nearest_frame(sequence, start + long).max(start + frame);
         Place {
             anchor: start,
-            anchor_source: if reverse { to - source_frame } else { from },
+            anchor_source: if reverse { to - frame } else { from },
             head: Time::ZERO,
             tail: end - start,
             speed,
@@ -157,26 +152,18 @@ pub fn nearest_frame(rate: FrameRate, t: Time) -> Time {
 }
 
 /// The frame of a source of `rate` that shows at `at`, a time in the source
-/// from its first frame on. Every part of BAE that shows a source asks here.
+/// from its first frame on: the one that has begun, whichever way the clip
+/// runs. Every part of BAE that shows a source asks here.
 ///
-/// Forwards a frame shows from where it begins up to the next. Backwards it is
-/// the mirror of that: from where it begins back to the one before, so that at
-/// half the speed each is there twice, whichever way it goes. A thousandth of a
-/// frame does not count: at a third of the speed three frames come to a hair
-/// less than one.
-pub fn source_frame(at: Time, rate: FrameRate, reverse: bool) -> i64 {
-    // In exact numbers: 23.976 is 24000/1001. (Not a round part of a frame:
-    // speeds in hundredths of a percent would fall right on it.)
-    const SLACK: i128 = 1024;
+/// So it is in Premiere 26.0.2, in each of a thousand frames
+/// (`tests/premiere.rs`). Three frames at 33.33 % come to a hair less than one,
+/// and it is not the next one yet.
+pub fn source_frame(at: Time, rate: FrameRate) -> i64 {
+    // In exact numbers: 23.976 is 24000/1001. (A time is rounded when it is
+    // stored and when it is worked out, by a flick at most.)
     let frame = i128::from(Time::FLICKS_PER_SECOND) * i128::from(rate.den);
-    let at = i128::from(at.0) * i128::from(rate.num);
-    let slack = frame / SLACK;
-    let number = if reverse {
-        -(slack - at).div_euclid(frame)
-    } else {
-        (at + slack).div_euclid(frame)
-    };
-    number as i64
+    let at = i128::from(at.0 + 1) * i128::from(rate.num);
+    at.div_euclid(frame) as i64
 }
 
 #[cfg(test)]
@@ -215,9 +202,12 @@ mod tests {
                     let frames = (0..2000).chain((2000..432_000).step_by(997));
                     for n in frames {
                         let t = sequence.frame_to_time(1000 + n);
-                        let shown = source_frame(place.clip_time(t), *source, reverse);
-                        let gone = (i128::from(n) * up * 1024 + down).div_euclid(down * 1024);
-                        let wanted = if reverse { 500_000 - gone } else { 7 + gone };
+                        let shown = source_frame(place.clip_time(t), *source);
+                        let gone = i128::from(n) * up;
+                        let wanted = match reverse {
+                            true => 500_000 + (-gone).div_euclid(down),
+                            false => 7 + gone.div_euclid(down),
+                        };
                         let at = format!("{source} in {sequence} at {speed} {reverse}: {n}");
                         assert_eq!(i128::from(shown), wanted, "{at}");
                     }
@@ -230,22 +220,18 @@ mod tests {
     fn half_a_frame() {
         let rate = FrameRate::FPS_25;
         let at = |frames: f64| Time((frames * rate.frame_duration().0 as f64) as i64);
-        let shows = |reverse| [2.0, 2.5, 2.99, 3.0].map(|f| source_frame(at(f), rate, reverse));
-        assert_eq!(shows(false), [2, 2, 2, 3]);
-        assert_eq!(shows(true), [2, 3, 3, 3]);
-        assert_eq!(source_frame(at(-0.5), rate, false), -1);
-        // At half the speed each is there twice, both ways.
+        let shown = [2.0, 2.5, 2.99, 3.0, -0.5].map(|f| source_frame(at(f), rate));
+        assert_eq!(shown, [2, 2, 2, 3, -1]);
+        // At half the speed each is there twice; backwards the first one once.
         let mut slow = Place::new(Time::ZERO, at(9.0), at(100.0));
         slow.speed = 50.0;
         let run = |p: Place| -> Vec<i64> {
             let times = (0..6).map(|n| rate.frame_to_time(n));
-            times
-                .map(|t| source_frame(p.clip_time(t), rate, p.reverse))
-                .collect()
+            times.map(|t| source_frame(p.clip_time(t), rate)).collect()
         };
         assert_eq!(run(slow), [9, 9, 10, 10, 11, 11]);
         slow.reverse = true;
-        assert_eq!(run(slow), [9, 9, 8, 8, 7, 7]);
+        assert_eq!(run(slow), [9, 8, 8, 7, 7, 6]);
     }
 
     #[test]
@@ -278,17 +264,17 @@ mod tests {
         let part = clip.source_range(frame);
         assert_eq!(part, (s(3), s(6)));
         for (speed, reverse, long) in [(200.0, false, 38), (50.0, true, 150), (100.0, true, 75)] {
-            let other = clip.retimed(speed, reverse, frame, rate);
+            let other = clip.retimed(speed, reverse, rate);
             assert_eq!(other.start(), s(11));
             assert_eq!(other.duration(), Time(long * frame.0), "{speed}");
-            let shown = source_frame(other.clip_time(s(11)), rate, reverse);
+            let shown = source_frame(other.clip_time(s(11)), rate);
             assert_eq!(shown, if reverse { 149 } else { 75 });
             // And back again.
-            let back = other.retimed(100.0, false, frame, rate);
+            let back = other.retimed(100.0, false, rate);
             assert_eq!(back.start(), s(11));
             assert!((back.duration() - s(3)).0.abs() <= frame.0);
         }
         // Not gone, however fast.
-        assert_eq!(clip.retimed(1e6, false, frame, rate).duration(), frame);
+        assert_eq!(clip.retimed(1e6, false, rate).duration(), frame);
     }
 }

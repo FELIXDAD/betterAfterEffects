@@ -24,11 +24,13 @@ mod command;
 mod curve;
 mod decibels;
 mod from_comp;
+mod items;
 mod linked;
 pub mod otio;
 pub mod prproj;
 pub mod timeline;
 mod to_comp;
+mod to_sequence;
 pub mod xmeml;
 
 pub use command::{
@@ -36,7 +38,8 @@ pub use command::{
 };
 pub use from_comp::{Abilities, Exported, Render, from_comp};
 pub use timeline::Timeline;
-pub use to_comp::{Choice, to_comps};
+pub use to_comp::{Choice, Make, to_comps};
+pub use to_sequence::to_sequences;
 
 /// Why a timeline file could not be read.
 #[derive(Debug, thiserror::Error)]

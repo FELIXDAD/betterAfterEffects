@@ -22,7 +22,8 @@ mod write;
 pub use write::write;
 
 /// Premiere counts 254016000000 ticks a second, 360 to a flick.
-const TICKS_PER_FLICK: i64 = 360;
+pub(crate) const TICKS_PER_FLICK: i64 = 360;
+const TICKS_PER_SECOND: f64 = 254_016_000_000.0;
 
 /// The most a project may unpack to. (A feature film's is a few hundred MB.)
 const LARGEST: u64 = 1 << 31;
@@ -68,6 +69,7 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
     }
     let mut reader = Reader::new(root);
     reader.project(root);
+    reader.out.turn_backwards();
     Ok(reader.out)
 }
 
@@ -83,6 +85,8 @@ struct Reader<'a, 'x> {
     sources: HashMap<String, usize>,
     /// Track item ids → number of their link.
     links: HashMap<&'a str, u32>,
+    /// The project's, as each release writes a higher one.
+    version: &'a str,
     out: Timeline,
 }
 
@@ -155,6 +159,10 @@ impl<'a, 'x> Reader<'a, 'x> {
                 sequences.insert(id, next);
             }
         }
+        let version = root
+            .children()
+            .find(|n| n.has_tag_name("Project") && n.has_attribute("Version"));
+        let version = version.and_then(|n| n.attribute("Version"));
         for n in root.descendants() {
             if let Some(hash) = n.attribute("BinaryHash")
                 && let Some(t) = n.text().filter(|t| !t.trim().is_empty())
@@ -169,8 +177,66 @@ impl<'a, 'x> Reader<'a, 'x> {
             sequences,
             sources: HashMap::new(),
             links: HashMap::new(),
+            version: version.unwrap_or_default(),
             out: Timeline::default(),
         }
+    }
+
+    /// The objects of the file that `of` are and are made of, word for word:
+    ///
+    /// ```xml
+    /// <raw version="45" of="12 13">
+    /// <VideoFilterComponent ObjectID="12" …>…</VideoFilterComponent> …
+    /// <binary hash="…">…</binary>
+    /// </raw>
+    /// ```
+    ///
+    /// `version`: the project's; `of`: the objects it is about. Footage, sequences
+    /// and items of the project they name are not in it, other than what
+    /// Premiere made itself. Long values are in the file once, where they come
+    /// first, and by their hash everywhere else: those are at the end.
+    fn raw(&self, of: &[Node<'a, 'x>]) -> Option<String> {
+        let id = |n: Node<'a, 'x>| n.attribute("ObjectID").or_else(|| n.attribute("ObjectUID"));
+        let mut open: Vec<Node<'a, 'x>> = of.to_vec();
+        let mut seen: HashSet<&str> = of.iter().filter_map(|n| id(*n)).collect();
+        let names: Vec<&str> = of.iter().filter_map(|n| id(*n)).collect();
+        if names.is_empty() {
+            return None;
+        }
+        let mut hashes: Vec<&str> = Vec::new();
+        let mut out = format!(
+            "<raw version=\"{}\" of=\"{}\">\n",
+            self.version,
+            names.join(" ")
+        );
+        let mut next = 0;
+        while let Some(object) = open.get(next).copied() {
+            next += 1;
+            out += &object.document().input_text()[object.range()];
+            out.push('\n');
+            for n in object.descendants().filter(Node::is_element) {
+                let bare = n.text().is_none_or(|t| t.trim().is_empty());
+                hashes.extend(n.attribute("BinaryHash").filter(|_| bare));
+                let to = self.object(n).filter(|to| {
+                    // (By their UID things of the whole project are named.)
+                    n.has_attribute("ObjectRef") || to.tag_name().name() == "Media"
+                });
+                if let Some(to) = to
+                    && id(to).is_some_and(|id| seen.insert(id))
+                {
+                    open.push(to);
+                }
+            }
+        }
+        hashes.sort_unstable();
+        hashes.dedup();
+        for hash in hashes {
+            if let Some(data) = self.binaries.get(hash) {
+                out += &format!("<binary hash=\"{hash}\">{}</binary>\n", data.trim());
+            }
+        }
+        out += "</raw>\n";
+        Some(out)
     }
 
     /// The object `n` refers to.
@@ -272,8 +338,11 @@ impl<'a, 'x> Reader<'a, 'x> {
         let mut s = Sequence {
             name: text(n, "Name").unwrap_or_default().to_owned(),
             start_timecode: property("MZ.ZeroPoint").unwrap_or(Time::ZERO),
-            mark_in: property("MZ.InPoint"),
-            mark_out: property("MZ.OutPoint"),
+            // (Without one it is far before the beginning.)
+            mark_in: property("MZ.InPoint").filter(|t| *t >= Time::ZERO),
+            mark_out: property("MZ.OutPoint").filter(|t| *t >= Time::ZERO),
+            work_in: property("MZ.WorkInPoint"),
+            work_out: property("MZ.WorkOutPoint"),
             ..Sequence::default()
         };
         self.links.clear();
@@ -305,29 +374,63 @@ impl<'a, 'x> Reader<'a, 'x> {
                     if let Some(chain) = self.to(group, &["ComponentOwner", "Components"])
                         && !self.components(chain).is_empty()
                     {
+                        s.raw = self.raw(&self.components(chain));
                         s.notes.push(Note::new(
                             "effects of the sequence itself",
-                            "not brought over",
+                            "BAE has nothing for them: not shown",
                         ));
                     }
                     s.video = tracks.into_iter().map(|t| self.track(t, false)).collect();
                 }
                 "AudioTrackGroup" => {
+                    // The ticks a sample lasts.
+                    let sample = child(group, "TrackGroup").and_then(|g| number(g, "FrameRate"));
+                    s.audio_rate = sample
+                        .filter(|t| *t > 0.0)
+                        .map(|t| (TICKS_PER_SECOND / t).round() as u32);
                     s.audio = tracks.into_iter().map(|t| self.track(t, true)).collect();
                 }
                 // Captions.
                 _ => {
-                    let used = tracks.iter().any(|t| {
-                        let items = at(*t, &["ClipTrack", "ClipItems", "TrackItems"]);
-                        items.is_some_and(|i| i.children().any(|c| c.is_element()))
-                    });
-                    if used {
-                        s.notes.push(Note::new("captions", "not brought over"));
+                    s.captions = tracks.into_iter().map(|t| self.captions(t)).collect();
+                    if s.captions.iter().any(|t| !t.clips.is_empty()) {
+                        s.notes.push(Note::new("captions", "not shown yet"));
                     }
                 }
             }
         }
         s
+    }
+
+    /// A track of captions: when each is there.
+    fn captions(&self, n: Node<'a, 'x>) -> Track {
+        let own = at(n, &["DataClipTrack", "ClipTrack"]).or_else(|| child(n, "ClipTrack"));
+        let items = own.and_then(|c| at(c, &["ClipItems", "TrackItems"]));
+        let items = items.into_iter().flat_map(|l| l.children());
+        let clip = |item| {
+            let n = self.object(item)?;
+            let item = at(n, &["DataClipTrackItem", "ClipTrackItem"]);
+            let place = child(item.or_else(|| child(n, "ClipTrackItem"))?, "TrackItem")?;
+            Some(Clip {
+                start: time_of(place, "Start").unwrap_or(Time::ZERO),
+                end: time_of(place, "End")?,
+                ..Clip::default()
+            })
+        };
+        let mut clips: Vec<Clip> = items.filter_map(clip).collect();
+        clips.sort_by_key(|c| c.start);
+        let track = own.and_then(|c| child(c, "Track"));
+        Track {
+            name: track
+                .and_then(|t| text(t, "Name"))
+                .unwrap_or_default()
+                .to_owned(),
+            enabled: !track.is_some_and(|t| flag(t, "IsMuted")),
+            locked: track.is_some_and(|t| flag(t, "IsLocked")),
+            raw: self.raw(&[n]).filter(|_| !clips.is_empty()),
+            clips,
+            ..Track::default()
+        }
     }
 
     fn track(&mut self, n: Node<'a, 'x>, audio: bool) -> Track {
@@ -340,6 +443,7 @@ impl<'a, 'x> Reader<'a, 'x> {
                 .to_owned(),
             enabled: !own.is_some_and(|t| flag(t, "IsMuted")),
             locked: own.is_some_and(|t| flag(t, "IsLocked")),
+            sync_lock: own.and_then(|t| text(t, "IsSyncLocked")) != Some("false"),
             ..Track::default()
         };
         if audio {
@@ -377,6 +481,7 @@ impl<'a, 'x> Reader<'a, 'x> {
         let Some(chain) = self.to(n, &["AudioTrack", "ComponentOwner", "Components"]) else {
             return;
         };
+        let mut unknown = Vec::new();
         for c in self.components(chain) {
             match c.tag_name().name() {
                 "AudioFader" => {
@@ -389,12 +494,16 @@ impl<'a, 'x> Reader<'a, 'x> {
                     }
                 }
                 "AudioMeter" => {}
-                _ => track.notes.push(Note::new(
-                    component_name(c),
-                    "an effect on the whole track: not brought over",
-                )),
+                _ => {
+                    unknown.push(c);
+                    track.notes.push(Note::new(
+                        component_name(c),
+                        "an effect on the whole track: not heard yet",
+                    ));
+                }
             }
         }
+        track.raw = self.raw(&unknown);
     }
 
     fn transition(&self, n: Node<'a, 'x>) -> Option<Transition> {
@@ -410,18 +519,17 @@ impl<'a, 'x> Reader<'a, 'x> {
             | "AE.ADBE Film Dissolve"
             | "ADBE Non-Additive Dissolve"
             | "AE.ADBE MorphCut" => TransitionKind::OtherDissolve,
-            "ADBE Dip To Black" => TransitionKind::DipToBlack,
-            "ADBE Dip To White" => TransitionKind::DipToWhite,
+            "ADBE Dip To Black" | "AE.AE_Impact_Dip_To_Black" => TransitionKind::DipToBlack,
+            "ADBE Dip To White" | "AE.AE_Impact_Dip_To_White" => TransitionKind::DipToWhite,
             "Constant Gain" => TransitionKind::ConstantGain,
             "Constant Power" => TransitionKind::ConstantPower,
             "Exponential Fade" => TransitionKind::ExponentialFade,
             _ => TransitionKind::Other,
         };
+        let filter = self.to(n, &["VideoFilterComponent"]);
+        let params = filter.map_or_else(Vec::new, |f| self.params(f));
         let mut ease = (0.0, 0.0);
-        if match_name == "AE.AE_Impact_Dissolve"
-            && let Some(filter) = self.to(n, &["VideoFilterComponent"])
-        {
-            let params = self.params(filter);
+        if match_name == "AE.AE_Impact_Dissolve" {
             let of = |id: u32| {
                 let p = params.iter().find(|p| p.id == Some(id))?;
                 Some(p.param.number()? / 100.0)
@@ -436,6 +544,11 @@ impl<'a, 'x> Reader<'a, 'x> {
             outgoing: flag(t, "HasOutgoingClip"),
             incoming: flag(t, "HasIncomingClip"),
             ease,
+            match_name: match_name.to_owned(),
+            params,
+            raw: matches!(kind, TransitionKind::OtherDissolve | TransitionKind::Other)
+                .then(|| self.raw(&[n]))
+                .flatten(),
         })
     }
 
@@ -508,19 +621,19 @@ impl<'a, 'x> Reader<'a, 'x> {
                 self.picture(chain, &mut out);
             }
         }
-        if let Some(gain) = shown.and_then(|s| number(s, "Gain"))
-            && audio
-            && (gain - 1.0).abs() > 1e-6
-        {
-            let gain = to_decibels(gain);
-            let level = std::mem::take(&mut out.level);
-            out.level = if level.is_default() {
-                Param::of(Value::Number(gain))
-            } else {
-                level.map(1.0, |v| Value::Number(v.number().unwrap_or(0.0) + gain))
-            };
+        if let Some(shown) = shown.filter(|_| audio) {
+            out.gain = number(shown, "Gain").map_or(0.0, to_decibels);
+            out.channels = self.channels(shown);
         }
         Some(out)
+    }
+
+    /// Which channels of its source a sound clip plays.
+    fn channels(&self, n: Node<'a, 'x>) -> Vec<u32> {
+        let items = self.list(child(n, "SecondaryContents"));
+        // (One that is not there has the largest number there is.)
+        let number = |n| text(n, "ChannelIndex")?.parse().ok();
+        items.into_iter().filter_map(number).collect()
     }
 
     /// The clip shows an adjustment layer: its source is one.
@@ -568,7 +681,24 @@ impl<'a, 'x> Reader<'a, 'x> {
             enabled: !component(c).is_some_and(|c| flag(c, "Bypass")),
             params: self.params(c),
             masks: self.masks(c),
+            raw: if self.understood(c) {
+                None
+            } else {
+                self.raw(&[c])
+            },
         }
+    }
+
+    /// All an effect has is among what [`Self::params`] reads, and it is one of
+    /// After Effects': its masks are not, nor the data some keep.
+    fn understood(&self, c: Node<'a, 'x>) -> bool {
+        let known = text(c, "MatchName").is_some_and(|n| n.starts_with("AE."));
+        let params = component(c).and_then(|c| child(c, "Params"));
+        known
+            && self.list(child(c, "SubComponents")).is_empty()
+            && self.list(params).iter().all(|p| {
+                p.tag_name().name() != "ArbVideoComponentParam" || !self.param(*p).is_default()
+            })
     }
 
     fn masks(&self, c: Node<'a, 'x>) -> Vec<Mask> {
@@ -630,6 +760,7 @@ impl<'a, 'x> Reader<'a, 'x> {
                     enabled: !component(c).is_some_and(|c| flag(c, "Bypass")),
                     params,
                     masks: Vec::new(),
+                    raw: self.raw(&[c]),
                 });
             }
         }
@@ -715,7 +846,10 @@ impl<'a, 'x> Reader<'a, 'x> {
         if let Some(i) = self.sources.get(&key) {
             return Some(*i);
         }
-        let made = self.media(media, base, duration);
+        let mut made = self.media(media, base, duration);
+        if matches!(made.kind, SourceKind::Generated(_)) {
+            made.raw = self.raw(&[n]);
+        }
         Some(self.keep(&key, || made))
     }
 
@@ -952,6 +1086,7 @@ fn eased<'t>(time: Time, value: Value, fields: &mut impl Iterator<Item = &'t str
         ease_out: ease(),
         spatial_in: [0.0; 2],
         spatial_out: [0.0; 2],
+        added: false,
     }
 }
 

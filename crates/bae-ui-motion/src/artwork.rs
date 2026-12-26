@@ -5,6 +5,7 @@
 //! only when asked for it, and takes half a second for that when it is busy.
 
 mod ahead;
+pub(crate) mod follow;
 mod out;
 mod pictures;
 mod placement;
@@ -24,9 +25,10 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
+pub use follow::connect;
 pub(crate) use out::{Format, copied, export, exported};
 pub use pictures::{Draw, Drawn};
-pub use placement::{COMPS, Paster, Placement, Run, Target};
+pub use placement::{COMPS, NOTHING_CHANGED, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
 use ahead::Ahead;
@@ -256,6 +258,10 @@ pub struct Job {
     written: Mutex<Vec<PathBuf>>,
     /// Files only its own pictures were made of; deleted in any case.
     scraps: Mutex<Vec<PathBuf>>,
+    /// What the layers follow their file by, the document's name and artboards.
+    link: Mutex<Option<(PrimPath, String, Vec<String>)>>,
+    /// Its layers are pictures of what was copied ([`Job::draw`]).
+    drawn: AtomicBool,
 }
 
 /// What has become of a [`Job`].
@@ -304,11 +310,17 @@ impl Job {
             packed: Mutex::default(),
             written: Mutex::default(),
             scraps: Mutex::default(),
+            link: Mutex::default(),
+            drawn: AtomicBool::new(false),
         })
     }
 
     pub fn progress(&self) -> Progress {
         self.progress.lock().clone()
+    }
+
+    fn is_drawn(&self) -> bool {
+        self.drawn.load(Ordering::Relaxed)
     }
 
     /// Waits until the layers are in the comp, or are not going to be.
@@ -508,7 +520,8 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
     let job = Job::new(Placing::default());
     let resources = cx.resources;
     let project = resources.get::<bae_ui::files::ProjectFile>();
-    let target = target.beside(project.and_then(|p| p.get()).as_deref());
+    let project = project.and_then(|p| p.get());
+    let target = target.beside(project.as_deref());
     // (Without a window there is nobody to press it.)
     let window = resources.get::<Paster>().zip(resources.get::<Actions>());
     let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
@@ -526,6 +539,9 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         job.place(copied, target, |p| paster.paste(p));
         // (The layers are made on the document's thread, and may be refused there.)
         let progress = job.wait(LONGEST);
+        if progress.failed.is_none() {
+            connect(&job, None, project.as_deref(), &|i| actions.send(i));
+        }
         // (With other differences to Illustrator the window says the fonts, too, once the layers
         // are there.)
         if progress.failed.is_none() && !progress.unlike.is_empty() {

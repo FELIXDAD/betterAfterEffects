@@ -4,7 +4,7 @@
 mod common;
 
 use bae_edit::{Draft, Edge, Timeline, Trim, Way};
-use bae_model::{AuthorId, Stage, Time, Value};
+use bae_model::{AuthorId, PrimType, Stage, Time, Value};
 use common::{
     SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
 };
@@ -129,12 +129,35 @@ fn a_source_on_the_tracks() {
     let t = read(&stage);
     assert!(picture(&t)[0].ends_with(" 20-30@0 40-45@0"));
     assert!(picture(&t)[1].ends_with(" 20-30@0"));
+    // So does a drawing, an artboard and a layer of it; they have no sound.
+    let parts = ["", "/artboards/front", "/layers/top"].map(|part| format!("/poster{part}"));
+    edit(&mut stage, |tx| {
+        common::create(tx, &parts[0], PrimType::DRAWING, &[]);
+        for (path, t) in [
+            (&parts[1], PrimType::ARTBOARD),
+            (&parts[2], PrimType::ART_LAYER),
+        ] {
+            let folder = p(path).parent().unwrap();
+            common::create(tx, folder.as_str(), PrimType::FOLDER, &[]);
+            common::create(tx, path, t, &[]);
+        }
+    });
+    for (i, part) in parts.iter().enumerate() {
+        put(
+            &mut stage,
+            json!({"source": part, "at": s(50.0 + 5.0 * i as f64)}),
+        )
+        .unwrap();
+    }
+    let t = read(&stage);
+    assert!(picture(&t)[0].ends_with(" 40-45@0 50-55@0 55-60@0 60-65@0"));
+    assert!(picture(&t)[1].ends_with(" 20-30@0"));
     // Not into itself, not on a locked track, not where there is none.
     let sequence = json!({"source": SEQUENCE, "at": 0});
     assert!(put(&mut stage, sequence).unwrap_err().contains("itself"));
     edit(&mut stage, |tx| {
         let layer = "/comp/layers/l";
-        common::create(tx, layer, bae_model::PrimType::LAYER, &[]);
+        common::create(tx, layer, PrimType::LAYER, &[]);
         set(tx, layer, "source", Value::PrimRef(p(SEQUENCE)));
     });
     let comp = json!({"source": "/comp", "at": 0});
@@ -420,12 +443,164 @@ fn linking() {
     assert_eq!(t.linked(&p(&clip("v1/v1_1"))).len(), 1);
 }
 
+/// Premiere 26.0.2: what is put over the end of a transition makes it shorter,
+/// and the one at the other end of the clip stays as it was.
+#[test]
+fn over_a_part_of_a_transition() {
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0), (8.0, 12.0)]);
+    edit(&mut stage, |tx| {
+        for clip in ["v1/v1_1", "v1/v1_2"] {
+            transition(tx, &format!("{clip}/transition_in"), 0.48, 0.52, false);
+        }
+    });
+    let over = json!({
+        "source": "/film", "video": clip("v1"), "audio": null,
+        "at": s(4.2), "source_in": s(1.0), "source_out": s(3.0),
+    });
+    run(&mut stage, "clip.place", over);
+    let t = read(&stage);
+    assert_eq!(
+        picture(&t)[0],
+        "v1: 0-4@1 4-4.2@1 4.2-6.2@1 6.2-8@3.2 8-12@1"
+    );
+    let progress = |at: f64| {
+        let mix = t.frame_at(s(at)).video[0].mix;
+        mix.map(|m| (m.progress * 1e3).round() / 1e3)
+    };
+    assert_eq!(progress(3.52), Some(0.0));
+    assert_eq!(progress(4.16), Some(0.941));
+    assert_eq!([progress(3.48), progress(4.2)], [None, None]);
+    assert_eq!([progress(7.52), progress(8.48)], [Some(0.0), Some(0.96)]);
+    assert_eq!(progress(8.52), None);
+}
+
 #[test]
 fn a_program_has_them() {
     let mut app = bae_app::AppBuilder::new();
     app.add_module(bae_edit::EditModule);
     let all = app.registry::<dyn bae_model::DynCommand>();
     assert!(all.contains("clip.place") && all.contains("sequence.create"));
+}
+
+#[test]
+fn sliding() {
+    let start = [(0.0, 3.0), (3.0, 5.0), (5.0, 8.0)];
+    let slide = |by: f64| {
+        let mut stage = film(&start);
+        let params = json!({"clip": clip("v1/v1_1"), "by": s(by)});
+        let by = run(&mut stage, "clip.slide", params)["by"]
+            .as_i64()
+            .unwrap();
+        let after = picture(&read(&stage));
+        assert_eq!(after[0].replace("v1", ""), after[1].replace("a1", ""));
+        (Time(by).as_seconds(), after[0].clone())
+    };
+    let is = |by: f64, picture: &str| (by, format!("v1: {picture}"));
+    assert_eq!(slide(1.0), is(1.0, "0-4@1 4-6@1 6-8@2"));
+    // The one behind it has a second before what it shows.
+    assert_eq!(slide(-2.0), is(-1.0, "0-2@1 2-4@1 4-8@0"));
+    assert_eq!(slide(9.0), is(2.96, "0-5.96@1 5.96-7.96@1 7.96-8@3.96"));
+    // Alone between gaps.
+    let mut stage = film(&[(0.0, 1.0), (2.0, 4.0), (6.0, 8.0)]);
+    let params = json!({"clip": clip("v1/v1_1"), "by": s(9.0)});
+    run(&mut stage, "clip.slide", params);
+    assert_eq!(picture(&read(&stage))[0], "v1: 0-1@1 4-6@1 6-8@1");
+}
+
+#[test]
+fn speed() {
+    let go = |params: serde_json::Value| {
+        let mut stage = film(&[(0.0, 4.0), (4.0, 6.0), (6.0, 7.0)]);
+        let before = read(&stage);
+        let mut all = json!({"clips": [clip("v1/v1_1")]});
+        all.as_object_mut()
+            .unwrap()
+            .extend(params.as_object().unwrap().clone());
+        run(&mut stage, "clip.set_speed", all);
+        let t = read(&stage);
+        undone(&mut stage, &before);
+        let after = picture(&t);
+        assert_eq!(after[0].replace("v1", ""), after[1].replace("a1", ""));
+        (
+            after[0].clone(),
+            t.clip(&p(&clip("v1/v1_1"))).unwrap().1.place,
+        )
+    };
+    let (faster, place) = go(json!({"speed": 200.0}));
+    assert_eq!(faster, "v1: 0-4@1 4-5@1 6-7@1");
+    assert_eq!(place.source_range(Time(FRAME)), (s(1.0), s(3.0)));
+    assert_eq!(
+        go(json!({"speed": 200.0, "ripple": true})).0,
+        "v1: 0-4@1 4-5@1 5-6@1"
+    );
+    // Longer: up to the next clip, or all that follows goes later.
+    assert_eq!(go(json!({"speed": 50.0})).0, "v1: 0-4@1 4-6@1 6-7@1");
+    let (slower, place) = go(json!({"speed": 50.0, "ripple": true}));
+    assert_eq!(slower, "v1: 0-4@1 4-8@1 8-9@1");
+    assert_eq!(place.source_range(Time(FRAME)), (s(1.0), s(3.0)));
+    // Backwards it begins with the last frame.
+    let (back, place) = go(json!({"reverse": true}));
+    assert_eq!(back, "v1: 0-4@1 4-6@2.96 6-7@1");
+    assert_eq!(place.source_range(Time(FRAME)), (s(1.0), s(3.0)));
+    let mut stage = film(&[(0.0, 4.0)]);
+    let none = json!({"clips": [clip("v1/v1_0")], "speed": 0.0});
+    assert!(try_run(&mut stage, "clip.set_speed", none).is_err());
+}
+
+#[test]
+fn nesting() {
+    let mut stage = film(&[(0.0, 2.0), (2.0, 5.0), (6.0, 8.0)]);
+    edit(&mut stage, |tx| {
+        place(tx, "v2/title", 3.0, 7.0);
+        set(
+            tx,
+            &clip("v1/v1_1"),
+            "transform:opacity",
+            Value::Float(40.0),
+        );
+    });
+    let before = read(&stage);
+    let shown = |t: &Timeline, at: f64| -> Vec<(f64, f64)> {
+        let frame = t.frame_at(s(at));
+        let video = frame.video.iter();
+        video
+            .map(|i| (i.clip_time.as_seconds(), i.clip.place.speed))
+            .collect()
+    };
+    let nest = json!({"clips": [clip("v1/v1_1"), clip("v2/title")], "name": "Opening"});
+    let made = run(&mut stage, "clip.nest", nest);
+    assert_eq!(made["sequence"], "/sequences/Opening");
+    let t = read(&stage);
+    // From 2 s to 7 s; what was not chosen there is covered.
+    assert_eq!(
+        picture(&t),
+        ["v1: 0-2@1 2-7@0 7-8@2", "a1: 0-2@1 2-7@0 7-8@2"]
+    );
+    let own = t.clip(&p(&names(&t, "v1")[1])).unwrap().1;
+    assert_eq!(own.source, Some(p("/sequences/Opening")));
+    assert_eq!(t.linked(&own.path).len(), 2);
+    let inner = Timeline::read(&stage, &p("/sequences/Opening")).unwrap();
+    assert_eq!(
+        (inner.sequence.frame_rate, inner.sequence.size),
+        (before.sequence.frame_rate, [1920, 1080])
+    );
+    assert_eq!(inner.duration(), s(5.0));
+    // The same pictures at the same time, two seconds earlier inside.
+    for at in [2.0, 3.0, 4.5] {
+        assert_eq!(shown(&inner, at - 2.0), shown(&before, at), "{at}");
+    }
+    let opacity = inner.clips().filter(|(_, c)| {
+        stage.prim(&c.path).unwrap().value("transform:opacity") == Some(&Value::Float(40.0))
+    });
+    assert_eq!(opacity.count(), 1);
+    undone(&mut stage, &before);
+    // Not itself in itself.
+    let again = json!({"source": SEQUENCE, "at": 0, "video": "/sequences/Opening/video"});
+    assert!(
+        try_run(&mut stage, "clip.place", again)
+            .unwrap_err()
+            .contains("itself")
+    );
 }
 
 /// What the timeline shows while something is dragged is what is there when it
@@ -468,7 +643,7 @@ fn what_is_shown_is_what_is_written() {
                 p(&clip(["a1", "a2"][next(2)])),
             );
             let film = p("/film");
-            let what = if one.is_empty() { 0 } else { next(7) };
+            let what = if one.is_empty() { 0 } else { next(9) };
             let said = match what {
                 0 => {
                     let put = bae_edit::Put {
@@ -489,6 +664,11 @@ fn what_is_shown_is_what_is_written() {
                     .map(|_| ()),
                 4 => draft.slip(&one, linked, by).map(|_| ()),
                 5 => draft.razor(None, time, linked).map(|_| ()),
+                6 => draft.slide(&one[0], linked, by).map(|_| ()),
+                7 => {
+                    let speed = [25.0, 90.5, 100.0, 300.0][next(4)];
+                    draft.retime(&one, linked, speed, next(3) == 0, next(2) == 0, sync)
+                }
                 _ => draft.delete(&one, linked, next(2) == 0, sync),
             };
             if said.is_err() {

@@ -564,9 +564,11 @@ impl<'s> Maker<'s> {
             .iter()
             .all(|l| self.is_still(l) && l.from <= from && l.to >= to);
         let n = self.out.renders.len() + 1;
+        // (Its file is called like this: long names are cut, never the number.)
         let whole = name_of(&self.stage.prim(comp)?, comp);
+        let whole = start_of(&whole, 120);
         let name = match &layers[..] {
-            [only] => format!("{whole} {n} {}", only.name),
+            [only] => format!("{whole} {n} {}", start_of(&only.name, 80)),
             _ => format!("{whole} {n}"),
         };
         let source = self.out.timeline.sources.len();
@@ -919,6 +921,13 @@ impl<'s> Maker<'s> {
 
 const HIDDEN: &str = "switched off, and would have to be rendered: left out";
 
+/// The start of `name`, `most` bytes at most.
+fn start_of(name: &str, most: usize) -> &str {
+    let ends = name.char_indices().map(|(i, c)| i + c.len_utf8());
+    let end = ends.take_while(|end| *end <= most).last().unwrap_or(0);
+    name[..end].trim_end()
+}
+
 fn vector(a: Option<&AttrSpec>) -> Option<[f64; 2]> {
     match a?.value.as_ref()? {
         Of::Vec3([x, y, _]) | Of::Vec2([x, y]) => Some([*x, *y]),
@@ -963,6 +972,7 @@ fn param(a: &AttrSpec, side: usize, value: &dyn Fn(&Of) -> Option<Value>) -> Par
             ease_out: ease(&k.ease_out, k.interp_out),
             spatial_in: tangent(k.spatial_in),
             spatial_out: tangent(k.spatial_out),
+            added: false,
         })
     };
     let keys: Vec<Key> = a.keyframes.iter().filter_map(key).collect();

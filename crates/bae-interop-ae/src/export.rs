@@ -306,9 +306,12 @@ fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(bae_model::Attr
 
 /// What BAE keeps for its own viewers and panels that has no place in an
 /// AE file: the comp's and a layer's marker lock, the comp's poster frame, a
-/// layer's Hide Locked Masks, notes on a PSD's layer. Left out without a report, which would stop
+/// layer's Hide Locked Masks, notes on a PSD's layer, which Illustrator file artwork is from. Left out without a report, which would stop
 /// "Save as AE project".
 fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
+    if attr.starts_with(bae_model::artwork::PREFIX) {
+        return true;
+    }
     matches!(
         (prim_type, attr),
         ("Comp", "markers_locked" | "poster_time")
@@ -1333,6 +1336,7 @@ mod tests {
         assert!(kept_out_of_ae("Effect", "plugin:id"));
         assert!(kept_out_of_ae("Effect", "plugin:version"));
         assert!(kept_out_of_ae("Effect", "aex:controls"));
+        assert!(kept_out_of_ae("Fill", bae_model::artwork::FROM));
         assert!(!kept_out_of_ae("Effect", "state"));
         assert!(!kept_out_of_ae("Effect", "param:0050"));
         assert!(!kept_out_of_ae("Layer", "plugin:id"));

@@ -11,6 +11,8 @@
 //!   the sequence's, an anchor point, mask or effect point of the picture's.
 //!   Their speeds are of the same fractions.
 //! - Percent, degrees and dB are as the applications show them.
+//! - `raw`: what the file has of something, as it is there, where not all of
+//!   it is understood ([`crate::prproj`] says how). It is for writing it back.
 
 use bae_model::{FrameRate, Time};
 
@@ -34,6 +36,29 @@ impl Timeline {
                 .any(|(outer, s)| outer != i && s.clips().any(|c| self.nested_in(c) == Some(i)))
         };
         (0..self.sequences.len()).filter(|i| !nested(*i)).collect()
+    }
+
+    /// Premiere and its files count the in and out point of a clip that runs
+    /// backwards from the end of what it shows; here they are the source's.
+    /// The same step leads there and back.
+    pub(crate) fn turn_backwards(&mut self) {
+        let long = self.sources.iter().map(|s| match s.kind {
+            SourceKind::Sequence(i) => self.sequences.get(i).map(Sequence::duration),
+            SourceKind::Media => s.duration,
+            _ => None,
+        });
+        let long: Vec<Option<Time>> = long.collect();
+        for t in self
+            .sequences
+            .iter_mut()
+            .flat_map(|s| s.video.iter_mut().chain(&mut s.audio))
+        {
+            for c in t.clips.iter_mut().filter(|c| c.reverse) {
+                if let Some(long) = c.source.and_then(|i| *long.get(i)?) {
+                    (c.source_in, c.source_out) = (long - c.source_out, long - c.source_in);
+                }
+            }
+        }
     }
 
     /// The sequence a clip shows, if it is a nested one.
@@ -85,6 +110,7 @@ pub struct Source {
     /// The timecode of the first frame.
     pub start_timecode: Time,
     pub markers: Vec<Marker>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -121,13 +147,22 @@ pub struct Sequence {
     pub start_timecode: Time,
     pub mark_in: Option<Time>,
     pub mark_out: Option<Time>,
+    /// The work area of its timeline.
+    pub work_in: Option<Time>,
+    pub work_out: Option<Time>,
+    /// Samples a second.
+    pub audio_rate: Option<u32>,
     /// The bottom one (V1) first.
     pub video: Vec<Track>,
     pub audio: Vec<Track>,
+    /// Captions: when each is there, and all else in `raw` of its track.
+    pub captions: Vec<Track>,
     pub markers: Vec<Marker>,
     /// A multi-camera source sequence.
     pub multicam: bool,
     pub notes: Vec<Note>,
+    /// The effects of the sequence itself.
+    pub raw: Option<String>,
 }
 
 impl Default for Sequence {
@@ -141,11 +176,16 @@ impl Default for Sequence {
             start_timecode: Time::ZERO,
             mark_in: None,
             mark_out: None,
+            work_in: None,
+            work_out: None,
+            audio_rate: None,
             video: Vec::new(),
             audio: Vec::new(),
+            captions: Vec::new(),
             markers: Vec::new(),
             multicam: false,
             notes: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -171,12 +211,16 @@ pub struct Track {
     /// Shown or heard: the eye, or not muted.
     pub enabled: bool,
     pub locked: bool,
+    /// It moves along when others ripple.
+    pub sync_lock: bool,
     /// The track's fader, dB (audio).
     pub level: Param,
     /// By start time.
     pub clips: Vec<Clip>,
     pub transitions: Vec<Transition>,
     pub notes: Vec<Note>,
+    /// The effects of the whole track; of captions the track.
+    pub raw: Option<String>,
 }
 
 impl Default for Track {
@@ -185,10 +229,12 @@ impl Default for Track {
             name: String::new(),
             enabled: true,
             locked: false,
+            sync_lock: true,
             level: Param::default(),
             clips: Vec::new(),
             transitions: Vec::new(),
             notes: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -222,6 +268,8 @@ pub struct Clip {
     pub masks: Vec<Mask>,
     /// dB, both channels.
     pub level: Param,
+    /// dB on top of it: Premiere's Audio Gain.
+    pub gain: f64,
     /// Each channel's own level on top of it, dB.
     pub channel_levels: [Param; 2],
     /// In the order they apply.
@@ -230,6 +278,9 @@ pub struct Clip {
     pub camera: Option<usize>,
     pub frame_blending: FrameBlending,
     pub markers: Vec<Marker>,
+    /// The channels of the source a sound clip plays; none: all, or the file
+    /// does not say.
+    pub channels: Vec<u32>,
     /// Clips with the same number are linked (picture and sound).
     pub link: Option<u32>,
     pub notes: Vec<Note>,
@@ -254,14 +305,30 @@ impl Default for Clip {
             blend_mode: "",
             masks: Vec::new(),
             level: Param::default(),
+            gain: 0.0,
             channel_levels: Default::default(),
             effects: Vec::new(),
             camera: None,
             frame_blending: FrameBlending::Off,
             markers: Vec::new(),
+            channels: Vec::new(),
             link: None,
             notes: Vec::new(),
         }
+    }
+}
+
+impl Clip {
+    /// Its level and gain together.
+    pub fn loudness(&self) -> Param {
+        if self.gain == 0.0 {
+            return self.level.clone();
+        }
+        if self.level.is_default() {
+            return Param::of(Value::Number(self.gain));
+        }
+        let more = |v: &Value| Value::Number(v.number().unwrap_or(0.0) + self.gain);
+        self.level.clone().map(1.0, more)
     }
 }
 
@@ -405,6 +472,9 @@ pub struct Key {
     /// Of a point's path, from the point.
     pub spatial_in: [f64; 2],
     pub spatial_out: [f64; 2],
+    /// Not in the file: put between two of a volume, where a straight line of
+    /// dB would leave that of its amplitudes.
+    pub added: bool,
 }
 
 impl Key {
@@ -419,6 +489,7 @@ impl Key {
             ease_out: Ease::default(),
             spatial_in: [0.0; 2],
             spatial_out: [0.0; 2],
+            added: false,
         }
     }
 }
@@ -500,6 +571,7 @@ pub struct Effect {
     pub enabled: bool,
     pub params: Vec<EffectParam>,
     pub masks: Vec<Mask>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -514,6 +586,8 @@ pub struct EffectParam {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
+    /// As the application names it inside; empty when the file does not say.
+    pub match_name: String,
     pub start: Time,
     pub end: Time,
     pub kind: TransitionKind,
@@ -524,6 +598,8 @@ pub struct Transition {
     pub incoming: bool,
     /// How slowly it starts and ends, 0–1 (0: evenly).
     pub ease: (f64, f64),
+    pub params: Vec<EffectParam>,
+    pub raw: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

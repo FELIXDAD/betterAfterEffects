@@ -172,7 +172,8 @@ impl bae_gpu::WarmUp for FontNames {
 
 /// The AE scripting prelude's bytecode, otherwise compiled by the first script
 /// or plugin run. `bae-script` stays free of GPU types, so the task lives here.
-struct ScriptPrelude(bae_script::ScriptWindows);
+/// (`None`: a program whose scripts have no windows.)
+struct ScriptPrelude(Option<bae_script::ScriptWindows>);
 
 impl bae_gpu::WarmUp for ScriptPrelude {
     fn name(&self) -> &str {
@@ -181,7 +182,9 @@ impl bae_gpu::WarmUp for ScriptPrelude {
 
     fn run(&self, _gpu: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         bae_script::prewarm()?;
-        self.0.prewarm_panels();
+        if let Some(windows) = &self.0 {
+            windows.prewarm_panels();
+        }
         Ok(())
     }
 }
@@ -278,10 +281,7 @@ fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
         (
             "bae.script.prelude",
             std::sync::Arc::new(ScriptPrelude(
-                builder
-                    .resource::<bae_script::ScriptWindows>()
-                    .expect("script windows")
-                    .clone(),
+                builder.resource::<bae_script::ScriptWindows>().cloned(),
             )),
         ),
     ] {
@@ -310,5 +310,40 @@ impl bae_gpu::WarmUp for ExpressionWarmUp {
     fn run(&self, _gpu: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         bae_anim::prewarm_expressions();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bae_ui::action::ids;
+    use bae_ui::{MenuItemSpec, PanelKind, WorkspacePreset};
+
+    use super::*;
+
+    /// A program without the Motion workspace is put together (it was not, once: a start-up
+    /// task insisted on something of Motion's), has nothing of it, and no menu item that
+    /// opens what it does not have.
+    #[test]
+    fn a_program_without_compositions_has_nothing_of_them() {
+        let bare = Program {
+            product: &bae_platform::BAI,
+            modules: |_| {},
+        };
+        let mut app = assemble(bare, AppBuilder::new()).build();
+        let workspaces = app.registry::<WorkspacePreset>();
+        assert_eq!(workspaces.snapshot().iter().count(), 0);
+        let panels = app.registry::<PanelKind>();
+        for panel in ["composition", "timeline", "effect_controls", "render_queue"] {
+            assert!(!panels.contains(panel), "{panel}");
+        }
+        for e in app.registry::<MenuItemSpec>().snapshot().iter() {
+            let item = e.item();
+            assert!(!item.action.starts_with("motion."), "{}", e.id());
+            let id = item.params["id"].as_str().unwrap_or_default();
+            if item.action == ids::OPEN_PANEL {
+                assert!(panels.contains(id), "{} opens {id}", e.id());
+            }
+            assert_ne!(item.action, ids::SWITCH_WORKSPACE, "{}", e.id());
+        }
     }
 }
