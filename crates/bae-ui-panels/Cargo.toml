@@ -1,0 +1,32 @@
+[package]
+name = "bae-ui-panels"
+description = "Panels the workspaces of BAE, BAI and BPR have in common: the Project panel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-app.workspace = true
+bae-gpu.workspace = true
+bae-media.workspace = true
+bae-model.workspace = true
+bae-platform.workspace = true
+bae-render = { workspace = true, features = ["media"] }
+bae-ui.workspace = true
+# Dates on this computer's clock.
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+# Its commands make the projects of the tests.
+bae-motion.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
