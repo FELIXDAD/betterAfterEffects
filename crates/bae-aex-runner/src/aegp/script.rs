@@ -4,6 +4,7 @@
 //! which answers with the result. Memory handles carry the result, as in AE.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
@@ -157,8 +158,18 @@ struct Block {
     bytes: Vec<u8>,
 }
 
+/// The blocks there are: a plug-in can come with a handle it never got (it did not look at an
+/// error) or gave back before.
+static BLOCKS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
+
+fn blocks() -> std::sync::MutexGuard<'static, BTreeSet<usize>> {
+    BLOCKS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(super) fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
-    Box::into_raw(Box::new(Block { bytes })).cast()
+    let block = Box::into_raw(Box::new(Block { bytes }));
+    blocks().insert(block as usize);
+    block.cast()
 }
 
 /// A memory handle holding `text` as NUL-terminated UTF-16 (AE's
@@ -172,11 +183,14 @@ pub(super) fn utf16_handle(text: &str) -> ae::AEGP_MemHandle {
     new_block(bytes)
 }
 
+/// The block `handle` is, if it is one.
+///
 /// # Safety
-/// `handle` is a block from `new_block`, not freed.
+/// It is not freed while it is used.
 unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
-    // SAFETY: as the caller accepts.
-    unsafe { handle.cast::<Block>().as_mut() }
+    let there = blocks().contains(&(handle as usize));
+    // SAFETY: a block of `new_block`, as the caller accepts.
+    there.then(|| unsafe { &mut *handle.cast::<Block>() })
 }
 
 /// The bytes of `handle`, which is freed.
@@ -185,6 +199,7 @@ unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
 /// As [`block`].
 #[cfg(test)]
 pub(super) unsafe fn taken_block(handle: ae::AEGP_MemHandle) -> Vec<u8> {
+    assert!(blocks().remove(&(handle as usize)));
     // SAFETY: a box `new_block` made, freed once.
     unsafe { Box::from_raw(handle.cast::<Block>()) }.bytes
 }
@@ -209,7 +224,7 @@ unsafe extern "C" fn new_mem(
 
 /// AEGP_FreeMemHandle.
 unsafe extern "C" fn free_mem(handle: ae::AEGP_MemHandle) -> ae::A_Err {
-    if handle.is_null() {
+    if !blocks().remove(&(handle as usize)) {
         return bad();
     }
     // SAFETY: a block `new_block` made, freed once.

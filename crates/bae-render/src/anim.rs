@@ -1260,6 +1260,10 @@ fn playing(stage: &Stage, l: &EvaluatedLayer, time: Time) -> Option<crate::input
 }
 
 impl CompEvaluator for AnimEvaluator {
+    fn project_file(&self) -> Option<std::path::PathBuf> {
+        self.assets.location().map(std::path::Path::to_owned)
+    }
+
     fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
         #[cfg(feature = "media")]
         if self.preview_audio.is_some() {
