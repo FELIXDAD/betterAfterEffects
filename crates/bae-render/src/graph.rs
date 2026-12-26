@@ -797,6 +797,8 @@ pub struct EffectFrame {
     pub input_opaque: bool,
     /// See [`crate::EffectParams::input_all`]. (Its bounds are in the key with it.)
     pub input_all: Option<IRect>,
+    /// See [`crate::EffectParams::transition`].
+    pub transition: Option<crate::effect::TransitionAt>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1149,6 +1151,7 @@ impl EffectFrame {
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
+            (self.transition).map(|t| (t.progress.to_bits(), t.step.to_bits(), t.sides)),
         )
             .hash(h);
     }
@@ -1207,6 +1210,7 @@ impl EffectFrame {
             layer_solid: self.first_of_solid == Some(hash_of(&instance.path)),
             input_opaque: self.input_opaque,
             input_all: self.input_all,
+            transition: self.transition,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -4117,6 +4121,7 @@ impl Builder<'_, '_> {
                 .map(|(_, first)| hash_of(&first.path)),
             input_opaque: false,
             input_all: None,
+            transition: layer.transition.as_ref().map(|t| t.at),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5502,6 +5507,7 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            transition: layer.transition.as_ref().map(|t| t.at),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5786,6 +5792,7 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            transition: layer.transition.as_ref().map(|t| t.at),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -6166,6 +6173,14 @@ impl Builder<'_, '_> {
                 dep.hash(&mut h);
                 layers.push((dep, node));
             }
+        }
+        let comes = layer.transition.as_ref().and_then(|t| t.comes.clone());
+        if let Some(comes) = comes.filter(|_| effect.is_transition()) {
+            let all = units(&comes.rect(), scale);
+            let node = self.gently(false, |b| b.composite(&comes, all, scale, depth + 1, true))?;
+            let dep = LayerDependency::comes();
+            dep.hash(&mut h);
+            layers.push((dep, node));
         }
         let mut masks = Vec::new();
         for select in effect.mask_dependencies(&params) {
@@ -7048,6 +7063,16 @@ impl Builder<'_, '_> {
         if self.skip_effects_of.as_ref() == Some(&layer.path) {
             return out;
         }
+        if layer.transition.is_some() {
+            // One BAE does not have is a dissolve.
+            let instance = layer.effects.iter().take(count);
+            out.extend(instance.filter_map(|e| {
+                let own = self.effects.transition(&e.effect);
+                let effect = own.or_else(|| self.effects.transition(DISSOLVE))?;
+                Some((effect.clone(), e.clone()))
+            }));
+            return out;
+        }
         for instance in layer.effects.iter().take(count).filter(|e| e.enabled) {
             match self.effects.get(&instance.effect) {
                 Some(effect) if effect.renders_pixels() => {
@@ -7074,6 +7099,9 @@ impl Builder<'_, '_> {
         out
     }
 }
+
+/// What a transition BAE does not have looks like: Premiere's plainest.
+const DISSOLVE: &str = "ADBE Cross Dissolve New";
 
 /// The colours of a layer under what its masks and effects made transparent, as
 /// far as an effect after them reveals them ([`crate::effect::Transparency`]).

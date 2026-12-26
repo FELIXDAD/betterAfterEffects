@@ -5,23 +5,26 @@
 //!
 //! The result is the document `bae-interop-ae` imports ([`Interchange`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path as FilePath;
 use std::sync::Arc;
 
-use bae_interop_ae::format::{Generator, Source as Origin};
-use bae_interop_ae::{AssetEntry, EffectLookup, Interchange, ReportItem};
-use bae_model::effect::ParamKind;
+use bae_interop_ae::{EffectLookup, Interchange};
 use bae_model::{
-    AttrSpec, BezierPath, Ease, Interpolation, Keyframe, PrimPath, PrimSpec, PrimTree, PrimType,
-    Time, Value,
+    AttrSpec, BezierPath, Interpolation, Keyframe, PrimPath, PrimTree, PrimType, Time, Value,
 };
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
 use crate::curve::{joined, sample};
-use crate::linked::Projects;
+use crate::items::{
+    Clock, Items, NOT_HERE, Names, attr, container, float, free_name, mask, path, point, prim, put,
+    remapped, scale, set, token,
+};
 use crate::timeline::{
-    self as edit, Clip, FrameBlending, Interp, Key, Mask, Param, Sequence, Source, SourceKind,
-    Timeline, Track, Transition, TransitionKind,
+    self as edit, Clip, FrameBlending, Interp, Key, Param, Sequence, Source, SourceKind, Timeline,
+    Track, Transition, TransitionKind,
 };
 
 /// What of a timeline to bring over.
@@ -31,6 +34,18 @@ pub struct Choice {
     pub sequences: Option<Vec<usize>>,
     /// The sound tracks too.
     pub audio: bool,
+    pub make: Make,
+}
+
+/// What a sequence becomes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Make {
+    /// A comp, as After Effects makes one of it.
+    #[default]
+    Comps,
+    /// A sequence, with its tracks and clips.
+    Sequences,
 }
 
 impl Default for Choice {
@@ -38,6 +53,7 @@ impl Default for Choice {
         Choice {
             sequences: None,
             audio: true,
+            make: Make::Comps,
         }
     }
 }
@@ -52,33 +68,14 @@ pub fn to_comps<'t>(
     choice: &Choice,
     effects: EffectLookup<'t>,
 ) -> Interchange {
-    let mut doc = Interchange::new(Generator {
-        name: "bae-interop-edit".into(),
-        version: env!("CARGO_PKG_VERSION").into(),
-    });
-    doc.source = Some(Origin {
-        project_path: Some(file.to_string_lossy().into_owned()),
-        project_name: Some(t.name.clone()),
-    });
     let mut made = Maker {
         t,
         audio: choice.audio,
         comps: Names::new("comps"),
-        assets: Names::new("assets"),
-        folders: Names::new("folders"),
-        comp_trees: Vec::new(),
         of_sequence: HashMap::new(),
         wanted: Vec::new(),
-        of_source: HashMap::new(),
-        of_bins: HashMap::new(),
-        report: Vec::new(),
-        entries: Vec::new(),
-        linked: Projects::new(file),
-        effects,
+        items: Items::new(t, file, effects),
     };
-    for n in &t.notes {
-        made.note("", n.what.clone(), n.detail);
-    }
     let all = || (0..t.sequences.len()).collect();
     for i in choice.sequences.clone().unwrap_or_else(all) {
         if i < t.sequences.len() {
@@ -88,128 +85,17 @@ pub fn to_comps<'t>(
     while let Some((i, camera)) = made.wanted.pop() {
         made.sequence(i, camera);
     }
-    let Maker {
-        comps,
-        assets,
-        folders,
-        comp_trees,
-        report,
-        entries,
-        linked,
-        ..
-    } = made;
-    let mut trees = [folders.trees, assets.trees, comp_trees];
-    linked.into_document(&mut trees, &mut doc);
-    for (name, children) in [folders.root, assets.root, comps.root]
-        .into_iter()
-        .zip(trees)
-    {
-        doc.prims.push(PrimTree {
-            name: name.to_owned(),
-            spec: PrimSpec::default(),
-            children,
-        });
-    }
-    doc.assets.extend(entries);
-    doc.report.unsupported.extend(report);
-    doc
-}
-
-/// The prims of one container: names that are free, and what has been made.
-struct Names {
-    root: &'static str,
-    taken: HashMap<String, usize>,
-    trees: Vec<PrimTree>,
-}
-
-impl Names {
-    fn new(root: &'static str) -> Self {
-        Names {
-            root,
-            taken: HashMap::new(),
-            trees: Vec::new(),
-        }
-    }
-
-    fn free(&mut self, name: &str) -> String {
-        free_name(&mut self.taken, name)
-    }
-
-    fn path(&self, name: &str) -> PrimPath {
-        path(&format!("/{}/{name}", self.root))
-    }
-}
-
-/// A prim name for `name` that nothing in `taken` has (which counts them, so
-/// that a thousand clips of one file do not try a thousand names each).
-fn free_name(taken: &mut HashMap<String, usize>, name: &str) -> String {
-    let base = bae_interop_ae::prim_name(name, "item");
-    let mut candidate = base.clone();
-    loop {
-        match taken.get_mut(&candidate) {
-            None => {
-                taken.insert(candidate.clone(), 1);
-                return candidate;
-            }
-            Some(_) => {
-                let n = taken.entry(base.clone()).or_insert(1);
-                *n += 1;
-                candidate = format!("{base}_{n}");
-            }
-        }
-    }
-}
-
-fn path(p: &str) -> PrimPath {
-    PrimPath::new(p).expect("made of valid names")
-}
-
-fn prim(name: &str, ty: PrimType) -> PrimTree {
-    PrimTree {
-        name: name.to_owned(),
-        spec: PrimSpec::def(ty),
-        children: Vec::new(),
-    }
-}
-
-fn set(t: &mut PrimTree, attr: &'static str, value: Value) {
-    let value = AttrSpec::with_value(value);
-    t.spec.attrs.insert(attr.into(), value);
-}
-
-fn put(t: &mut PrimTree, attr: impl Into<String>, spec: AttrSpec) {
-    t.spec.attrs.insert(attr.into().into(), spec);
-}
-
-fn token(v: &str) -> Value {
-    Value::Enum(v.into())
-}
-
-fn container(name: &str, children: Vec<PrimTree>) -> PrimTree {
-    PrimTree {
-        name: name.to_owned(),
-        spec: PrimSpec::default(),
-        children,
-    }
+    made.items.document(file, made.comps.trees, Vec::new())
 }
 
 struct Maker<'t> {
     t: &'t Timeline,
     audio: bool,
     comps: Names,
-    assets: Names,
-    folders: Names,
-    comp_trees: Vec<PrimTree>,
     /// The comp of a sequence, seen by one camera or whole.
     of_sequence: HashMap<(usize, Option<usize>), PrimPath>,
     wanted: Vec<(usize, Option<usize>)>,
-    /// Sources, and which of the comps' sizes they were made for (colors).
-    of_source: HashMap<(usize, (u32, u32)), PrimPath>,
-    of_bins: HashMap<Vec<String>, PrimPath>,
-    report: Vec<ReportItem>,
-    entries: Vec<AssetEntry>,
-    linked: Projects,
-    effects: EffectLookup<'t>,
+    items: Items<'t>,
 }
 
 /// When a clip is there, its transitions included, and how it comes and goes.
@@ -229,89 +115,6 @@ struct Fade {
     to: Time,
     kind: TransitionKind,
     ease: (f64, f64),
-}
-
-/// A clip's own time (what its keys are in) ↔ the comp's.
-struct Clock {
-    /// The layer's.
-    start: Time,
-    stretch: f64,
-    /// A clip's time is this times its layer's, plus an offset.
-    rate: f64,
-    offset: Time,
-}
-
-impl Clock {
-    fn of(clip: &Clip, source: Option<&Source>, frame: Time) -> Self {
-        let speed = clip.speed;
-        let over = |t: Time| Time((t.0 as f64 / speed).round() as i64);
-        // A picture that never ends: its time starts with the clip.
-        let endless = source.is_none_or(|s| {
-            !matches!(
-                s.kind,
-                SourceKind::Media | SourceKind::Sequence(_) | SourceKind::AeComp { .. }
-            )
-        });
-        if !clip.remap.is_empty() {
-            return Clock {
-                start: clip.start - over(clip.source_in),
-                stretch: 100.0,
-                rate: speed,
-                offset: Time::ZERO,
-            };
-        }
-        if endless {
-            return Clock {
-                start: clip.start,
-                stretch: 100.0,
-                rate: speed,
-                offset: clip.source_in,
-            };
-        }
-        if clip.reverse {
-            // The last frame is the first one shown.
-            let own = source.and_then(|s| s.frame_rate);
-            let frame = own.map_or(frame, |r| r.frame_duration());
-            let last = clip.source_out.max(clip.source_in + frame) - frame;
-            return Clock {
-                start: clip.start + over(last),
-                stretch: -100.0 / speed,
-                rate: 1.0,
-                offset: Time::ZERO,
-            };
-        }
-        Clock {
-            start: clip.start - over(clip.source_in),
-            stretch: 100.0 / speed,
-            rate: 1.0,
-            offset: Time::ZERO,
-        }
-    }
-
-    /// The layer's time of a clip's.
-    fn layer(&self, clip: Time) -> Time {
-        Time(((clip - self.offset).0 as f64 / self.rate).round() as i64)
-    }
-
-    fn comp(&self, layer: Time) -> Time {
-        Time(self.start.0 + (layer.0 as f64 * self.stretch / 100.0).round() as i64)
-    }
-
-    /// The layer's time at a comp's.
-    fn at(&self, comp: Time) -> Time {
-        Time(((comp - self.start).0 as f64 * 100.0 / self.stretch).round() as i64)
-    }
-
-    /// A clip's parameter in its layer's time.
-    fn param(&self, p: &Param) -> Param {
-        let mut p = p.clone();
-        for k in &mut p.keys {
-            k.time = self.layer(k.time);
-            k.ease_in.speed *= self.rate;
-            k.ease_out.speed *= self.rate;
-        }
-        p
-    }
 }
 
 /// A place in a comp and what is there.
@@ -335,17 +138,6 @@ struct Matte {
 }
 
 impl<'t> Maker<'t> {
-    fn note(&mut self, at: &str, what: String, detail: &str) {
-        self.report.push(ReportItem {
-            // Its message is shown as it is.
-            code: "aep_not_read".into(),
-            path: Some(at.to_owned()).filter(|p| !p.is_empty()),
-            match_name: Some(what),
-            message: Some(detail.to_owned()),
-            ..ReportItem::default()
-        });
-    }
-
     /// The comp of a sequence; it is made when its turn comes.
     fn comp_of(&mut self, i: usize, camera: Option<usize>) -> PrimPath {
         if let Some(p) = self.of_sequence.get(&(i, camera)) {
@@ -358,24 +150,6 @@ impl<'t> Maker<'t> {
         p
     }
 
-    fn folder(&mut self, bins: &[String]) -> Option<PrimPath> {
-        let (name, above) = bins.split_last()?;
-        if let Some(p) = self.of_bins.get(bins) {
-            return Some(p.clone());
-        }
-        let parent = self.folder(above);
-        let free = self.folders.free(name);
-        let mut t = prim(&free, PrimType::FOLDER);
-        set(&mut t, "name", Value::String(name.clone()));
-        if let Some(parent) = parent {
-            set(&mut t, "ae:parentFolder", Value::PrimRef(parent));
-        }
-        self.folders.trees.push(t);
-        let p = self.folders.path(&free);
-        self.of_bins.insert(bins.to_vec(), p.clone());
-        Some(p)
-    }
-
     fn sequence(&mut self, i: usize, camera: Option<usize>) {
         let t = self.t;
         let s = &t.sequences[i];
@@ -385,11 +159,11 @@ impl<'t> Maker<'t> {
             name = format!("{name} {}", c + 1);
         }
         let mut tree = self.comp(comp.name(), &name, s);
-        if let Some(folder) = self.folder(&s.bins) {
+        if let Some(folder) = self.items.folder(&s.bins) {
             set(&mut tree, "folder", Value::PrimRef(folder));
         }
         for n in &s.notes {
-            self.note(comp.as_str(), n.what.clone(), n.detail);
+            self.items.note(comp.as_str(), n.what.clone(), n.detail);
         }
         let mut scene = Scene {
             sequence: s,
@@ -413,7 +187,7 @@ impl<'t> Maker<'t> {
             }
         }
         if s.multicam && camera.is_none() && s.video.len() > 1 {
-            self.note(
+            self.items.note(
                 comp.as_str(),
                 s.name.clone(),
                 "a multi-camera source: all its cameras are there, one above the other",
@@ -429,7 +203,7 @@ impl<'t> Maker<'t> {
             set(&mut tree, "frame_blending", Value::Bool(true));
         }
         tree.children.push(container("layers", layers));
-        self.comp_trees.push(tree);
+        self.comps.trees.push(tree);
     }
 
     fn comp(&self, prim_name: &str, name: &str, s: &Sequence) -> PrimTree {
@@ -508,7 +282,7 @@ impl<'t> Maker<'t> {
                         marks.push((i, t.start, t.end, t.name.clone()));
                     }
                     let at = scene.comp.as_str();
-                    self.note(at, t.name.clone(), NO_TRANSITION);
+                    self.items.note(at, t.name.clone(), NO_TRANSITION);
                     continue;
                 }
                 TransitionKind::DipToBlack | TransitionKind::DipToWhite => {
@@ -531,7 +305,8 @@ impl<'t> Maker<'t> {
                 }
                 TransitionKind::OtherDissolve => {
                     let at = scene.comp.as_str();
-                    self.note(at, t.name.clone(), "shown as a cross dissolve");
+                    self.items
+                        .note(at, t.name.clone(), "shown as a cross dissolve");
                 }
                 _ => {}
             }
@@ -559,7 +334,7 @@ impl<'t> Maker<'t> {
             let on: Vec<&String> = meets.map(|(.., name)| name).collect();
             let at = format!("{}/layers/{}", scene.comp, m.layer);
             let [matte] = on[..] else {
-                self.note(&at, "Track Matte Key".into(), MATTES);
+                self.items.note(&at, "Track Matte Key".into(), MATTES);
                 continue;
             };
             for l in layers.iter_mut() {
@@ -583,7 +358,8 @@ impl<'t> Maker<'t> {
     ) {
         let (mut shown, dips, marks) = self.arrange(scene, track);
         for n in &track.notes {
-            self.note(scene.comp.as_str(), n.what.clone(), n.detail);
+            self.items
+                .note(scene.comp.as_str(), n.what.clone(), n.detail);
         }
         for dip in dips.iter().rev() {
             out.push(self.dip(scene, dip, track.enabled));
@@ -647,11 +423,11 @@ impl<'t> Maker<'t> {
             }
             for m in &inner.mattes {
                 let at = format!("{comp}/layers/{}", m.layer);
-                self.note(&at, "Track Matte Key".into(), MATTES);
+                self.items.note(&at, "Track Matte Key".into(), MATTES);
             }
             let mut tree = self.comp(&free, &name, scene.sequence);
             tree.children.push(container("layers", layers));
-            self.comp_trees.push(tree);
+            self.comps.trees.push(tree);
             let (from, to) = (shown[chain.start].from, shown[chain.end - 1].to);
             let mut layer = self.layer(scene, &name, "pre_comp", (Time::ZERO, 100.0), (from, to));
             set(&mut layer, "source", Value::PrimRef(comp));
@@ -674,7 +450,7 @@ impl<'t> Maker<'t> {
             "Dip to Black"
         };
         let rgb = [f64::from(u8::from(white)); 3];
-        let source = self.solid(name, rgb, scene.sequence.size);
+        let source = self.items.solid(name, rgb, scene.sequence.size);
         let long = scene.sequence.duration();
         let place = (dip.from.max(Time::ZERO), dip.to.min(long));
         let mut layer = self.layer(scene, name, "solid", (Time::ZERO, 100.0), place);
@@ -827,11 +603,12 @@ impl<'t> Maker<'t> {
         let mut layer = self.layer(scene, &clip.name, kind, timing, (shown.from, shown.to));
         let at = format!("{}/layers/{}", scene.comp, layer.name);
         for n in &clip.notes {
-            self.note(&at, n.what.clone(), n.detail);
+            self.items.note(&at, n.what.clone(), n.detail);
         }
         let Some(shows) = clip.source.and_then(|i| self.shown(i, clip, s, &at)) else {
             let what = source.map_or_else(|| clip.name.clone(), |s| s.name.clone());
-            self.note(&at, what, "made in Premiere itself: not brought over");
+            self.items
+                .note(&at, what, "made in Premiere itself: not brought over");
             return None;
         };
         set(&mut layer, "source", Value::PrimRef(shows));
@@ -863,13 +640,29 @@ impl<'t> Maker<'t> {
         self.transform(scene, &mut layer, clip, source, &clock, shown, &at);
         let size = source.and_then(|s| s.size).unwrap_or(s.size);
         self.masks(&mut layer, clip, size, &clock);
-        self.effects(&mut layer, clip, size, &clock, &at);
+        let effects = self.items.effects(clip, size, &clock, &at, |items, e| {
+            if is_crop(e) {
+                for p in e.params.iter().filter(|p| p.id.is_some_and(|i| i > 4)) {
+                    if p.param.value.as_ref().and_then(edit::Value::number) > Some(0.0) {
+                        items.note(&at, format!("{} ▸ {}", e.name, p.name), NOT_HERE);
+                    }
+                }
+                if !e.enabled {
+                    items.note(&at, e.name.clone(), "turned off: its mask is on here");
+                }
+            }
+            is_crop(e) || is_matte_key(e)
+        });
+        if !effects.is_empty() {
+            layer.children.push(container("effects", effects));
+        }
         let on = clip.effects.iter().filter(|e| e.enabled);
         for e in on.clone().filter(|e| is_matte_key(e)) {
             // Premiere cuts out first, wherever the effect is among the
             // others: Transform moves the matte along.
             if on.clone().count() > 1 {
-                self.note(&at, e.name.clone(), "cut out after its other effects here");
+                self.items
+                    .note(&at, e.name.clone(), "cut out after its other effects here");
             }
             let value = |id: u32| {
                 let p = e.params.iter().find(|p| p.id == Some(id));
@@ -924,111 +717,21 @@ impl<'t> Maker<'t> {
                 let multicam = t.sequences.get(*of).is_some_and(|s| s.multicam);
                 Some(self.comp_of(*of, clip.camera.filter(|_| multicam)))
             }
-            SourceKind::Color(rgb) => Some(self.solid(&source.name, *rgb, size)),
+            SourceKind::Color(rgb) => Some(self.items.solid(&source.name, *rgb, size)),
             SourceKind::Adjustment | SourceKind::Transparent => {
-                let shown = self.solid(&source.name, [1.0; 3], size);
+                let shown = self.items.solid(&source.name, [1.0; 3], size);
                 if source.kind == SourceKind::Transparent {
                     let what = source.name.clone();
-                    self.note(at, what, "a transparent picture: a white solid here");
+                    self.items
+                        .note(at, what, "a transparent picture: a white solid here");
                 }
                 Some(shown)
             }
             SourceKind::Generated(_) => None,
-            SourceKind::AeComp { comp, id } => {
-                let found = self.linked.comp(source, comp, *id);
-                Some(found.unwrap_or_else(|| {
-                    let what = source.path.clone().unwrap_or_else(|| comp.clone());
-                    self.note(at, what, NO_LINKED);
-                    self.asset(i, "placeholder", size)
-                }))
-            }
-            SourceKind::Media | SourceKind::Still => {
-                if source.path.is_none() {
-                    let what = source.name.clone();
-                    self.note(at, what, "offline in the project: a placeholder here");
-                    return Some(self.asset(i, "placeholder", size));
-                }
-                Some(self.asset(i, "footage", size))
+            SourceKind::AeComp { .. } | SourceKind::Media | SourceKind::Still => {
+                Some(self.items.footage(i, size, at))
             }
         }
-    }
-
-    fn solid(&mut self, name: &str, [r, g, b]: [f64; 3], size: (u32, u32)) -> PrimPath {
-        // (Keyed by what it looks like, among the sources past the last.)
-        let word = [r, g, b].map(|c| (c * 255.0).round() as usize);
-        let key = usize::MAX - (word[0] << 16 | word[1] << 8 | word[2]);
-        if let Some(p) = self.of_source.get(&(key, size))
-            && self.assets.trees.iter().any(|t| {
-                t.name == p.name()
-                    && t.spec.attrs.get("name").and_then(|a| a.value.as_ref())
-                        == Some(&Value::String(name.to_owned()))
-            })
-        {
-            return p.clone();
-        }
-        let free = self.assets.free(name);
-        let mut t = prim(&free, PrimType::ASSET);
-        set(&mut t, "name", Value::String(name.to_owned()));
-        set(&mut t, "kind", token("solid"));
-        set(&mut t, "solid_color", Value::Color([r, g, b, 1.0]));
-        set(&mut t, "width", Value::Int(i64::from(size.0)));
-        set(&mut t, "height", Value::Int(i64::from(size.1)));
-        let p = self.assets.path(&free);
-        self.assets.trees.push(t);
-        self.of_source.insert((key, size), p.clone());
-        p
-    }
-
-    fn asset(&mut self, i: usize, kind: &str, size: (u32, u32)) -> PrimPath {
-        if let Some(p) = self.of_source.get(&(i, (0, 0))) {
-            return p.clone();
-        }
-        let source = &self.t.sources[i];
-        let free = self.assets.free(&source.name);
-        let p = self.assets.path(&free);
-        let mut t = prim(&free, PrimType::ASSET);
-        set(&mut t, "name", Value::String(source.name.clone()));
-        let mut kind = kind;
-        if source.has_video {
-            set(&mut t, "width", Value::Int(i64::from(size.0)));
-            set(&mut t, "height", Value::Int(i64::from(size.1)));
-            let aspect = source.pixel_aspect.unwrap_or(1.0);
-            set(&mut t, "pixel_aspect", Value::Float(aspect));
-            if let Some(rate) = source.frame_rate.filter(|_| source.duration.is_some()) {
-                set(&mut t, "frame_rate", Value::FrameRate(rate));
-            }
-        }
-        if let Some(d) = source.duration {
-            set(&mut t, "duration", Value::Time(d));
-        }
-        if let Some(file) = &source.path {
-            if source.kind == SourceKind::Media
-                && let Some((pattern, first)) = numbered(file)
-            {
-                kind = "sequence";
-                set(&mut t, "sequence:pattern", Value::String(pattern));
-                set(&mut t, "sequence:first_frame", Value::Int(first));
-            }
-            set(&mut t, "file:original", Value::String(file.clone()));
-            self.entries.push(AssetEntry {
-                prim: p.to_string(),
-                path_absolute: Some(file.clone()),
-                path_relative: source.relative.as_ref().map(|r| r.replace('\\', "/")),
-                ..AssetEntry::default()
-            });
-        }
-        if kind != "placeholder" {
-            set(&mut t, "has_video", Value::Bool(source.has_video));
-            set(&mut t, "has_audio", Value::Bool(source.has_audio));
-        }
-        set(&mut t, "kind", token(kind));
-        let bins = source.bins.clone();
-        if let Some(folder) = self.folder(&bins) {
-            set(&mut t, "folder", Value::PrimRef(folder));
-        }
-        self.assets.trees.push(t);
-        self.of_source.insert((i, (0, 0)), p.clone());
-        p
     }
 
     /// Time Remapping; or a held frame where a transition needs more of the
@@ -1053,32 +756,7 @@ impl<'t> Maker<'t> {
                 .iter()
                 .map(|k| (clock.comp(clock.layer(k.time)), k.source, k.ramp))
                 .collect();
-            // Source seconds a second between two keys.
-            let speed = |i: usize| {
-                let (a, b) = (at.get(i)?, at.get(i + 1)?);
-                let long = (b.0 - a.0).as_seconds();
-                (long > 0.0).then(|| (b.1 - a.1).as_seconds() / long)
-            };
-            let ease = |speed: f64| {
-                vec![Ease {
-                    speed,
-                    influence: 100.0 / 3.0,
-                }]
-            };
-            for (i, (t, v, ramp)) in at.iter().enumerate() {
-                let mut k = key(*v);
-                let before = i.checked_sub(1).filter(|b| !at[*b].2).and_then(speed);
-                if *ramp && let Some(s) = before.or_else(|| speed(i)) {
-                    k.interp_out = Interpolation::Bezier;
-                    k.ease_out = ease(s);
-                }
-                let ramped = i.checked_sub(1).is_some_and(|b| at[b].2);
-                if ramped && let Some(s) = speed(i).filter(|_| !*ramp).or_else(|| speed(i - 1)) {
-                    k.interp_in = Interpolation::Bezier;
-                    k.ease_in = ease(s);
-                }
-                keys.push((*t, k));
-            }
+            keys = remapped(&at);
         } else if let Some(s) = source
             && let Some(long) = s.duration
             && s.kind == SourceKind::Media
@@ -1151,7 +829,7 @@ impl<'t> Maker<'t> {
             put(layer, ROTATION, attr(&rotation, comp, float));
         }
         if !m.anti_flicker.is_default() {
-            self.note(at, "Anti-flicker Filter".into(), NOT_HERE);
+            self.items.note(at, "Anti-flicker Filter".into(), NOT_HERE);
         }
         let fades = [shown.fade_in, shown.fade_out].map(|f| fade(f, clock));
         let [fade_in, fade_out] = [
@@ -1224,91 +902,11 @@ impl<'t> Maker<'t> {
         }
     }
 
-    fn effects(
-        &mut self,
-        layer: &mut PrimTree,
-        clip: &Clip,
-        size: (u32, u32),
-        clock: &Clock,
-        at: &str,
-    ) {
-        let mut out = Vec::new();
-        let mut names = HashMap::new();
-        for e in &clip.effects {
-            if is_crop(e) {
-                for p in e.params.iter().filter(|p| p.id.is_some_and(|i| i > 4)) {
-                    if p.param.value.as_ref().and_then(edit::Value::number) > Some(0.0) {
-                        self.note(at, format!("{} ▸ {}", e.name, p.name), NOT_HERE);
-                    }
-                }
-                if !e.enabled {
-                    self.note(at, e.name.clone(), "turned off: its mask is on here");
-                }
-                continue;
-            }
-            if is_matte_key(e) {
-                continue;
-            }
-            // After Effects' own have its name after `AE.`.
-            let name = e.match_name.strip_prefix("AE.").unwrap_or(&e.match_name);
-            if !e.masks.is_empty() {
-                self.note(
-                    at,
-                    e.name.clone(),
-                    "its masks: the effect is everywhere here",
-                );
-            }
-            let def = (self.effects)(name);
-            let shown = match &def {
-                // (After Effects writes no names.)
-                Some(d) if e.name == e.match_name => &d.name,
-                _ => &e.name,
-            };
-            let mut t = prim(&free_name(&mut names, shown), PrimType::EFFECT);
-            set(&mut t, "match_name", Value::String(name.to_owned()));
-            set(&mut t, "name", Value::String(shown.clone()));
-            set(&mut t, "enabled", Value::Bool(e.enabled));
-            for p in &e.params {
-                if p.param.is_default() {
-                    continue;
-                }
-                let id = p.id.unwrap_or_else(|| number_of(name, p.index));
-                // Buttons and the titles of groups are in the list too.
-                let holds = |k: &ParamKind| {
-                    use ParamKind::{Button, GroupEnd, GroupStart};
-                    !matches!(k, Button | GroupStart | GroupEnd)
-                };
-                if let Some(d) = &def
-                    && !d.param(id).is_some_and(|p| holds(&p.kind))
-                {
-                    continue;
-                }
-                let value = |v: &edit::Value| match v {
-                    // Menus start at 1 in After Effects.
-                    edit::Value::Choice(n) => Some(Value::Float((*n + 1) as f64)),
-                    edit::Value::Bool(b) => Some(Value::Bool(*b)),
-                    edit::Value::Number(n) => Some(Value::Float(*n)),
-                    edit::Value::Color(c) => Some(Value::Color([c[0], c[1], c[2], 1.0])),
-                    edit::Value::Point(_) => point(size)(v),
-                    edit::Value::Path(_) | edit::Value::Text(_) => None,
-                };
-                let own = clock.param(&p.param);
-                let a = attr(&own, |t| clock.comp(t), value);
-                if a.value.is_some() || !a.keyframes.is_empty() {
-                    put(&mut t, format!("param:{id:04}"), a);
-                }
-            }
-            out.push(t);
-        }
-        if !out.is_empty() {
-            layer.children.push(container("effects", out));
-        }
-    }
-
     fn sounds(&mut self, scene: &mut Scene<'t>, track: &'t Track, out: &mut Vec<PrimTree>) {
         let (shown, _, _) = self.arrange(scene, track);
         for n in &track.notes {
-            self.note(scene.comp.as_str(), n.what.clone(), n.detail);
+            self.items
+                .note(scene.comp.as_str(), n.what.clone(), n.detail);
         }
         for (clip, shown) in track.clips.iter().zip(&shown) {
             let source = clip.source.and_then(|i| self.t.sources.get(i));
@@ -1322,14 +920,15 @@ impl<'t> Maker<'t> {
             let mut layer = self.layer(scene, &clip.name, kind, timing, (shown.from, shown.to));
             let at = format!("{}/layers/{}", scene.comp, layer.name);
             for n in &clip.notes {
-                self.note(&at, n.what.clone(), n.detail);
+                self.items.note(&at, n.what.clone(), n.detail);
             }
             let source = clip
                 .source
                 .and_then(|i| self.shown(i, clip, scene.sequence, &at));
             let Some(source) = source else {
                 let what = clip.name.clone();
-                self.note(&at, what, "made in Premiere itself: not brought over");
+                self.items
+                    .note(&at, what, "made in Premiere itself: not brought over");
                 continue;
             };
             set(&mut layer, "source", Value::PrimRef(source));
@@ -1340,7 +939,8 @@ impl<'t> Maker<'t> {
                 set(&mut layer, "locked", Value::Bool(true));
             }
             for e in &clip.effects {
-                self.note(&at, e.name.clone(), "an effect on sound: not brought over");
+                self.items
+                    .note(&at, e.name.clone(), "an effect on sound: not brought over");
             }
             self.levels(&mut layer, track, clip, shown, &clock, scene.frame, &at);
             out.push(layer);
@@ -1360,7 +960,7 @@ impl<'t> Maker<'t> {
     ) {
         let mut fader = track.level.clone();
         if !fader.keys.is_empty() {
-            self.note(
+            self.items.note(
                 at,
                 "Volume".into(),
                 "the track's volume moves: not brought over",
@@ -1370,7 +970,7 @@ impl<'t> Maker<'t> {
         let fades = [(shown.fade_in, false), (shown.fade_out, true)];
         let fades =
             fades.map(|(f, out)| f.map_or_else(Param::default, |f| sound_fade(&f, out, clock)));
-        let own = clock.param(&clip.level);
+        let own = clock.param(&clip.loudness());
         let sides = [0, 1].map(|i| {
             let side = clock.param(&clip.channel_levels[i]);
             let parts = [&own, &side, &fader, &fades[0], &fades[1]];
@@ -1424,9 +1024,7 @@ type Marks = Vec<Mark>;
 
 const NO_TRANSITION: &str =
     "a transition BAE does not have: a cut, with a layer marker where it was";
-const NO_LINKED: &str = "the linked After Effects comp was not found: a placeholder here";
 const MATTES: &str = "needs one clip on the matte's track all along: not brought over";
-const NOT_HERE: &str = "BAE has nothing for it: not brought over";
 
 const POSITION: &str = "ae:ADBE_Transform_Group:ADBE_Position";
 const ANCHOR: &str = "ae:ADBE_Transform_Group:ADBE_Anchor_Point";
@@ -1454,178 +1052,11 @@ fn center(layer: &mut PrimTree, comp: (u32, u32), own: (u32, u32)) {
     }
 }
 
-fn float(v: &edit::Value) -> Option<Value> {
-    Some(Value::Float(v.number()?))
-}
-
-/// Fractions of a frame in its pixels.
-fn point(size: (u32, u32)) -> impl Fn(&edit::Value) -> Option<Value> {
-    move |v| {
-        let [x, y] = v.point()?;
-        Some(Value::Vec2([x * f64::from(size.0), y * f64::from(size.1)]))
-    }
-}
-
 /// The same of a layer's transform, which has a third dimension.
 fn place(size: (u32, u32)) -> impl Fn(&edit::Value) -> Option<Value> {
     move |v| match point(size)(v)? {
         Value::Vec2([x, y]) => Some(Value::Vec3([x, y, 0.0])),
         _ => None,
-    }
-}
-
-/// A parameter in the layer's time as an attribute, keyed in the comp's. A
-/// point's tangents and speeds are fractions too, of what its value is
-/// multiplied by.
-fn attr(
-    p: &Param,
-    time: impl Fn(Time) -> Time,
-    value: impl Fn(&edit::Value) -> Option<Value>,
-) -> AttrSpec {
-    let one = value(&edit::Value::Point([1.0; 2])).and_then(|v| match v {
-        Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some([x, y]),
-        _ => None,
-    });
-    if p.keys.len() < 2 {
-        let only = p.keys.first().map(|k| &k.value).or(p.value.as_ref());
-        return AttrSpec {
-            value: only.and_then(value),
-            ..AttrSpec::default()
-        };
-    }
-    let mut keyframes = std::collections::BTreeMap::new();
-    for (i, k) in p.keys.iter().enumerate() {
-        let Some(v) = value(&k.value) else { continue };
-        let is_point = matches!(k.value, edit::Value::Point(_));
-        let size = one.unwrap_or([1.0; 2]);
-        let ease = |e: edit::Ease, out: bool| {
-            let rate = if is_point {
-                edit::stretch(&p.keys, i, out, size)
-            } else {
-                1.0
-            };
-            vec![Ease {
-                speed: e.speed * rate,
-                influence: (e.influence * 100.0).clamp(0.1, 100.0),
-            }]
-        };
-        let interp = |i: Interp| match i {
-            Interp::Linear => Interpolation::Linear,
-            Interp::Bezier => Interpolation::Bezier,
-            Interp::Hold => Interpolation::Hold,
-        };
-        let tangent = |t: [f64; 2]| is_point.then(|| [t[0] * size[0], t[1] * size[1], 0.0]);
-        let key = Keyframe {
-            interp_in: interp(k.interp_in),
-            interp_out: interp(k.interp_out),
-            ease_in: ease(k.ease_in, false),
-            ease_out: ease(k.ease_out, true),
-            spatial_in: tangent(k.spatial_in),
-            spatial_out: tangent(k.spatial_out),
-            ..Keyframe::linear(v)
-        };
-        keyframes.insert(time(k.time), key);
-    }
-    AttrSpec {
-        keyframes,
-        ..AttrSpec::default()
-    }
-}
-
-/// Scale (and Scale Width) as one: with keys at different times of the two,
-/// one a frame.
-fn scale(
-    high: &Param,
-    wide: Option<&Param>,
-    fit: f64,
-    frame: Time,
-    time: impl Fn(Time) -> Time,
-) -> AttrSpec {
-    let wide = wide.unwrap_or(high);
-    let whole = |v: f64| v * fit;
-    if high.keys.len() < 2 && wide.keys.len() < 2 {
-        let [w, h] = [wide, high].map(|p| whole(sample(p, Time::ZERO, 100.0)));
-        return AttrSpec::with_value(Value::Vec3([w, h, 100.0]));
-    }
-    let times = |p: &Param| p.keys.iter().map(|k| k.time).collect::<Vec<_>>();
-    let mut own = times(if high.keys.len() < 2 { wide } else { high });
-    let together = high.keys.len() < 2 || wide.keys.len() < 2 || times(high) == times(wide);
-    if !together {
-        own.extend(times(wide));
-        let (first, last) = (own.iter().min().copied(), own.iter().max().copied());
-        let (mut t, last) = (first.unwrap_or_default(), last.unwrap_or_default());
-        while t < last && frame > Time::ZERO {
-            own.push(t);
-            t += frame;
-        }
-        own.sort();
-        own.dedup();
-    }
-    let mut keyframes = std::collections::BTreeMap::new();
-    for (i, t) in own.iter().enumerate() {
-        let [w, h] = [wide, high].map(|p| whole(sample(p, *t, 100.0)));
-        let mut key = Keyframe {
-            interp_in: Interpolation::Linear,
-            interp_out: Interpolation::Linear,
-            ..Keyframe::linear(Value::Vec3([w, h, 100.0]))
-        };
-        if together {
-            let sides = [wide, high].map(|p| p.keys.get(i));
-            let of = |out: bool| {
-                let side = |k: Option<&Key>| {
-                    let k = k.filter(|k| {
-                        out && k.interp_out == Interp::Bezier
-                            || !out && k.interp_in == Interp::Bezier
-                    })?;
-                    Some(if out { k.ease_out } else { k.ease_in })
-                };
-                let bent = sides.map(side);
-                let mut eases = Vec::new();
-                for (e, p) in bent.iter().zip([wide, high]) {
-                    // The one that has a straight line there.
-                    let straight = || {
-                        let other = if out {
-                            own.get(i + 1)
-                        } else {
-                            own.get(i.wrapping_sub(1))
-                        };
-                        let other = other.copied().unwrap_or(*t);
-                        let long = (other - *t).as_seconds();
-                        let step = sample(p, other, 100.0) - sample(p, *t, 100.0);
-                        edit::Ease {
-                            speed: if long == 0.0 { 0.0 } else { step / long },
-                            influence: 1.0 / 6.0,
-                        }
-                    };
-                    let e = e.unwrap_or_else(straight);
-                    eases.push(Ease {
-                        speed: whole(e.speed),
-                        influence: (e.influence * 100.0).clamp(0.1, 100.0),
-                    });
-                }
-                // (Of the depth, which does not change.)
-                eases.push(Ease {
-                    speed: 0.0,
-                    ..eases[1]
-                });
-                (bent.iter().any(Option::is_some), eases)
-            };
-            let hold = sides.iter().flatten().any(|k| k.interp_out == Interp::Hold);
-            let ((bent_in, ease_in), (bent_out, ease_out)) = (of(false), of(true));
-            if bent_in {
-                (key.interp_in, key.ease_in) = (Interpolation::Bezier, ease_in);
-            }
-            if hold {
-                key.interp_out = Interpolation::Hold;
-            } else if bent_out {
-                (key.interp_out, key.ease_out) = (Interpolation::Bezier, ease_out);
-            }
-        }
-        keyframes.insert(time(*t), key);
-    }
-    AttrSpec {
-        keyframes,
-        ..AttrSpec::default()
     }
 }
 
@@ -1685,52 +1116,6 @@ fn sound_fade(f: &Fade, out: bool, clock: &Clock) -> Param {
     Param { value: None, keys }
 }
 
-fn mask(index: usize, m: &Mask, size: (u32, u32), clock: &Clock) -> Option<PrimTree> {
-    let shape = |v: &edit::Value| {
-        let edit::Value::Path(p) = v else { return None };
-        let (w, h) = (f64::from(size.0), f64::from(size.1));
-        let all = |i: usize| {
-            p.points
-                .iter()
-                .map(|v| [v[i][0] * w, v[i][1] * h])
-                .collect()
-        };
-        Some(Value::Bezier(Arc::new(BezierPath {
-            vertices: all(0),
-            in_tangents: all(1),
-            out_tangents: all(2),
-            closed: p.closed,
-            feather: Vec::new(),
-        })))
-    };
-    let comp = |t: Time| clock.comp(t);
-    let path = attr(&clock.param(&m.path), comp, shape);
-    if path.value.is_none() && path.keyframes.is_empty() {
-        return None;
-    }
-    let mut t = prim(&format!("mask_{}", index + 1), PrimType::MASK);
-    let name = if m.name.is_empty() {
-        format!("Mask {}", index + 1)
-    } else {
-        m.name.clone()
-    };
-    set(&mut t, "name", Value::String(name));
-    set(&mut t, "mode", token("add"));
-    set(&mut t, "inverted", Value::Bool(m.inverted));
-    put(&mut t, "path", path);
-    if !m.feather.is_default() {
-        let both = |v: &edit::Value| v.number().map(|v| Value::Vec2([v, v]));
-        let feather = clock.param(&m.feather);
-        put(&mut t, "feather", attr(&feather, comp, both));
-    }
-    for (name, p) in [("opacity", &m.opacity), ("expansion", &m.expansion)] {
-        if !p.is_default() {
-            put(&mut t, name, attr(&clock.param(p), comp, float));
-        }
-    }
-    Some(t)
-}
-
 fn is_matte_key(e: &edit::Effect) -> bool {
     e.match_name == "AE.ADBE Legacy Key Track Matte"
 }
@@ -1747,18 +1132,6 @@ fn crop_of(e: &edit::Effect) -> [Param; 4] {
             .find(|p| p.id.unwrap_or(p.index as u32 + 1) == id);
         p.map(|p| p.param.clone()).unwrap_or_default()
     })
-}
-
-/// The number of an effect's parameter by its place: they count up, but for
-/// Transform, which got Uniform Scale and Sampling later.
-fn number_of(match_name: &str, index: usize) -> u32 {
-    const TRANSFORM: [u32; 12] = [1, 2, 11, 3, 4, 5, 6, 7, 8, 9, 10, 12];
-    if matches!(match_name, "ADBE Geometry" | "ADBE Geometry2")
-        && let Some(id) = TRANSFORM.get(index)
-    {
-        return *id;
-    }
-    index as u32 + 1
 }
 
 fn marker(i: usize, m: &edit::Marker, at: Time) -> PrimTree {
@@ -1778,41 +1151,4 @@ fn marker(i: usize, m: &edit::Marker, at: Time) -> PrimTree {
         set(&mut t, "url", Value::String(m.url.clone()));
     }
     t
-}
-
-/// An image sequence's pattern and first number: a picture file with a length.
-fn numbered(file: &str) -> Option<(String, i64)> {
-    let name = file.rsplit(['/', '\\']).next()?;
-    let (stem, ext) = name.rsplit_once('.')?;
-    const PICTURES: [&str; 13] = [
-        "png", "jpg", "jpeg", "tif", "tiff", "tga", "bmp", "dpx", "exr", "psd", "gif", "webp",
-        "heic",
-    ];
-    if !PICTURES.contains(&ext.to_lowercase().as_str()) || ext.eq_ignore_ascii_case("gif") {
-        return None;
-    }
-    let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-    if digits == 0 {
-        return None;
-    }
-    let (before, number) = stem.split_at(stem.len() - digits);
-    let pattern = format!("{before}{}.{ext}", "#".repeat(digits));
-    Some((pattern, number.parse().ok()?))
-}
-
-/// The top-level prims a tree refers to.
-pub(crate) fn references(t: &PrimTree, out: &mut HashSet<String>) {
-    let mut look = |v: &Value| {
-        if let Value::PrimRef(p) | Value::AssetRef(p) = v {
-            let item: Vec<&str> = p.as_str().split('/').take(3).collect();
-            out.insert(item.join("/"));
-        }
-    };
-    for a in t.spec.attrs.values() {
-        a.value.iter().for_each(&mut look);
-        a.keyframes.values().for_each(|k| look(&k.value));
-    }
-    for c in &t.children {
-        references(c, out);
-    }
 }

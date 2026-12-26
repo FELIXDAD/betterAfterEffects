@@ -972,6 +972,7 @@ fn param(a: &AttrSpec, side: usize, value: &dyn Fn(&Of) -> Option<Value>) -> Par
             ease_out: ease(&k.ease_out, k.interp_out),
             spatial_in: tangent(k.spatial_in),
             spatial_out: tangent(k.spatial_out),
+            added: false,
         })
     };
     let keys: Vec<Key> = a.keyframes.iter().filter_map(key).collect();

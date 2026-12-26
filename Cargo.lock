@@ -553,6 +553,7 @@ dependencies = [
  "bae-ui",
  "bae-ui-motion",
  "flate2",
+ "objc2-foundation 0.3.2",
  "png",
  "serde_json",
  "tempfile",
@@ -651,6 +652,7 @@ dependencies = [
 name = "bae-anim"
 version = "0.2.5"
 dependencies = [
+ "bae-edit",
  "bae-model",
  "flate2",
  "glam",
@@ -884,6 +886,7 @@ dependencies = [
 name = "bae-interop-edit"
 version = "0.2.5"
 dependencies = [
+ "bae-edit",
  "bae-interop-ae",
  "bae-model",
  "flate2",
@@ -925,6 +928,7 @@ version = "0.2.5"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-edit",
  "bae-gpu",
  "bae-interop-psd",
  "bae-model",

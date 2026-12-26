@@ -1,16 +1,19 @@
 //! Stereo composition mix, shared by the preview device and file encoders.
 //! A pre-comp layer's sound is its composition's mix; Time Remap and Time
 //! Stretch change a layer's speed and pitch together, as in AE.
+mod clips;
+mod loudness;
 mod nested;
 mod remap;
 mod sinc;
+use loudness::Loudness;
 use nested::Nested;
 use remap::Remap;
 use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
 use crate::item_sound::ItemSound;
-use bae_anim::{Curve, LayerTiming};
+use bae_anim::LayerTiming;
 use bae_model::{PrimPath, PrimView, Stage, Time, Value, essential};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,9 +27,11 @@ struct Track {
     timing: LayerTiming,
     /// Time Remap; a kernel of its own for each speed.
     remap: Option<Remap>,
-    levels: [f64; 2],
-    automation: Option<Curve>,
+    loudness: Loudness,
     effects: crate::audio_fx::Rack,
+    /// Of the thousands of clips of a sequence few are heard at a time: its file
+    /// is opened shortly before and closed again.
+    late: bool,
 }
 
 /// Where a layer's sound comes from.
@@ -45,6 +50,9 @@ struct Footage {
     file: Option<FileAudio>,
     sound: ItemSound,
     joined: Vec<f32>,
+    /// Only these of its channels, left and right, and them read last.
+    pick: Option<[usize; 2]>,
+    picked: Vec<f32>,
 }
 
 impl Footage {
@@ -55,6 +63,8 @@ impl Footage {
             file: None,
             sound: ItemSound::of(asset),
             joined: Vec::new(),
+            pick: None,
+            picked: Vec::new(),
         }
     }
 }
@@ -84,6 +94,9 @@ impl Input {
     }
 
     fn channels(&self) -> usize {
+        if matches!(self, Input::File(footage) if footage.pick.is_some()) {
+            return 2;
+        }
         self.file()
             .map_or(2, |file| usize::from(file.info().channels))
     }
@@ -95,8 +108,21 @@ impl Input {
                 file: Some(file),
                 sound,
                 joined,
+                pick,
+                picked,
                 ..
-            }) => sound.read(file, joined, start, count),
+            }) => {
+                let channels = usize::from(file.info().channels).max(1);
+                let data = sound.read(file, joined, start, count)?;
+                let Some(pick) = pick else {
+                    return Ok(data);
+                };
+                let pick = pick.map(|c| c.min(channels - 1));
+                picked.clear();
+                let frames = data.chunks_exact(channels);
+                picked.extend(frames.flat_map(|frame| pick.map(|c| frame[c])));
+                Ok(picked)
+            }
             Input::Comp(mix) => mix.read(start, count, rate),
             _ => Ok(&[]),
         }
@@ -182,7 +208,13 @@ impl AudioMix {
             return Self::default();
         }
         outer.push(comp.clone());
-        let mix = Self::layers_of(stage, comp, media, (place, solo), outer);
+        let sequence = stage
+            .prim(comp)
+            .is_some_and(|v| v.is_a(&bae_model::PrimType::SEQUENCE));
+        let mix = match sequence {
+            true => Self::clips_of(stage, comp, (place, solo), outer),
+            false => Self::layers_of(stage, comp, media, (place, solo), outer),
+        };
         outer.pop();
         mix
     }
@@ -249,9 +281,13 @@ impl AudioMix {
                         kernel: None,
                         timing: bae_anim::layer_timing(&view, duration),
                         remap: Remap::read(&view),
-                        levels,
-                        automation,
+                        loudness: Loudness {
+                            levels,
+                            automation,
+                            ..Loudness::default()
+                        },
                         effects,
+                        late: false,
                     },
                 ))
             })
@@ -284,6 +320,8 @@ impl AudioMix {
             file: None,
             sound: ItemSound::default(),
             joined: Vec::new(),
+            pick: None,
+            picked: Vec::new(),
         })
     }
 
@@ -295,9 +333,9 @@ impl AudioMix {
                 kernel: None,
                 timing: LayerTiming::default(),
                 remap: None,
-                levels: [0.0; 2],
-                automation: None,
+                loudness: Loudness::default(),
                 effects: crate::audio_fx::Rack::default(),
+                late: false,
             }],
         }
     }
@@ -323,7 +361,7 @@ impl AudioMix {
             if let Input::Comp(nested) = &mut track.input {
                 nested.mix.prepare_sources(rate);
             }
-            if track.input.open(self.cache.as_deref()).is_err() {
+            if track.late || track.input.open(self.cache.as_deref()).is_err() {
                 continue;
             }
             let source_rate = track.input.rate(rate);
@@ -354,9 +392,8 @@ impl AudioMix {
                 Input::Silence => 2.hash(&mut h),
             }
             let remap = t.remap.as_ref().map(Remap::content);
-            let levels = t.levels.map(f64::to_bits);
-            let moves = format!("{:?} {:?}", t.timing, t.automation);
-            (levels, moves, remap, t.effects.content()).hash(&mut h);
+            let moves = format!("{:?} {:?}", t.timing, t.loudness);
+            (moves, remap, t.effects.content()).hash(&mut h);
         }
         h.finish()
     }
@@ -376,6 +413,9 @@ impl AudioMix {
     ) -> Result<(), MediaError> {
         out.fill([0.0; 2]);
         for track in &mut self.tracks {
+            if track.late {
+                track.come_and_go(start, rate, self.cache.as_deref());
+            }
             track.add(start, rate, out, self.cache.as_deref())?;
         }
         Ok(())
@@ -444,20 +484,15 @@ impl Track {
             &[][..]
         };
         let frames = data.len() / channels;
-        let static_gain = self.levels.map(db_gain);
-        let gain_at = |i| match self
-            .automation
-            .as_ref()
-            .map(|curve| curve.sample(layer_time(i)))
-        {
-            Some(Value::Vec2(db)) => db.map(db_gain),
-            _ => static_gain,
+        let gain_at = |i| {
+            let time = sample_to_time(start + i as i64, rate);
+            self.loudness.at(layer_time(i), time)
         };
         // Evaluate keyframes at short block boundaries, then ramp in linear gain.
         for offset in (a..b).step_by(32) {
             let end = (offset + 32).min(b);
             let from = gain_at(offset);
-            let to = if self.automation.is_some() {
+            let to = if self.loudness.moves() {
                 gain_at(end)
             } else {
                 from
@@ -486,6 +521,13 @@ impl Track {
 }
 
 fn duration_of(stage: &Stage, comp: &PrimPath) -> Time {
+    if stage
+        .prim(comp)
+        .is_some_and(|v| v.is_a(&bae_model::PrimType::SEQUENCE))
+    {
+        let source = bae_edit::query::source(stage, comp);
+        return source.and_then(|s| s.duration).unwrap_or(Time::MAX);
+    }
     stage
         .prim(comp)
         .and_then(|v| v.value("duration"))
@@ -502,10 +544,12 @@ fn precomp(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
     comp_item(stage, view.value("source")?.as_prim_ref()?)
 }
 
-/// `item` if it is a composition.
+/// `item` if it is a composition or a sequence.
 fn comp_item(stage: &Stage, item: &PrimPath) -> Option<PrimPath> {
-    let is_comp = stage.prim(item)?.is_a(&bae_model::PrimType::COMP);
-    is_comp.then(|| item.clone())
+    use bae_model::PrimType;
+    let view = stage.prim(item)?;
+    let mixed = view.is_a(&PrimType::COMP) || view.is_a(&PrimType::SEQUENCE);
+    mixed.then(|| item.clone())
 }
 
 fn source_step(timing: LayerTiming, source_rate: f64, output_rate: u32) -> f64 {

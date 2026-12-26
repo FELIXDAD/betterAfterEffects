@@ -67,6 +67,10 @@ pub trait EffectTarget {
     fn effect_layer(&self, _dependency: &LayerDependency) -> Option<&GpuImage> {
         None
     }
+    /// For a transition: the picture that comes ([`EncodeContext::transition_other`]).
+    fn transition_other(&self) -> Option<&GpuImage> {
+        self.effect_layer(&LayerDependency::comes())
+    }
     /// That input when the effect may write into it and return it as its
     /// output ([`EncodeContext::writable_effect_layer`]).
     fn writable_effect_layer(&self, _dependency: &LayerDependency) -> Option<&GpuImage> {
@@ -246,16 +250,8 @@ pub(crate) fn in_texel_space(
 ) -> Result<GpuImage, RenderError> {
     use crate::effects::image_grid;
     let grid = image_grid::grid_scale(params, input);
-    let rect = bae_render::graph::units(&input.rect.to_rect(), grid);
     let aligned = texel_aligned(params, input);
-    let local = if aligned {
-        let mut image = input.clone();
-        image.rect = rect;
-        image.pixel_scale = 1.;
-        image
-    } else {
-        image_grid::sample_grid(target, input, rect, grid)?
-    };
+    let local = on_texels(target, params, input)?;
     let mut out = encode(target, &local, roi)?;
     if aligned && out.texture == local.texture && out.rect == local.rect {
         return Ok(input.clone());
@@ -263,6 +259,24 @@ pub(crate) fn in_texel_space(
     out.rect = image_grid::pixel_rect(out.rect, grid);
     out.pixel_scale *= grid;
     Ok(out)
+}
+
+/// `input` as [`in_texel_space`] gives it to an effect.
+pub(crate) fn on_texels(
+    target: &mut dyn EffectTarget,
+    params: &EffectParams<'_>,
+    input: &GpuImage,
+) -> Result<GpuImage, RenderError> {
+    use crate::effects::image_grid;
+    let grid = image_grid::grid_scale(params, input);
+    let rect = bae_render::graph::units(&input.rect.to_rect(), grid);
+    if !texel_aligned(params, input) {
+        return image_grid::sample_grid(target, input, rect, grid);
+    }
+    let mut image = input.clone();
+    image.rect = rect;
+    image.pixel_scale = 1.;
+    Ok(image)
 }
 
 /// An effect that can encode into any [`EffectTarget`]. Every built-in effect

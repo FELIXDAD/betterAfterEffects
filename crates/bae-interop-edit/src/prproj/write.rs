@@ -1165,8 +1165,8 @@ impl Writer<'_> {
         let chain = if video {
             self.picture_chain(c)
         } else {
-            let level = Some(&c.level).filter(|l| !l.is_default());
-            self.sound_chain(level, 1)
+            let level = c.loudness();
+            self.sound_chain(Some(&level).filter(|l| !l.is_default()), 1)
         };
         let off = if c.enabled {
             ""

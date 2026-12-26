@@ -10,6 +10,7 @@ publish.workspace = true
 
 # No GPU, window or platform dependencies: imports run headless (agents, CI).
 [dependencies]
+bae-edit.workspace = true
 bae-interop-ae.workspace = true
 bae-model.workspace = true
 flate2.workspace = true

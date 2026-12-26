@@ -55,6 +55,7 @@ impl Builder<'_, '_> {
             first_of_solid: None,
             input_opaque: false,
             input_all: None,
+            transition: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1. / scale,

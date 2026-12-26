@@ -32,6 +32,8 @@ use crate::schema::{
 use crate::time::{LayerTiming, MotionBlur, frame_rate_from_value, nested_comp_time};
 use crate::transform::{AutoOrientRotation, Transform, look_along, look_along_in_comp};
 
+mod sequence;
+
 /// An animatable attribute, compiled.
 #[derive(Clone, Debug)]
 pub(crate) enum Prop {
@@ -527,6 +529,9 @@ pub(crate) struct CompiledComp {
     pub(crate) advanced_3d: bool,
     /// Those that did not change are the next compilation's, too.
     pub(crate) layers: Vec<Arc<CompiledLayer>>,
+    /// When they are there and what their time is then, where the layers do not
+    /// say it themselves: a sequence's clips.
+    timings: Vec<LayerTiming>,
     /// Where each layer is in `layers`.
     places: Arc<Places>,
     /// Comp markers, by time (expressions' `thisComp.marker`).
@@ -651,6 +656,15 @@ impl SquarePixels {
     fn dir(self, d: DVec3) -> DVec3 {
         DVec3::new(d.x * self.parent, d.y, d.z)
     }
+}
+
+/// What is cut off a picture.
+#[derive(Clone, Debug)]
+struct Crop {
+    /// The left, top, right and bottom, percent.
+    sides: [Prop; 4],
+    /// Of the picture.
+    size: (u32, u32),
 }
 
 #[derive(Clone, Debug)]
@@ -852,6 +866,11 @@ pub(crate) struct CompiledLayer {
     pub(crate) auto_orient: AutoOrient,
     pub(crate) transform: CompiledTransform,
     pub(crate) masks: Vec<CompiledMask>,
+    /// [`EvaluatedLayer::masks_last`].
+    masks_last: bool,
+    crop: Option<Box<Crop>>,
+    /// What its scale is multiplied by.
+    fit: f64,
     pub(crate) effects: Vec<CompiledEffect>,
     layer_styles: Option<CompiledEffect>,
     /// Layer markers, by layer time (expressions' `thisLayer.marker`).
@@ -1069,6 +1088,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         advanced_3d: setting_str(&view, ct, "renderer").as_deref() == Some("advanced_3d"),
         markers: compile_markers(stage, path),
         layers,
+        timings: Vec::new(),
         deps,
     })
 }
@@ -1118,9 +1138,15 @@ fn compile_layer_at(
         }
     }
     layer.unresolved = unresolved;
+    settle(&mut layer);
+    Ok(Arc::new(layer))
+}
+
+/// What goes by all a compiled layer has.
+fn settle(layer: &mut CompiledLayer) {
     let any = layer.has_expressions();
     layer.expressions = (any, any && layer.reads_others());
-    let (draws, lies) = dragged(path);
+    let (draws, lies) = dragged(&layer.path);
     // (Paint strokes come and go by themselves.)
     let alive = layer.live_selectors || layer.effects.iter().any(|e| !e.children.is_empty());
     layer.steady = (
@@ -1133,7 +1159,6 @@ fn compile_layer_at(
             false => Steady::of(|f| layer.for_each_place(f)),
         },
     );
-    Ok(Arc::new(layer))
 }
 
 /// What invalidates a compiled comp: the comp, and its layers' source items
@@ -1256,6 +1281,7 @@ fn recompile_layers(stage: &Stage, comp: &CompiledComp, dirty: &[Dirty]) -> Opti
         layers,
         places: now,
         markers: comp.markers.clone(),
+        timings: Vec::new(),
         ..*comp
     })
 }
@@ -1362,17 +1388,25 @@ fn compile_layer(
     let shown = spec_of(v, l::SOURCE).and_then(|s| s.value.as_ref()?.as_prim_ref().cloned());
     let source = match shown.clone() {
         Some(p) => match stage.prim(&p) {
-            Some(sv) if sv.is_a(&PrimType::COMP) => CompiledSource::Comp {
-                rate: setting(&sv, &PrimType::COMP, c::FRAME_RATE)
-                    .and_then(|v| match v {
-                        Value::FrameRate(r) => Some(r),
-                        other => frame_rate_from_value(&other),
-                    })
-                    .unwrap_or(FrameRate::FPS_30),
-                preserve: setting_bool(&sv, &PrimType::COMP, c::PRESERVE_FRAME_RATE),
-                size: comp_size(&sv),
-                path: p,
-            },
+            Some(sv) if sv.is_a(&PrimType::COMP) || sv.is_a(&PrimType::SEQUENCE) => {
+                let of = match sv.is_a(&PrimType::COMP) {
+                    true => &PrimType::COMP,
+                    false => &PrimType::SEQUENCE,
+                };
+                CompiledSource::Comp {
+                    rate: setting(&sv, of, c::FRAME_RATE)
+                        .and_then(|v| match v {
+                            Value::FrameRate(r) => Some(r),
+                            other => frame_rate_from_value(&other),
+                        })
+                        .unwrap_or(FrameRate::FPS_30),
+                    // (A sequence's clips are on its frames.)
+                    preserve: of == &PrimType::SEQUENCE
+                        || setting_bool(&sv, of, c::PRESERVE_FRAME_RATE),
+                    size: comp_size(&sv),
+                    path: p,
+                }
+            }
             Some(av) => {
                 let info = asset_info(&av);
                 CompiledSource::Asset(p, info)
@@ -1784,6 +1818,9 @@ fn compile_layer(
         auto_orient,
         transform,
         masks,
+        masks_last: false,
+        crop: None,
+        fit: 1.0,
         effects,
         layer_styles,
         markers: compile_markers(stage, v.path()),
@@ -2211,6 +2248,11 @@ impl CompiledComp {
 pub(crate) type Reuse = Vec<Option<EvaluatedLayer>>;
 
 impl CompiledComp {
+    /// When layer `i` is there.
+    fn timing(&self, i: usize) -> &LayerTiming {
+        self.timings.get(i).unwrap_or(&self.layers[i].timing)
+    }
+
     /// Evaluates the comp at `time`; `frame`: the time that says which layers
     /// are on, another one for a shutter sample. With `reuse`, the layers it does not
     /// sample again are taken as they are, except what depends on other
@@ -2256,7 +2298,7 @@ impl CompiledComp {
                 comp: comp_id,
                 layer: i,
                 ct: time,
-                lt: self.layers[i].timing.layer_time(time),
+                lt: self.timing(i).layer_time(time),
                 js,
             };
             expr::warm_up(
@@ -2297,7 +2339,8 @@ impl CompiledComp {
                     l.mesh = None;
                     return l;
                 }
-                let lt = layer.timing.layer_time(time);
+                let timing = self.timing(i);
+                let lt = timing.layer_time(time);
                 let cx = Cx {
                     comp: comp_id,
                     layer: i,
@@ -2305,7 +2348,7 @@ impl CompiledComp {
                     lt,
                     js,
                 };
-                let active = layer.timing.is_active(frame);
+                let active = timing.is_active(frame);
                 let visible = shown(layer, active);
                 let tf = sample_transform(layer, &cx);
                 EvaluatedLayer {
@@ -2315,7 +2358,7 @@ impl CompiledComp {
                     name: layer.name.clone(),
                     kind: layer.kind,
                     index: i,
-                    timing: layer.timing,
+                    timing: *timing,
                     layer_time: lt,
                     active,
                     visible,
@@ -2344,7 +2387,9 @@ impl CompiledComp {
                     blend_mode: layer.blend_mode.clone(),
                     track_matte: layer.track_matte,
                     track_matte_layer: layer.track_matte_layer,
-                    masks: layer.masks.iter().map(|m| sample_mask(m, &cx)).collect(),
+                    masks: layer.masks_at(&cx),
+                    masks_last: layer.masks_last,
+                    transition: None,
                     effects: layer
                         .effects
                         .iter()
@@ -2384,7 +2429,7 @@ impl CompiledComp {
                     comp: comp_id,
                     layer: i,
                     ct: time,
-                    lt: layer.timing.layer_time(time),
+                    lt: self.timing(i).layer_time(time),
                     js,
                 };
                 let text = out[i].text.as_ref().map(|d| d.text.clone());
@@ -2762,10 +2807,13 @@ fn sample_transform(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> Transform {
         Position::Separate(xyz) => DVec3::new(xyz[0].f64(cx), xyz[1].f64(cx), xyz[2].f64(cx)),
     };
     let mut anchor = t.anchor.vec3(cx);
-    let scale = match t.scale.sample(cx) {
+    let mut scale = match t.scale.sample(cx) {
         Value::Vec2([x, y]) => DVec3::new(x, y, 100.0),
         other => vec3(&other),
     };
+    if layer.fit != 1.0 {
+        (scale.x, scale.y) = (scale.x * layer.fit, scale.y * layer.fit);
+    }
     if !three_d {
         position.z = 0.0;
         anchor.z = 0.0;
@@ -2943,6 +2991,36 @@ fn sample_mask(m: &CompiledMask, cx: &Cx<'_, '_>) -> EvaluatedMask {
     }
 }
 
+impl CompiledLayer {
+    fn masks_at(&self, cx: &Cx<'_, '_>) -> Vec<EvaluatedMask> {
+        let mut out: Vec<_> = self.masks.iter().map(|m| sample_mask(m, cx)).collect();
+        if let Some(crop) = &self.crop {
+            let [left, top, right, bottom] = [0, 1, 2, 3].map(|i| crop.sides[i].f64(cx) / 100.0);
+            let (w, h) = (f64::from(crop.size.0), f64::from(crop.size.1));
+            let (x1, y1) = (left * w, top * h);
+            let (x2, y2) = (((1.0 - right) * w).max(x1), ((1.0 - bottom) * h).max(y1));
+            out.push(EvaluatedMask {
+                path: self.path.clone(),
+                mode: if out.is_empty() { "add" } else { "intersect" }.into(),
+                inverted: false,
+                shape: BezierPath {
+                    vertices: vec![[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+                    in_tangents: vec![[0.0; 2]; 4],
+                    out_tangents: vec![[0.0; 2]; 4],
+                    closed: true,
+                    feather: Vec::new(),
+                },
+                feather: [0.0; 2],
+                opacity: 1.0,
+                expansion: 0.0,
+                linear_falloff: false,
+                motion_blur: Default::default(),
+            });
+        }
+        out
+    }
+}
+
 fn sample_effect(e: &CompiledEffect, cx: &Cx<'_, '_>) -> EvaluatedEffect {
     let params = match &e.fixed_params {
         Some(fixed) => fixed.clone(),
@@ -3069,6 +3147,8 @@ pub struct Evaluator {
     /// [`KEPT_EVALUATIONS`], the latest last): switching between a few comps
     /// does not evaluate each of them again.
     last: Vec<Last>,
+    /// Sequences laid out.
+    sequences: HashMap<PrimPath, sequence::Laid>,
 }
 
 /// Evaluations [`Evaluator::evaluate_comp_shared`] keeps, one per comp.
@@ -3134,6 +3214,9 @@ impl Evaluator {
     /// Moves the compiled comps `changes` touch to [`Self::stale`] (when they
     /// stay inside some of their layers) or drops them.
     fn mark_stale(&mut self, changes: &[bae_model::Change]) {
+        for laid in self.sequences.values_mut() {
+            laid.changed();
+        }
         for last in &mut self.last {
             last.edited = true;
             let compiled = self
@@ -3268,6 +3351,9 @@ impl Evaluator {
         (time, frame): (Time, Time),
         instance: &[Around<'_>],
     ) -> Result<EvaluatedComp, EvalError> {
+        if sequence::is_sequence(stage, comp) {
+            return self.sequence_layers(stage, comp, time);
+        }
         let compiled = if instance.is_empty() {
             self.compiled(stage, comp)?
         } else {
@@ -3369,6 +3455,9 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<Arc<EvaluatedComp>, EvalError> {
+        if sequence::is_sequence(stage, comp) {
+            return self.evaluate_comp(stage, comp, time).map(Arc::new);
+        }
         let last = self
             .last
             .iter()
@@ -4079,6 +4168,7 @@ impl Evaluator {
         self.stale.clear();
         self.last.clear();
         self.instances.clear();
+        self.sequences.clear();
         self.project = None;
         if let Some(s) = &self.samples {
             s.clear();

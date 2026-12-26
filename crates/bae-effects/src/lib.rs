@@ -60,6 +60,7 @@ pub mod profile;
 mod target;
 #[cfg(test)]
 mod target_tests;
+pub mod transitions;
 
 use std::sync::{Arc, OnceLock};
 
@@ -413,6 +414,9 @@ pub fn register(defs: &mut EffectRegistry, library: &mut EffectLibrary) -> usize
     for b in builtins() {
         defs.register(b.registered_def());
         library.register(b.effect());
+    }
+    for t in transitions::all() {
+        library.register(t.plain());
     }
     library.set_frame_interpolator(effects::temporal::interpolator());
     builtins().len()

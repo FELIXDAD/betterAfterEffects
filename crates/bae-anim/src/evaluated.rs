@@ -166,7 +166,14 @@ pub struct EvaluatedLayer {
     /// Index of the matte layer (the layer above when the attribute is unset).
     pub track_matte_layer: Option<usize>,
     pub masks: Vec<EvaluatedMask>,
+    /// The masks cut what the effects made of the picture (a clip of a
+    /// sequence, as in Premiere), not what they are given.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub masks_last: bool,
     pub effects: Vec<EvaluatedEffect>,
+    /// A clip of a sequence that comes or goes: what is seen in its place.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<Box<Transition>>,
     /// The animated Photoshop styles on the transformed layer.
     pub layer_styles: Option<EvaluatedEffect>,
     /// Shape layer contents (groups, paths, fills, operators …), in order.
@@ -458,6 +465,20 @@ pub struct TextPathOptions {
     /// Pixels along the path.
     pub first_margin: f64,
     pub last_margin: f64,
+}
+
+/// The transition between two clips at one time: an effect that makes one
+/// picture of two, each as it would show alone.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Transition {
+    pub effect: EvaluatedEffect,
+    /// 0: all of `from`, 1: all of `to`.
+    pub progress: f64,
+    /// How much further it is a frame later.
+    pub step: f64,
+    /// Layers of the same comp; `None`: nothing is there.
+    pub from: Option<usize>,
+    pub to: Option<usize>,
 }
 
 /// An effect instance at one time.

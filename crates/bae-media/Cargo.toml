@@ -15,6 +15,7 @@ bae-interop-psd.workspace = true
 tempfile.workspace = true
 bae-app.workspace = true
 bae-anim.workspace = true
+bae-edit.workspace = true
 cpal.workspace = true
 rtrb.workspace = true
 bae-gpu.workspace = true
