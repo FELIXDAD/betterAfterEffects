@@ -435,6 +435,17 @@ impl<'t> Maker<'t> {
         if goes.is_none() || comes.is_none() {
             set(&mut t, "sides", token("own"));
         }
+        for (attr, percent, usual) in [
+            ("start_percent", x.percent.0, 0.0),
+            ("end_percent", x.percent.1, 100.0),
+        ] {
+            if percent != usual {
+                set(&mut t, attr, Value::Float(percent.clamp(0.0, 100.0)));
+            }
+        }
+        if x.reverse {
+            set(&mut t, "reverse", Value::Bool(true));
+        }
         for p in &x.params {
             let (Some(id), Some(v)) = (p.id, p.param.value.as_ref().and_then(float)) else {
                 continue;
