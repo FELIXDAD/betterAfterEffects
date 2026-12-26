@@ -370,6 +370,14 @@ fn from_the_source_monitor() {
     assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
     assert_eq!(source.lock().playhead(), s(6.96));
     assert_eq!(b.selected(), 0);
+    // Four points that do not agree: that is not decided here.
+    let cut = b.timeline().sequence.path;
+    let marks = json!({"sequence": cut, "from": s(0.0), "to": s(3.0)});
+    b.run("sequence.mark", marks);
+    let before = b.picture();
+    in_source(&mut b, "edit.overwrite", Value::Null);
+    assert_eq!(b.picture(), before);
+    b.run("sequence.mark", json!({"sequence": cut}));
 
     egui::DragAndDrop::set_payload(
         &b.ctx,

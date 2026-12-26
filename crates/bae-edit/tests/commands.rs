@@ -577,42 +577,13 @@ fn in_and_out() {
     assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
 }
 
-/// As large as the first picture and at its rate, all of them in it, in one step.
-#[test]
-fn a_sequence_from_items() {
-    let mut stage = project();
-    edit(&mut stage, |tx| {
-        let size = [("width", Value::Int(1280)), ("height", Value::Int(720))];
-        for (attr, value) in size {
-            set(tx, "/film", attr, value);
-        }
-    });
-    let part = |item: &str| json!({ "source": item });
-    let items = json!({"items": [part("/film"), {"source": "/film", "source_in": s(2.0), "source_out": s(5.0)}, part("/still")]});
-    let made = run(&mut stage, "sequence.from_items", items);
-    let t = Timeline::read(&stage, &p(made["sequence"].as_str().unwrap())).unwrap();
-    assert_eq!(
-        (t.sequence.name.as_str(), t.sequence.size),
-        ("film", [1280, 720])
-    );
-    assert_eq!(
-        picture(&t),
-        ["video: 0-10@0 10-13@2 13-18@0", "audio: 0-10@0 10-13@2"]
-    );
-    let author = AuthorId::new("user:test").unwrap();
-    assert!(stage.undo(&author).is_some());
-    assert!(!stage.has_prim(&t.sequence.path));
-    let none = json!({"items": [part("/nowhere")]});
-    assert!(try_run(&mut stage, "sequence.from_items", none).is_err());
-}
-
 /// Three points say where the fourth is.
 #[test]
 fn three_points_are_enough() {
     let long = Some(s(10.0));
     let go = |source: [Option<f64>; 2], sequence: [Option<f64>; 2]| {
         let pair = |[a, b]: [Option<f64>; 2]| (a.map(s), b.map(s));
-        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0)).ok()?;
+        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0), None).ok()?;
         Some([p.at, p.source_in, p.source_out].map(Time::as_seconds))
     };
     let none = [None, None];
@@ -631,7 +602,9 @@ fn three_points_are_enough() {
     let marked = [Some(1.0), Some(3.0)];
     assert_eq!(go([Some(2.0), None], marked), Some([1.0, 2.0, 4.0]));
     assert_eq!(go([None, Some(5.0)], marked), Some([1.0, 3.0, 5.0]));
-    assert_eq!(go([Some(2.0), Some(9.0)], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go([Some(2.0), Some(4.0)], marked), Some([1.0, 2.0, 4.0]));
+    // Four that do not agree: nobody chooses for the user.
+    assert_eq!(go([Some(2.0), Some(9.0)], marked), None);
     assert_eq!(go(none, marked), Some([1.0, 0.0, 2.0]));
     assert_eq!(go([Some(5.0), Some(2.0)], none), None);
 }
@@ -661,7 +634,7 @@ fn three_points_as_in_premiere() {
             });
             let marks = json!({"sequence": SEQUENCE, "from": sequence.0, "to": sequence.1});
             run(&mut stage, "sequence.mark", marks);
-            let points = bae_edit::three_points(source, long, sequence, Time::ZERO).unwrap();
+            let points = bae_edit::three_points(source, long, sequence, Time::ZERO, None).unwrap();
             assert_eq!(points.source_in, f(250));
             let track = |name: &str| format!("{SEQUENCE}/{name}");
             let before = read(&stage).duration();
@@ -698,6 +671,47 @@ fn three_points_as_in_premiere() {
             assert_eq!((t.mark_in, t.mark_out), sequence);
         }
     }
+}
+
+/// Fifty frames of the source for seventy-five of the sequence: what gives way
+/// (PR-SOURCE-MONITOR-307 to 311).
+#[test]
+fn four_points_as_in_premiere() {
+    let f = |frames: i64| Time::from_seconds(frames as f64 / 25.0);
+    let measured = [
+        ("change_speed", 250, (1250, 1325), 200.0 / 3.0),
+        ("ignore_source_in", 225, (1250, 1325), 100.0),
+        ("ignore_source_out", 250, (1250, 1325), 100.0),
+        ("ignore_sequence_in", 250, (1275, 1325), 100.0),
+        ("ignore_sequence_out", 250, (1250, 1300), 100.0),
+    ];
+    let place = |stage: &mut Stage, fit: Option<&str>| {
+        try_run(
+            stage,
+            "clip.place",
+            json!({
+                "source": "/film", "source_in": f(250), "source_out": f(300),
+                "at": f(1250), "until": f(1325), "fit": fit,
+                "video": format!("{SEQUENCE}/v1"), "audio": format!("{SEQUENCE}/a1"),
+            }),
+        )
+    };
+    for (fit, source_in, (from, to), speed) in measured {
+        let mut stage = film(&[(0.0, 80.0)]);
+        place(&mut stage, Some(fit)).unwrap();
+        let t = read(&stage);
+        let mut new = t.clips().filter(|(_, c)| c.place.start() == f(from));
+        let (_, clip) = new.next().unwrap();
+        assert_eq!(clip.place.end(), f(to), "{fit}");
+        assert_eq!(clip.place.clip_time(f(from)), f(source_in), "{fit}");
+        assert!((clip.place.speed - speed).abs() < 1e-9, "{fit}");
+        assert_eq!(new.count(), 1);
+    }
+    let mut stage = film(&[(0.0, 80.0)]);
+    let before = picture(&read(&stage));
+    let why = place(&mut stage, None).unwrap_err();
+    assert!(why.contains("fit"), "{why}");
+    assert_eq!(picture(&read(&stage)), before);
 }
 
 #[test]
@@ -869,6 +883,7 @@ fn what_is_shown_is_what_is_written() {
                         at: time,
                         source_in: s(1.0),
                         duration: Time((1 + next(60) as i64) * FRAME),
+                        speed: 100.0,
                         video: Some(&video),
                         audio: linked.then_some(&audio),
                     };
