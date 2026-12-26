@@ -5948,11 +5948,13 @@ impl Builder<'_, '_> {
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
-        let varies = effect.varies_with_time(&EffectParams {
+        let (varies, own) = effect.kept_by(&EffectParams {
             parameter_keys: &parameter_keys,
+            document,
             ..frame.params(&instance)
         });
         frame.hash_into(varies, &mut h);
+        own.hash(&mut h);
         instance.path.hash(&mut h);
         crate::input::hash_value(&bae_model::Value::String(instance.effect.clone()), &mut h);
         for (id, value) in &instance.params {
