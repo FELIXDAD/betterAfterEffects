@@ -2615,10 +2615,9 @@ unsafe extern "C" fn checkout_layer(
     };
     if checkout == Checkout::Input {
         // SAFETY: the plug-in's request, or null.
-        if let Some((r, whole)) =
-            unsafe { req.as_ref() }.map(|r| (r.rect, r.preserve_rgb_of_zero_alpha != 0))
-        {
-            frame.asks_whole |= whole;
+        if let Some(request) = unsafe { req.as_ref() } {
+            frame.asks_whole |= request.preserve_rgb_of_zero_alpha != 0;
+            let r = request.rect;
             frame.input_asked = Some(match frame.input_asked {
                 Some(a) => ae::PF_LRect {
                     left: a.left.min(r.left),
