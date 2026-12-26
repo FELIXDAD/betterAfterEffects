@@ -1,7 +1,7 @@
 //! File ▸ Export ▸ Export Adobe Premiere Project…: the active comp as a
 //! timeline Premiere opens, Final Cut Pro XML or OpenTimelineIO. Footage that
 //! is only placed keeps its file; the rest is rendered with its transparency
-//! into a folder next to it (`<name> Media`), with a progress window.
+//! into a folder next to it (`<file> Media`), with a progress window.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -238,9 +238,11 @@ fn frames(cx: &PanelContext<'_>, r: &bae_interop_edit::Render) -> usize {
     })
 }
 
+/// (`Main.xml Media`: the same comp in another format is rendered in other
+/// pieces.)
 fn media_folder(path: &Path) -> PathBuf {
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    path.with_file_name(format!("{stem} Media"))
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!("{name} Media"))
 }
 
 /// The names in the folder with the renders. (Those that differ in nothing
@@ -424,5 +426,8 @@ mod tests {
         assert_eq!(stem_of("clip_a.mov"), "clip_a");
         assert_eq!(stem_of("Title v1.2"), "Title v1.2");
         assert_eq!(stem_of(".mov"), ".mov");
+        let folder = |file: &str| media_folder(Path::new(file));
+        assert_eq!(folder("/a/Main.xml"), Path::new("/a/Main.xml Media"));
+        assert_ne!(folder("/a/Main.xml"), folder("/a/Main.otio"));
     }
 }
