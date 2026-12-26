@@ -1,0 +1,829 @@
+//! The artwork on the canvas as squares of 512 pixels that are kept (docs/spec/draw-model.md §8).
+//!
+//! A thread of its own draws them, from a copy of the project; the interface only puts them where
+//! they belong and never waits. Where a square is not there yet, those of the zoom before stand
+//! in for it, larger or smaller.
+//!
+//! Pixels are the screen's own: at 200 % scaling a square is 256 points.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use bae_draw::scene::Sources;
+use bae_draw::units::{Changed, Unit, Units};
+use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
+use bae_gpu::{GpuContext, wgpu};
+use bae_model::{Change, PrimPath, Stage};
+use bae_vector::kurbo::{Affine, Rect};
+use bae_vector::render::{VELLO_FORMAT, VelloRenderer, encode};
+use bae_vector::scene::{DrawItem, VectorScene};
+use parking_lot::{Condvar, Mutex};
+
+/// Pixels of a square each way.
+pub const TILE: u32 = 512;
+/// How many are drawn at once, across and down.
+const AT_ONCE: [i32; 2] = [4, 2];
+/// How much is drawn at once: pieces of outlines, a stroke counts twice. The renderer has buffers of
+/// one size, and draws nothing at all where these are too small.
+const MOST: usize = 100_000;
+/// The zoom has to stay this long before squares are drawn for it, if others stand in.
+const SETTLES: Duration = Duration::from_millis(40);
+/// Memory for squares: 256 MB. Those that are not seen go first; those that are seen always stay.
+const MOST_TILES: usize = 256;
+
+/// What of the drawing is seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View {
+    /// Pixels to a point.
+    pub scale: f64,
+    /// The pixel of the drawing at the top left corner.
+    pub origin: [i64; 2],
+    /// In pixels.
+    pub size: [u32; 2],
+}
+
+impl View {
+    /// The first square that is seen, and the last.
+    fn tiles(&self) -> [[i32; 2]; 2] {
+        let side = i64::from(TILE);
+        let one = |v: i64| i32::try_from(v.div_euclid(side)).unwrap_or(0);
+        let first = self.origin.map(one);
+        let last = [0, 1].map(|k| one(self.origin[k] + i64::from(self.size[k].max(1)) - 1));
+        [first, last]
+    }
+
+    fn sees(&self, [x, y]: [i32; 2]) -> bool {
+        let [first, last] = self.tiles();
+        (first[0]..=last[0]).contains(&x) && (first[1]..=last[1]).contains(&y)
+    }
+}
+
+/// A picture of 512 pixels each way, as the interface shows it.
+struct Tile {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    id: ViewportTextureId,
+    registry: Arc<ViewportTextureRegistry>,
+}
+
+impl Drop for Tile {
+    fn drop(&mut self) {
+        self.registry.remove(self.id);
+        self.texture.destroy();
+    }
+}
+
+/// The squares of one zoom.
+#[derive(Default)]
+struct Set {
+    scale: f64,
+    tiles: HashMap<[i32; 2], Arc<Tile>>,
+}
+
+#[derive(Default)]
+struct Shown {
+    now: Set,
+    /// Of the zoom before, until all of this one are there.
+    before: Set,
+}
+
+struct Request {
+    drawing: PrimPath,
+    /// The project, if it is another than it was, and what has changed since; `None`: maybe all.
+    project: Option<(Stage, Option<Vec<Change>>)>,
+    view: View,
+}
+
+#[derive(Default)]
+struct Shared {
+    request: Mutex<Option<Request>>,
+    wake: Condvar,
+    shown: Mutex<Shown>,
+    /// Frames the interface has drawn: a picture that is no longer shown may still be in the last.
+    frames: AtomicU64,
+    ends: std::sync::atomic::AtomicBool,
+}
+
+/// The canvas's squares, for the interface.
+pub struct Tiles {
+    shared: Arc<Shared>,
+    registry: Arc<ViewportTextureRegistry>,
+    drawing: Option<PrimPath>,
+    revision: u64,
+    view: View,
+}
+
+/// A square to be put on the screen.
+pub struct Placed {
+    /// In pixels from the top left corner of the view.
+    pub at: [f64; 2],
+    pub side: f64,
+    /// What of it is to be seen: left, top, right, bottom, in the same pixels.
+    pub within: [f64; 4],
+    /// The interface's number of the texture.
+    pub handle: u64,
+}
+
+impl Drop for Tiles {
+    fn drop(&mut self) {
+        self.shared.ends.store(true, Ordering::Release);
+        self.shared.wake.notify_all();
+    }
+}
+
+impl Tiles {
+    pub fn new(
+        gpu: Arc<GpuContext>,
+        registry: Arc<ViewportTextureRegistry>,
+        sources: impl FnOnce() -> Box<dyn Sources> + Send + 'static,
+    ) -> std::io::Result<Self> {
+        let shared = Arc::new(Shared::default());
+        let (of_thread, own) = (shared.clone(), registry.clone());
+        std::thread::Builder::new()
+            .name("bae-draw-canvas".into())
+            .spawn(move || Worker::new(gpu, own, of_thread, sources()).run())?;
+        Ok(Tiles {
+            shared,
+            registry,
+            drawing: None,
+            revision: 0,
+            view: View::default(),
+        })
+    }
+
+    /// Says what is to be seen. Costs next to nothing where that is as before.
+    pub fn look_at(&mut self, stage: &Stage, drawing: &PrimPath, view: View) {
+        let other = self.drawing.as_ref() != Some(drawing);
+        let changed = other || self.revision != stage.revision();
+        if !changed && self.view == view {
+            return;
+        }
+        let project = changed.then(|| {
+            let changes = stage.changes_since(self.revision).filter(|_| !other);
+            let changes = changes.map(|all| all.flat_map(|e| e.changes.iter().cloned()).collect());
+            (stage.reading_copy(), changes)
+        });
+        self.revision = stage.revision();
+        self.drawing = Some(drawing.clone());
+        self.view = view;
+        let mut request = self.shared.request.lock();
+        let project = match (project, request.take()) {
+            // The one before was not looked at yet.
+            (Some((stage, new)), Some(before)) => {
+                let earlier = match before.project {
+                    _ if before.drawing != *drawing => None,
+                    Some((_, changes)) => changes,
+                    None => Some(Vec::new()),
+                };
+                let all = earlier
+                    .zip(new)
+                    .map(|(mut all, new): (Vec<Change>, Vec<Change>)| {
+                        all.extend(new);
+                        all
+                    });
+                Some((stage, all))
+            }
+            (None, Some(before)) => before.project,
+            (project, None) => project,
+        };
+        *request = Some(Request {
+            drawing: drawing.clone(),
+            project,
+            view,
+        });
+        self.shared.wake.notify_all();
+    }
+
+    /// The squares there are for the view, those that stand in for others first.
+    pub fn placed(&self) -> Vec<Placed> {
+        self.shared.frames.fetch_add(1, Ordering::Relaxed);
+        let shown = self.shared.shown.lock();
+        let view = &self.view;
+        let [first, last] = view.tiles();
+        let mut out = Vec::new();
+        let side = f64::from(TILE);
+        let handle = |tile: &Tile| self.registry.display_handle(tile.id);
+        let is_now = shown.now.scale == view.scale;
+        let mut missing = Vec::new();
+        for y in first[1]..=last[1] {
+            for x in first[0]..=last[0] {
+                let at = [x, y].map(|v| f64::from(v) * side);
+                let at = [0, 1].map(|k| at[k] - view.origin[k] as f64);
+                let tile = shown.now.tiles.get(&[x, y]).filter(|_| is_now);
+                let within = [at[0], at[1], at[0] + side, at[1] + side];
+                match tile.and_then(|t| handle(t)) {
+                    Some(handle) => out.push(Placed {
+                        at,
+                        side,
+                        within,
+                        handle,
+                    }),
+                    None => missing.push(within),
+                }
+            }
+        }
+        let own = out.len();
+        for set in [&shown.before, &shown.now] {
+            if missing.is_empty() || set.tiles.is_empty() || set.scale == view.scale {
+                continue;
+            }
+            let larger = view.scale / set.scale;
+            for ([x, y], tile) in &set.tiles {
+                let Some(handle) = handle(tile) else { continue };
+                let at = [*x, *y].map(|v| f64::from(v) * side * larger);
+                let at = [0, 1].map(|k| at[k] - view.origin[k] as f64);
+                let own = Rect::new(at[0], at[1], at[0] + side * larger, at[1] + side * larger);
+                for [x0, y0, x1, y1] in &missing {
+                    let seen = own.intersect(Rect::new(*x0, *y0, *x1, *y1));
+                    if seen.width() > 0.0 && seen.height() > 0.0 {
+                        out.push(Placed {
+                            at,
+                            side: side * larger,
+                            within: [seen.x0, seen.y0, seen.x1, seen.y1],
+                            handle,
+                        });
+                    }
+                }
+            }
+            break;
+        }
+        out.rotate_left(own);
+        out
+    }
+
+    /// Whether all that is seen is there as it is now.
+    pub fn is_done(&self) -> bool {
+        let shown = self.shared.shown.lock();
+        let [first, last] = self.view.tiles();
+        let mut all = (first[1]..=last[1]).flat_map(|y| (first[0]..=last[0]).map(move |x| [x, y]));
+        self.shared.request.lock().is_none()
+            && shown.now.scale == self.view.scale
+            && all.all(|at| shown.now.tiles.contains_key(&at))
+    }
+}
+
+// ---------------------------------------------------------------- the thread
+
+struct Worker {
+    gpu: Arc<GpuContext>,
+    registry: Arc<ViewportTextureRegistry>,
+    shared: Arc<Shared>,
+    sources: Box<dyn Sources>,
+    units: Units,
+    /// What the renderer is told for a piece, by where its display list is in memory (which is
+    /// kept with it: nothing else is there as long as it is).
+    encoded: HashMap<usize, (Arc<VectorScene>, vello::Scene, usize)>,
+    drawing: Option<PrimPath>,
+    view: View,
+    /// When the zoom last changed.
+    zoomed: Option<Instant>,
+    /// Those that show something else than there is now.
+    stale: HashSet<[i32; 2]>,
+    /// Drawn again, until all that are seen are: what moves does not come apart.
+    held: Vec<([i32; 2], Arc<Tile>)>,
+    /// Not shown any more, and since which frame.
+    retired: VecDeque<(u64, Arc<Tile>)>,
+    count: usize,
+    /// Drawn by the first use.
+    draws: Option<Draws>,
+}
+
+struct Draws {
+    vello: Arc<VelloRenderer>,
+    work: wgpu::Texture,
+    work_view: wgpu::TextureView,
+    pipeline: wgpu::RenderPipeline,
+    binding: wgpu::BindGroup,
+}
+
+/// A square out of what was drawn, whose colors do not have their opacity in them yet.
+const PUT: &str = "
+@group(0) @binding(0) var work: texture_2d<f32>;
+struct Out { @builtin(position) at: vec4f, @location(0) @interpolate(flat) by: vec2u }
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    let p = vec2f(f32((v << 1u) & 2u), f32(v & 2u));
+    return Out(vec4f(p * 2.0 - 1.0, 0.0, 1.0), vec2u(i % 4u, i / 4u) * 512u);
+}
+@fragment fn fs(in: Out) -> @location(0) vec4f {
+    let c = textureLoad(work, vec2u(in.at.xy) + in.by, 0);
+    return vec4f(c.rgb * c.a, c.a);
+}";
+
+impl Draws {
+    fn new(gpu: &Arc<GpuContext>) -> Option<Self> {
+        let vello = match VelloRenderer::shared(gpu) {
+            Ok(vello) => vello,
+            Err(e) => {
+                tracing::warn!("canvas: {e}");
+                return None;
+            }
+        };
+        let device = gpu.device();
+        let work = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("draw.canvas.work"),
+            size: wgpu::Extent3d {
+                width: AT_ONCE[0] as u32 * TILE,
+                height: AT_ONCE[1] as u32 * TILE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: VELLO_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let work_view = work.create_view(&wgpu::TextureViewDescriptor::default());
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("draw.canvas"),
+            source: wgpu::ShaderSource::Wgsl(PUT.into()),
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("draw.canvas"),
+            layout: None,
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: VELLO_FORMAT,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let binding = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("draw.canvas"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&work_view),
+            }],
+        });
+        Some(Draws {
+            vello,
+            work,
+            work_view,
+            pipeline,
+            binding,
+        })
+    }
+}
+
+/// Squares beside each other that are drawn at once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Batch {
+    first: [i32; 2],
+    count: [i32; 2],
+}
+
+impl Batch {
+    fn all(self) -> impl Iterator<Item = [i32; 2]> {
+        let [x, y] = self.first;
+        let [w, h] = self.count;
+        (y..y + h).flat_map(move |y| (x..x + w).map(move |x| [x, y]))
+    }
+}
+
+impl Worker {
+    fn new(
+        gpu: Arc<GpuContext>,
+        registry: Arc<ViewportTextureRegistry>,
+        shared: Arc<Shared>,
+        sources: Box<dyn Sources>,
+    ) -> Self {
+        Worker {
+            gpu,
+            registry,
+            shared,
+            sources,
+            units: Units::default(),
+            encoded: HashMap::new(),
+            drawing: None,
+            view: View::default(),
+            zoomed: None,
+            stale: HashSet::new(),
+            held: Vec::new(),
+            retired: VecDeque::new(),
+            count: 0,
+            draws: None,
+        }
+    }
+
+    fn run(mut self) {
+        while !self.shared.ends.load(Ordering::Acquire) {
+            let batch = self.next();
+            // What changed is finished before something else is looked at, or a drag that never
+            // rests would never be seen.
+            let first = batch.is_some_and(|b| {
+                b.all()
+                    .any(|t| self.stale.contains(&t) && self.view.sees(t))
+            });
+            if !first && let Some(request) = self.wait(batch.is_none()) {
+                self.take(request);
+                continue;
+            }
+            if let Some(batch) = batch
+                && !self.draw(batch)
+            {
+                // (The renderer is still being made, or this card has none.)
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+
+    /// The next request, which it waits for if there is nothing to do.
+    fn wait(&mut self, idle: bool) -> Option<Request> {
+        let mut request = self.shared.request.lock();
+        let rests = self.zoomed.map(|at| SETTLES.saturating_sub(at.elapsed()));
+        if request.is_none() && idle && !self.shared.ends.load(Ordering::Acquire) {
+            match rests {
+                Some(rest) => _ = self.shared.wake.wait_for(&mut request, rest),
+                None => self.shared.wake.wait(&mut request),
+            }
+        }
+        if rests == Some(Duration::ZERO) {
+            self.zoomed = None;
+        }
+        request.take()
+    }
+
+    fn take(&mut self, request: Request) {
+        let Request {
+            drawing,
+            project,
+            view,
+        } = request;
+        if let Some((stage, changes)) = project {
+            let other = self.drawing.as_ref() != Some(&drawing);
+            let changes = changes.filter(|_| !other);
+            let sources = self.sources.as_ref();
+            let changed = (self.units).follow(&stage, &drawing, sources, changes.as_deref());
+            self.changed(&changed, other);
+            self.drawing = Some(drawing);
+            if self.encoded.len() > 2 * self.units.list().len() + 1000 {
+                let live: HashSet<usize> = self.units.list().iter().map(place).collect();
+                self.encoded.retain(|at, _| live.contains(at));
+            }
+        }
+        if view.scale != self.view.scale {
+            let mut shown = self.shared.shown.lock();
+            let shown = &mut *shown;
+            // The one before stands in, if it has more to show than this one got.
+            let seen = shown
+                .now
+                .tiles
+                .keys()
+                .filter(|t| self.view.sees(**t))
+                .count();
+            let [first, last] = self.view.tiles();
+            let all = (last[0] - first[0] + 1) * (last[1] - first[1] + 1);
+            let new = Set {
+                scale: view.scale,
+                ..Set::default()
+            };
+            let was = std::mem::replace(&mut shown.now, new);
+            let gone = match seen * 2 >= all as usize || shown.before.tiles.is_empty() {
+                true => std::mem::replace(&mut shown.before, was),
+                false => was,
+            };
+            let now = self.shared.frames.load(Ordering::Relaxed);
+            self.retired
+                .extend(gone.tiles.into_values().map(|t| (now, t)));
+            self.stale.clear();
+            self.retired
+                .extend(self.held.drain(..).map(|(_, t)| (now, t)));
+            self.zoomed = (!shown.before.tiles.is_empty()).then(Instant::now);
+        }
+        self.view = view;
+    }
+
+    /// Marks the squares that are no longer as the drawing is.
+    fn changed(&mut self, changed: &Changed, other: bool) {
+        let mut shown = self.shared.shown.lock();
+        if *changed == Changed::Nothing && !other {
+            return;
+        }
+        let now = self.shared.frames.load(Ordering::Relaxed);
+        let before = std::mem::take(&mut shown.before.tiles);
+        self.retired.extend(before.into_values().map(|t| (now, t)));
+        if other {
+            let gone = std::mem::take(&mut shown.now.tiles);
+            self.retired.extend(gone.into_values().map(|t| (now, t)));
+            self.stale.clear();
+            return;
+        }
+        let there = shown.now.tiles.keys();
+        match changed {
+            Changed::Everything | Changed::Nothing => self.stale.extend(there),
+            Changed::Areas(areas) => {
+                let side = f64::from(TILE) / shown.now.scale.max(1e-9);
+                for area in areas {
+                    let tile = |v: f64| (v / side).floor().clamp(-1e9, 1e9) as i32;
+                    let (x0, x1) = (tile(area.x0), tile(area.x1));
+                    let (y0, y1) = (tile(area.y0), tile(area.y1));
+                    let inside =
+                        |[x, y]: &&[i32; 2]| (x0..=x1).contains(x) && (y0..=y1).contains(y);
+                    self.stale.extend(there.clone().filter(inside));
+                }
+            }
+        }
+    }
+
+    /// What is to be drawn next: what is seen, from the middle on, then one square around it.
+    fn next(&self) -> Option<Batch> {
+        if self.drawing.is_none() || self.view.scale <= 0.0 {
+            return None;
+        }
+        let shown = self.shared.shown.lock();
+        let held: HashSet<[i32; 2]> = self.held.iter().map(|(at, _)| *at).collect();
+        let to_do = |at: [i32; 2]| {
+            !held.contains(&at) && (self.stale.contains(&at) || !shown.now.tiles.contains_key(&at))
+        };
+        let [first, last] = self.view.tiles();
+        let middle = [0, 1].map(|k| f64::from(first[k] + last[k]) / 2.0);
+        for around in [0, 1] {
+            let (x0, x1) = (first[0] - around, last[0] + around);
+            let (y0, y1) = (first[1] - around, last[1] + around);
+            let all = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| [x, y]));
+            let far = |[x, y]: [i32; 2]| (f64::from(x) - middle[0]).hypot(f64::from(y) - middle[1]);
+            let wanted = all.filter(|t| to_do(*t));
+            let Some(from) = wanted.min_by(|a, b| far(*a).total_cmp(&far(*b))) else {
+                continue;
+            };
+            // (While the zoom changes, only what stands in is shown.)
+            if self.zoomed.is_some_and(|at| at.elapsed() < SETTLES) {
+                return None;
+            }
+            // As many beside it as there are to do.
+            let open =
+                |x: i32, y: i32| (x0..=x1).contains(&x) && (y0..=y1).contains(&y) && to_do([x, y]);
+            let across = (1..AT_ONCE[0])
+                .take_while(|n| open(from[0] + n, from[1]))
+                .count() as i32
+                + 1;
+            let down = (1..AT_ONCE[1])
+                .take_while(|n| (0..across).all(|x| open(from[0] + x, from[1] + n)))
+                .count() as i32
+                + 1;
+            return Some(Batch {
+                first: from,
+                count: [across, down],
+            });
+        }
+        None
+    }
+
+    /// `false`: it cannot be drawn now.
+    fn draw(&mut self, mut batch: Batch) -> bool {
+        if self.draws.is_none() {
+            self.draws = Draws::new(&self.gpu);
+        }
+        let Some(draws) = self.draws.take() else {
+            return false;
+        };
+        // No more than fits at once.
+        let mut inside = self.inside(batch);
+        while self.weight(&inside) > MOST && batch.count != [1, 1] {
+            let k = usize::from(batch.count[0] == 1);
+            batch.count[k] = (batch.count[k] / 2).max(1);
+            inside = self.inside(batch);
+        }
+        let side = f64::from(TILE);
+        let [x, y] = batch.first.map(|v| f64::from(v) * side);
+        let to = Affine::translate((-x, -y)) * Affine::scale(self.view.scale);
+        let tiles: Vec<([i32; 2], Arc<Tile>)> = batch.all().map(|at| (at, self.tile())).collect();
+        let size = batch.count.map(|v| v as u32 * TILE);
+        let mut left = inside.as_slice();
+        let mut first = true;
+        while first || !left.is_empty() {
+            let mut scene = vello::Scene::new();
+            let mut weight = 0;
+            let mut n = 0;
+            for unit in left {
+                let (_, encoded, own) = &self.encoded[unit];
+                if n > 0 && weight + own > MOST {
+                    break;
+                }
+                scene.append(encoded, Some(to));
+                weight += own;
+                n += 1;
+            }
+            left = &left[n..];
+            let drawn =
+                draws
+                    .vello
+                    .render_into(&self.gpu, &scene, &draws.work_view, size[0], size[1]);
+            if let Err(e) = drawn {
+                tracing::warn!("canvas: {e}");
+                self.draws = Some(draws);
+                return false;
+            }
+            self.put(&draws, batch, &tiles, first);
+            first = false;
+        }
+        debug_assert!(draws.work.width() >= size[0]);
+        self.draws = Some(draws);
+        self.show(tiles);
+        true
+    }
+
+    /// The pieces in it, the lowest first; each is encoded from then on.
+    fn inside(&mut self, batch: Batch) -> Vec<usize> {
+        let side = f64::from(TILE) / self.view.scale;
+        let [x, y] = batch.first.map(f64::from);
+        let [w, h] = batch.count.map(f64::from);
+        let area = Rect::new(x * side, y * side, (x + w) * side, (y + h) * side);
+        let mut out = Vec::new();
+        for i in self.units.within(area) {
+            let unit = &self.units.list()[i as usize];
+            let at = place(unit);
+            self.encoded.entry(at).or_insert_with(|| {
+                let mut scene = vello::Scene::new();
+                encode(&mut scene, &unit.scene, Affine::IDENTITY, unit.bounds);
+                (unit.scene.clone(), scene, weight(&unit.scene.items))
+            });
+            out.push(at);
+        }
+        out
+    }
+
+    fn weight(&self, units: &[usize]) -> usize {
+        units.iter().map(|u| self.encoded[u].2).sum()
+    }
+
+    /// One nobody looks at any more, or a new one.
+    fn tile(&mut self) -> Arc<Tile> {
+        let now = self.shared.frames.load(Ordering::Relaxed);
+        // (A window that is not drawn counts no frames.)
+        let free = self
+            .retired
+            .front()
+            .is_some_and(|(since, _)| now > since + 2);
+        if free && let Some((_, tile)) = self.retired.pop_front() {
+            return tile;
+        }
+        if self.count >= MOST_TILES {
+            self.make_room(now);
+        }
+        self.count += 1;
+        let texture = self.gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("draw.canvas.tile"),
+            size: wgpu::Extent3d {
+                width: TILE,
+                height: TILE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: VELLO_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let id = self.registry.create("draw.canvas");
+        if let Err(e) = self
+            .registry
+            .publish(id, &texture, wgpu::FilterMode::Linear)
+        {
+            tracing::warn!("canvas: {e}");
+        }
+        Arc::new(Tile {
+            view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            texture,
+            id,
+            registry: self.registry.clone(),
+        })
+    }
+
+    /// Lets go of the squares farthest from what is seen.
+    fn make_room(&mut self, now: u64) {
+        let mut shown = self.shared.shown.lock();
+        let [first, last] = self.view.tiles();
+        let far = |[x, y]: [i32; 2]| {
+            let out = |v: i32, a: i32, b: i32| (a - v).max(v - b).max(0);
+            out(x, first[0], last[0]).max(out(y, first[1], last[1]))
+        };
+        let mut unseen: Vec<[i32; 2]> = shown
+            .now
+            .tiles
+            .keys()
+            .copied()
+            .filter(|t| far(*t) > 1)
+            .collect();
+        unseen.sort_by_key(|t| std::cmp::Reverse(far(*t)));
+        for at in unseen.into_iter().take(MOST_TILES / 4) {
+            self.retired
+                .extend(shown.now.tiles.remove(&at).map(|t| (now, t)));
+            self.stale.remove(&at);
+        }
+        drop(shown);
+        // (Those are used again; what is more than that goes.)
+        while self.count > MOST_TILES && self.retired.len() > 16 {
+            let gone = self
+                .retired
+                .front()
+                .is_some_and(|(since, _)| now > since + 2);
+            if !gone {
+                break;
+            }
+            self.retired.pop_front();
+            self.count -= 1;
+        }
+    }
+
+    fn put(&self, draws: &Draws, batch: Batch, tiles: &[([i32; 2], Arc<Tile>)], first: bool) {
+        let mut encoder = self
+            .gpu
+            .device()
+            .create_command_encoder(&Default::default());
+        for ([x, y], tile) in tiles {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("draw.canvas"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &tile.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: match first {
+                            true => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            false => wgpu::LoadOp::Load,
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&draws.pipeline);
+            pass.set_bind_group(0, &draws.binding, &[]);
+            let which = (y - batch.first[1]) * AT_ONCE[0] + (x - batch.first[0]);
+            pass.draw(0..3, which as u32..which as u32 + 1);
+        }
+        self.gpu.queue().submit([encoder.finish()]);
+    }
+
+    fn show(&mut self, tiles: Vec<([i32; 2], Arc<Tile>)>) {
+        let now = self.shared.frames.load(Ordering::Relaxed);
+        let mut shown = self.shared.shown.lock();
+        for (at, tile) in tiles {
+            match self.stale.contains(&at) && shown.now.tiles.contains_key(&at) {
+                true => self.held.push((at, tile)),
+                false => {
+                    self.stale.remove(&at);
+                    let was = shown.now.tiles.insert(at, tile);
+                    self.retired.extend(was.map(|t| (now, t)));
+                }
+            }
+        }
+        let held = &self.held;
+        let open = |at: &[i32; 2]| self.view.sees(*at) && !held.iter().any(|(h, _)| h == at);
+        if !self.stale.iter().any(open) {
+            for (at, tile) in self.held.drain(..) {
+                self.stale.remove(&at);
+                let was = shown.now.tiles.insert(at, tile);
+                self.retired.extend(was.map(|t| (now, t)));
+            }
+        }
+        // Nothing has to stand in any more.
+        let [first, last] = self.view.tiles();
+        let mut seen = (first[1]..=last[1]).flat_map(|y| (first[0]..=last[0]).map(move |x| [x, y]));
+        if seen.all(|at| shown.now.tiles.contains_key(&at)) {
+            let before = std::mem::take(&mut shown.before.tiles);
+            self.retired.extend(before.into_values().map(|t| (now, t)));
+        }
+        drop(shown);
+        bae_gpu::warm_up::request_redraw();
+    }
+}
+
+fn place(unit: &Unit) -> usize {
+    Arc::as_ptr(&unit.scene).addr()
+}
+
+/// About how much the renderer has to keep for it.
+fn weight(items: &[DrawItem]) -> usize {
+    let of = |item: &DrawItem| match item {
+        DrawItem::Fill(f) => f.path.elements().len(),
+        DrawItem::Stroke(s) => 2 * s.path.elements().len(),
+        DrawItem::Image(_) => 4,
+        DrawItem::Layer(l) => {
+            let clip = l.clip.as_ref().map_or(0, |c| c.path.elements().len());
+            let mask = l.mask.as_ref().map_or(0, |m| weight(&m.items));
+            8 + clip + mask + weight(&l.items)
+        }
+    };
+    items.iter().map(of).sum()
+}

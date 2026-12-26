@@ -11,12 +11,16 @@ publish.workspace = true
 [dependencies]
 bae-app.workspace = true
 bae-draw.workspace = true
-bae-ui.workspace = true
-egui.workspace = true
-serde_json.workspace = true
-
-[dev-dependencies]
+bae-gpu.workspace = true
 bae-model.workspace = true
+bae-text.workspace = true
+bae-ui.workspace = true
+bae-vector = { workspace = true, features = ["render"] }
+egui.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+vello.workspace = true
 
 [lints]
 workspace = true

@@ -1275,10 +1275,16 @@ version = "0.2.4"
 dependencies = [
  "bae-app",
  "bae-draw",
+ "bae-gpu",
  "bae-model",
+ "bae-text",
  "bae-ui",
+ "bae-vector",
  "egui",
+ "parking_lot",
  "serde_json",
+ "tracing",
+ "vello",
 ]
 
 [[package]]
