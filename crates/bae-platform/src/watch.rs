@@ -53,6 +53,14 @@ impl Watch {
     }
 }
 
+/// A [`Watch`] is made on one thread and waits on another; a [`Waker`] is anybody's.
+const _: () = {
+    const fn moves<T: Send>() {}
+    const fn shared<T: Send + Sync>() {}
+    moves::<Watch>();
+    shared::<Waker>();
+};
+
 /// The folder `file` is in, if it is a whole path.
 fn folder(file: &Path) -> Option<&Path> {
     file.parent().filter(|f| f.is_absolute())
@@ -305,6 +313,12 @@ mod system {
         text: [u8; ROOM],
         of: OVERLAPPED,
     }
+
+    // SAFETY: the pointers in its `OVERLAPPED` are the system's. It is in a `Box`
+    // and stays where it is while the folder is watched, wherever the `Folder` is
+    // moved; only the thread that has the `Watch` reads it or starts another call,
+    // and `Folder::drop` cancels the last one and waits for its end before it goes.
+    unsafe impl Send for Said {}
 
     impl std::fmt::Debug for Said {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
