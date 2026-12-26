@@ -138,6 +138,7 @@ struct Sheet {
     new: Option<(String, [u32; 2])>,
     comp: Option<PrimPath>,
     above: Option<PrimPath>,
+    below: Option<PrimPath>,
     /// What pastes the layers, the lowest first: which, and the command's parameters.
     layers: VecDeque<(Range<usize>, Json)>,
     /// What is still to be added to a layer: where in it, and the prims.
@@ -221,7 +222,7 @@ impl Placement {
         // (Pictures of the objects are not what is in the file.)
         if !job.is_drawn() {
             // (What the layers note about themselves is of what is written on them now.)
-            follow::tag(&mut artwork, 0, &["start_time", "in_point", "out_point"]);
+            follow::tag(&mut artwork, &["start_time", "in_point", "out_point"]);
             let how = follow::link(copied, target.size, &job.placing);
             let link = new_link()?;
             for layer in &mut artwork.layers {
@@ -271,7 +272,7 @@ impl Placement {
         for new in changes.layers {
             let last = sheet(job, new.artwork, target, &mut sheets)?;
             sheets[last].comp = Some(new.comp);
-            sheets[last].above = new.above;
+            (sheets[last].above, sheets[last].below) = (new.above, new.below);
         }
         let mut target = target.clone();
         target.undo_group.get_or_insert_with(UndoGroup::new);
@@ -363,6 +364,7 @@ impl Placement {
         } else if let Some((which, mut params)) = sheet.layers.pop_front() {
             params["comp"] = json!(sheet.comp);
             params["above"] = json!(sheet.above);
+            params["below"] = json!(sheet.below);
             let shown: Vec<_> = (sheet.shows.range(which.clone()))
                 .map(|(layer, sheet)| (layer - which.start, *sheet))
                 .collect();

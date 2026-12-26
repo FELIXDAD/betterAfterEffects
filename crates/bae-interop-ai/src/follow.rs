@@ -10,9 +10,12 @@
 //!
 //! Nothing here writes: [`Changes`] says what is to be done.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::fmt::Write as _;
+use std::sync::Arc;
 
-use bae_model::{AttrSpec, PrimPath, PrimTree, PrimType, Stage, Value};
+use bae_model::{AttrSpec, BezierPath, PrimPath, PrimTree, PrimType, Stage, Value};
 use kurbo::{Affine, Point, Vec2};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -85,11 +88,11 @@ const OURS: [&str; 6] = [FROM, OBJECT, LINK, "solo", "source", bae_model::AE_ID]
 
 // ---------------------------------------------------------------- fingerprints
 
-/// The same in every version: it is in the project. (FNV-1a.)
+/// The same in every version: it is in the project.
 fn hash(bytes: impl IntoIterator<Item = u8>) -> u32 {
-    let one = |h: u64, b: u8| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3);
-    let h = bytes.into_iter().fold(0xCBF2_9CE4_8422_2325, one);
-    (h ^ h >> 32) as u32
+    let mut out = Hasher::new();
+    bytes.into_iter().for_each(|b| out.add(b));
+    out.end()
 }
 
 /// Of a value exactly, and about: read twice, the numbers of a file differ in what is
@@ -106,42 +109,93 @@ fn is_reference(value: &Value) -> bool {
 }
 
 fn print(value: &Value) -> Print {
-    if is_reference(value) {
-        return Print { exact: 0, about: 0 };
+    Print {
+        exact: exact(value),
+        about: about(value),
     }
-    let json = serde_json::to_value(value).unwrap_or_default();
+}
+
+/// Of what is written to it. (FNV-1a.)
+struct Hasher(u64);
+
+impl Hasher {
+    fn new() -> Self {
+        Hasher(0xCBF2_9CE4_8422_2325)
+    }
+
+    fn add(&mut self, b: u8) {
+        self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3);
+    }
+
+    fn end(&self) -> u32 {
+        (self.0 ^ self.0 >> 32) as u32
+    }
+}
+
+impl std::io::Write for Hasher {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        bytes.iter().for_each(|b| self.add(*b));
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// [`exact`] of a name.
+fn name_print(name: &str) -> u32 {
+    exact(&Value::String(name.to_owned()))
+}
+
+fn exact(value: &Value) -> u32 {
+    if is_reference(value) {
+        return 0;
+    }
+    let mut out = Hasher::new();
+    let _ = serde_json::to_writer(&mut out, value);
+    out.end()
+}
+
+fn about(value: &Value) -> u32 {
+    if is_reference(value) {
+        return 0;
+    }
     let steps = if matches!(value, Value::Bezier(_)) {
         20.0
     } else {
         500.0
     };
-    let mut about = Vec::new();
-    rounded(&json, steps, &mut about);
-    Print {
-        exact: hash(json.to_string().into_bytes()),
-        about: hash(about),
-    }
+    let mut out = Hasher::new();
+    let _ = write_about(value, steps, &mut out);
+    out.end()
 }
 
-fn rounded(json: &Json, steps: f64, out: &mut Vec<u8>) {
-    match json {
-        Json::Number(n) => {
-            let v = (n.as_f64().unwrap_or(0.0) * steps).round();
+fn write_about(value: &Value, steps: f64, out: &mut Hasher) -> serde_json::Result<()> {
+    /// JSON with its numbers in whole steps.
+    struct Rounded(f64);
+
+    impl serde_json::ser::Formatter for Rounded {
+        fn write_f64<W: ?Sized + std::io::Write>(
+            &mut self,
+            out: &mut W,
+            v: f64,
+        ) -> std::io::Result<()> {
             // (No minus zero.)
-            out.extend(((v + 0.0) as i64).to_le_bytes());
+            out.write_all(&(((v * self.0).round() + 0.0) as i64).to_le_bytes())
         }
-        Json::Array(all) => {
-            out.push(b'[');
-            all.iter().for_each(|v| rounded(v, steps, out));
+
+        fn write_f32<W: ?Sized + std::io::Write>(
+            &mut self,
+            out: &mut W,
+            v: f32,
+        ) -> std::io::Result<()> {
+            self.write_f64(out, f64::from(v))
         }
-        Json::Object(all) => {
-            for (key, v) in all {
-                out.extend(key.bytes());
-                rounded(v, steps, out);
-            }
-        }
-        other => out.extend(other.to_string().bytes()),
     }
+
+    let mut to = serde_json::Serializer::with_formatter(out, Rounded(steps));
+    serde::Serialize::serialize(value, &mut to)
 }
 
 /// Whether two values are the same but for how the numbers of a file are read.
@@ -181,18 +235,26 @@ fn near(a: &Value, b: &Value) -> bool {
 
 // ---------------------------------------------------------------- noting
 
-/// Notes in `artwork` what it is made with. `first`: the number of its first layer;
-/// `own`: attributes of the layers that are not from the file.
-pub fn tag(artwork: &mut Artwork, first: usize, own: &[&str]) {
+/// From one layer's number to the next one's: there is room for what comes between them.
+const APART: usize = 1 << 12;
+
+/// Notes in `artwork` what it is made with. `own`: attributes of the layers that are not from
+/// the file.
+pub fn tag(artwork: &mut Artwork, own: &[&str]) {
+    let numbers = (1..=artwork.layers.len()).map(|n| n * APART);
+    tag_as(artwork, own, numbers);
+}
+
+fn tag_as(artwork: &mut Artwork, own: &[&str], numbers: impl Iterator<Item = usize>) {
     let Artwork {
         layers,
         images,
         comps,
         ..
     } = artwork;
-    for (i, layer) in layers.iter_mut().enumerate() {
+    for (layer, n) in layers.iter_mut().zip(numbers) {
         let mut object = object_of(&layer.spec.attrs).unwrap_or_default();
-        object.n = first + i;
+        object.n = n;
         object.at = place(|name| layer.spec.attrs.get(name)?.value.as_ref());
         let comp = comps.iter().find(|(l, _)| *l == layer.name);
         object.size = comp.map(|(_, c)| c.size);
@@ -204,9 +266,12 @@ pub fn tag(artwork: &mut Artwork, first: usize, own: &[&str]) {
             layer.spec.attrs.insert(OBJECT.into(), object);
         }
     }
-    comps
-        .iter_mut()
-        .for_each(|(_, c)| tag(&mut c.artwork, 0, own));
+    comps.iter_mut().for_each(|(_, c)| tag(&mut c.artwork, own));
+}
+
+fn write_print(to: &mut String, mark: &str, name: &str, print: Print) {
+    let Print { exact, about } = print;
+    let _ = write!(to, "{mark}{name}:{exact:x}.{about:x} ");
 }
 
 /// Fingerprints on `tree` and all in it.
@@ -220,13 +285,12 @@ fn note(tree: &mut PrimTree, own: &[&str]) {
         else {
             continue;
         };
-        let Print { exact, about } = print(value);
         let mark = if own.contains(&name.as_ref()) {
             "="
         } else {
             ""
         };
-        from += &format!("{mark}{name}:{exact:x}.{about:x} ");
+        write_print(&mut from, mark, name, print(value));
     }
     let from = Value::String(from.trim_end().to_owned());
     (tree.spec.attrs).insert(FROM.into(), AttrSpec::with_value(from));
@@ -272,6 +336,8 @@ struct Was {
     print: Print,
     /// BAE had it from the start.
     own: bool,
+    /// [`Old::touched`], once it was asked.
+    touched: Cell<Option<bool>>,
 }
 
 /// A prim made of artwork, as it is now.
@@ -305,7 +371,15 @@ impl<'s> Old<'s> {
             };
             let own = name.starts_with('=');
             let name = name.trim_start_matches('=').to_owned();
-            Some((name, Was { print, own }))
+            let touched = Cell::new(None);
+            Some((
+                name,
+                Was {
+                    print,
+                    own,
+                    touched,
+                },
+            ))
         };
         let was: BTreeMap<_, _> = from.split(' ').filter_map(one).collect();
         let names = view.attr_names();
@@ -352,20 +426,25 @@ impl<'s> Old<'s> {
         if spec.is_some_and(|s| s.is_animated() || s.expression.is_some()) {
             return true;
         }
-        let (now, was) = (spec.and_then(|s| s.value.as_ref()), self.was.get(name));
-        match (now, was) {
-            (None, None) => false,
-            (Some(now), Some(was)) if is_reference(now) => was.print.exact != 0,
+        let now = spec.and_then(|s| s.value.as_ref());
+        let Some(was) = self.was.get(name) else {
+            return now.is_some();
+        };
+        let ask = || match now {
+            Some(now) if is_reference(now) => was.print.exact != 0,
             // (Pasted beside one of its name it has a number after that.)
-            (Some(Value::String(now)), Some(was)) if name == "name" => {
+            Some(Value::String(now)) if name == "name" => {
                 let (plain, number) = now.rsplit_once(' ').unwrap_or((now, ""));
-                let is = |s: &str| print(&Value::String(s.to_owned())).exact == was.print.exact;
+                let is = |s: &str| name_print(s) == was.print.exact;
                 let counted = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
                 !is(now) && !(counted && is(plain))
             }
-            (Some(now), Some(was)) => print(now).exact != was.print.exact,
-            _ => true,
-        }
+            Some(now) => exact(now) != was.print.exact,
+            None => true,
+        };
+        let touched = was.touched.get().unwrap_or_else(ask);
+        was.touched.set(Some(touched));
+        touched
     }
 
     /// Nobody changed or added anything in it.
@@ -435,8 +514,9 @@ fn is_place(name: &str) -> bool {
     matches!(name, POSITION | ANCHOR | ROTATION | SCALE)
 }
 
-/// Whether `new` is what `old` was made of; `place`: and where it was.
-fn same(old: &Old<'_>, new: &PrimTree, place: bool) -> bool {
+/// Whether `new` is what `old` was made of; `place`: and where it was. `by`: its outlines moved
+/// by so much.
+fn same(old: &Old<'_>, new: &PrimTree, place: bool, by: [f64; 2]) -> bool {
     let counts = |name: &str| name != "name" && !OURS.contains(&name) && (place || !is_place(name));
     let mut count = 0;
     for (name, spec) in new.spec.attrs.iter().filter(|(n, _)| counts(n)) {
@@ -444,10 +524,19 @@ fn same(old: &Old<'_>, new: &PrimTree, place: bool) -> bool {
             return false;
         };
         count += 1;
-        let is = match old.value(name).filter(|_| !old.touched(name)) {
+        let back;
+        let value = match value {
+            Value::Bezier(path) if by != [0.0; 2] => {
+                back = Value::Bezier(from(path, by));
+                &back
+            }
+            value => value,
+        };
+        let is = match old.value(name) {
             Some(_) if is_reference(value) => true,
-            Some(now) => near(value, now),
-            None => print(value).about == was.print.about,
+            Some(now) if near(value, now) => true,
+            Some(_) if !old.touched(name) => false,
+            _ => about(value) == was.print.about,
         };
         if !is {
             return false;
@@ -457,33 +546,126 @@ fn same(old: &Old<'_>, new: &PrimTree, place: bool) -> bool {
     count == had
         && old.kind == new.spec.prim_type.as_ref()
         && old.children.len() == new.children.len()
-        && (old.children.iter().zip(&new.children)).all(|(o, n)| same(o, n, true))
+        && (old.children.iter().zip(&new.children)).all(|(o, n)| same(o, n, true, by))
+}
+
+/// `path`, measured from another point.
+fn from(path: &BezierPath, [x, y]: [f64; 2]) -> Arc<BezierPath> {
+    let mut path = path.clone();
+    for v in &mut path.vertices {
+        *v = [v[0] - x, v[1] - y];
+    }
+    Arc::new(path)
 }
 
 /// The outlines and the letters of what a prim was made of, about.
 fn shape_of_old(old: &Old<'_>, out: &mut Vec<u32>) {
-    for name in ["path", "text:source"] {
-        if let Some(was) = old.was.get(name) {
-            let now = old.value(name).filter(|_| !old.touched(name));
-            out.push(now.map_or(was.print.about, |v| shape_of(name, v)));
-        }
+    if let Some(was) = old.was.get("path") {
+        out.push(was.print.about);
+    }
+    if let Some(was) = old.was.get("text:source") {
+        out.push(match old.value("text:source") {
+            Some(Value::TextDocument(d)) if !old.touched("text:source") => hash(d.text.bytes()),
+            _ => was.print.about,
+        });
     }
     old.children.iter().for_each(|c| shape_of_old(c, out));
 }
 
 fn shape_of_new(new: &PrimTree, out: &mut Vec<u32>) {
     for name in ["path", "text:source"] {
-        if let Some(value) = new.spec.attrs.get(name).and_then(|s| s.value.as_ref()) {
-            out.push(shape_of(name, value));
+        match new.spec.attrs.get(name).and_then(|s| s.value.as_ref()) {
+            Some(Value::TextDocument(d)) => out.push(hash(d.text.bytes())),
+            Some(value) => out.push(about(value)),
+            None => {}
         }
     }
     new.children.iter().for_each(|c| shape_of_new(c, out));
 }
 
-fn shape_of(_: &str, value: &Value) -> u32 {
-    match value {
-        Value::TextDocument(d) => hash(d.text.bytes()),
-        value => print(value).about,
+/// All of a prim but where it is and what it is called, about: the paints, how many points.
+fn look_of_old(old: &Old<'_>, out: &mut Vec<u32>) {
+    let counts = |name: &str| !is_place(name) && !OURS.contains(&name) && name != "name";
+    let was = old.was.iter().filter(|(n, w)| counts(n) && !w.own);
+    for (name, was) in was {
+        out.push(match old.value(name) {
+            Some(Value::Bezier(path)) if name == "path" => path.vertices.len() as u32,
+            _ => was.print.about,
+        });
+    }
+    old.children.iter().for_each(|c| look_of_old(c, out));
+}
+
+fn look_of_new(new: &PrimTree, out: &mut Vec<u32>) {
+    let counts = |name: &str| !is_place(name) && !OURS.contains(&name) && name != "name";
+    let mut attrs: Vec<(&str, u32)> = (new.spec.attrs.iter())
+        .filter(|(n, _)| counts(n))
+        .filter_map(|(name, spec)| {
+            let print = match spec.value.as_ref()? {
+                Value::Bezier(path) if &**name == "path" => path.vertices.len() as u32,
+                value => about(value),
+            };
+            Some((name.as_ref(), print))
+        })
+        .collect();
+    attrs.sort_unstable();
+    out.extend(attrs.into_iter().map(|(_, print)| print));
+    new.children.iter().for_each(|c| look_of_new(c, out));
+}
+
+/// The first point of the first outline in it.
+fn point_of_new(new: &PrimTree) -> Option<[f64; 2]> {
+    let path = new.spec.attrs.get("path").and_then(|s| s.value.as_ref());
+    if let Some(Value::Bezier(path)) = path {
+        return path.vertices.first().copied();
+    }
+    new.children.iter().find_map(point_of_new)
+}
+
+/// `None` also where it was changed in BAE.
+fn point_of_old(old: &Old<'_>) -> Option<[f64; 2]> {
+    if let Some(Value::Bezier(path)) = old.value("path") {
+        let first = path.vertices.first();
+        return first.filter(|_| !old.touched("path")).copied();
+    }
+    old.children.iter().find_map(point_of_old)
+}
+
+/// What is where, for those near a point.
+#[derive(Default)]
+struct Grid {
+    cells: HashMap<[i64; 2], Vec<usize>>,
+    /// Of these it is not known.
+    anywhere: Vec<usize>,
+}
+
+impl Grid {
+    fn new(points: impl Iterator<Item = (usize, Option<[f64; 2]>)>) -> Self {
+        let mut out = Grid::default();
+        for (i, point) in points {
+            match point {
+                Some(p) => out.cells.entry(Self::cell(p)).or_default().push(i),
+                None => out.anywhere.push(i),
+            }
+        }
+        out
+    }
+
+    fn cell(p: [f64; 2]) -> [i64; 2] {
+        p.map(|v| v.floor() as i64)
+    }
+
+    /// The first that `is` of those that may be less than one from `p`.
+    fn find(&self, p: Option<[f64; 2]>, is: impl Fn(usize) -> bool) -> Option<usize> {
+        let cells = p.map(Self::cell).into_iter().flat_map(|[x, y]| {
+            let around = |v: i64| [v, v.saturating_sub(1), v.saturating_add(1)];
+            around(x)
+                .into_iter()
+                .flat_map(move |x| around(y).map(|y| [x, y]))
+        });
+        let near = cells.filter_map(|c| self.cells.get(&c));
+        let first = |all: &Vec<usize>| all.iter().copied().find(|i| is(*i));
+        near.chain([&self.anywhere]).filter_map(first).min()
     }
 }
 
@@ -503,55 +685,101 @@ fn sign(new: &PrimTree) -> u32 {
     hash(bytes)
 }
 
+/// What is paired with what.
+struct Pairs {
+    /// For each new one.
+    old: Vec<Option<usize>>,
+    /// The old ones without one.
+    free: Vec<bool>,
+}
+
+impl Pairs {
+    fn set(&mut self, n: usize, o: Option<usize>) {
+        if let Some(o) = o {
+            (self.old[n], self.free[o]) = (Some(o), false);
+        }
+    }
+
+    /// Those of `skip` stay alone.
+    fn left(&self, skip: &[bool]) -> Vec<usize> {
+        (0..self.old.len())
+            .filter(|n| self.old[*n].is_none() && !skip[*n])
+            .collect()
+    }
+}
+
 /// Pairs what there is with what the file has: for each of `new` one of `old`, if it has
 /// one. From what is certain to what is likely; `others`: known not to be any of them.
 fn pair(old: &[&Old<'_>], new: &[&PrimTree], others: &HashSet<u32>) -> Vec<Option<usize>> {
-    let mut out = vec![None; new.len()];
-    let mut free: Vec<bool> = vec![true; old.len()];
-    let mut skip = vec![false; new.len()];
-    let pass = |skip: &[bool],
-                out: &mut Vec<Option<usize>>,
-                free: &mut Vec<bool>,
-                fits: &dyn Fn(usize, usize) -> bool| {
-        for n in 0..new.len() {
-            if out[n].is_some() || skip[n] {
-                continue;
-            }
-            if let Some(o) = (0..old.len()).find(|o| free[*o] && fits(*o, n)) {
-                (out[n], free[o]) = (Some(o), false);
-            }
-        }
+    let mut pairs = Pairs {
+        old: vec![None; new.len()],
+        free: vec![true; old.len()],
     };
-    pass(&skip, &mut out, &mut free, &|o, n| {
-        is_kind(new[n], old[o]) && same(old[o], new[n], true)
-    });
-    for (n, new) in new.iter().enumerate() {
-        skip[n] = out[n].is_none() && !others.is_empty() && others.contains(&sign(new));
+    let mut skip = vec![false; new.len()];
+    let kind = |o: usize, n: usize| is_kind(new[n], old[o]);
+    let at = |new: &PrimTree| place(|name| new.spec.attrs.get(name)?.value.as_ref());
+    let sum = |[a, b]: [f64; 2], p: Option<[f64; 2]>| p.map(|[x, y]| [x + a, y + b]);
+    // Nothing changed.
+    let points: Vec<_> = old.iter().map(|o| point_of_old(o)).collect();
+    let where_old = |o: usize| match &old[o].object {
+        Some(object) => sum([object.at[0], object.at[1]], points[o]),
+        None => points[o],
+    };
+    let grid = Grid::new((0..old.len()).map(|o| (o, where_old(o))));
+    for (n, tree) in new.iter().enumerate() {
+        let point = point_of_new(tree);
+        let layer = object_of(&tree.spec.attrs).is_some();
+        let [x, y, ..] = if layer { at(tree) } else { [0.0; 7] };
+        let is = |o: usize| pairs.free[o] && kind(o, n) && same(old[o], tree, true, [0.0; 2]);
+        let found = grid.find(sum([x, y], point), is);
+        pairs.set(n, found);
+    }
+    if !others.is_empty() {
+        for n in pairs.left(&skip) {
+            skip[n] = others.contains(&sign(new[n]));
+        }
     }
     // The same name in the same layer, on both sides only once.
-    let named_new: Vec<Option<(String, String)>> = new.iter().map(|n| key_of_new(n)).collect();
+    let named_new: Vec<Option<(u32, String)>> = new.iter().map(|n| key_of_new(n)).collect();
     let named_old: Vec<Option<(u32, String)>> = old.iter().map(|o| key_of_old(o)).collect();
-    let once_new = |k: &(String, String)| {
-        let mut all = named_new.iter().flatten();
-        all.by_ref().filter(|other| *other == k).count() == 1
+    let once = |all: &[Option<(u32, String)>]| {
+        let mut once = HashMap::<(u32, String), Option<usize>>::new();
+        for (i, key) in all.iter().enumerate() {
+            if let Some(key) = key {
+                once.entry(key.clone())
+                    .and_modify(|i| *i = None)
+                    .or_insert(Some(i));
+            }
+        }
+        once
     };
-    let once_old = |k: &(u32, String)| {
-        let all = named_old.iter().flatten();
-        all.filter(|other| *other == k).count() == 1
-    };
-    pass(&skip, &mut out, &mut free, &|o, n| {
-        let (Some(a), Some(b)) = (&named_old[o], &named_new[n]) else {
-            return false;
+    let (once_old, once_new) = (once(&named_old), once(&named_new));
+    for n in pairs.left(&skip) {
+        let key = named_new[n].as_ref();
+        let key = key.filter(|k| once_new.get(k).copied().flatten().is_some());
+        let found = key.and_then(|k| once_old.get(k).copied().flatten());
+        pairs.set(n, found.filter(|o| pairs.free[*o]));
+    }
+    // Only where it is changed, of a layer: what it shows is where it was in it.
+    let grid = Grid::new((0..old.len()).map(|o| (o, points[o])));
+    let mut words = HashMap::<Vec<u32>, Vec<usize>>::new();
+    for o in (0..old.len()).filter(|o| pairs.free[*o] && points[*o].is_none()) {
+        let shapes = gather(|v| shape_of_old(old[o], v));
+        words.entry(shapes).or_default().push(o);
+    }
+    for n in pairs.left(&skip) {
+        let is = |o: usize| pairs.free[o] && kind(o, n) && same(old[o], new[n], false, [0.0; 2]);
+        let found = match point_of_new(new[n]) {
+            Some(point) => grid.find(Some(point), is),
+            None => {
+                let shapes = gather(|v| shape_of_new(new[n], v));
+                let all = words.get(&shapes).into_iter().flatten();
+                all.copied().find(|o| is(*o))
+            }
         };
-        let name = print(&Value::String(b.0.clone())).exact;
-        *a == (name, b.1.clone()) && once_old(a) && once_new(b)
-    });
-    pass(&skip, &mut out, &mut free, &|o, n| {
-        is_kind(new[n], old[o]) && same(old[o], new[n], false)
-    });
-    let shapes_old: Vec<Vec<u32>> = old.iter().map(|o| gather(|v| shape_of_old(o, v))).collect();
-    let shapes_new: Vec<Vec<u32>> = new.iter().map(|n| gather(|v| shape_of_new(n, v))).collect();
-    let at = |new: &PrimTree| place(|name| new.spec.attrs.get(name)?.value.as_ref());
+        pairs.set(n, found);
+    }
+    // The same outlines in other paints.
     let is_there = |o: usize, n: usize| {
         let Some(object) = &old[o].object else {
             return false;
@@ -561,54 +789,102 @@ fn pair(old: &[&Old<'_>], new: &[&PrimTree], others: &HashSet<u32>) -> Vec<Optio
     };
     // Somebody gave them two names: two objects, unless little else is different.
     let differ = |o: usize, n: usize| {
-        let (Some(a), Some(b)) = (&named_old[o], &named_new[n]) else {
-            return false;
-        };
-        a.0 != print(&Value::String(b.0.clone())).exact
+        let names = named_old[o].as_ref().zip(named_new[n].as_ref());
+        names.is_some_and(|(a, b)| a.0 != b.0)
     };
-    pass(&skip, &mut out, &mut free, &|o, n| {
-        is_kind(new[n], old[o])
-            && !shapes_new[n].is_empty()
-            && shapes_old[o] == shapes_new[n]
-            && (!differ(o, n) || is_there(o, n))
-    });
-    pass(&skip, &mut out, &mut free, &|o, n| {
-        is_there(o, n) && !differ(o, n)
-    });
+    let mut by_shape = Queues::new(&pairs, |o| gather(|v| shape_of_old(old[o], v)));
+    for n in pairs.left(&skip) {
+        let shapes = gather(|v| shape_of_new(new[n], v));
+        let is = |o: usize| kind(o, n) && (!differ(o, n) || is_there(o, n));
+        let found = by_shape.take(&shapes, &pairs.free, is);
+        pairs.set(n, found);
+    }
+    // The outlines moved, in a layer that did not.
+    let mut by_look = Queues::new(&pairs, |o| gather(|v| look_of_old(old[o], v)));
+    for n in pairs.left(&skip) {
+        let looks = gather(|v| look_of_new(new[n], v));
+        let point = point_of_new(new[n]);
+        let is = |o: usize| {
+            let by = point.zip(points[o]);
+            let by = by.map(|(a, b)| [a[0] - b[0], a[1] - b[1]]);
+            kind(o, n) && by.is_some_and(|by| same(old[o], new[n], false, by))
+        };
+        let found = by_look.take(&looks, &pairs.free, is);
+        pairs.set(n, found);
+    }
+    // The only one that is there, and was.
+    let place_of = |v: [f64; 7]| Some([v[0], v[1]]);
+    let left = pairs.left(&skip);
+    let there = Grid::new(left.iter().map(|n| (*n, place_of(at(new[*n])))));
+    let free = (0..old.len()).filter(|o| pairs.free[*o]);
+    let was = Grid::new(free.filter_map(|o| Some((o, place_of(old[o].object.as_ref()?.at)))));
+    for n in left {
+        let here = place_of(at(new[n]));
+        let Some(o) = was.find(here, |o| pairs.free[o] && is_there(o, n)) else {
+            continue;
+        };
+        let another = was.find(here, |other| other != o && is_there(other, n));
+        let more = there.find(here, |other| other != n && is_there(o, other));
+        if another.is_none() && more.is_none() && !differ(o, n) {
+            pairs.set(n, Some(o));
+        }
+    }
     // What is between the same two on both sides, where there is as much of a kind.
     let mut order: Vec<usize> = (0..old.len()).collect();
     order.sort_by_key(|o| old[*o].object.as_ref().map_or(*o, |object| object.n));
     let rank: HashMap<usize, usize> = order.iter().enumerate().map(|(i, o)| (*o, i)).collect();
     let mut start = 0;
     while start < new.len() {
-        if out[start].is_some() {
+        if pairs.old[start].is_some() {
             start += 1;
             continue;
         }
-        let end = (start..new.len()).find(|n| out[*n].is_some());
+        let end = (start..new.len()).find(|n| pairs.old[*n].is_some());
         let end = end.unwrap_or(new.len());
         let low = start
             .checked_sub(1)
-            .and_then(|n| out[n])
+            .and_then(|n| pairs.old[n])
             .map(|o| rank[&o] + 1);
-        let high = out.get(end).copied().flatten().map(|o| rank[&o]);
+        let high = pairs.old.get(end).copied().flatten().map(|o| rank[&o]);
         let (low, high) = (low.unwrap_or(0), high.unwrap_or(order.len()));
         let between = order.get(low..high.max(low)).unwrap_or(&[]);
-        let left: Vec<usize> = between.iter().copied().filter(|o| free[*o]).collect();
+        let left = between.iter().copied().filter(|o| pairs.free[*o]);
+        let left: Vec<usize> = left.collect();
         let come: Vec<usize> = (start..end).filter(|n| !skip[*n]).collect();
-        if left.len() == come.len()
-            && left
-                .iter()
-                .zip(&come)
-                .all(|(o, n)| is_kind(new[*n], old[*o]) && !differ(*o, *n))
-        {
+        let fit = |(o, n): (&usize, &usize)| kind(*o, *n) && !differ(*o, *n);
+        if left.len() == come.len() && left.iter().zip(&come).all(fit) {
             for (o, n) in left.into_iter().zip(come) {
-                (out[n], free[o]) = (Some(o), false);
+                pairs.set(n, Some(o));
             }
         }
         start = end;
     }
-    out
+    pairs.old
+}
+
+/// The old ones that are alike in something, in their order.
+struct Queues(HashMap<Vec<u32>, VecDeque<usize>>);
+
+impl Queues {
+    fn new(pairs: &Pairs, key: impl Fn(usize) -> Vec<u32>) -> Self {
+        let mut out = HashMap::<Vec<u32>, VecDeque<usize>>::new();
+        for o in (0..pairs.free.len()).filter(|o| pairs.free[*o]) {
+            out.entry(key(o)).or_default().push_back(o);
+        }
+        Queues(out)
+    }
+
+    /// The first with this key that is `free` and `is` the one.
+    fn take(&mut self, key: &[u32], free: &[bool], is: impl Fn(usize) -> bool) -> Option<usize> {
+        /// Of many that are alike and still are not it, no more are looked at.
+        const MOST: usize = 32;
+        let all = self.0.get_mut(key).filter(|_| !key.is_empty())?;
+        while all.front().is_some_and(|o| !free[*o]) {
+            all.pop_front();
+        }
+        let mut free = all.iter().copied().filter(|o| free[*o]).take(MOST);
+        free.find(|o| is(*o))
+    }
 }
 
 fn gather(run: impl FnOnce(&mut Vec<u32>)) -> Vec<u32> {
@@ -618,12 +894,12 @@ fn gather(run: impl FnOnce(&mut Vec<u32>)) -> Vec<u32> {
 }
 
 /// The name somebody gave it, and its layer.
-fn key_of_new(new: &PrimTree) -> Option<(String, String)> {
+fn key_of_new(new: &PrimTree) -> Option<(u32, String)> {
     let object = object_of(&new.spec.attrs);
-    let name = name_of(new)?.to_owned();
+    let name = name_of(new)?;
     match object {
-        Some(o) => o.named.then_some((name, o.within)),
-        None => (!is_made_up(&name)).then_some((name, String::new())),
+        Some(o) => o.named.then(|| (name_print(name), o.within)),
+        None => (!is_made_up(name)).then(|| (name_print(name), String::new())),
     }
 }
 
@@ -669,6 +945,8 @@ pub struct Changes {
 pub struct NewLayers {
     pub comp: PrimPath,
     pub above: Option<PrimPath>,
+    /// Without one that they are above: the one they are below.
+    pub below: Option<PrimPath>,
     pub artwork: Artwork,
 }
 
@@ -827,15 +1105,18 @@ fn contents_of<'o, 's>(old: &'o Old<'s>) -> Option<&'o Old<'s>> {
 
 /// The layers of each object: copies of one are together, the least changed first.
 fn one_of_each<'o, 's>(layers: &'o [Old<'s>]) -> Vec<Vec<&'o Old<'s>>> {
-    let mut out: Vec<(Option<usize>, Vec<&Old<'s>>)> = Vec::new();
+    let mut out: Vec<Vec<&Old<'s>>> = Vec::new();
+    let mut of: HashMap<usize, usize> = HashMap::new();
     for old in layers {
         let n = old.object.as_ref().map(|o| o.n);
-        match out.iter_mut().find(|(m, _)| n.is_some() && *m == n) {
-            Some((_, all)) => all.push(old),
-            None => out.push((n, vec![old])),
+        match n.and_then(|n| of.get(&n)) {
+            Some(i) => out[*i].push(old),
+            None => {
+                of.extend(n.map(|n| (n, out.len())));
+                out.push(vec![old]);
+            }
         }
     }
-    let mut out: Vec<_> = out.into_iter().map(|(_, all)| all).collect();
     out.iter_mut()
         .for_each(|all| all.sort_by_key(|o| !o.pristine()));
     out
@@ -853,6 +1134,7 @@ pub fn changes(stage: &Stage, link_path: &PrimPath, copied: &Copied) -> Result<C
         apart: link.apart,
         out: Changes::default(),
         done: HashSet::new(),
+        used: HashMap::new(),
     };
     for (comp, layers) in followers(stage, link_path) {
         work.layers(&comp, &layers, &artwork, Some(link_path));
@@ -886,6 +1168,36 @@ struct Work<'s> {
     out: Changes,
     /// The comps looked into: two layers can show one.
     done: HashSet<PrimPath>,
+    /// [`pointed_to`] by comp.
+    used: HashMap<PrimPath, HashSet<PrimPath>>,
+}
+
+/// The layers `trees` of `artwork`, and what they show.
+fn some_of(artwork: &Artwork, trees: &[&PrimTree]) -> Artwork {
+    let names: HashSet<&str> = trees.iter().map(|t| t.name.as_str()).collect();
+    let (images, comps) = (artwork.images.iter(), artwork.comps.iter());
+    Artwork {
+        layers: trees.iter().map(|t| (*t).clone()).collect(),
+        images: images
+            .filter(|(l, _)| names.contains(l.as_str()))
+            .cloned()
+            .collect(),
+        comps: comps
+            .filter(|(l, _)| names.contains(l.as_str()))
+            .cloned()
+            .collect(),
+        ..Artwork::default()
+    }
+}
+
+fn linked(artwork: &mut Artwork, link: Option<&PrimPath>) {
+    for layer in artwork.layers.iter_mut().filter(|_| link.is_some()) {
+        let link = AttrSpec {
+            value: link.cloned().map(Value::PrimRef),
+            ..AttrSpec::default()
+        };
+        layer.spec.attrs.insert(LINK.into(), link);
+    }
 }
 
 impl Work<'_> {
@@ -912,24 +1224,10 @@ impl Work<'_> {
         let here: HashMap<PrimPath, PrimPath> = (new.iter().zip(&pairs))
             .filter_map(|(tree, o)| Some((there(tree)?, old[(*o)?].path.clone())))
             .collect();
-        let mut next = old
-            .iter()
-            .filter_map(|o| Some(o.object.as_ref()?.n + 1))
-            .max();
-        // From the bottom up: each new one goes above the one below it.
-        let mut below: Option<PrimPath> = None;
         let mut order: Vec<PrimPath> = Vec::new();
-        for (tree, at) in new.iter().zip(&pairs).rev() {
+        for (tree, at) in new.iter().zip(&pairs) {
             let Some(at) = at else {
-                if link.is_none() || self.whole {
-                    let first = next.unwrap_or(0);
-                    next = Some(first + 1);
-                    self.add(comp, below.clone(), &[tree], artwork, first, link);
-                    self.out
-                        .told
-                        .added
-                        .push(name_of(tree).unwrap_or("").to_owned());
-                } else {
+                if link.is_some() && !self.whole {
                     self.left_out.push(sign(tree));
                 }
                 continue;
@@ -942,10 +1240,22 @@ impl Work<'_> {
             for old in all {
                 self.layer(old, tree, artwork, &here);
             }
-            below = Some(all[0].path.clone());
             order.push(all[0].path.clone());
         }
-        order.reverse();
+        // New ones go between those they are between in the file.
+        let all = layers.iter().filter_map(|l| l.object.as_ref());
+        let mut taken: BTreeSet<usize> = all.map(|o| o.n).collect();
+        let mut start = 0;
+        while start < new.len() && (link.is_none() || self.whole) {
+            let end = (start..new.len()).find(|n| pairs[*n].is_some());
+            let end = end.unwrap_or(new.len());
+            if end > start {
+                let beside = |n: Option<usize>| Some(old[pairs.get(n?).copied().flatten()?]);
+                let around = [beside(start.checked_sub(1)), beside(Some(end))];
+                self.add(comp, around, &mut taken, &new[start..end], artwork, link);
+            }
+            start = end + 1;
+        }
         self.gone(comp, &groups, &pairs, link.is_some());
         self.sort(comp, layers, order);
     }
@@ -969,10 +1279,9 @@ impl Work<'_> {
             self.out.told.lost.extend(names);
             return;
         }
-        let used = pointed_to(self.stage, comp);
         for old in lost.into_iter().flatten() {
             let name = old.shown_name();
-            match old.pristine() && !used.contains(&old.path) && !is_locked(old) {
+            match old.pristine() && !self.is_used(comp, &old.path) && !is_locked(old) {
                 true => {
                     self.goes(old);
                     self.out.told.gone.push(name);
@@ -1003,44 +1312,45 @@ impl Work<'_> {
     fn sort(&mut self, comp: &PrimPath, layers: &[Old<'_>], order: Vec<PrimPath>) {
         let n = |o: &Old<'_>| o.object.as_ref().map(|o| o.n);
         let of: HashMap<&PrimPath, &Old<'_>> = layers.iter().map(|l| (&l.path, l)).collect();
+        let ordered: HashSet<&PrimPath> = order.iter().collect();
         let now: Vec<&PrimPath> = (layers.iter().map(|l| &l.path))
-            .filter(|l| order.contains(l))
+            .filter(|l| ordered.contains(l))
             .collect();
         let as_it_was = now.windows(2).all(|w| n(of[w[0]]) < n(of[w[1]]));
-        if as_it_was && now.iter().zip(&order).any(|(a, b)| *a != b) {
-            if let Ok(folder) = comp.child("layers") {
-                self.out.order.push((folder, order.clone()));
-            }
-            // They have the numbers of their new places.
-            let mut numbers: Vec<_> = now.iter().filter_map(|l| n(of[*l])).collect();
-            numbers.sort_unstable();
-            for (path, n) in order.iter().zip(numbers) {
-                let mut object = self.object_now(of[path]);
-                object.n = n;
-                self.write_object(path, &object);
-            }
+        if !as_it_was || now.iter().zip(&order).all(|(a, b)| *a == b) {
+            return;
         }
-    }
-
-    /// A layer's [`Object`] with what was already decided about it.
-    fn object_now(&self, old: &Old<'_>) -> Object {
-        let mut set = self.out.set.iter().rev();
-        let new = set.find(|(p, name, _)| *p == old.path && name == OBJECT);
-        match new {
-            Some((.., Some(Value::String(s)))) => serde_json::from_str(s).unwrap_or_default(),
-            _ => old.object.clone().unwrap_or_default(),
+        // They have the numbers of their new places.
+        let mut numbers: Vec<_> = now.iter().filter_map(|l| n(of[*l])).collect();
+        numbers.sort_unstable();
+        // (Where they are may be noted anew already.)
+        let mut noted: HashMap<PrimPath, Object> = HashMap::new();
+        self.out.set.retain(|(path, name, value)| {
+            let (OBJECT, Some(Value::String(s))) = (name.as_str(), value) else {
+                return true;
+            };
+            let object = serde_json::from_str(s).ok();
+            let object = object.filter(|_| ordered.contains(path));
+            let ours = object.is_some();
+            noted.extend(object.map(|o| (path.clone(), o)));
+            !ours
+        });
+        for (path, n) in order.iter().zip(numbers) {
+            let old = || of[path].object.clone().unwrap_or_default();
+            let mut object = noted.remove(path).unwrap_or_else(old);
+            object.n = n;
+            self.write_object(path, &object);
+        }
+        if let Ok(folder) = comp.child("layers") {
+            self.out.order.push((folder, order));
         }
     }
 
     fn write_object(&mut self, path: &PrimPath, object: &Object) {
-        let Ok(object) = serde_json::to_string(object) else {
-            return;
-        };
-        self.out
-            .set
-            .retain(|(p, name, _)| p != path || name != OBJECT);
-        let value = Some(Value::String(object));
-        self.out.set.push((path.clone(), OBJECT.to_owned(), value));
+        if let Ok(object) = serde_json::to_string(object) {
+            let value = Some(Value::String(object));
+            self.out.set.push((path.clone(), OBJECT.to_owned(), value));
+        }
     }
 
     /// An object is a layer of another kind now: it is another layer.
@@ -1052,11 +1362,18 @@ impl Work<'_> {
         artwork: &Artwork,
         link: Option<&PrimPath>,
     ) {
-        let used = pointed_to(self.stage, comp);
         for old in all {
-            if old.pristine() && !used.contains(&old.path) && !is_locked(old) {
+            if old.pristine() && !self.is_used(comp, &old.path) && !is_locked(old) {
                 let n = old.object.as_ref().map_or(0, |o| o.n);
-                self.add(comp, Some(old.path.clone()), &[tree], artwork, n, link);
+                let mut new = NewLayers {
+                    comp: comp.clone(),
+                    above: Some(old.path.clone()),
+                    below: None,
+                    artwork: some_of(artwork, &[tree]),
+                };
+                tag_as(&mut new.artwork, &[], [n].into_iter());
+                linked(&mut new.artwork, link);
+                self.out.layers.push(new);
                 self.goes(old);
                 self.out.told.changed.push(old.shown_name());
             } else {
@@ -1065,40 +1382,49 @@ impl Work<'_> {
         }
     }
 
+    /// Whether something in `comp` points to its layer.
+    fn is_used(&mut self, comp: &PrimPath, layer: &PrimPath) -> bool {
+        let used = self.used.entry(comp.clone());
+        let used = used.or_insert_with(|| pointed_to(self.stage, comp));
+        used.contains(layer)
+    }
+
+    /// `around`: the layers above and below them. `taken`: the numbers the others have.
     fn add(
         &mut self,
         comp: &PrimPath,
-        above: Option<PrimPath>,
+        around: [Option<&Old<'_>>; 2],
+        taken: &mut BTreeSet<usize>,
         trees: &[&PrimTree],
         artwork: &Artwork,
-        first: usize,
         link: Option<&PrimPath>,
     ) {
-        let has = |name: &String| trees.iter().any(|t| t.name == *name);
-        let mut new = Artwork {
-            layers: trees.iter().map(|t| (*t).clone()).collect(),
-            images: (artwork.images.iter())
-                .filter(|(l, _)| has(l))
-                .cloned()
-                .collect(),
-            comps: (artwork.comps.iter())
-                .filter(|(l, _)| has(l))
-                .cloned()
-                .collect(),
-            ..Artwork::default()
+        let names = trees.iter().map(|t| name_of(t).unwrap_or("").to_owned());
+        self.out.told.added.extend(names);
+        let n = |o: Option<&Old<'_>>| Some(o?.object.as_ref()?.n);
+        let [over, under] = around.map(n);
+        let count = trees.len() + 1;
+        let (from, step) = match (over, under) {
+            (Some(over), Some(under)) => (over, under.saturating_sub(over) / count),
+            (None, Some(under)) => (0, under / count),
+            (_, None) => (taken.last().copied().unwrap_or(0), APART),
         };
-        tag(&mut new, first, &[]);
-        if let Some(link) = link {
-            for layer in &mut new.layers {
-                let link = AttrSpec::with_value(Value::PrimRef(link.clone()));
-                layer.spec.attrs.insert(LINK.into(), link);
-            }
-        }
-        self.out.layers.push(NewLayers {
+        let mut new = NewLayers {
             comp: comp.clone(),
-            above,
-            artwork: new,
-        });
+            above: around[1].map(|o| o.path.clone()),
+            below: around[0].map(|o| o.path.clone()),
+            artwork: some_of(artwork, trees),
+        };
+        // (Without room for all between the two their order is not followed any more.)
+        let numbers = (1..).map(|i| from + i * step.max(1));
+        let numbers: Vec<usize> = numbers
+            .filter(|n| !taken.contains(n))
+            .take(trees.len())
+            .collect();
+        taken.extend(&numbers);
+        tag_as(&mut new.artwork, &[], numbers.into_iter());
+        linked(&mut new.artwork, link);
+        self.out.layers.push(new);
     }
 
     fn layer(
@@ -1115,7 +1441,7 @@ impl Work<'_> {
         );
         let orders = self.out.order.len();
         let mut kept = self.place(old, new);
-        kept |= self.prim(old, new, here, 0);
+        kept |= self.prim(old, new, here, 0, before.0);
         let object = old.object.clone().unwrap_or_default();
         let mut now = object_of(&new.spec.attrs).unwrap_or_default();
         now.n = object.n;
@@ -1278,7 +1604,7 @@ impl Work<'_> {
                     }
                     false
                 }
-                true => was.print.about != print(new).about,
+                true => was.print.about != about(new),
             },
             // The file says more than it did.
             (Some(new), None) => match old.attrs.get(name) {
@@ -1299,13 +1625,15 @@ impl Work<'_> {
         }
     }
 
-    /// All of a prim but where a layer is, and what is in it.
+    /// All of a prim but where a layer is, and what is in it. What was set of it already is
+    /// from `start` on.
     fn prim(
         &mut self,
         old: &Old<'_>,
         new: &PrimTree,
         here: &HashMap<PrimPath, PrimPath>,
         depth: usize,
+        start: usize,
     ) -> bool {
         let layer = old.object.is_some();
         let numbered = |tree: &PrimTree| match object_of(&tree.spec.attrs) {
@@ -1333,45 +1661,46 @@ impl Work<'_> {
             });
             kept |= self.attr(old, name, value.as_ref());
         }
-        self.remember(old, new);
+        self.remember(old, new, start);
         kept | self.children(old, new, here, depth)
     }
 
-    /// The fingerprints of what the file has now.
-    fn remember(&mut self, old: &Old<'_>, new: &PrimTree) {
-        let mut alone = PrimTree {
-            children: Vec::new(),
-            ..new.clone()
-        };
-        note(&mut alone, &[]);
-        let Some(Value::String(mut from)) =
-            alone.spec.attrs.get(FROM).and_then(|s| s.value.clone())
-        else {
+    /// The fingerprints of what the file has now. A value that stays as it was keeps its own:
+    /// it is of the one that is there.
+    fn remember(&mut self, old: &Old<'_>, new: &PrimTree, start: usize) {
+        let set: HashSet<&str> = (self.out.set[start..].iter())
+            .filter(|(p, ..)| *p == old.path)
+            .map(|(_, name, _)| name.as_str())
+            .collect();
+        let mut from = String::new();
+        let mut same = true;
+        for (name, spec) in &new.spec.attrs {
+            let name = name.as_ref();
+            let Some(value) = spec.value.as_ref().filter(|_| !OURS.contains(&name)) else {
+                continue;
+            };
+            let was = old.was.get(name).filter(|w| !w.own);
+            let stays = was.filter(|was| {
+                !set.contains(name) && (!old.touched(name) || about(value) == was.print.about)
+            });
+            same &= stays.is_some();
+            write_print(
+                &mut from,
+                "",
+                name,
+                stays.map_or_else(|| print(value), |w| w.print),
+            );
+        }
+        let count = |of: &Old<'_>| of.was.values().filter(|w| !w.own).count();
+        let now = from.matches(' ').count();
+        if same && now == count(old) {
             return;
-        };
+        }
         for (name, was) in old.was.iter().filter(|(_, w)| w.own) {
-            let Print { exact, about } = was.print;
-            from += &format!(" ={name}:{exact:x}.{about:x}");
+            write_print(&mut from, "=", name, was.print);
         }
-        // A value that stays as it was keeps its fingerprint: it is of the one that is there.
-        let unchanged = |entry: &str| {
-            let (name, _) = entry.rsplit_once(':')?;
-            let was = old.was.get(name).filter(|w| !w.own)?;
-            let mut set = self.out.set.iter().rev();
-            let set = set.any(|(p, n, _)| *p == old.path && n == name);
-            let value = new.spec.attrs.get(name)?.value.as_ref()?;
-            let same = !set && (!old.touched(name) || print(value).about == was.print.about);
-            let Print { exact, about } = was.print;
-            same.then(|| format!("{name}:{exact:x}.{about:x}"))
-        };
-        let entries = from.split(' ').filter(|e| !e.is_empty());
-        let entries = entries.map(|e| unchanged(e).unwrap_or_else(|| e.to_owned()));
-        let from = Value::String(entries.collect::<Vec<_>>().join(" "));
-        if old.value(FROM) != Some(&from) {
-            self.out
-                .set
-                .push((old.path.clone(), FROM.to_owned(), Some(from)));
-        }
+        let from = Some(Value::String(from.trim_end().to_owned()));
+        self.out.set.push((old.path.clone(), FROM.to_owned(), from));
     }
 
     fn children(
@@ -1410,7 +1739,8 @@ impl Work<'_> {
         let mut order = Vec::new();
         for (tree, at) in is.iter().zip(&pairs) {
             if let Some(at) = at {
-                kept |= self.prim(was[*at], tree, here, depth + 1);
+                let start = self.out.set.len();
+                kept |= self.prim(was[*at], tree, here, depth + 1, start);
                 above = Some(was[*at].path.name().to_owned());
                 order.push(was[*at].path.clone());
                 continue;

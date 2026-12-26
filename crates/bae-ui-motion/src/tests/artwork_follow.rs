@@ -272,6 +272,13 @@ fn three() -> Vec<AiItem> {
 fn what_is_changed_in_the_file_is_changed_here() {
     let mut f = Follow::new(three(), three());
     assert_eq!(f.layers(), ["Card", "Art 2", "Hello"]);
+    let items = f.h.stage.children(&PrimPath::root());
+    let seen = |i: &PrimPath| crate::project::item_kind(&f.h.stage, i).is_some();
+    assert!(
+        !items
+            .iter()
+            .any(|i| i.name().contains("artwork") && seen(i))
+    );
     // The same file again: nothing is anybody's step.
     let steps = f.h.stage.undo_label(&f.h.author).map(str::to_owned);
     f.follow(three());
@@ -419,12 +426,27 @@ fn objects_come_and_go() {
     f.follow(now);
     assert_eq!(f.layers(), ["Card", "New", "Art 2", "Hello", "Dot"]);
     assert!(f.notices[0].contains("Dot"), "{:?}", f.notices);
-    // The new one follows, too.
-    f.follow({
+    // Two beside each other, and one below all.
+    f.notices.clear();
+    let more = |color| {
         let mut now = three();
-        now.insert(1, named("New", [10.0, 10.0], 20.0, BLUE));
+        now.insert(1, named("New", [10.0, 10.0], 20.0, color));
+        now.insert(3, named("One", [410.0, 10.0], 25.0, BLUE));
+        now.insert(4, named("Two", [440.0, 10.0], 30.0, BLUE));
+        now.push(named("Last", [470.0, 10.0], 35.0, BLUE));
+        now
+    };
+    f.follow(more(RED));
+    let all = ["Card", "New", "Art 2", "One", "Two", "Hello", "Last", "Dot"];
+    assert_eq!(f.layers(), all);
+    // The new ones follow, too, and take the file's order.
+    f.follow({
+        let mut now = more(BLUE);
+        now.swap(1, 4);
         now
     });
+    let all = ["Card", "Two", "Art 2", "One", "New", "Hello", "Last", "Dot"];
+    assert_eq!(f.layers(), all);
     assert_eq!(f.color("New"), [0, 0, 255]);
 }
 
@@ -460,6 +482,49 @@ fn layers_take_the_order_of_the_file() {
     f.h.run("layer.reorder", json!({"layers": [hello], "index": 3}));
     f.follow(three());
     assert_eq!(f.layers(), ["Own", "Art 2", "Card", "Hello"]);
+}
+
+/// Drawings with outlines at their place in the artboard: all of it moved, some of it in other
+/// colours, one gone.
+#[test]
+fn a_moved_drawing_is_known_again() {
+    let many = |by: f64, blue: usize| -> Vec<AiItem> {
+        let one = |i: usize| {
+            let at = [by + 30.0 * (i % 20) as f64, by + 30.0 * (i / 20) as f64];
+            unnamed(
+                at,
+                20.0,
+                if i < blue {
+                    BLUE
+                } else {
+                    [0.0, i as f32 / 200.0, 0.0, 1.0]
+                },
+            )
+        };
+        (0..200).map(one).collect()
+    };
+    let placing = Placing {
+        flat: true,
+        ..Placing::default()
+    };
+    let mut f = Follow::placed(placing, many(0.0, 0), many(0.0, 0));
+    let before = query::comp_layers(&f.h.stage, &f.comp);
+    let color = |f: &Follow, i: usize| f.color(&query::display_name_of(&f.h.stage, &before[i]));
+    let mut now = many(7.5, 0);
+    now.remove(50);
+    f.follow(now);
+    let after = query::comp_layers(&f.h.stage, &f.comp);
+    let mut left = before.clone();
+    left.remove(50);
+    assert_eq!(after, left);
+    assert_eq!(color(&f, 100), [0, 128, 0]);
+    let mut now = many(7.5, 100);
+    now.remove(50);
+    f.notices.clear();
+    f.follow(now);
+    assert_eq!(query::comp_layers(&f.h.stage, &f.comp), left);
+    assert_eq!((color(&f, 99), color(&f, 100)), ([0, 0, 255], [0, 128, 0]));
+    assert_eq!(f.notices, [""; 0]);
 }
 
 /// Saved while the project was closed, it is said, and done when the user asks for it.

@@ -424,7 +424,7 @@ fn name(path: &Path) -> String {
 
 pub(crate) const NOT_READ: &str = "The layers from “{file}” were not updated: {why}";
 pub(crate) const UPDATED: &str = "Updated from “{file}”: {parts}.";
-const NEWER: &str = "Saved since the project was: {names}. To bring the layers from there up to date, right-click one and choose Illustrator ▸ Update from the File.";
+const NEWER: &str = "Saved in Illustrator after this project: {names}. To update the layers from there, right-click one and choose Illustrator ▸ Update from the File.";
 const PARTS: [&str; 5] = [
     "{n} changed",
     "{n} added",
@@ -684,7 +684,8 @@ const ANOTHER: &str = "“{file}” is not the document these layers are from.";
 
 fn selected(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PrimPath> {
     let layers = session.lock().selected_layers.clone();
-    let linked = |l: &PrimPath| link_of(cx.stage, l).is_some();
+    // (A layer from another project has not brought it.)
+    let linked = |l: &PrimPath| link_of(cx.stage, l).is_some_and(|l| cx.stage.has_prim(&l));
     layers.into_iter().filter(linked).collect()
 }
 

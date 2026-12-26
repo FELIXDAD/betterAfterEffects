@@ -14,3 +14,4 @@ pub const HOW: &str = "artwork:how";
 pub const BEGUN: &str = "artwork:begun";
 pub const LINK_TYPE: &str = "ArtworkLink";
 pub const LINKS: &str = "/artwork_links";
+pub const LINKS_TYPE: &str = "ArtworkLinks";

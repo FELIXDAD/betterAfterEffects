@@ -2,6 +2,7 @@
 //! drawing comes in several commands of one undo group, a few milliseconds each: its layers
 //! without most of what is in them, hidden, then the rest, then they are shown.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use bae_model::{
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::import::{ImportFile, ImportItems, ImportParams};
 use crate::layer::{CopiedLayer, LayersOutput, PasteLayers, PasteLayersParams};
-use crate::util::{child, create, ensure_folder, fail, insert, set};
+use crate::util::{child, create, fail, insert, set};
 
 pub struct PasteArtwork;
 
@@ -26,6 +27,9 @@ pub struct PasteArtworkParams {
     /// Paste directly above this layer; default the top of the comp.
     #[serde(default)]
     pub above: Option<PrimPath>,
+    /// Without `above`: paste directly below this layer.
+    #[serde(default)]
+    pub below: Option<PrimPath>,
     /// The pictures the layers show, as for `item.import`.
     #[serde(default)]
     pub pictures: Vec<ImportFile>,
@@ -70,13 +74,25 @@ impl Command for PasteArtwork {
                 layer.tree.spec.attrs.insert("source".into(), source);
             }
         }
+        let folder = crate::query::layers_folder(&p.comp);
+        let below = p.below.filter(|_| p.above.is_none());
         let paste = PasteLayersParams {
             comp: p.comp,
             layers: p.layers,
             above: p.above,
             time: None,
         };
-        PasteLayers.run(tx, paste)
+        let pasted = PasteLayers.run(tx, paste)?;
+        if let Some(below) = below {
+            let new: HashSet<&PrimPath> = pasted.paths.iter().collect();
+            let mut order = tx.stage().children(&folder);
+            order.retain(|l| !new.contains(l));
+            if let Some(at) = order.iter().position(|l| *l == below) {
+                order.splice(at + 1..at + 1, pasted.paths.iter().cloned());
+                crate::layer::apply_order(tx, &folder, &order)?;
+            }
+        }
+        Ok(pasted)
     }
 }
 
@@ -147,7 +163,10 @@ impl Command for LinkArtwork {
         if p.link.parent().as_ref() != Some(&folder) {
             return Err(fail(format!("{} is not in {folder}", p.link)));
         }
-        ensure_folder(tx, &folder)?;
+        // (No folder of the project's: nobody is to see it.)
+        if !tx.stage().has_prim(&folder) {
+            create(tx, &folder, PrimType::new(artwork::LINKS_TYPE), None)?;
+        }
         create(tx, &p.link, PrimType::new(artwork::LINK_TYPE), None)?;
         set(tx, &p.link, artwork::HOW, Value::String(p.how))
     }
@@ -337,9 +356,10 @@ impl Command for FollowArtwork {
                 // The places they have now, whatever is between them.
                 let mut next = children.iter();
                 let now = tx.stage().children(&of);
-                let there = |c: &PrimPath| now.contains(c);
-                let order = now.iter().map(|c| match children.contains(c) {
-                    true => next.by_ref().find(|c| there(c)).unwrap_or(c),
+                let there: HashSet<&PrimPath> = now.iter().collect();
+                let ordered: HashSet<&PrimPath> = children.iter().collect();
+                let order = now.iter().map(|c| match ordered.contains(c) {
+                    true => next.by_ref().find(|c| there.contains(c)).unwrap_or(c),
                     false => c,
                 });
                 let order: Vec<PrimPath> = order.cloned().collect();
