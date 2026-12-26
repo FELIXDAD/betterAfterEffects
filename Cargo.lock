@@ -1171,6 +1171,7 @@ dependencies = [
  "bae-hub",
  "bae-interop-ae",
  "bae-interop-ai",
+ "bae-interop-edit",
  "bae-media",
  "bae-model",
  "bae-motion",

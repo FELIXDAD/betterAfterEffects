@@ -47,23 +47,32 @@ impl FileDialogs for Native {
     fn pick_project(&mut self) -> Option<PathBuf> {
         // After Effects projects open too (#866).
         let dialog = self.files().set_title(tr("Open Project"));
+        // Premiere's own in the program that edits (`files::opens_as_premiere`).
+        let premiere = bae_platform::product().workspace == bae_platform::BPR.workspace;
+        let mut all = vec!["bae", "baez", "aep", "mogrt"];
+        all.extend(premiere.then_some("prproj"));
         #[cfg(target_os = "macos")]
-        return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep", "mogrt"])
-            .pick_file_or_folder();
+        {
+            dialog
+                .add_filter(tr("All Acceptable Files"), &all)
+                .pick_file_or_folder()
+        }
         #[cfg(windows)]
-        return dialog
-            .add_filter(
-                tr("All Acceptable Files"),
-                &["bae", "baez", "json", "aep", "mogrt"],
-            )
-            .add_filter(
-                tr("BAE Project (.bae, .baez, project.json)"),
-                &["bae", "baez", "json"],
-            )
-            .add_filter(tr("After Effects Project (.aep)"), &["aep"])
-            .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
-            .pick_file();
+        {
+            all.push("json");
+            let mut dialog = dialog.add_filter(tr("All Acceptable Files"), &all);
+            if premiere {
+                dialog = dialog.add_filter(tr("Premiere Project (.prproj)"), &["prproj"]);
+            }
+            dialog
+                .add_filter(
+                    tr("BAE Project (.bae, .baez, project.json)"),
+                    &["bae", "baez", "json"],
+                )
+                .add_filter(tr("After Effects Project (.aep)"), &["aep"])
+                .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
+                .pick_file()
+        }
     }
 
     fn pick_save_path(&mut self, name: &str, dir: Option<&Path>) -> Option<PathBuf> {

@@ -497,7 +497,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let startup_ae = global
         .open
         .first()
-        .filter(|p| files::opens_as_ae(p))
+        .filter(|p| files::opens_as_ae(p) || files::opens_as_premiere(p))
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
@@ -3328,6 +3328,7 @@ impl Shell {
         match read {
             Ok((opened, report)) => {
                 let (source, report) = report.unzip();
+                let source = source.flatten();
                 self.autosave.settle(&self.document);
                 crate::view_state::open_read_project(
                     &mut self.app,
@@ -3377,12 +3378,16 @@ impl Shell {
                 self.autosave.opened(&job.path);
                 let location = self.document.location().map(std::path::Path::to_owned);
                 self.offer_left_copy(location.as_deref());
+                let unread = report.as_ref().map(|r| r.entries.len());
                 if let Some(report) = report
                     && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
                 {
                     let changed = report.changed_footage.clone();
                     bae_ui_motion::check_opened_footage(self.app.resources(), changed);
                     shared.ae_project_opened(report);
+                } else if let Some(n) = unread.filter(|n| *n > 0) {
+                    let text = tr("Not read of the project: {n}. The log says which.");
+                    self.set_notice(text.replace("{n}", &n.to_string()));
                 }
             }
             Err(error) => {
@@ -4542,6 +4547,7 @@ pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_
             .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
             || p.file_name().is_some_and(|n| n == "project.json")
             || crate::files::opens_as_ae(p)
+            || crate::files::opens_as_premiere(p)
     }) {
         open_files_invocation(std::slice::from_ref(project))
     } else if paths.is_empty() {

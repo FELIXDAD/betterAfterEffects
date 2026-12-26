@@ -463,7 +463,7 @@ impl Gui {
                             workspace,
                             &path,
                             opened,
-                            report.map(|(source, _)| source),
+                            report.and_then(|(source, _)| source),
                         ),
                         Err(error)
                             if crate::view_state::script_opens_nothing(

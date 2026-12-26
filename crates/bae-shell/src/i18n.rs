@@ -262,6 +262,11 @@ const ZH: &[(&str, &str)] = &[
         "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
+    (
+        "Not read of the project: {n}. The log says which.",
+        "工程里有 {n} 处没有读懂，是哪些写在日志里。",
+    ),
+    ("Premiere Project (.prproj)", "Premiere 工程（.prproj）"),
     ("Saving project...", "正在保存项目…"),
     (
         "Saving project: {percent}% of {size}...",

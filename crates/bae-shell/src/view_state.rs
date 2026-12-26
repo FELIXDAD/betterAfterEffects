@@ -306,7 +306,7 @@ pub fn script_opens_nothing(app: &App, error: &str) -> bool {
 
 /// Open Project, once the project was read ([`files::read_project`]; the
 /// unsaved-changes question came before the read): it becomes the open
-/// project. An After Effects one (`from_ae`) opens untitled.
+/// project. An After Effects one (`from_ae`) opens untitled, and so does a Premiere one.
 pub fn open_read_project(
     app: &mut App,
     doc: &mut Document,
@@ -317,11 +317,7 @@ pub fn open_read_project(
 ) {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
-    if let Some(source) = from_ae {
-        doc.replace_from_ae(opened, source);
-    } else {
-        doc.replace(opened);
-    }
+    doc.replace_read(opened, from_ae);
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
         location.set(doc.location().map(std::path::Path::to_owned));
     }

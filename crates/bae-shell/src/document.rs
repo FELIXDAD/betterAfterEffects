@@ -42,7 +42,7 @@ mod single_file_tests;
 pub(crate) mod stored;
 #[cfg(all(test, feature = "profile-sync"))]
 mod sync_perf;
-pub use aep::{AeRead, AepSource, save_ae};
+pub use aep::{AepSource, ForeignRead, save_ae};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1920,6 +1920,14 @@ impl Document {
         self.project.encode_ahead();
     }
 
+    /// The project that was read: an After Effects one with its source.
+    pub fn replace_read(&mut self, opened: impl Into<ReadProject>, source: Option<AepSource>) {
+        match source {
+            Some(source) => self.replace_from_ae(opened, source),
+            None => self.replace(opened),
+        }
+    }
+
     /// Which project is open, counted: another one after Open or New Project.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -2027,6 +2035,12 @@ impl Document {
     /// Open a project in place of the current one ([`Document::load`] +
     /// [`Document::replace`]).
     pub fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        if crate::files::opens_as_premiere(path) {
+            let lookup = bae_ui_motion::ae_effect_lookup(&Default::default());
+            let (opened, _) = Self::load_premiere(path, &lookup)?;
+            self.replace(opened);
+            return Ok(());
+        }
         if crate::files::opens_as_ae(path) {
             // Headless: effects BAE has are matched by the registries the
             // effect crates published.
@@ -2043,7 +2057,7 @@ impl Document {
     /// [`Document::open`], with a shared folder's edits since its last save
     /// ([`Document::load_with_logs`]): `bae --headless <project>`.
     pub fn open_with_logs(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::opens_as_ae(path) {
+        if crate::files::opens_as_ae(path) || crate::files::opens_as_premiere(path) {
             return self.open(path);
         }
         let opened = Self::load_with_logs(path)?;
