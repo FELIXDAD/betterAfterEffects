@@ -501,7 +501,7 @@ fn border(ui: &Ui, view: &mut View, (row, rect): (&Row, Rect), path: &PrimPath) 
 
 /// The menu of the wrench.
 fn settings(ui: &mut Ui, shows: &mut Shows) {
-    let mut line = |ui: &mut Ui, title: &str, on: Option<&mut bool>| match on {
+    let line = |ui: &mut Ui, title: &str, on: Option<&mut bool>| match on {
         Some(on) => {
             if bae_ui::widgets::checkbox(ui, on, tr(title)).clicked() {
                 ui.close();
