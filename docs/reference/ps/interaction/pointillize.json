@@ -1,0 +1,211 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-POINTILLIZE-001",
+      "covers": [
+        "ps:menu/filter-d572",
+        "ps:filter/filter-d572"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 像素化 → 点状化",
+      "result": "窗口 708 × 566 物理像素，折算 472.0 × 377.33 px。单元格大小 5，滑轨在数值下方。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "pointillize.png"
+    },
+    {
+      "id": "PS-POINTILLIZE-002",
+      "covers": [
+        "ps:menu/filter-d572",
+        "ps:filter/filter-d572"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        708,
+        566
+      ],
+      "size": [
+        472.0,
+        377.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "单元格大小 5",
+          "rect": [
+            272.67,
+            323.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            352.67,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            352.67,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#FFFFFF",
+        "#262626",
+        "#3E3E3E",
+        "#292929",
+        "#575757"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        },
+        {
+          "label": "单元格大小标签",
+          "rect": [
+            30.0,
+            324.0,
+            76.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "pointillize.png",
+      "fields": [
+        {
+          "label": "单元格大小",
+          "display": "5"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 169176
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 20819
+        },
+        {
+          "color": "#262626",
+          "pixels": 10684
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4804
+        },
+        {
+          "color": "#292929",
+          "pixels": 2436
+        },
+        {
+          "color": "#575757",
+          "pixels": 1753
+        },
+        {
+          "color": "#FFFFFC",
+          "pixels": 614
+        },
+        {
+          "color": "#FFFEFF",
+          "pixels": 558
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            36.67,
+            347.33,
+            290.0,
+            3.33
+          ],
+          "colors": [
+            "#474747",
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
