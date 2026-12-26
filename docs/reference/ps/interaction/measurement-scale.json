@@ -1,0 +1,324 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MEASUREMENTSCALE-001",
+      "covers": [
+        "ps:menu/image-2842"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 分析 → 设置测量比例 → 自定",
+      "result": "窗口 769 × 328 物理像素，折算 512.67 × 218.67 px。预设为自定。像素长度和逻辑长度均为 1，逻辑单位为像素。下方等式的右值显示四位小数。删除预设变灰。",
+      "screenshot": "measurement-scale.png"
+    },
+    {
+      "id": "PS-MEASUREMENTSCALE-002",
+      "covers": [
+        "ps:menu/image-2842"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        769,
+        328
+      ],
+      "size": [
+        512.67,
+        218.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            38.0,
+            42.67,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "测量比例预设",
+          "rect": [
+            102.0,
+            40.0,
+            268.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "像素长度",
+          "rect": [
+            18.0,
+            74.67,
+            80.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "像素长度 1",
+          "rect": [
+            105.33,
+            74.0,
+            78.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "逻辑长度",
+          "rect": [
+            18.67,
+            101.33,
+            79.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "逻辑长度 1",
+          "rect": [
+            105.33,
+            101.33,
+            92.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "逻辑单位",
+          "rect": [
+            17.33,
+            128.67,
+            80.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "逻辑单位",
+          "rect": [
+            105.33,
+            128.0,
+            204.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "1 像素 = 1.0000 像素",
+          "rect": [
+            30.0,
+            151.33,
+            327.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            53.33,
+            171.33,
+            317.33,
+            28.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            385.33,
+            40.0,
+            109.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            385.33,
+            74.0,
+            109.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设(S)...",
+          "rect": [
+            385.33,
+            108.67,
+            109.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除预设(D)...",
+          "rect": [
+            385.33,
+            143.33,
+            109.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#ADADAD",
+        "#474747",
+        "#3C3C3C",
+        "#262626"
+      ],
+      "ink": [],
+      "screenshot": "measurement-scale.png",
+      "fields": [
+        {
+          "label": "像素长度",
+          "display": "1"
+        },
+        {
+          "label": "逻辑长度",
+          "display": "1"
+        },
+        {
+          "label": "逻辑单位",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 147945
+        },
+        {
+          "color": "#292929",
+          "pixels": 28189
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 1900
+        },
+        {
+          "color": "#474747",
+          "pixels": 1483
+        },
+        {
+          "color": "#262626",
+          "pixels": 1060
+        },
+        {
+          "color": "#616161",
+          "pixels": 527
+        },
+        {
+          "color": "#623232",
+          "pixels": 472
+        },
+        {
+          "color": "#4B769C",
+          "pixels": 467
+        }
+      ]
+    }
+  ]
+}
