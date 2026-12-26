@@ -477,6 +477,27 @@ impl Desktop {
         })
     }
 
+    /// Draws one layer of a comp alone, in full opacity and normal mode; on any thread.
+    pub fn layer(
+        &self,
+        stage: &Stage,
+        shot: &bae_interop_ai::Shot<'_>,
+    ) -> Result<crate::artwork::Drawn> {
+        let alone = |rc: &mut bae_render::RenderComp| {
+            for layer in &mut rc.layers {
+                layer.visible = layer.path == *shot.layer;
+                if layer.visible {
+                    (layer.opacity, layer.blend_mode) = (1.0, bae_render::BlendMode::Normal);
+                }
+            }
+        };
+        let image = self.frame_with(stage, shot.comp, shot.time, &alone)?;
+        Ok(crate::artwork::Drawn {
+            size: [image.width, image.height],
+            pixels: image.data,
+        })
+    }
+
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
@@ -497,6 +518,17 @@ impl Desktop {
         comp: &PrimPath,
         time: bae_model::Time,
     ) -> Result<bae_gpu::transfer::ImageData> {
+        self.frame_with(stage, comp, time, &|_| {})
+    }
+
+    /// [`Self::frame`] of what `change` makes of the comp.
+    fn frame_with(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: bae_model::Time,
+        change: &dyn Fn(&mut bae_render::RenderComp),
+    ) -> Result<bae_gpu::transfer::ImageData> {
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut drawn = None;
         self.with_engine(stage, None, |engine| {
@@ -513,6 +545,7 @@ impl Desktop {
                     engine.renderer.wait_samples(&samples)?;
                     rc = engine.anim.evaluate(stage, comp, time)?;
                 }
+                change(&mut rc);
                 let request = bae_render::RenderRequest {
                     purpose: bae_render::RenderPurpose::Final,
                     depth: crate::project::render_depth(stage),

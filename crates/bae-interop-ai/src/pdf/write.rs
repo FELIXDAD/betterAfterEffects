@@ -69,7 +69,9 @@ pub fn write_pdf(doc: &AiDocument) -> Vec<u8> {
     let profile = file.stream("/N 3 /Alternate /DeviceRGB ", &profile);
     file.put(resources, resources_of.dictionary(profile));
     let refs = |ids: &mut dyn Iterator<Item = usize>| {
-        ids.map(|id| format!("{id} 0 R")).collect::<Vec<_>>().join(" ")
+        ids.map(|id| format!("{id} 0 R"))
+            .collect::<Vec<_>>()
+            .join(" ")
     };
     // (The topmost layer comes first there.)
     let order = refs(&mut groups.iter().rev().map(|g| g.0));
@@ -339,13 +341,7 @@ impl Page<'_> {
         self.shared.name("Fm", &format!("{id} 0 R"))
     }
 
-    fn form_object(
-        &mut self,
-        content: String,
-        space: &str,
-        isolated: bool,
-        area: Rect,
-    ) -> usize {
+    fn form_object(&mut self, content: String, space: &str, isolated: bool, area: Rect) -> usize {
         // (Letters may be wider than they say they are.)
         let area = area.inflate(area.height() + 10.0, area.height() + 10.0);
         let area = [area.x0, area.y0, area.x1, area.y1].map(number).join(" ");
@@ -532,9 +528,8 @@ impl Page<'_> {
             page.line(&format!("/{shading} sh"));
         });
         let id = self.form_object(content, "DeviceGray", true, area);
-        let state = format!(
-            "<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G {id} 0 R >> >>"
-        );
+        let state =
+            format!("<< /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G {id} 0 R >> >>");
         let name = self.shared.name("GS", &state);
         self.line(&format!("/{name} gs"));
     }
@@ -579,9 +574,8 @@ impl Page<'_> {
         }
         let all = pixels.as_chunks::<4>().0;
         let opaque = all.iter().all(|p| p[3] == 255);
-        let format = format!(
-            "/Type /XObject /Subtype /Image /Width {w} /Height {h} /BitsPerComponent 8 "
-        );
+        let format =
+            format!("/Type /XObject /Subtype /Image /Width {w} /Height {h} /BitsPerComponent 8 ");
         let mask = (!opaque).then(|| {
             let greys: Vec<u8> = all.iter().map(|p| p[3]).collect();
             let entries = format!("{format}/ColorSpace /DeviceGray ");

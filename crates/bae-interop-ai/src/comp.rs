@@ -117,12 +117,7 @@ const HAIRLINE: f64 = 1.0;
 
 /// The frame `comp` as a document: a layer of Illustrator's for each that shows. `outlines`: texts
 /// are shapes.
-pub fn frame_artwork(
-    comp: &EvaluatedComp,
-    name: &str,
-    outlines: bool,
-    draw: Draw<'_>,
-) -> Exported {
+pub fn frame_artwork(comp: &EvaluatedComp, name: &str, outlines: bool, draw: Draw<'_>) -> Exported {
     let mut maker = Maker::new(outlines, draw);
     let by = square_pixels(comp);
     let shown = (0..comp.layers.len()).filter(|i| shows(&comp.layers[*i]));
@@ -154,9 +149,7 @@ pub fn copied_artwork(
         layer.active && layers.contains(&layer.path)
     });
     let mut layer = AiLayer::new(name);
-    layer.items = copied
-        .filter_map(|i| maker.layer(comp, i, by, 0))
-        .collect();
+    layer.items = copied.filter_map(|i| maker.layer(comp, i, by, 0)).collect();
     maker.finish(comp, name, vec![layer])
 }
 
@@ -167,7 +160,10 @@ pub fn copied_contents(comp: &EvaluatedComp, name: &str, contents: &[PrimPath]) 
     let by = square_pixels(comp);
     let mut layer = AiLayer::new(name);
     for l in &comp.layers {
-        let of_it: Vec<&PrimPath> = contents.iter().filter(|c| l.path.is_ancestor_of(c)).collect();
+        let of_it: Vec<&PrimPath> = contents
+            .iter()
+            .filter(|c| l.path.is_ancestor_of(c))
+            .collect();
         let Some(place) = place_of(comp, l).filter(|_| !of_it.is_empty()) else {
             continue;
         };
@@ -248,7 +244,11 @@ fn place_of(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Option<Affine> {
         let [x, y, z] = [v.x, v.y, v.z];
         bae_anim::glam::DVec3::new(zoom * x + w / 2.0 * z, zoom * y + h / 2.0 * z, z)
     };
-    let map = DMat3::from_cols(screen(seen.x_axis), screen(seen.y_axis), screen(seen.w_axis));
+    let map = DMat3::from_cols(
+        screen(seen.x_axis),
+        screen(seen.y_axis),
+        screen(seen.w_axis),
+    );
     let depth = map.z_axis.z;
     // Over this many pixels the depth may not change by a part in ten thousand.
     let turned = (map.x_axis.z.abs() + map.y_axis.z.abs()) * w.max(h) * 2.0;
@@ -263,10 +263,7 @@ fn place_of(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Option<Affine> {
 fn is_lit(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> bool {
     layer.switches.three_d
         && layer.material.as_ref().is_some_and(|m| m.accepts_lights)
-        && comp
-            .layers
-            .iter()
-            .any(|l| l.light.is_some() && l.visible)
+        && comp.layers.iter().any(|l| l.light.is_some() && l.visible)
 }
 
 /// Whether an effect draws something: those that only hold numbers for expressions do not.
@@ -491,9 +488,8 @@ impl<'d> Maker<'d> {
                 // Its edges cut what goes beyond them, unless it is collapsed.
                 let edges = Rect::new(0.0, 0.0, nested.width.into(), nested.height.into());
                 let around = to_page.transform_rect_bbox(edges).inflate(0.01, 0.01);
-                let beyond = |item: &AiItem| {
-                    extent(item, true).is_some_and(|e| e.union(around) != around)
-                };
+                let beyond =
+                    |item: &AiItem| extent(item, true).is_some_and(|e| e.union(around) != around);
                 if layer.switches.collapse_transformation || !items.iter().any(beyond) {
                     return Ok(items);
                 }
@@ -791,9 +787,7 @@ fn animates(animator: &EvaluatedPrim) -> bool {
 /// What `group` draws, the topmost first; where its own matrix has put it already, and without
 /// its opacity and mode.
 fn shape_items(group: &ShapeGroup, names: &Names, clock: Clock, to_page: Affine) -> Vec<AiItem> {
-    let operates = |i: &ShapeItem| {
-        matches!(i, ShapeItem::Operator(op) if !matches!(op, Operator::Unsupported(_)))
-    };
+    let operates = |i: &ShapeItem| matches!(i, ShapeItem::Operator(op) if !matches!(op, Operator::Unsupported(_)));
     let first = |what: &dyn Fn(&ShapeItem) -> bool| group.items.iter().position(what);
     let last_paint = (group.items.iter()).rposition(|i| matches!(i, ShapeItem::Paint(_)));
     // A paint that is on the paths of a group above it, too.
@@ -851,7 +845,11 @@ fn shape_items(group: &ShapeGroup, names: &Names, clock: Clock, to_page: Affine)
                     same = true;
                     continue;
                 };
-                let on = if above { last.first_mut() } else { last.last_mut() };
+                let on = if above {
+                    last.first_mut()
+                } else {
+                    last.last_mut()
+                };
                 match on {
                     // Another paint on the same object.
                     Some(AiItem::Path(on)) if same && on.subpaths == new.subpaths => {

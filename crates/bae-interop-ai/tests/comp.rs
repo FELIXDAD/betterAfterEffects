@@ -234,7 +234,13 @@ fn illustrators_artwork_is_the_same_after_a_way_through_bae() {
         panic!("one layer")
     };
     let names: Vec<_> = layer.items.iter().map(AiItem::name).collect();
-    assert_eq!(names, comp.layers[..2].iter().map(|l| Some(&*l.name)).collect::<Vec<_>>());
+    assert_eq!(
+        names,
+        comp.layers[..2]
+            .iter()
+            .map(|l| Some(&*l.name))
+            .collect::<Vec<_>>()
+    );
     assert!(!write_native(&copied.doc).is_empty());
 }
 
@@ -407,7 +413,10 @@ fn masks_are_clipping_paths_and_soft_ones_pictures() {
     let AiItem::Group(outer) = &item else {
         panic!("{item:?}")
     };
-    assert_eq!(outer.opacity * outer.items.iter().map(half).product::<f64>(), 0.5);
+    assert_eq!(
+        outer.opacity * outer.items.iter().map(half).product::<f64>(),
+        0.5
+    );
     let (item, notes) = clip(&[("m", [10.0, 10.0], &[("feather", Value::Vec2([4.0, 4.0]))])]);
     assert_eq!(notes[0].what, Became::PictureOfMasks);
     let AiItem::Image(picture) = &item else {
@@ -421,7 +430,12 @@ fn masks_are_clipping_paths_and_soft_ones_pictures() {
 fn mattes_are_opacity_masks() {
     let (mut stage, comp) = solids(&["m", "a"]);
     set(&mut stage, "m", "enabled", Value::Bool(false));
-    set(&mut stage, "a", "track_matte", Value::Enum("alpha_inverted".into()));
+    set(
+        &mut stage,
+        "a",
+        "track_matte",
+        Value::Enum("alpha_inverted".into()),
+    );
     let matte = PrimPath::new("/comps/main/layers/m").unwrap();
     set(&mut stage, "a", "track_matte_layer", Value::PrimRef(matte));
     let place = Value::Vec3([50.0, 0.0, 0.0]);
@@ -456,7 +470,10 @@ fn what_no_outline_says_is_a_picture_and_told() {
     };
     // Turned away it is seen at an angle; turned about the axis it is looked along it is not.
     for (attr, notes) in [
-        ("transform:rotation_y", vec![note("a", Became::PictureOfThreeD)]),
+        (
+            "transform:rotation_y",
+            vec![note("a", Became::PictureOfThreeD)],
+        ),
         ("transform:rotation", vec![]),
     ] {
         let (mut stage, comp) = solids(&["a"]);
@@ -466,7 +483,12 @@ fn what_no_outline_says_is_a_picture_and_told() {
     }
     let (mut stage, comp) = solids(&["b", "a"]);
     set(&mut stage, "b", "adjustment_layer", Value::Bool(true));
-    set(&mut stage, "a", "blend_mode", Value::Enum("hard_mix".into()));
+    set(
+        &mut stage,
+        "a",
+        "blend_mode",
+        Value::Enum("hard_mix".into()),
+    );
     let exported = frame(&stage, &comp);
     let wanted = [note("b", Became::LeftOut), note("a", Became::NormalMode)];
     assert_eq!(exported.notes, wanted);

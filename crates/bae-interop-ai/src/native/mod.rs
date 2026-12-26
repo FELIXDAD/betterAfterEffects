@@ -34,8 +34,8 @@ use look::{Look, Setup, numbers};
 use pattern::{Pattern, Tiling};
 use style::Styles;
 use text::Texts;
-pub(crate) use write::{Ids, number};
 pub use write::write_native;
+pub(crate) use write::{Ids, number};
 
 /// Coordinates here are y down, as everywhere in this crate.
 #[derive(Debug, Default)]

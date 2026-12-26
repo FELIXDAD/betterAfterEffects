@@ -23,7 +23,11 @@ pub fn write_svg(doc: &AiDocument) -> String {
     let mut svg = Svg::default();
     for layer in board.layers.iter().rev() {
         let id = svg.ids.of(&layer.name);
-        let hidden = if layer.visible { "" } else { " display=\"none\"" };
+        let hidden = if layer.visible {
+            ""
+        } else {
+            " display=\"none\""
+        };
         // (With this Illustrator makes it a layer; browsers pass over it.)
         svg.line(&format!(
             "<g id=\"{id}\" data-name=\"{}\" i:layer=\"yes\"{hidden}>",

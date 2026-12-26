@@ -261,8 +261,11 @@ fn line(s: &StrokeDraw, by: Affine) -> AiPath {
     let to_page = by * s.transform;
     let brush = placed(&s.brush, to_page);
     match stroked(&s.path, &s.style, to_page) {
-        Stroked::Line(style) => AiPath::new(from_bez_path(&(to_page * &s.path)))
-            .with_paint(paint(PaintKind::Stroke(style), brush, s.opacity)),
+        Stroked::Line(style) => AiPath::new(from_bez_path(&(to_page * &s.path))).with_paint(paint(
+            PaintKind::Stroke(style),
+            brush,
+            s.opacity,
+        )),
         Stroked::Outline(outline) => {
             let kind = PaintKind::Fill(FillRule::NonZero);
             AiPath::new(outline).with_paint(paint(kind, brush, s.opacity))

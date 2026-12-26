@@ -415,8 +415,7 @@ impl AiText {
     pub fn axes(&self) -> Affine {
         let [wide, high] = self.scale.map(|v| v / 100.0);
         let lean = -self.slant.to_radians().tan() * wide;
-        Affine::rotate(self.rotation.to_radians())
-            * Affine::new([wide, 0.0, lean, high, 0.0, 0.0])
+        Affine::rotate(self.rotation.to_radians()) * Affine::new([wide, 0.0, lean, high, 0.0, 0.0])
     }
 
     /// Puts it where `by` puts its own space; `None`: that is not a place letters can have.

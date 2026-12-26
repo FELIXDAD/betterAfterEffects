@@ -16,9 +16,7 @@ use bae_vector::{
 };
 
 use super::look::{BLENDS, UP};
-use crate::doc::{
-    AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, Artboard,
-};
+use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, Artboard};
 use crate::flat::{self, Look};
 
 /// The middle of Illustrator's canvas, on which the artboards are.
@@ -472,7 +470,9 @@ impl Art {
                 // (Angles go round the other way, y up.)
                 let angle = (-along.y).atan2(along.x).to_degrees();
                 let [from, angle, length] = [from, angle, along.hypot() / long].map(number);
-                lines.push(format!("1 ({name}) {from} 0 {angle} {length} 1 0 0 1 0 0 1 Bg"));
+                lines.push(format!(
+                    "1 ({name}) {from} 0 {angle} {length} 1 0 0 1 0 0 1 Bg"
+                ));
                 let (start, end) = (to_page * start, to_page * end);
                 let along = end - start;
                 let vector = Affine::new([along.x, along.y, along.y, -along.x, start.x, start.y]);

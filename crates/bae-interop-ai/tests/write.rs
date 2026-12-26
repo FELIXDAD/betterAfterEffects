@@ -75,7 +75,11 @@ fn linear(start: [f64; 2], end: [f64; 2]) -> Gradient {
         kind: GradientKind::Linear,
         start: Point::new(start[0], start[1]),
         end: Point::new(end[0], end[1]),
-        stops: vec![stop(0.0, RED), stop(0.5, GREEN), stop(1.0, [0.0, 0.0, 1.0, 0.25])],
+        stops: vec![
+            stop(0.0, RED),
+            stop(0.5, GREEN),
+            stop(1.0, [0.0, 0.0, 1.0, 0.25]),
+        ],
         transform: Affine::IDENTITY,
     }
 }
@@ -133,7 +137,10 @@ fn shapes() -> AiLayer {
                 .with_paint(dashed)
                 .with_paint(fill(GREEN)),
         ),
-        named("Open", AiPath::new(vec![open]).with_paint(stroke(BLUE, 3.0))),
+        named(
+            "Open",
+            AiPath::new(vec![open]).with_paint(stroke(BLUE, 3.0)),
+        ),
         named("Ring", ring),
         named("Faint", faint),
         named(
@@ -172,9 +179,8 @@ fn gradients() -> AiLayer {
         transform,
         ..linear([x, y], [x + r, y])
     };
-    let about = |x: f64, y: f64, m: Affine| {
-        Affine::translate((x, y)) * m * Affine::translate((-x, -y))
-    };
+    let about =
+        |x: f64, y: f64, m: Affine| Affine::translate((x, y)) * m * Affine::translate((-x, -y));
     let slim = Affine::rotate(0.6) * Affine::scale_non_uniform(1.0, 0.4);
     let fill = |g| paint(PaintKind::Fill(FillRule::NonZero), Brush::Gradient(g));
     let mut spikes = leaf(300.0, 440.0);
@@ -184,20 +190,35 @@ fn gradients() -> AiLayer {
     let mut line = stroke(RED, 8.0);
     line.brush = Brush::Gradient(linear([300.0, 440.0], [330.0, 500.0]));
     let items = [
-        ("Low", leaf(20.0, 440.0), fill(linear([30.0, 445.0], [60.0, 480.0]))),
-        ("Back", square(100.0, 430.0, 70.0), fill(linear([160.0, 490.0], [130.0, 450.0]))),
-        ("Off", square(180.0, 430.0, 40.0), fill(round(190.0, 435.0, 25.0, Affine::IDENTITY))),
+        (
+            "Low",
+            leaf(20.0, 440.0),
+            fill(linear([30.0, 445.0], [60.0, 480.0])),
+        ),
+        (
+            "Back",
+            square(100.0, 430.0, 70.0),
+            fill(linear([160.0, 490.0], [130.0, 450.0])),
+        ),
+        (
+            "Off",
+            square(180.0, 430.0, 40.0),
+            fill(round(190.0, 435.0, 25.0, Affine::IDENTITY)),
+        ),
         (
             "Slim",
             square(230.0, 430.0, 60.0),
             fill(round(250.0, 450.0, 30.0, about(250.0, 450.0, slim))),
         ),
         ("Spikes", spikes, line),
-        ("Corner", square(350.0, 430.0, 40.0), fill(round(390.0, 470.0, 40.0, Affine::IDENTITY))),
+        (
+            "Corner",
+            square(350.0, 430.0, 40.0),
+            fill(round(390.0, 470.0, 40.0, Affine::IDENTITY)),
+        ),
     ];
-    let item = |(name, path, paint)| {
-        AiItem::Path(named(name, AiPath::new(vec![path]).with_paint(paint)))
-    };
+    let item =
+        |(name, path, paint)| AiItem::Path(named(name, AiPath::new(vec![path]).with_paint(paint)));
     layer.items = items.into_iter().map(item).collect();
     layer
 }
@@ -233,7 +254,9 @@ fn groups() -> AiLayer {
         name: Some("Dots".into()),
         size: [3, 2],
         pixels: Some(Arc::new(
-            (0..24_u8).map(|v| if v % 4 == 3 { 255 - v } else { v * 10 }).collect(),
+            (0..24_u8)
+                .map(|v| if v % 4 == 3 { 255 - v } else { v * 10 })
+                .collect(),
         )),
         file: None,
         to_board: Affine::translate((20.0, 300.0)) * Affine::rotate(0.2) * Affine::scale(12.0),
@@ -255,7 +278,11 @@ fn groups() -> AiLayer {
 fn texts() -> AiLayer {
     let mut layer = AiLayer::new("Texts");
     let text = |name: &str, document: TextDocument, place: Affine| {
-        let mut text = AiText::new(&*document.text, &*document.style.font, document.style.font_size);
+        let mut text = AiText::new(
+            &*document.text,
+            &*document.style.font,
+            document.style.font_size,
+        );
         text.name = Some(name.into());
         text.document = Some(Box::new(document));
         text.placed(place).expect("a place for letters")
@@ -365,9 +392,8 @@ fn what_is_written_is_read_back() {
         let at = &read.boards[0].rect;
         [at.x0, at.y0]
     };
-    let names = |layers: &[AiLayer]| -> Vec<String> {
-        layers.iter().map(|l| l.name.clone()).collect()
-    };
+    let names =
+        |layers: &[AiLayer]| -> Vec<String> { layers.iter().map(|l| l.name.clone()).collect() };
     assert_eq!(names(&page.layers), names(&board.layers[..4]));
     let (mut before, mut after) = (Vec::new(), Vec::new());
     for (a, b) in board.layers.iter().zip(&page.layers) {
@@ -433,7 +459,10 @@ fn what_is_written_is_read_back() {
         let name = b.name.as_deref();
         assert_eq!(a.name.as_deref(), name);
         assert_eq!(a.text, b.text);
-        assert!(near(a.rotation, b.rotation) && near(a.slant, b.slant), "{name:?}");
+        assert!(
+            near(a.rotation, b.rotation) && near(a.slant, b.slant),
+            "{name:?}"
+        );
         assert!(near(a.scale[0], b.scale[0]) && near(a.scale[1], b.scale[1]));
         let (a, b) = (a.document.as_ref().unwrap(), b.document.as_ref().unwrap());
         assert_eq!(a.box_size, b.box_size);
@@ -505,7 +534,11 @@ fn a_pdf_has_the_layers_and_what_is_on_them() {
     let AiItem::Path(dashed) = &board.layers[2].items[0] else {
         unreachable!()
     };
-    assert!(same_path(&shapes[0].subpaths[0], &dashed.subpaths[0], [0.0; 2]));
+    assert!(same_path(
+        &shapes[0].subpaths[0],
+        &dashed.subpaths[0],
+        [0.0; 2]
+    ));
     assert_eq!(shapes[0].paints[0].kind, dashed.paints[0].kind);
     let gradients = |all: &[AiPath]| {
         let brushes = all.iter().flat_map(|p| &p.paints).map(|p| &p.brush);
@@ -536,8 +569,14 @@ fn an_svg_has_a_group_for_each_layer() {
             assert_eq!(open.pop(), Some(name.to_owned()), "{tag}");
             continue;
         }
-        assert_eq!(tag.contains("i:layer"), open.len() == 1 && name == "g", "{tag}");
-        let of = tag.split_once("data-name=\"").map(|(_, n)| n.split_once('"').unwrap().0);
+        assert_eq!(
+            tag.contains("i:layer"),
+            open.len() == 1 && name == "g",
+            "{tag}"
+        );
+        let of = tag
+            .split_once("data-name=\"")
+            .map(|(_, n)| n.split_once('"').unwrap().0);
         if open.len() == 1 && name == "g" {
             layers.extend(of.map(str::to_owned));
         }
@@ -554,7 +593,8 @@ fn a_thousand_objects_are_written_at_once() {
     let mut layer = AiLayer::new("Many");
     let one = |i: usize| {
         let (x, y) = ((i % 40) as f64 * 10.0, (i / 40) as f64 * 10.0);
-        let path = AiPath::new(vec![leaf(x, y)]).with_paint(fill([i as f32 / 1000.0, 0.5, 0.0, 1.0]));
+        let path =
+            AiPath::new(vec![leaf(x, y)]).with_paint(fill([i as f32 / 1000.0, 0.5, 0.0, 1.0]));
         AiItem::Path(named(&format!("Leaf {i}"), path))
     };
     layer.items = (0..1000).map(one).collect();
