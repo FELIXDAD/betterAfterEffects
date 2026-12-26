@@ -9,6 +9,7 @@
 //!   the first frame of the media.
 //! - Points are fractions of a frame, as Premiere keeps them: a position of
 //!   the sequence's, an anchor point, mask or effect point of the picture's.
+//!   Their speeds are of the same fractions.
 //! - Percent, degrees and dB are as the applications show them.
 
 use bae_model::{FrameRate, Time};
@@ -403,6 +404,28 @@ impl Key {
             spatial_out: [0.0; 2],
         }
     }
+}
+
+/// How much longer a step at key `i` of a point is with the picture's `size`
+/// than in fractions of it: what its speed there is multiplied by. It depends
+/// on the way the path leaves the key (`out`) or arrives at it.
+pub(crate) fn stretch(keys: &[Key], i: usize, out: bool, size: [f64; 2]) -> f64 {
+    let at = |k: &Key| k.value.point().unwrap_or_default();
+    let less = |a: [f64; 2], b: [f64; 2]| [a[0] - b[0], a[1] - b[1]];
+    let k = &keys[i];
+    let own = if out { k.spatial_out } else { k.spatial_in };
+    let other = if out { Some(i + 1) } else { i.checked_sub(1) };
+    let other = other.and_then(|i| keys.get(i));
+    let bent = other.map(|o| {
+        let t = if out { o.spatial_in } else { o.spatial_out };
+        let [x, y] = less(at(o), at(k));
+        [x + t[0], y + t[1]]
+    });
+    let ways = [Some(own), bent, other.map(|o| less(at(o), at(k)))];
+    let way = ways.into_iter().flatten().find(|w| w[0].hypot(w[1]) > 1e-9);
+    way.map_or(size[1], |[x, y]| {
+        (x * size[0]).hypot(y * size[1]) / x.hypot(y)
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

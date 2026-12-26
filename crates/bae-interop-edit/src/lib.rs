@@ -23,6 +23,7 @@
 mod command;
 mod curve;
 mod decibels;
+mod from_comp;
 mod linked;
 pub mod otio;
 pub mod prproj;
@@ -33,6 +34,7 @@ pub mod xmeml;
 pub use command::{
     ImportTimeline, ImportTimelineParams, Imported, plan, preview, read_once, register_commands,
 };
+pub use from_comp::{Abilities, Exported, Render, from_comp};
 pub use timeline::Timeline;
 pub use to_comp::{Choice, to_comps};
 
@@ -106,6 +108,19 @@ pub fn is_timeline_file(path: &std::path::Path) -> bool {
     let read = std::fs::File::open(path).and_then(|mut f| std::io::Read::read(&mut f, &mut head));
     read.is_ok_and(|n| xmeml::is_xmeml(&head[..n]))
 }
+
+/// What Final Cut Pro XML says about clips, for [`from_comp`].
+pub const XML_CAN: Abilities = Abilities {
+    motion: true,
+    volume: true,
+    modes: xmeml::MODES,
+};
+/// The same of OpenTimelineIO: only where they are and how fast.
+pub const OTIO_CAN: Abilities = Abilities {
+    motion: false,
+    volume: false,
+    modes: &[],
+};
 
 /// The extensions of what this reads.
 pub const PRPROJ: &str = "prproj";

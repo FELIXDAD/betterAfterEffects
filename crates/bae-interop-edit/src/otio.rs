@@ -2,6 +2,8 @@
 //! pipelines exchange timelines in. Its schemas are documented; there is no
 //! Python here, the JSON is read as it is.
 
+mod write;
+
 use bae_model::{FrameRate, Time};
 use serde_json::Value as Json;
 
@@ -10,6 +12,8 @@ use crate::timeline::{
     Clip, Effect, Marker, Note, Sequence, Source, SourceKind, Timeline, Track, Transition,
     TransitionKind,
 };
+
+pub use write::write;
 
 pub fn is_otio(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(4096)];

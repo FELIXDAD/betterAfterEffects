@@ -1464,8 +1464,8 @@ fn place(size: (u32, u32)) -> impl Fn(&edit::Value) -> Option<Value> {
 }
 
 /// A parameter in the layer's time as an attribute, keyed in the comp's. A
-/// point's tangents are fractions too, of what its value is multiplied by;
-/// its speed is one of the height.
+/// point's tangents and speeds are fractions too, of what its value is
+/// multiplied by.
 fn attr(
     p: &Param,
     time: impl Fn(Time) -> Time,
@@ -1483,12 +1483,16 @@ fn attr(
         };
     }
     let mut keyframes = std::collections::BTreeMap::new();
-    for k in &p.keys {
+    for (i, k) in p.keys.iter().enumerate() {
         let Some(v) = value(&k.value) else { continue };
         let is_point = matches!(k.value, edit::Value::Point(_));
         let size = one.unwrap_or([1.0; 2]);
-        let rate = if is_point { size[1] } else { 1.0 };
-        let ease = |e: edit::Ease| {
+        let ease = |e: edit::Ease, out: bool| {
+            let rate = if is_point {
+                edit::stretch(&p.keys, i, out, size)
+            } else {
+                1.0
+            };
             vec![Ease {
                 speed: e.speed * rate,
                 influence: (e.influence * 100.0).clamp(0.1, 100.0),
@@ -1503,8 +1507,8 @@ fn attr(
         let key = Keyframe {
             interp_in: interp(k.interp_in),
             interp_out: interp(k.interp_out),
-            ease_in: ease(k.ease_in),
-            ease_out: ease(k.ease_out),
+            ease_in: ease(k.ease_in, false),
+            ease_out: ease(k.ease_out, true),
             spatial_in: tangent(k.spatial_in),
             spatial_out: tangent(k.spatial_out),
             ..Keyframe::linear(v)

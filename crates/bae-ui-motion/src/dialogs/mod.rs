@@ -34,6 +34,7 @@ pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
 mod slider_value;
 mod solid_settings;
+pub(crate) mod timeline_export;
 pub(crate) mod timeline_import;
 mod transform_value;
 pub(crate) mod unlabeled_alpha;
@@ -111,6 +112,8 @@ pub enum Dialog {
     AeImportReport(Box<bae_interop_ae::ImportReport>),
     /// File ▸ Import ▸ Import Adobe Premiere Project…: which sequences.
     ImportTimeline(Box<timeline_import::ImportTimeline>),
+    /// File ▸ Export ▸ Export Adobe Premiere Project… (its progress).
+    ExportTimeline(timeline_export::ExportTimeline),
     /// An alert: a message and OK (import errors …).
     Alert {
         title: String,
@@ -753,6 +756,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         render_output::STRINGS,
         comp_from_selection::STRINGS,
         timeline_import::STRINGS,
+        timeline_export::STRINGS,
     ]
     .concat()
 }
@@ -857,6 +861,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
             Dialog::ImportTimeline(d) => d.ui(ctx, cx, &dialogs),
+            Dialog::ExportTimeline(d) => d.ui(ctx, cx),
             Dialog::MissingFonts(message) => alert_ui(ctx, bae_ui::tr("Resolve Fonts"), message),
             Dialog::ViewOptions(v) => crate::viewer::view_options::view_options_ui(ctx, cx, v),
             Dialog::BackgroundColor(c) => {
@@ -890,6 +895,7 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(photoshop::ZH);
     bae_ui::i18n::register(ae_import::ZH);
     bae_ui::i18n::register(timeline_import::ZH);
+    bae_ui::i18n::register(timeline_export::ZH);
     bae_ui::i18n::register(missing_footage::ZH);
     bae_ui::i18n::register(scene_edit::ZH);
     bae_ui::i18n::register(collect_files::ZH);

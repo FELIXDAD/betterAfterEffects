@@ -54,3 +54,43 @@ fn between(a: (f64, f64), b: (f64, f64), most: f64, depth: usize, out: &mut Vec<
     ));
     between(middle, b, most, depth + 1, out);
 }
+
+/// dB as amplitudes, 1 for 0 dB: the other way round, with a key where a
+/// straight line of amplitudes would be off (`frame`: no closer than that).
+pub(crate) fn amplitudes(p: &Param, frame: Time) -> Param {
+    let of = |db: f64| {
+        if db <= -192.0 {
+            0.0
+        } else {
+            10f64.powf(db / 20.0)
+        }
+    };
+    let number = |v: &Value| v.number().unwrap_or(0.0);
+    let mut keys: Vec<Key> = Vec::with_capacity(p.keys.len());
+    for (i, k) in p.keys.iter().enumerate() {
+        if let Some(before) = i.checked_sub(1).and_then(|i| p.keys.get(i))
+            && before.interp_out != Interp::Hold
+        {
+            // Within a quarter of a dB: a step of 2.4 dB at most.
+            let (from, to) = (number(&before.value), number(&k.value));
+            let long = (k.time - before.time).0;
+            let steps = ((to - from).abs() / 2.4).ceil().min(64.0) as i64;
+            let steps = steps.min(long / frame.0.max(1)).max(1);
+            for step in 1..steps {
+                let part = step as f64 / steps as f64;
+                let at = Time(before.time.0 + (long as f64 * part).round() as i64);
+                let v = of(from + (to - from) * part);
+                keys.push(Key::linear(at, Value::Number(v)));
+            }
+        }
+        let mut key = Key::linear(k.time, Value::Number(of(number(&k.value))));
+        if k.interp_out == Interp::Hold {
+            key.interp_out = Interp::Hold;
+        }
+        keys.push(key);
+    }
+    Param {
+        value: p.value.as_ref().map(|v| Value::Number(of(number(v)))),
+        keys,
+    }
+}

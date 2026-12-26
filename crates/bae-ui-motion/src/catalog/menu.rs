@@ -220,7 +220,7 @@ const FILE: &[Node] = &[
         "Export",
         &[
             s(it(11665409, "Maxon Cinema 4D Exporter...", "motion.file.maxon_cinema_4d_exporter", "", B, Adobe)),
-            s(it(11665410, "Export Adobe Premiere Project...", "motion.file.export_adobe_premiere_project", "", B, Adobe)),
+            s(it(11665410, "Export Adobe Premiere Project...", "motion.file.export_adobe_premiere_project", "", B, Done)),
             s(it(11665411, "Add to Adobe Media Encoder Queue...", "motion.comp.add_to_adobe_media_encoder_queue", "", B, Adobe)),
             s(it(11665412, "Add to Render Queue", "motion.add_to_render_queue", "", B, Done)),
             it(super::BAE_ONLY, "AE Script (.jsx)...", "motion.file.export_ae_script", "", B, Done),

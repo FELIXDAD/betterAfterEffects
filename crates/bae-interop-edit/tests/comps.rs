@@ -198,6 +198,45 @@ fn motion_and_opacity() {
     );
 }
 
+/// The speeds of a point are of its fractions: 0.4 a second is 768 pixels
+/// across this frame and 432 down it. (Premiere's own keys say so: the speed
+/// of evenly spaced ones is the difference of their fractions.)
+#[test]
+fn speeds_of_a_moving_point() {
+    let second = 254_016_000_000i64;
+    let key = |t: i64, at: &str, tangents: &str| {
+        format!("{},{at},5,0,0.4,0.3,0.4,0.3,5,2,{tangents};", t * second)
+    };
+    let keys = [
+        key(0, "0.5:0.5", "0,0,0,0"),
+        key(1, "0.9:0.5", "0,0,0,0"),
+        key(2, "0.9:0.1", "0,0,0,0"),
+        // Leaves to the right, wherever it goes.
+        key(3, "0.5:0.5", "0,0.1,0.1,0"),
+        key(4, "0.5:0.9", "0,0,0,0"),
+    ];
+    let point = format!(
+        "<StartKeyframe>-91445760000000000,0.5:0.5,0,0,0,0,0,0,5,4,0,0,0,0</StartKeyframe>\
+         <IsTimeVarying>true</IsTimeVarying><Keyframes>{}</Keyframes>",
+        keys.concat()
+    );
+    let m = import(&project(|p| {
+        let a = p.media("a.mp4", 10.0);
+        p.video(&[Item::clip(a, 0.0, 5.0, 0.0).intrinsic("AE.ADBE Motion", &[(1, POINT, &point)])]);
+    }));
+    let layer = &m.layers("/Edit")[0];
+    let view = m.stage.prim(layer).unwrap();
+    let keys = &view.attr("transform:position").unwrap().keyframes;
+    let speeds: Vec<[i64; 2]> = keys
+        .values()
+        .map(|k| [&k.ease_in, &k.ease_out].map(|e| e[0].speed.round() as i64))
+        .collect();
+    assert_eq!(speeds[0][1], 768);
+    assert_eq!(speeds[1], [768, 432]);
+    assert_eq!(speeds[2][0], 432);
+    assert_eq!(speeds[3], [432, 768]);
+}
+
 const ARBITRARY: &str = "ArbVideoComponentParam";
 
 #[test]

@@ -7,6 +7,7 @@
 - [项目文件：保存、打包和找回](project-files.md)：`.bae`、`.baez` 和 `.aep` 的区别，怎么交给别人
 - [播放和预览](preview.md)：为什么第一遍慢、第二遍顺，内存不够时怎么办，哪些参数不要输得太大
 - [AE 工程互通](ae-interop.md)：打开、存回 `.aep`，还写不了哪些内容
+- [和 Premiere 来回](premiere.md)：序列变成合成，合成导出成 Premiere 打开的时间线
 - [AE 插件、脚本和扩展面板](ae-plugins.md)：哪些能用，没起作用时怎么办
 - [从 Illustrator 粘贴和传输](illustrator.md)：复制粘贴成可编辑的图层，传输面板（FMT），导入 `.ai` 和 PDF
 - [崩溃修复与安全模式](crash-recovery.md)

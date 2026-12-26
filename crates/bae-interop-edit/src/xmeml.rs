@@ -3,6 +3,8 @@
 //! (*Final Cut Pro XML Interchange Format*, archived); how Premiere fills them
 //! is noted where it matters.
 
+mod write;
+
 use std::collections::HashMap;
 
 use bae_model::{FrameRate, Time};
@@ -14,6 +16,9 @@ use crate::timeline::{
     Clip, Effect, EffectParam, Interp, Key, Marker, Note, Param, RemapKey, Sequence, Source,
     SourceKind, Timeline, Track, Transition, TransitionKind, Value,
 };
+
+pub(crate) use write::url_of;
+pub use write::{MODES, write};
 
 pub fn is_xmeml(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(1024)];
