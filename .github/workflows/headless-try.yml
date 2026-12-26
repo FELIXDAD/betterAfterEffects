@@ -69,16 +69,20 @@ jobs:
           path: results
           if-no-files-found: ignore
           retention-days: 7
+      # (Stopped half way, the program that is there is kept: the next try can start from it.)
       - name: Programs
+        if: always()
         run: |
           mkdir programs && cp out/bae-cli* out/bae-aex-runner* out/symbols.tsv.gz out/hot.txt programs/ 2>/dev/null || true
           rm -rf programs/*.dSYM programs/*.pdb
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: programs-${{ matrix.try.name }}
           path: programs
           retention-days: 7
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: before-${{ matrix.try.name }}
           path: out/before

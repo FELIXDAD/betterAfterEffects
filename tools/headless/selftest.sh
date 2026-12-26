@@ -55,4 +55,11 @@ if [[ ",$options," == *,hot,* ]]; then
   if bash tools/headless/build.sh "$options" again > log.txt 2>&1; then echo "a list that is out of date was taken"; exit 1; fi
   grep "out of date" log.txt
 fi
+if [[ ",$1," == *,fresh,* ]] && [ "$(uname)" = Darwin ]; then
+  # Whether programs can be sampled here.
+  cc -O1 -o susp tools/headless/susp.c
+  printf 'int main(void) { volatile double x = 1; for (long i = 0; i < 900000000; i++) x = x * 1.0000001; return x > 2; }' > busy.c && cc -O1 -o busy busy.c
+  ./susp sample.txt 2 ./busy
+  grep -E "main  \\(in busy\\)|\\(in busy\\)" sample.txt | head -1 || { echo "sample does not see other processes"; exit 1; }
+fi
 echo "build.sh works ($options)"
