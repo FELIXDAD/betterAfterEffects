@@ -217,7 +217,7 @@ enum UserEvent {
     /// Illustrator's transfer panel wants something of the document.
     Illustrator(crate::illustrator_link::Ask),
     /// And BAE's panel in Premiere.
-    Premiere(crate::premiere_link::Ask),
+    Premiere(Box<crate::premiere_link::Ask>),
     /// The shared folder's link wants a pump (`collab`).
     Sync,
     /// The default app for After Effects projects was read (Preferences ▸
@@ -2256,7 +2256,8 @@ impl Shell {
         };
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let link = crate::premiere_link::Link::start(&dirs.state, move |ask| {
-            let _ = proxy.lock().unwrap().send_event(UserEvent::Premiere(ask));
+            let ask = UserEvent::Premiere(Box::new(ask));
+            let _ = proxy.lock().unwrap().send_event(ask);
         });
         match link {
             Ok(link) => self.premiere = Some(link),
@@ -4773,7 +4774,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
             UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
-            UserEvent::Premiere(ask) => self.answer_premiere(ask),
+            UserEvent::Premiere(ask) => self.answer_premiere(*ask),
             // `about_to_wait` is next: once, also after several of these.
             UserEvent::Sync | UserEvent::AexScript => {}
             UserEvent::AepDefault(state) => {
