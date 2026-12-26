@@ -54,18 +54,33 @@ public static class BaeWindows {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr window, StringBuilder text, int most);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int most);
-    public static string[] Of(int process) {
-        var all = new List<string>();
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+    static void Look(int process, Action<IntPtr, string, string> f) {
         EnumWindows(delegate(IntPtr window, IntPtr more) {
             uint owner; GetWindowThreadProcessId(window, out owner);
             if (owner == (uint)process && IsWindowVisible(window)) {
                 var title = new StringBuilder(300); var kind = new StringBuilder(100);
                 GetWindowText(window, title, 300); GetClassName(window, kind, 100);
-                if (title.Length > 0) all.Add(title + " [" + kind + "]");
+                if (title.Length > 0) f(window, title.ToString(), kind.ToString());
             }
             return true;
         }, IntPtr.Zero);
+    }
+    public static string[] Of(int process) {
+        var all = new List<string>();
+        Look(process, (window, title, kind) => all.Add(title + " [" + kind + "]"));
         return all.ToArray();
+    }
+    // Asks the windows that are not the program's own to close; or brings the first of them
+    // forward, for a key.
+    public static void Close(int process, string main, bool forward) {
+        bool done = false;
+        Look(process, (window, title, kind) => {
+            if (title.StartsWith(main) || done) return;
+            if (forward) { SetForegroundWindow(window); done = true; }
+            else PostMessage(window, 0x10, IntPtr.Zero, IntPtr.Zero);
+        });
     }
 }
 '@
@@ -73,6 +88,35 @@ public static class BaeWindows {
 
 function Windows($process) {
     try { return [BaeWindows]::Of($process.Id) } catch { return @() }
+}
+
+# What waits for somebody: not the program itself. (Its own title begins with its name.)
+function Dialogs($windows) { return @($windows | Where-Object { $_ -notmatch '^Adobe Premiere' }) }
+
+# One that only its owner may answer.
+$private = 'sign in|log in|licen|creative cloud|登录|许可|授权|试用|订阅'
+
+$dialogs = ''
+$dialogSince = Get-Date
+$asked = 0
+# A window that stands there for a while is written down and closed: first politely, then with
+# Esc, then with Enter.
+function Tend($process, $windows, [string]$at, [double]$patience) {
+    $now = (Dialogs $windows) -join '|'
+    if ($now -ne $script:dialogs) { $script:dialogs = $now; $script:dialogSince = Get-Date; $script:asked = 0; return }
+    if (-not $now -or $Rehearsal -or ((Get-Date) - $script:dialogSince).TotalSeconds -lt $patience * (1 + $script:asked)) { return }
+    if ($now -match $private) { Picture 'private'; Finish 2 "停了：Premiere 在等人登录或者确认授权，这个脚本不碰。窗口：$now" }
+    $script:asked++
+    if ($script:asked -gt 3) { return }
+    Picture "$at-window"
+    Say "「$at」时有窗口挡着，关掉它（第 $($script:asked) 次）：$now"
+    [IO.File]::AppendAllText((Join-Path $results 'windows.txt'), "$at`t$now`r`n", $plain)
+    try {
+        if ($script:asked -eq 1) { [BaeWindows]::Close($process.Id, 'Adobe Premiere', $false); return }
+        [BaeWindows]::Close($process.Id, 'Adobe Premiere', $true)
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.SendKeys]::SendWait($(if ($script:asked -eq 2) { '{ESC}' } else { '{ENTER}' }))
+    } catch { Say "关不掉：$($_.Exception.Message)" }
 }
 
 $pictures = 0
@@ -176,8 +220,8 @@ try {
 
     # --- Premiere --------------------------------------------------------------------------
     $now = Join-Path $results 'now.json'
-    $first = '"' + (Join-Path $root 'files\ae.prproj') + '"'
     $starts = 0
+    $withProject = $false
     $over = $false
     while (-not $over) {
         if ($starts -gt $Restarts) { Finish 2 "停了：Premiere 重开了 $Restarts 次还是不行，原因见下面没成的那几步。" }
@@ -185,16 +229,28 @@ try {
         Remove-Item $now -ErrorAction SilentlyContinue
         Get-ChildItem $results -Filter 'runner-*.lock' | Remove-Item
         Say "打开 Premiere（第 $starts 次）：$Premiere"
-        # (The second time without a project, should that be what it does not like.)
-        $with = if ($PremiereArguments) { $PremiereArguments } elseif ($starts -ne 2) { @($first) } else { @() }
-        $ours = if ($with.Count) { Start-Process $Premiere -ArgumentList $with -PassThru } else { Start-Process $Premiere -PassThru }
+        # Without a project: a path after the program's name it does not take (26.0.2: "does not
+        # exist"). Should the check not start that way, once with a project, as a double click does.
+        $dialogs = ''
+        if ($PremiereArguments) { $ours = Start-Process $Premiere -ArgumentList $PremiereArguments -PassThru }
+        elseif (-not $withProject) { $ours = Start-Process $Premiere -PassThru }
+        else {
+            Start-Process (Join-Path $root 'files\ae.prproj')
+            $ours = $null
+            foreach ($i in 1..60) {
+                Start-Sleep 1
+                $ours = @(Get-Process 'Adobe Premiere Pro' -ErrorAction SilentlyContinue)[0]
+                if ($ours) { break }
+            }
+            if (-not $ours) { Finish 2 '停了：打开 .prproj 以后没有看到 Premiere。' }
+        }
         $began = Get-Date
         $seen = ''
         while ($true) {
             Start-Sleep -Milliseconds 1000
             if (Test-Path (Join-Path $results 'finished.json')) { $over = $true; break }
             $broken = Read-Json (Join-Path $results 'broken.json')
-            if ($broken) { Finish 2 "停了：$($broken.error)。Premiere 的回答：$($broken.answer)" }
+            if ($broken) { Finish 2 "停了：脚本没有加载。Premiere 的回答：$($broken.answer)" }
             $step = Read-Json $now
             $windows = @(Windows $ours)
             if (($windows -join '|') -ne $seen) {
@@ -202,6 +258,9 @@ try {
                 Say ('窗口：' + $seen)
                 if ($windows.Count -gt 1) { Picture $(if ($step) { $step.step } else { 'start' }) }
             }
+            # (A movie that is written has a window of its own with how far it is.)
+            $writes = $step -and $step.step -match '^(movie|sound)_'
+            Tend $ours $windows $(if ($step) { $step.step } else { 'start' }) $(if ($writes) { 240 } else { 20 })
             if ($ours.HasExited) {
                 if (-not $step) { Finish 2 "停了：Premiere 打开后自己退出了（退出码 $($ours.ExitCode)），一步都没开始。" }
                 Say "Premiere 在「$($step.step)」这一步自己退出了。"
@@ -211,10 +270,11 @@ try {
             if (-not $step) {
                 if (((Get-Date) - $began).TotalMinutes -gt $StartMinutes) {
                     Picture 'not-started'
-                    if ($starts -ge 2) {
+                    if ($withProject) {
                         Finish 2 "停了：Premiere 开着，但里面的检查没有启动。看截图里是不是有窗口在等人（登录、更新、欢迎页）。没有的话，在 Premiere 里点「窗口 > 扩展 > BAE check」，会从头跑。"
                     }
-                    Say '检查没有启动，换一种方式再开一次。'
+                    $withProject = $true
+                    Say '检查没有启动，带着一个工程再开一次。'
                     break
                 }
                 continue

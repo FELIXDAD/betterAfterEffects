@@ -18,6 +18,16 @@ pr.run(path.join(__dirname, '..', 'panel', 'host.jsx'));
 const raw = (name, arg) => pr.eval(`BAEPremiere.call(${JSON.stringify(name)}, ${JSON.stringify(arg || {})})`);
 const call = (name, arg) => { const r = raw(name, arg); return r.startsWith('BAE_ERROR:') ? r : JSON.parse(r); };
 
+// ExtendScript keeps all of ES3's words to itself, the unused ones too: a script with one of them as
+// a name does not load. (node does not mind. Found out in a real Premiere.)
+const KEPT = ('abstract boolean byte char class const debugger double enum export extends final float goto implements import int ' +
+    'interface long native package private protected public short static super synchronized throws transient volatile let yield').split(' ');
+for (const f of ['panel/host.jsx', 'check/check.jsx', 'check/ae.jsx']) {
+    const text = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
+        .replace(/\/\*[^]*?\*\/|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, ' ');
+    same(`${f}: names that ExtendScript keeps`, KEPT.filter((w) => new RegExp('(^|[^.\\w$])' + w + '(?![\\w$])').test(text)), []);
+}
+
 same('no sequence', call('place', { file: a }), 'BAE_ERROR:no sequence is open');
 pr.app.openDocument(file('Main.prproj'));
 const s = pr.app.project.activeSequence;

@@ -27,17 +27,29 @@
     // The unseen one and the panel can both be there: the first runs.
     try { fs.closeSync(fs.openSync(lock, 'wx')); } catch (e) { show('Already running.'); return; }
 
+    /* A window that waits for somebody keeps every script from running ("EvalScript error."):
+       that is not a script that does not load. run.ps1 closes it. */
     function load(then) {
-        var files = ['host.jsx', 'check.jsx'].map(function (f) {
-            return '$.evalFile(new File(' + JSON.stringify(path.join(root, f).replace(/\\/g, '/')) + '));';
-        });
-        eval_('$.global.BAECheckRoot=' + JSON.stringify(root.replace(/\\/g, '/')) + ';' + files.join('') + 'BAECheck.steps()', function (raw) {
-            var steps;
-            try { steps = JSON.parse(raw); } catch (e) {
-                write(path.join(results, 'broken.json'), { error: 'the scripts did not load', answer: String(raw).slice(0, 500) });
+        eval_('try{String(1+1)}catch(e){"no"}', function (raw) {
+            if (String(raw) !== '2') {
+                show('Premiere does not run scripts now: ' + raw);
+                setTimeout(function () { load(then); }, 2000);
                 return;
             }
-            then(steps);
+            var files = ['host.jsx', 'check.jsx'].map(function (f) {
+                return '$.evalFile(new File(' + JSON.stringify(path.join(root, f).replace(/\\/g, '/')) + '));';
+            });
+            eval_('try{$.global.BAECheckRoot=' + JSON.stringify(root.replace(/\\/g, '/')) + ';' + files.join('') +
+                'BAECheck.steps()}catch(e){"FAILED "+(e.fileName||"")+" "+e.line+": "+e.message}', function (raw) {
+                var steps;
+                try { steps = JSON.parse(raw); } catch (e) {
+                    // (A window may have come up in between.)
+                    if (raw === 'EvalScript error.' && (load.again = (load.again || 0) + 1) < 5) { setTimeout(function () { load(then); }, 2000); return; }
+                    write(path.join(results, 'broken.json'), { error: 'the scripts did not load', answer: String(raw).slice(0, 500) });
+                    return;
+                }
+                then(steps);
+            });
         });
     }
 
