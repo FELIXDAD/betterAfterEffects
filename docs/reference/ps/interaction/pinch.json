@@ -1,0 +1,220 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PINCH-001",
+      "covers": [
+        "ps:menu/filter-d531",
+        "ps:filter/filter-d531"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 扭曲 → 挤压",
+      "result": "窗口 724 × 566 物理像素，折算 482.67 × 377.33 px。数量 50%，右下角为网格示意。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "pinch.png"
+    },
+    {
+      "id": "PS-PINCH-002",
+      "covers": [
+        "ps:menu/filter-d531",
+        "ps:filter/filter-d531"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        724,
+        566
+      ],
+      "size": [
+        482.67,
+        377.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "数量 50",
+          "rect": [
+            242.0,
+            323.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            349.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            349.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#3669AD",
+        "#262626",
+        "#3E3E3E",
+        "#000000"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        },
+        {
+          "label": "变形示意",
+          "rect": [
+            296.67,
+            230.0,
+            166.67,
+            128.0
+          ]
+        },
+        {
+          "label": "数量标签",
+          "rect": [
+            30.0,
+            322.0,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "pinch.png",
+      "fields": [
+        {
+          "label": "数量",
+          "display": "50"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 140646
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 138743
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 20826
+        },
+        {
+          "color": "#262626",
+          "pixels": 10687
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4804
+        },
+        {
+          "color": "#000000",
+          "pixels": 4317
+        },
+        {
+          "color": "#292929",
+          "pixels": 2385
+        },
+        {
+          "color": "#575757",
+          "pixels": 1648
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            29.33,
+            347.33,
+            280.67,
+            3.33
+          ],
+          "colors": [
+            "#474747",
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
