@@ -5354,6 +5354,7 @@ mod tests {
                     values_at: Vec::new(),
                     varies,
                     mixed,
+                    whole: false,
                 };
                 effect.hear(&at(frame), &said);
                 effect.kept_by(&at(frame))
