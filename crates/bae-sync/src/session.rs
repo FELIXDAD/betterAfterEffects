@@ -414,15 +414,21 @@ pub struct SyncSession {
     /// documents).
     snapshot_requests: VecDeque<DocKey>,
     /// Documents whose update did not fit in one message: not exported again
-    /// until it may have become smaller (see [`TooLarge`]) or `reset`.
-    too_large: BTreeMap<DocKey, TooLarge>,
+    /// until it may have become smaller (see [`TooLarge`]), or a new link takes
+    /// more than the one it did not fit on (the number). A connection that
+    /// keeps dropping would export it again each time (#1056).
+    too_large: BTreeMap<DocKey, (TooLarge, usize)>,
     /// Documents whose snapshot did not fit in one message, with the local
     /// version then: a snapshot is the whole history plus the current state
     /// and seldom gets smaller, so their snapshot requests are not answered
-    /// (nor kept) until `reset`, or until the document is replaced (its
-    /// version no longer includes this one, see [`TooLarge`]), rather than
-    /// exporting the whole document again on every request.
-    snapshot_too_large: BTreeMap<DocKey, VersionVector>,
+    /// (nor kept) until a new link takes more than the one it did not fit on
+    /// (the number), or until the document is replaced (its version no longer
+    /// includes this one, see [`TooLarge`]), rather than exporting the whole
+    /// document again on every request.
+    snapshot_too_large: BTreeMap<DocKey, (VersionVector, usize)>,
+    /// Nothing was exchanged on this link yet: what did not fit on the last one
+    /// has not been held against what this one takes.
+    new_link: bool,
     /// Documents whose update could not be exported at all (the document
     /// set failed, e.g. Loro cannot encode that much, spec 4.2): not
     /// exported again until it may have become smaller (the remote has more
@@ -430,8 +436,9 @@ pub struct SyncSession {
     /// [`TooLarge`]). Each attempt encodes up to the whole document on the
     /// thread that owns the stage before it fails, and nothing else makes
     /// it succeed: without this every send (a shared folder's every 300 ms)
-    /// tried again. Kept across [`reset`](Self::reset), unlike
-    /// `too_large`: a new link does not make it smaller.
+    /// tried again. Kept across [`reset`](Self::reset): a new link does not
+    /// make it smaller. Also those a shared folder could not write
+    /// ([`not_taken`](Self::not_taken)).
     update_unexportable: BTreeMap<DocKey, TooLarge>,
     /// Documents whose snapshot could not be exported at all, with the
     /// local version then: a snapshot is the whole history and only grows,
@@ -484,6 +491,7 @@ impl SyncSession {
             snapshot_requests: VecDeque::new(),
             too_large: BTreeMap::new(),
             snapshot_too_large: BTreeMap::new(),
+            new_link: true,
             update_unexportable: BTreeMap::new(),
             snapshot_unexportable: BTreeMap::new(),
             stats: SyncStats::default(),
@@ -615,11 +623,11 @@ impl SyncSession {
 
     /// Forget what the remote has, e.g. after reconnecting to a hub. The next pump
     /// says hello again and nothing is sent until the remote answers. Snapshot
-    /// requests of the old link that are still waiting are dropped, and
-    /// documents that did not fit in one message on it are tried again
-    /// ([`too_large`](Self::too_large); the new link may take more).
-    /// Documents that could not be exported at all are not: a new link does
-    /// not make them smaller.
+    /// requests of the old link that are still waiting are dropped. Documents
+    /// that did not fit in one message on it are tried again only if the new
+    /// link takes larger ones ([`too_large`](Self::too_large)), those that
+    /// could not be exported at all are not: a new link does not make them
+    /// smaller.
     ///
     /// Presence starts over too: our own goes out again on the next pump (the
     /// new link has not seen it), and who is online is whatever the new link
@@ -639,8 +647,7 @@ impl SyncSession {
         self.next_doc = None;
         // The old link's requests: a new link asks for what it needs itself.
         self.snapshot_requests.clear();
-        self.too_large.clear();
-        self.snapshot_too_large.clear();
+        self.new_link = true;
         self.presence_dirty = self.presence.is_some();
         self.presence_too_large = false;
         self.presence_seq = (self.presence_seq + 1).max(initial_seq());
@@ -818,10 +825,11 @@ impl SyncSession {
     /// [`unsynced`](Self::unsynced). Each was reported in
     /// [`PumpOutcome::errors`] when skipped; it is exported again only once
     /// the remote has more of the ops it lacked (it got them another way), or
-    /// after [`reset`](Self::reset), and reported again if it still does not
-    /// fit. A snapshot answer that does not fit is not listed (the remote
-    /// usually has everything then): it is only reported, once per link. Local edits only make the update larger, so
-    /// they do not make it try again. A document replaced under the same key
+    /// a link takes larger messages than the one it did not fit on, and
+    /// reported again if it still does not fit. A snapshot answer that does
+    /// not fit is not listed (the remote usually has everything then): it is
+    /// only reported, once. Local edits only make the update larger, so they
+    /// do not make it try again. A document replaced under the same key
     /// (a sublayer deleted and created again) is not listed: it is another
     /// document, tried on the next send.
     ///
@@ -829,9 +837,11 @@ impl SyncSession {
     /// (the document set failed, e.g. Loro cannot encode that much). They
     /// are tried again only once the remote has more of the ops they lacked
     /// or the document was replaced, also after `reset` (a new link does not
-    /// make them smaller), and each failure is reported once.
+    /// make them smaller), and each failure is reported once. After a
+    /// reconnect also those a shared folder could not write before.
     pub fn too_large(&self, docs: &dyn DocSet) -> Vec<DocKey> {
-        let mut keys: Vec<DocKey> = (self.too_large.iter())
+        let updates = self.too_large.iter().map(|(key, (memo, _))| (key, memo));
+        let mut keys: Vec<DocKey> = updates
             .chain(&self.update_unexportable)
             .filter(|(key, memo)| {
                 docs.version(key).is_some_and(|local| {
@@ -858,7 +868,7 @@ impl SyncSession {
             docs.version(doc)
                 .is_some_and(|local| local.includes_vv(then))
         };
-        self.snapshot_too_large.get(doc).is_some_and(still)
+        (self.snapshot_too_large.get(doc)).is_some_and(|(then, _)| still(then))
             || self.snapshot_unexportable.get(doc).is_some_and(still)
     }
 
@@ -866,9 +876,38 @@ impl SyncSession {
     /// one message on this link, or not to be exportable at all, as it did
     /// not and cannot have become smaller since (see [`TooLarge`]).
     fn may_not_fit(&self, doc: &DocKey, local: &VersionVector, known: &VersionVector) -> bool {
-        [&self.too_large, &self.update_unexportable]
-            .iter()
-            .any(|memos| memos.get(doc).is_some_and(|t| !t.may_fit(local, known)))
+        let update = self.too_large.get(doc).map(|(memo, _)| memo);
+        (update.into_iter().chain(self.update_unexportable.get(doc)))
+            .any(|memo| !memo.may_fit(local, known))
+    }
+
+    /// The first exchange on a link: what did not fit on the last one is tried again
+    /// where this one takes more. One that says no limit may have one.
+    fn forget_what_may_fit(&mut self, takes: Option<usize>) {
+        if std::mem::take(&mut self.new_link) {
+            let small = |max: usize| takes.is_some_and(|takes| takes <= max);
+            self.too_large.retain(|_, (_, max)| small(*max));
+            self.snapshot_too_large.retain(|_, (_, max)| small(*max));
+        }
+    }
+
+    /// The link took `doc`'s update and could not write it, as it is larger
+    /// than a record of a shared folder's log
+    /// ([`LinkNotes::updates_too_large`](crate::LinkNotes::updates_too_large)).
+    /// The next link to that folder could not either: remembered like an
+    /// update that could not be exported at all. Without this every reconnect
+    /// exported it again, more than 1 GiB, on the thread that owns the stage
+    /// (#1056).
+    pub(crate) fn not_taken(&mut self, docs: &dyn DocSet, doc: &DocKey) {
+        if self.update_unexportable.contains_key(doc) {
+            return;
+        }
+        let nothing = VersionVector::default();
+        let known = self.confirmed.as_ref().and_then(|c| c.get(doc));
+        if let Some(local) = docs.version(doc) {
+            let memo = TooLarge::new(&local, known.unwrap_or(&nothing));
+            self.update_unexportable.insert(doc.clone(), memo);
+        }
     }
 
     /// Exchange messages without blocking: say hello when due, import what
@@ -916,6 +955,7 @@ impl SyncSession {
         now: Instant,
         out: &mut PumpOutcome,
     ) -> Result<(), SyncError> {
+        self.forget_what_may_fit(transport.max_message_size());
         let hello = self.maybe_hello(docs, transport, now, out);
         let mut incoming = Incoming::default();
         let received = self.receive(docs, transport, &mut incoming, now, out);
@@ -1199,8 +1239,8 @@ impl SyncSession {
     /// counted as sent. A snapshot holds the whole history plus the current
     /// state, so it seldom gets smaller (only when removed or overwritten
     /// values free more state than the ops since added): later requests for
-    /// that document are not answered on this link (not exported again on
-    /// every request) until [`reset`](Self::reset), or until the document is
+    /// that document are not answered (not exported again on every request)
+    /// until a link takes larger messages, or until the document is
     /// replaced under the same key. BAE's own snapshot requests come from
     /// shared folders (compaction, takeover, repair: spec 4.3); BAE clients
     /// do not send them over a hub link, but the protocol allows it and the
@@ -1258,9 +1298,10 @@ impl SyncSession {
             data,
         };
         match self.send(transport, msg, out) {
-            Err(e @ SyncError::MessageTooLarge { .. }) => {
-                self.snapshot_too_large.insert(doc, version);
-                out.errors.push(e);
+            Err(SyncError::MessageTooLarge { doc: of, size, max }) => {
+                self.snapshot_too_large.insert(doc, (version, max));
+                out.errors
+                    .push(SyncError::MessageTooLarge { doc: of, size, max });
                 Ok(())
             }
             // Counted as sent even when the send failed otherwise, as in
@@ -1556,10 +1597,11 @@ impl SyncSession {
             data,
         };
         match self.send(transport, msg, out) {
-            Err(e @ SyncError::MessageTooLarge { .. }) => {
+            Err(SyncError::MessageTooLarge { doc, size, max }) => {
                 self.too_large
-                    .insert(key.clone(), TooLarge::new(local, known));
-                out.errors.push(e);
+                    .insert(key.clone(), (TooLarge::new(local, known), max));
+                out.errors
+                    .push(SyncError::MessageTooLarge { doc, size, max });
                 None
             }
             r => {
