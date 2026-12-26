@@ -332,7 +332,8 @@
   - **“AEGP Mask Suite”** 在 AE 里只有第 1 版，和 “AEGP Layer Mask Suite”（第 2 版起）不是一个。
   - **给插件渲染的图层**（`AEGP_RenderAndCheckoutLayerFrame`）：文字、形状图层在合成坐标里，AE 只裁到有内容的范围；纯色、素材、预合成在自己的坐标里；折叠变换的预合成没有画面。文字轮廓（Text Layer 套件）也在合成坐标里，形状的路径在图层坐标里。文字、形状图层带 `AEGP_LayerFlag_COLLAPSE`，没有音频的图层也带 `AUDIO_ACTIVE`。没改过名的图层，`AEGP_GetLayerName` 给空名字。
   - **半透明边缘的颜色**：发给插件的画面早就是直通颜色，这条路又除了一次透明度，边缘偏亮（FMT 的玻璃类效果也走这里）。
-  - **到 `SMART_RENDER` 才渲染别的图层的插件**（Swarm Builder）：AE 当场渲染，BAE 要事先知道。插件在一帧的命令里取过 Layer Render Options 套件、预渲染时又没有要任何图层，runner 就让它对着空白画面先跑一次 `SMART_RENDER`，记下它要的图层，BAE 渲好再正式渲染。蓝宝石只在启动时取这个套件，不会多跑。试跑时算出来的 Compute Cache 值用完就删。
+  - **到 `SMART_RENDER` 才渲染别的图层的插件**（Swarm Builder）：AE 当场渲染，BAE 要事先知道。画的时候缺了哪张就记下来，这一帧补上再画一遍；下一帧按离当前时间同样远的位置提前渲好（和读其他时间的图层同一套，`host/times.rs`）。以前是每帧先对着空白画面试跑一次 `SMART_RENDER`：取过 Layer Render Options 套件的插件每帧都画两遍；按 `PF_GetCurrentState` 给输入做缓存的插件（LaForge 全套）还会把空白当成这一帧存下来，只剩水印。
+  - **缺着东西画的那一帧**（图层、声音、表达式的值还没送到）：之后图层参数和带表达式的参数换一个状态号（`Instance::missed`），插件为残缺那一帧存下的结果不会再被用到。
   - **别的图层的信息，三条路都要给全**：界面预览（`SampledFrames`）和导出（`Ahead`）各包了一层取帧的接口，漏转了 `layer_facts` 和 `layer_tree`，Layer 套件和 Dynamic Stream 套件在这两条路上问不到东西；只有 `render_frame`（MCP）是全的。给 `CompFrames` 加方法时，两个包装都要转，各有一个测试拿 `scene_layers` 和不包装的比。
   - **走进预合成**：图层显示的合成跟着属性树一起发，`AEGP_GetCompFromItem` 能拿到它，里面的图层、属性和主合成的一样读。
   - **补上的接口**：Hash 套件、`AEGP_GetReceiptGuid`（同样的像素、同样的位置，编号相同）、文字图层的 Source Text 流。渲染时的 `AEGP_GetCurrentTimestamp` 以前总是 0，现在跟着工程变。`effect_ref` 传空（AE 允许）不再崩。

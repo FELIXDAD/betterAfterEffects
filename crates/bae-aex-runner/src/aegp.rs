@@ -963,9 +963,6 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         let stubs = STUBBED_SUITES.iter().position(|s| *s == name);
         stubs.map_or_else(|| spare(name), |i| Some((&raw const STUB_TABLES[i]).cast()))
     })?;
-    if name == ae::kAEGPLayerRenderOptionsSuite {
-        render::options_taken();
-    }
     let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(n, v)| n == name && *v == version) {
         seen.push((name.to_vec(), version));
