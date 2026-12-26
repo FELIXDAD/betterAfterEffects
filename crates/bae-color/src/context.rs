@@ -33,8 +33,9 @@ use std::hash::{Hash, Hasher};
 use serde::{Deserialize, Serialize};
 
 use crate::ColorError;
-use crate::primaries::Chromaticities;
-use crate::space::{ColorSpace, builtin};
+use crate::math::{self, Affine};
+use crate::primaries::{Adaptation, Chromaticities, white};
+use crate::space::{ColorSpace, ColorSpaceKind, Encoding, builtin};
 use crate::transfer::TransferFunction;
 use crate::transform::{ColorOp, ColorTransform};
 
@@ -68,6 +69,10 @@ impl UnmanagedGamma {
 /// AE's working space names (Project Settings ▸ Working Space, as an .aep
 /// stores them) → colour spaces; other names are tried as colour space ids.
 pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
+    let p3 = |id: &'static str, name: &'static str, gamma| {
+        let curve = TransferFunction::Gamma(gamma);
+        ColorSpace::rgb(id, name, Encoding::Sdr, Chromaticities::P3_D65, curve)
+    };
     Some(match name {
         "sRGB IEC61966-2.1" => builtin::SRGB,
         "HDTV (Rec. 709)" => builtin::REC709,
@@ -86,9 +91,49 @@ pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
             },
             TransferFunction::Gamma(1.8),
         ),
+        "P3 D65 Gamma 2.6" => p3("p3-d65-gamma26", "P3 D65 Gamma 2.6", 2.6),
+        "P3 D65 Gamma 2.4" => p3("p3-d65-gamma24", "P3 D65 Gamma 2.4", 2.4),
+        "Rec.2100 PQ" => builtin::REC2100_PQ,
+        "Rec.2100 HLG W100" => builtin::REC2100_HLG,
+        "ACEScct" => builtin::ACESCCT,
         n if n.starts_with("ACEScg") => builtin::ACESCG,
         other => return builtin::by_id(other),
     })
+}
+
+/// By what a file says its colours, for [`WorkingSpace::take`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Described {
+    /// An ICC profile, or nothing (then it is sRGB).
+    Profile,
+    /// The code points of H.273: videos, PNG with `cICP`.
+    Codes,
+    /// Floats of linear light: EXR.
+    Light,
+}
+
+/// From the light of a display (1.0 is the white of SDR) to the one of the scene, as AE
+/// has it for files that are `described` so (measured in AE 26.2.1, ACEScct): the space
+/// it is done in, and what is done to each channel.
+fn to_scene(media: &ColorSpace, described: Described) -> (ColorSpace, Vec<ColorOp>) {
+    use TransferFunction as T;
+    let light = media.linearized().unwrap_or_else(|| media.clone());
+    match (described, media.transfer()) {
+        // "Compensate for Scene-referred Profiles": the curve of sRGB against the one of
+        // a video camera, always with the primaries of Rec. 709.
+        (Described::Light, _) => {
+            let curves = vec![ColorOp::Encode(T::Srgb), ColorOp::Decode(T::Rec709)];
+            (builtin::SRGB_LINEAR, curves)
+        }
+        // BT.2100: PQ's light of the scene is that of a camera of BT.709 shown with a
+        // gamma of 2.4.
+        (_, Some(T::Pq)) => {
+            let curves = vec![ColorOp::Encode(T::Gamma(2.4)), ColorOp::Decode(T::Rec709)];
+            (light, curves)
+        }
+        // The system gamma of a display of 1000 cd/m².
+        _ => (light, vec![ColorOp::Encode(T::Gamma(1.2))]),
+    }
 }
 
 /// How layer blending treats buffer values. See the module docs.
@@ -120,6 +165,8 @@ pub struct WorkingSpace {
     pub blend_gamma_1: bool,
     /// Working gamma when unmanaged.
     pub unmanaged_gamma: UnmanagedGamma,
+    /// AE's "Compensate for Scene-referred Profiles" is off (it is on in a new project).
+    pub uncompensated: bool,
 }
 
 impl WorkingSpace {
@@ -170,6 +217,7 @@ impl WorkingSpace {
             linearize,
             blend_gamma_1: blend_colors_using_gamma_1,
             unmanaged_gamma: UnmanagedGamma::default(),
+            uncompensated: false,
         })
     }
 
@@ -202,6 +250,66 @@ impl WorkingSpace {
         }
     }
 
+    /// The space of the buffers, as AE has it where an ICC profile is on the other side:
+    /// displays, images. To ACEScct such a colour comes with its white of D65 as it is,
+    /// not adapted to the white of ACES (measured in AE 26.2.1: the white of an sRGB
+    /// image is 0.9774, 1.0027, 1.0790 there, and goes back to white).
+    pub fn profile_space(&self) -> Option<ColorSpace> {
+        let buffer = self.buffer_space()?;
+        if self.space != Some(builtin::ACESCCT) {
+            return Some(buffer);
+        }
+        let ap0 = Chromaticities::ACES_AP0;
+        let adapt = Adaptation::Bradford.matrix(white::D65, ap0.white);
+        let light = math::mul(&ap0.xyz_to_rgb(), &math::mul(&adapt, &ap0.rgb_to_xyz()));
+        let adapted = ColorTransform::from_ops([ColorOp::Matrix(Affine::from_mat3(light))]);
+        Some(ColorSpace {
+            id: format!("{}~profile", buffer.id).into(),
+            kind: ColorSpaceKind::Transform {
+                to_reference: buffer.to_reference().then(&adapted),
+                from_reference: None,
+            },
+            ..buffer
+        })
+    }
+
+    /// The colours of a file of the space `media` → buffer values.
+    pub(crate) fn take(
+        &self,
+        media: &ColorSpace,
+        described: Described,
+    ) -> Result<ColorTransform, ColorError> {
+        let (Some(space), Some(buffer)) = (&self.space, self.buffer_space()) else {
+            return Ok(ColorTransform::identity());
+        };
+        // Its own colours stay as they are.
+        let same = media.same_definition(space)
+            || media.is_data()
+            || (media.is_linear() && media.gamut() == space.gamut());
+        if same || *space != builtin::ACESCCT {
+            return media.transform_to(&buffer);
+        }
+        if described == Described::Profile {
+            return media.transform_to(&self.profile_space().unwrap_or(buffer));
+        }
+        if described == Described::Light && self.uncompensated {
+            return media.transform_to(&buffer);
+        }
+        if *media == builtin::REC2100_HLG {
+            // It is light of the scene; the white of SDR is 100 cd/m² of 1000.
+            let white = 0.1_f64.powf(1.0 / 1.2);
+            let scene = ColorTransform::from_ops([
+                ColorOp::Decode(TransferFunction::Hlg),
+                ColorOp::Matrix(Affine::scale([1.0 / white; 3])),
+            ]);
+            return Ok(scene.then(&builtin::REC2020_LINEAR.transform_to(&buffer)?));
+        }
+        let (light, curves) = to_scene(media, described);
+        let to_light = media.transform_to(&light)?;
+        let to_scene = to_light.then(&ColorTransform::from_ops(curves));
+        Ok(to_scene.then(&light.transform_to(&buffer)?))
+    }
+
     /// Whether effects take colours to light with a power of 2.2, not 2.4: no
     /// working space, and the working gamma of older projects.
     pub fn effects_at_gamma_22(&self) -> bool {
@@ -230,6 +338,10 @@ impl WorkingSpace {
         }
         Some(match self.buffer_space().and_then(|s| s.transfer()) {
             Some(TransferFunction::Gamma(g)) => g,
+            // Measured in AE 26.2.1 (50 % white over 0.2, 0.6, 0.9).
+            Some(TransferFunction::Pq) => 8.76,
+            Some(TransferFunction::Hlg) => 5.655,
+            Some(TransferFunction::AcesCct) => 11.545,
             Some(_) => 2.2,
             // Whatever the working gamma is.
             None => 2.2,
@@ -410,7 +522,7 @@ impl ColorContext {
     /// Buffer values → swapchain values for the viewer.
     pub fn display_transform(&self) -> Result<ColorTransform, ColorError> {
         let managed = self.view == ViewTransform::Colorimetric;
-        let src = match self.working.buffer_space() {
+        let src = match self.working.profile_space() {
             Some(buffer) if managed => buffer,
             // Unmanaged or "display colour management" off: the numbers are the
             // monitor's own values.

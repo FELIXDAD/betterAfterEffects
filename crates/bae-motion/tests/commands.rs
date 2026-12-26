@@ -5095,9 +5095,9 @@ fn a_working_space_is_one_of_those_there_are() {
         f.try_run("project.set_settings", space("Rec.709 gamma 2.4"))
             .is_err()
     );
-    let brought = Value::String("Rec.2100 PQ".into());
+    let brought = Value::String("Rec.2100 PQ W203".into());
     let brought = json!({"path": settings, "attr": "working_space", "value": brought});
     f.run("attr.set", brought);
-    let all = json!({"working_space": "Rec.2100 PQ", "linearize": true});
+    let all = json!({"working_space": "Rec.2100 PQ W203", "linearize": true});
     f.run("project.set_settings", all);
 }

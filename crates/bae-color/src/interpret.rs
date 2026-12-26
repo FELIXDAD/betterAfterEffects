@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ColorError;
-use crate::context::WorkingSpace;
+use crate::context::{Described, WorkingSpace};
 use crate::primaries::Chromaticities;
 use crate::space::{ColorSpace, builtin};
 use crate::transfer::TransferFunction;
@@ -21,6 +21,9 @@ pub struct SourceTags {
     pub primaries: Option<Chromaticities>,
     /// Tone curve.
     pub transfer: Option<TransferFunction>,
+    /// From the code points of a video or a PNG's `cICP` (H.273), not from an ICC
+    /// profile: AE takes the two to light of the scene in different ways.
+    pub coded: bool,
 }
 
 impl SourceTags {
@@ -29,6 +32,7 @@ impl SourceTags {
         SourceTags {
             primaries: Some(Chromaticities::REC709),
             transfer: Some(TransferFunction::Srgb),
+            coded: false,
         }
     }
 
@@ -210,7 +214,7 @@ pub fn input_transform(
         return Ok(ColorTransform::identity());
     }
     let linear_light = interp.linear_light_active(samples);
-    let Some(buffer) = working.buffer_space() else {
+    if !working.is_managed() {
         let curve = working.unmanaged_gamma.curve();
         // Linearize Working Space left on from before "None" was chosen: the
         // numbers are linear light. (AE then decodes whole numbers as well,
@@ -222,7 +226,7 @@ pub fn input_transform(
             (_, false) => ColorTransform::from_ops([ColorOp::Decode(curve)]),
             (_, true) => ColorTransform::from_ops([ColorOp::Encode(curve)]),
         });
-    };
+    }
     let media = match footage_space(tags, interp, resolve)? {
         Some(space) => space,
         // Untagged: assume the (non-linearized) working space.
@@ -233,7 +237,12 @@ pub fn input_transform(
     } else {
         media
     };
-    media.transform_to(&buffer)
+    let described = match interp.override_space {
+        _ if media.is_linear() => Described::Light,
+        None if tags.coded => Described::Codes,
+        _ => Described::Profile,
+    };
+    working.take(&media, described)
 }
 
 #[cfg(feature = "media")]
@@ -287,6 +296,7 @@ mod media {
             SourceTags {
                 primaries,
                 transfer,
+                coded: info.coded,
             }
         }
     }
@@ -303,22 +313,26 @@ mod tests {
         let pq = SourceTags {
             primaries: Some(Chromaticities::REC2020),
             transfer: Some(TransferFunction::Pq),
+            ..SourceTags::default()
         };
         assert_eq!(detect(&pq), Some(builtin::REC2100_PQ));
         let lin_p3 = SourceTags {
             primaries: Some(Chromaticities::P3_D65),
             transfer: Some(TransferFunction::Linear),
+            ..SourceTags::default()
         };
         assert_eq!(detect(&lin_p3), Some(builtin::P3_D65_LINEAR));
         let odd = SourceTags {
             primaries: Some(Chromaticities::ACES_AP1),
             transfer: Some(TransferFunction::Srgb),
+            ..SourceTags::default()
         };
         let s = detect(&odd).unwrap();
         assert_eq!(s.gamut(), Some(Chromaticities::ACES_AP1));
         let custom = SourceTags {
             primaries: Some(Chromaticities::BT601_525),
             transfer: Some(TransferFunction::Rec709),
+            ..SourceTags::default()
         };
         assert!(detect(&custom).unwrap().id.starts_with("media:"));
     }

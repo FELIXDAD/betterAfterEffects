@@ -101,7 +101,10 @@ fn profile_id(data: &str) -> Option<[u8; 16]> {
 }
 
 /// An ICC profile (version 4, a matrix and a curve) of the space BAE takes
-/// AE's `name` for.
+/// AE's `name` for. After Effects 26.2.1 goes by the name for PQ, HLG and ACEScct and
+/// has their formulas itself (measured with profiles of other curves under these names);
+/// for others that read the file, `cicp` says PQ and HLG, and the curve's 1 is the
+/// highest code.
 pub(super) fn made(name: &str) -> Option<Vec<u8>> {
     let space = bae_color::context::ae_working_space(name)?;
     let gamut = space.gamut()?;
@@ -130,8 +133,24 @@ pub(super) fn made(name: &str) -> Option<Vec<u8>> {
             const B: f64 = 0.018_053_968_510_807;
             curve(3, &[1.0 / 0.45, 1.0 / A, (A - 1.0) / A, 1.0 / 4.5, 4.5 * B])
         }
+        t @ (TransferFunction::Pq | TransferFunction::Hlg | TransferFunction::AcesCct) => {
+            const POINTS: u32 = 1024;
+            let mut out = [*b"curv", [0; 4], POINTS.to_be_bytes()].concat();
+            for i in 0..POINTS {
+                let light = t.decode(f64::from(i) / f64::from(POINTS - 1)) / t.decode(1.0);
+                out.extend(((light.clamp(0.0, 1.0) * 65535.0).round() as u16).to_be_bytes());
+            }
+            out
+        }
         _ => return None,
     };
+    // H.273: Rec. 2020 primaries, the curve, RGB, full range.
+    let coded = match space.transfer()? {
+        TransferFunction::Pq => Some(16),
+        TransferFunction::Hlg => Some(18),
+        _ => None,
+    };
+    let coded = coded.map(|curve| [*b"cicp", [0; 4], [9, curve, 0, 1]].concat());
     let text = |s: &str| -> Vec<u8> {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_be_bytes).collect();
         let mut out = b"mluc\0\0\0\0\0\0\0\x01\0\0\0\x0cenUS".to_vec();
@@ -145,7 +164,7 @@ pub(super) fn made(name: &str) -> Option<Vec<u8>> {
     let adapt = Adaptation::Bradford.matrix(gamut.white, white::D50);
     let colors = bae_color::math::mul(&adapt, &gamut.rgb_to_xyz());
     let column = |i: usize| numbers(b"XYZ ", &[colors[0][i], colors[1][i], colors[2][i]]);
-    let tags: [(&[&[u8; 4]], Vec<u8>); 8] = [
+    let mut tags: Vec<(&[&[u8; 4]], Vec<u8>)> = vec![
         (&[b"desc"], text(name)),
         (&[b"cprt"], text("Public domain")),
         (&[b"wtpt"], numbers(b"XYZ ", &d50)),
@@ -155,6 +174,8 @@ pub(super) fn made(name: &str) -> Option<Vec<u8>> {
         (&[b"bXYZ"], column(2)),
         (&[b"rTRC", b"gTRC", b"bTRC"], curve),
     ];
+    let version = if coded.is_some() { 0x40 } else { 0x30 };
+    tags.extend(coded.map(|tag| (&[b"cicp"][..], tag)));
     let count: usize = tags.iter().map(|(names, _)| names.len()).sum();
     let start = 128 + 4 + 12 * count;
     let (mut table, mut data) = ((count as u32).to_be_bytes().to_vec(), Vec::new());
@@ -169,7 +190,7 @@ pub(super) fn made(name: &str) -> Option<Vec<u8>> {
     }
     let mut out = vec![0; 128];
     out[..4].copy_from_slice(&((start + data.len()) as u32).to_be_bytes());
-    out[8..10].copy_from_slice(&[4, 0x30]);
+    out[8..10].copy_from_slice(&[4, version]);
     out[12..24].copy_from_slice(b"mntrRGB XYZ ");
     // Its date: 2026-01-01.
     out[24..30].copy_from_slice(&[7, 0xea, 0, 1, 0, 1]);
@@ -197,10 +218,15 @@ mod tests {
             "HDTV (Rec. 709)",
             "Rec.709 Gamma 2.4",
             "Rec.2020 Gamma 2.4",
+            "Rec.2100 PQ",
+            "Rec.2100 HLG W100",
+            "P3 D65 Gamma 2.4",
+            "P3 D65 Gamma 2.6",
             "Adobe RGB (1998)",
             "image P3",
             "ProPhoto RGB",
             "ACEScg ACES Working Space AMPAS S-2014-004",
+            "ACEScct",
         ] {
             let icc = made(name).unwrap();
             let word = |at: usize| u32::from_be_bytes(icc[at..at + 4].try_into().unwrap());

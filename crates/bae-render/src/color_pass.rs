@@ -535,6 +535,7 @@ pub(crate) fn common_transforms() -> Vec<ColorTransform> {
         SourceTags {
             primaries: Some(bae_color::Chromaticities::REC709),
             transfer: Some(bae_color::TransferFunction::Gamma(2.4)),
+            coded: true,
         },
     ];
     let managed = [builtin::SRGB, builtin::REC709]

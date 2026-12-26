@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ColorError;
 use crate::math::{self, Affine};
+use crate::ops::LuminanceGammaOp;
 use crate::primaries::{Adaptation, Chromaticities, white};
 use crate::transfer::TransferFunction;
 use crate::transform::{ColorOp, ColorTransform};
@@ -50,6 +51,10 @@ pub enum ColorSpaceKind {
         /// Chromatic adaptation to the ACES white.
         adaptation: Adaptation,
     },
+    /// Rec.2100 HLG as the light of a display of 1000 cd/m² (BT.2100: a gamma of
+    /// 1.2 of the luminance), Rec.2020 primaries. Linear 1.0 = 100 cd/m², as for
+    /// PQ: the white of SDR footage has the code 0.63 (AE 26.2.1).
+    HlgDisplay,
     /// Defined by explicit transforms (OCIO colour spaces, XYZ, LUT-based spaces).
     #[serde(skip)]
     Transform {
@@ -104,6 +109,7 @@ impl Hash for ColorSpace {
                 from_reference.hash(state);
             }
             ColorSpaceKind::Data => 2u8.hash(state),
+            ColorSpaceKind::HlgDisplay => 3u8.hash(state),
         }
     }
 }
@@ -175,11 +181,12 @@ impl ColorSpace {
     /// Used for AE's "Linearize Working Space" and "Interpret As Linear Light".
     /// Returns `None` for spaces that are not primaries + curve.
     pub fn with_transfer(&self, transfer: TransferFunction) -> Option<ColorSpace> {
-        let ColorSpaceKind::Rgb {
-            gamut, adaptation, ..
-        } = &self.kind
-        else {
-            return None;
+        let (gamut, adaptation) = match self.kind {
+            ColorSpaceKind::Rgb {
+                gamut, adaptation, ..
+            } => (gamut, adaptation),
+            ColorSpaceKind::HlgDisplay => (Chromaticities::REC2020, Adaptation::Bradford),
+            _ => return None,
         };
         let suffix = match transfer {
             t if t.is_linear() => "linear".to_string(),
@@ -191,9 +198,9 @@ impl ColorSpace {
             name: Cow::Owned(format!("{} ({})", self.name, suffix)),
             encoding: encoding_for(transfer),
             kind: ColorSpaceKind::Rgb {
-                gamut: *gamut,
+                gamut,
                 transfer,
-                adaptation: *adaptation,
+                adaptation,
             },
         })
     }
@@ -202,7 +209,9 @@ impl ColorSpace {
     pub fn linearized(&self) -> Option<ColorSpace> {
         match &self.kind {
             ColorSpaceKind::Rgb { transfer, .. } if transfer.is_linear() => Some(self.clone()),
-            ColorSpaceKind::Rgb { .. } => self.with_transfer(TransferFunction::Linear),
+            ColorSpaceKind::Rgb { .. } | ColorSpaceKind::HlgDisplay => {
+                self.with_transfer(TransferFunction::Linear)
+            }
             _ if self.encoding == Encoding::SceneLinear => Some(self.clone()),
             _ => None,
         }
@@ -212,6 +221,7 @@ impl ColorSpace {
     pub fn gamut(&self) -> Option<Chromaticities> {
         match &self.kind {
             ColorSpaceKind::Rgb { gamut, .. } => Some(*gamut),
+            ColorSpaceKind::HlgDisplay => Some(Chromaticities::REC2020),
             _ => None,
         }
     }
@@ -220,6 +230,7 @@ impl ColorSpace {
     pub fn transfer(&self) -> Option<TransferFunction> {
         match &self.kind {
             ColorSpaceKind::Rgb { transfer, .. } => Some(*transfer),
+            ColorSpaceKind::HlgDisplay => Some(TransferFunction::Hlg),
             _ => None,
         }
     }
@@ -255,6 +266,19 @@ impl ColorSpace {
                 ColorOp::Decode(*transfer),
                 ColorOp::Matrix(Self::linear_to_aces(gamut, *adaptation)),
             ]),
+            ColorSpaceKind::HlgDisplay => ColorTransform::from_ops([
+                ColorOp::Decode(TransferFunction::Hlg),
+                ColorOp::LuminanceGamma(LuminanceGammaOp {
+                    weights: [0.2627, 0.678, 0.0593],
+                    gamma: 1.2,
+                }),
+                // 1000 cd/m² is 10.
+                ColorOp::Matrix(Affine::scale([10.0; 3])),
+                ColorOp::Matrix(Self::linear_to_aces(
+                    &Chromaticities::REC2020,
+                    Adaptation::Bradford,
+                )),
+            ]),
             ColorSpaceKind::Transform { to_reference, .. } => to_reference.clone(),
             ColorSpaceKind::Data => ColorTransform::identity(),
         }
@@ -276,6 +300,10 @@ impl ColorSpace {
                     ColorOp::Encode(*transfer),
                 ]))
             }
+            ColorSpaceKind::HlgDisplay => self
+                .to_reference()
+                .inverse()
+                .map_err(|_| ColorError::OneWay(self.id.to_string())),
             ColorSpaceKind::Transform {
                 to_reference,
                 from_reference,
@@ -431,10 +459,17 @@ pub mod builtin {
         Chromaticities::REC2020,
         T::Pq,
     );
-    /// Rec.2100 HLG (scene light, no OOTF).
-    pub const REC2100_HLG: ColorSpace = ColorSpace::rgb(
-        "rec2100-hlg",
-        "Rec.2100 HLG",
+    /// Rec.2100 HLG ([`ColorSpaceKind::HlgDisplay`]).
+    pub const REC2100_HLG: ColorSpace = ColorSpace {
+        id: Cow::Borrowed("rec2100-hlg"),
+        name: Cow::Borrowed("Rec.2100 HLG"),
+        encoding: Encoding::Hdr,
+        kind: ColorSpaceKind::HlgDisplay,
+    };
+    /// Rec.2100 HLG as light of the scene (no OOTF; 1.0 is the highest code).
+    pub const REC2100_HLG_SCENE: ColorSpace = ColorSpace::rgb(
+        "rec2100-hlg-scene",
+        "Rec.2100 HLG (scene)",
         Encoding::Hdr,
         Chromaticities::REC2020,
         T::Hlg,
@@ -560,7 +595,7 @@ pub mod builtin {
     }
 
     /// Every constant built-in space.
-    pub const ALL: [ColorSpace; 26] = [
+    pub const ALL: [ColorSpace; 27] = [
         SRGB,
         SRGB_LINEAR,
         REC709,
@@ -575,6 +610,7 @@ pub mod builtin {
         REC2020_GAMMA24,
         REC2100_PQ,
         REC2100_HLG,
+        REC2100_HLG_SCENE,
         ACESCG,
         ACES2065_1,
         ACESCCT,

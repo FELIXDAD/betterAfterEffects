@@ -100,6 +100,10 @@ pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpac
         flag("linearize"),
         flag("blend_colors_using_gamma_1"),
     );
+    space.uncompensated = matches!(
+        value("ae:compensateForSceneReferredProfiles"),
+        Some(Value::Bool(false))
+    );
     // AE has 2.2 and 2.4 (a new project's) for a project with no working space;
     // with OCIO color management it takes files' numbers as they are.
     let ocio = matches!(value("ae:colorManagement"),
