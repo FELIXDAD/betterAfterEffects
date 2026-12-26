@@ -1,0 +1,36 @@
+name: shell linux
+on:
+  push:
+    branches: ['tmp/linux-*']
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: old }
+      - uses: actions/checkout@v4
+        with: { path: new, ref: tmp/speed-new }
+      - run: cd old && (rustup toolchain install || rustup show)
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - run: |
+          for v in old new; do
+            (cd $v && cargo test --no-run -p bae-ui-motion --lib --config 'profile.dev.opt-level=2' --config 'profile.test.opt-level=2' 2>&1 | tee ../$v.log | tail -3)
+            grep -oE '\(target[^)]*\)' $v.log | tail -1 | tr -d '()' > $v.path
+          done
+          cat old.path new.path
+      - run: |
+          for i in 1 2 3 4 5; do
+            for v in old new; do
+              (cd $v/crates/bae-ui-motion && ../../$(cat ../../../$v.path) project_speed --nocapture | grep ^SPEED | sed "s/^SPEED/$v/")
+            done
+          done
