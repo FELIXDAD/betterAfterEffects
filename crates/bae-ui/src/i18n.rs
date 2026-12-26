@@ -1,123 +1,49 @@
-//! UI language (English / Simplified Chinese).
-//!
-//! Strings are keyed by their English text, gettext style: `tr("Project")`
-//! returns "项目" when the UI language is Chinese. Chinese terms follow the
-//! official Adobe After Effects Simplified Chinese UI; see docs/glossary.md.
-//! Feature crates add their own tables with [`register`].
+//! UI language: [`bae_i18n`] with the shell's own strings in its table.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{OnceLock, RwLock};
+use std::sync::Once;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum Lang {
-    #[default]
-    En,
-    Zh,
-}
+pub use bae_i18n::{Lang, lang, lang_for_setting, set_lang, set_system_lang, system_lang};
 
-impl Lang {
-    /// Locale exposed to CEP and ExtendScript.
-    pub fn locale(self) -> &'static str {
-        match self {
-            Lang::En => "en_US",
-            Lang::Zh => "zh_CN",
-        }
-    }
-
-    /// Pick the language from a locale string such as `zh_CN.UTF-8` or `zh-Hans`.
-    pub fn from_locale(locale: &str) -> Lang {
-        if locale.to_ascii_lowercase().starts_with("zh") {
-            Lang::Zh
-        } else {
-            Lang::En
-        }
-    }
-}
-
-static LANG: AtomicU8 = AtomicU8::new(0);
-static SYSTEM: AtomicU8 = AtomicU8::new(0);
-
-type Table = HashMap<&'static str, &'static str>;
-
-fn tables() -> &'static RwLock<Table> {
-    static TABLE: OnceLock<RwLock<Table>> = OnceLock::new();
-    TABLE.get_or_init(|| {
+/// Puts the shell's strings into the table, below everything registered.
+fn with_shell_strings() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
         let shortcuts = crate::workbench::SHORTCUTS_ZH;
-        RwLock::new(ZH.iter().chain(shortcuts).copied().collect())
-    })
+        bae_i18n::register_base(ZH.iter().chain(shortcuts).copied());
+    });
 }
 
-pub fn set_lang(lang: Lang) {
-    LANG.store(lang as u8, Ordering::Relaxed);
-}
-
-pub fn lang() -> Lang {
-    match LANG.load(Ordering::Relaxed) {
-        1 => Lang::Zh,
-        _ => Lang::En,
-    }
-}
-
-/// Records the system's UI language (what Preferences > Appearance > Language
-/// "Follow System" picks); the host detects it at startup.
-pub fn set_system_lang(lang: Lang) {
-    SYSTEM.store(lang as u8, Ordering::Relaxed);
-}
-
-pub fn system_lang() -> Lang {
-    match SYSTEM.load(Ordering::Relaxed) {
-        1 => Lang::Zh,
-        _ => Lang::En,
-    }
-}
-
-/// The language a Preferences > Appearance > Language value picks: `zh-CN`,
-/// `en`, otherwise (`system`) the system's.
-pub fn lang_for_setting(value: &str) -> Lang {
-    match value {
-        "zh-CN" => Lang::Zh,
-        "en" => Lang::En,
-        _ => system_lang(),
-    }
-}
-
-/// Add (English, Chinese) pairs. Later registrations override earlier ones.
+/// [`bae_i18n::register`].
 pub fn register(pairs: &[(&'static str, &'static str)]) {
-    let mut t = tables().write().unwrap();
-    t.extend(pairs.iter().copied());
+    with_shell_strings();
+    bae_i18n::register(pairs);
 }
 
-/// Translate `en` into the current UI language. Unknown strings are returned unchanged.
+/// [`bae_i18n::tr`].
 pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {
         return en;
     }
-    let t = tables().read().unwrap();
-    t.get(en).copied().unwrap_or(en)
+    with_shell_strings();
+    bae_i18n::tr(en)
 }
 
-/// Whether `en` has a Chinese translation in the registered tables, whatever the
-/// current language (for tests that check coverage without switching the global
-/// language under other tests).
+/// [`bae_i18n::has_translation`].
 pub fn has_translation(en: &str) -> bool {
-    let t = tables().read().unwrap();
-    t.contains_key(en)
+    with_shell_strings();
+    bae_i18n::has_translation(en)
 }
 
-/// The Chinese for `en`, whatever the current language (`None` when there is none).
-/// For tests and tools that check translations without switching the global language.
+/// [`bae_i18n::translation`].
 pub fn translation(en: &str) -> Option<&'static str> {
-    let t = tables().read().unwrap();
-    t.get(en).copied()
+    with_shell_strings();
+    bae_i18n::translation(en)
 }
 
-/// Every registered (English, Chinese) pair, sorted by the English key.
+/// [`bae_i18n::all_pairs`].
 pub fn all_pairs() -> Vec<(&'static str, &'static str)> {
-    let t = tables().read().unwrap();
-    let mut pairs: Vec<_> = t.iter().map(|(en, zh)| (*en, *zh)).collect();
-    pairs.sort_unstable();
-    pairs
+    with_shell_strings();
+    bae_i18n::all_pairs()
 }
 
 /// Shorthand for [`tr`].
@@ -459,12 +385,5 @@ mod tests {
         assert!(has_translation("Close Panel") && !has_translation("No such string"));
         set_lang(Lang::En);
         assert_eq!(tr("Project"), "Project");
-    }
-
-    #[test]
-    fn locale_detection() {
-        assert_eq!(Lang::from_locale("zh_CN.UTF-8"), Lang::Zh);
-        assert_eq!(Lang::from_locale("zh-Hans"), Lang::Zh);
-        assert_eq!(Lang::from_locale("en_US"), Lang::En);
     }
 }

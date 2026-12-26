@@ -28,6 +28,7 @@
 | [`layers/`](layers/) | 按图层类型拆分的 9 份完整属性树 JSON：`solid`（含 2D、3D+遮罩及 3 种 3D 渲染器几何/材质选项）、`text`（含动画器/3 种选择器/全部动画属性）、`shape`（含组/4 种路径/4 种描边填充+虚线/10 种操作器）、`camera`（双节点/单节点）、`light`（平行/聚光/点光/环境/Environment）、`null`、`adjustment`、`footage`（图像+音频）、`precomp`（含时间重映射与音频） | 9 份 JSON，共 1,758 个变体叶子属性 |
 | [`render-output.json`](render-output.json) | 渲染设置与输出模块模板列表、`STRING_SETTABLE` 可设置键与取值范围、当前默认值 | 渲染设置 6 模板 / 17 键；输出模块 18 模板 / 11 键 |
 | [`shortcuts.json`](shortcuts.json) / [`shortcuts.md`](shortcuts.md) | 默认键盘快捷键（不含用户自定义覆盖），按上下文分组 | 32 个上下文，669 条命令 |
+| [`working-spaces.md`](working-spaces.md) | 工程的工作空间：AE 有哪些，BAE 有哪些 | BAE 8 个，还没有的 101 个 |
 | [`menus.json`](menus.json) / [`menus.md`](menus.md) | 主窗口完整菜单树（含快捷键提示与 Win32 Command ID） | 9 个顶层菜单，94 个子菜单，867 个菜单项 |
 | [`panels-tools.md`](panels-tools.md) | 工具列表（来自 `CEggAppTool`）、面板列表（来自「窗口」菜单）与内置工作区 | 27 项工具/Gizmo、8 个核心面板、25 个功能面板、2 个内置 ScriptUI 面板、16 个工作区 |
 | [`preferences.json`](preferences.json) | 脱敏后的 AE 首选项分区、键名与默认值/占位类型 | 128 个分区，975 个键 |

@@ -13,10 +13,12 @@ use crate::util::{create, fail, set};
 pub const PROJECT: &str = "/project";
 
 /// The working spaces Project Settings offers; `""` is None.
-pub const WORKING_SPACES: [&str; 7] = [
+pub const WORKING_SPACES: [&str; 9] = [
     "",
     "sRGB IEC61966-2.1",
     "HDTV (Rec. 709)",
+    "Rec.709 Gamma 2.4",
+    "Rec.2020 Gamma 2.4",
     "Adobe RGB (1998)",
     "image P3",
     "ProPhoto RGB",
@@ -161,6 +163,12 @@ impl Command for SetProjectSettings {
             &["javascript", "extendscript"],
             "expression_engine",
         )?;
+        // (One an AE project brought stays, whatever it is.)
+        let brought = tx.stage().prim(&path);
+        let brought = brought.and_then(|v| crate::query::static_value(&v, "working_space"));
+        if p.working_space.is_none() || brought != p.working_space.clone().map(Value::String) {
+            choice(&p.working_space, &WORKING_SPACES, "working_space")?;
+        }
         if let Some(g) = p.working_gamma.filter(|g| ![2.2, 2.4].contains(g)) {
             return Err(fail(format!("working_gamma must be 2.2 or 2.4, not {g}")));
         }
