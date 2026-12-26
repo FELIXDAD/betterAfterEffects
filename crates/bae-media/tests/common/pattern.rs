@@ -35,7 +35,12 @@ pub enum Content {
     /// The code bars in the top rows over a moving gradient with grain, so
     /// the encoder spends bits like on camera footage (benchmarks).
     Textured,
+    /// The code bars; the first [`OPAQUE`] frames without transparency.
+    Changing,
 }
+
+/// Frames of [`Content::Changing`] that are opaque everywhere.
+pub const OPAQUE: u32 = 4;
 
 /// Rows of a textured frame that keep the code bars.
 pub const CODE_ROWS: u32 = 16;
@@ -59,6 +64,8 @@ pub fn pixel(content: Content, i: u32, x: u32, y: u32, width: u32) -> [u8; 4] {
     if content == Content::Textured && y >= CODE_ROWS {
         textured_pixel(i, x, y)
     } else {
-        code_pixel(i, x, width)
+        let [r, g, b, a] = code_pixel(i, x, width);
+        let opaque = content == Content::Changing && i < OPAQUE;
+        [r, g, b, if opaque { 255 } else { a }]
     }
 }
