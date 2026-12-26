@@ -289,12 +289,13 @@ struct Poly {
     clips: Vec<[f64; 4]>,
 }
 
+/// A plane and what lies in it; what is on either side of it, by place in the tree.
 struct Node {
     normal: DVec3,
     offset: f64,
     on: Vec<Poly>,
-    front: Option<Box<Node>>,
-    back: Option<Box<Node>>,
+    front: Option<usize>,
+    back: Option<usize>,
 }
 
 /// Back-to-front drawing order of `plates` (bottom of the stack first), each within its
@@ -307,6 +308,10 @@ pub fn draw_order(plates: &[Plate], bounds: &[IRect], eye: DVec3, along: DVec3) 
         item,
         clips: Vec::new(),
     };
+    // All in one plane (thousands of 3D layers mostly are): the stack is their order.
+    if in_one_plane(plates.iter()) {
+        return (0..plates.len()).map(whole).collect();
+    }
     // Where each ends and begins, away from the camera. One that begins behind another's
     // end is behind it wherever both show.
     let mut far: Vec<(f64, f64, usize)> = (plates.iter().enumerate())
@@ -323,22 +328,19 @@ pub fn draw_order(plates: &[Plate], bounds: &[IRect], eye: DVec3, along: DVec3) 
     far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
     let n = far.len();
     let on: Vec<IRect> = far.iter().map(|f| bounds[f.2]).collect();
-    // By this order, what overlaps in depth too: those before that it may pass through,
-    // and the last after it. From the first to the last of them, what is between may have
-    // to be sorted with them.
-    let mut through = vec![Vec::new(); n];
+    // By this order, what overlaps in depth too: the last after it that it may pass through.
+    // From the first to the last of them, what is between may have to be sorted with them.
+    // (Near each other, the stack decides.)
+    let through =
+        |i: usize, j: usize| far[j].0 >= far[i].1 - 2.0 * TIE_DEPTH && meet(&on[i], &on[j]);
     let mut last = vec![0; n];
     for i in 0..n {
-        for j in i + 1..n {
-            // (Near each other, the stack decides.)
-            if far[j].0 < far[i].1 - 2.0 * TIE_DEPTH {
-                break;
-            }
-            if meet(&on[i], &on[j]) {
-                through[j].push(i);
-                last[i] = j;
-            }
-        }
+        // (Those after it end nearer and nearer.)
+        let end = i + far[i..].partition_point(|f| f.0 >= far[i].1 - 2.0 * TIE_DEPTH);
+        last[i] = (i + 1..end)
+            .rev()
+            .find(|&j| meet(&on[i], &on[j]))
+            .unwrap_or(0);
     }
     let mut out = Vec::with_capacity(n);
     let mut from = 0;
@@ -353,7 +355,7 @@ pub fn draw_order(plates: &[Plate], bounds: &[IRect], eye: DVec3, along: DVec3) 
             from += 1;
             continue;
         }
-        for together in sorted_together(&on[from..=to], &through[from..=to], from) {
+        for together in sorted_together(&on[from..=to], |i, j| through(from + i, from + j)) {
             let mut items: Vec<usize> = together.iter().map(|i| far[from + i].2).collect();
             if let [one] = items[..] {
                 out.push(whole(one));
@@ -377,20 +379,21 @@ fn meet(a: &IRect, b: &IRect) -> bool {
 }
 
 /// Which of `on` have to be sorted together, in drawing order: each is behind every later
-/// one it meets, and those in `through` (counted from `first`) are behind it and in front
-/// of it. These are the strongly connected components of that graph (Tarjan's, without
-/// recursion).
-fn sorted_together(on: &[IRect], through: &[Vec<usize>], first: usize) -> Vec<Vec<usize>> {
+/// one it meets, and an earlier one it is `through` (the earlier one first) is behind it and
+/// in front of it. These are the strongly connected components of that graph (Tarjan's,
+/// without recursion).
+fn sorted_together(on: &[IRect], through: impl Fn(usize, usize) -> bool) -> Vec<Vec<usize>> {
     const NEW: usize = usize::MAX;
     let n = on.len();
-    // What is in front of `i`, from place `at` on: the later ones, then those in `through`.
+    // What is in front of `i`, from place `at` on: the later ones, then the earlier ones it is
+    // through.
     let next = |i: usize, at: usize| {
         let later = (at..n).find(|&j| meet(&on[i], &on[j]));
         if let Some(j) = later {
             return Some((j, j + 1));
         }
-        let at = at.max(n);
-        (through[i].get(at - n)).map(|j| (j - first, at + 1))
+        let earlier = (at.max(n) - n..i).find(|&j| through(j, i));
+        earlier.map(|j| (j, n + j + 1))
     };
     let (mut index, mut low, mut open) = (vec![NEW; n], vec![0; n], vec![false; n]);
     let (mut stack, mut found, mut count) = (Vec::new(), Vec::new(), 0);
@@ -460,11 +463,33 @@ pub fn depth_order(plates: &[Plate], eye: DVec3) -> Vec<Fragment> {
             })
             .collect();
     }
-    let mut budget = plates.len() * 4 + 16;
-    let tree = build(polys, plates, eye, &mut budget);
-    let mut out = Vec::with_capacity(plates.len());
-    emit(tree, eye, &mut out);
-    out
+    let whole = |p: Poly| Fragment {
+        item: p.item,
+        clips: p.clips,
+    };
+    if in_one_plane(polys.iter().map(|p| &plates[p.item])) {
+        return polys.into_iter().map(whole).collect();
+    }
+    let tree = build(polys, plates, eye);
+    in_order(tree, eye).into_iter().map(whole).collect()
+}
+
+/// Whether no corner of `plates` is off the plane of the first.
+fn in_one_plane<'a>(mut plates: impl Iterator<Item = &'a Plate>) -> bool {
+    let Some(first) = plates.next() else {
+        return true;
+    };
+    plane_of(first).is_some_and(|(normal, offset)| {
+        plates.all(|p| {
+            let corners = p
+                .rect
+                .corners()
+                .map(|c| p.matrix.transform_point3(c.extend(0.0)));
+            corners
+                .iter()
+                .all(|c| (normal.dot(*c) + offset).abs() <= PLANE_EPS)
+        })
+    })
 }
 
 /// Unit normal and offset (`n · x + d = 0`) of a plate's plane.
@@ -480,17 +505,43 @@ fn plane_of(p: &Plate) -> Option<(DVec3, f64)> {
     Some((n, -n.dot(p.matrix.w_axis.truncate())))
 }
 
-fn build(
-    mut polys: Vec<Poly>,
+/// The tree of `polys`, its root first. It is as deep as there are layers when each is in
+/// front of the last: nothing here calls itself.
+fn build(polys: Vec<Poly>, plates: &[Plate], eye: DVec3) -> Vec<Node> {
+    let mut budget = plates.len() * 4 + 16;
+    let mut tree: Vec<Node> = Vec::new();
+    // What is still to be put in it, and where: in front of a node (`true`) or behind it.
+    type Place = Option<(usize, bool)>;
+    let mut open: Vec<(Vec<Poly>, Place)> = vec![(polys, None)];
+    while let Some((polys, under)) = open.pop() {
+        let mut polys = polys.into_iter();
+        let Some(root) = polys.next() else { continue };
+        let at = tree.len();
+        match under {
+            Some((node, true)) => tree[node].front = Some(at),
+            Some((node, false)) => tree[node].back = Some(at),
+            None => {}
+        }
+        let (node, front, back) = divide(root, polys, plates, eye, &mut budget);
+        tree.push(node);
+        // (The front comes first: it takes of the budget before the back.)
+        open.push((back, Some((at, false))));
+        open.push((front, Some((at, true))));
+    }
+    tree
+}
+
+/// The plane of `root` with what of `polys` lies in it, and what is in front of it and
+/// behind it.
+fn divide(
+    root: Poly,
+    polys: impl Iterator<Item = Poly>,
     plates: &[Plate],
     eye: DVec3,
     budget: &mut usize,
-) -> Option<Box<Node>> {
-    if polys.is_empty() {
-        return None;
-    }
-    let root = polys.remove(0);
+) -> (Node, Vec<Poly>, Vec<Poly>) {
     let (normal, offset) = plane_of(&plates[root.item]).expect("degenerate plates filtered");
+    let root_item = root.item;
     let mut node = Node {
         normal,
         offset,
@@ -501,7 +552,7 @@ fn build(
     let (mut front, mut back) = (Vec::new(), Vec::new());
     // Towards the eye: +1 or −1 (0 when the eye is on the plane).
     let towards_eye = (normal.dot(eye) + offset).signum();
-    let root_item = node.on[0].item;
+    let mut d: Vec<f64> = Vec::new();
     for poly in polys {
         // Ties go to the higher layer (the larger item): another layer's points
         // within TIE_DEPTH (along the view ray) of this plane count as behind it
@@ -515,11 +566,8 @@ fn build(
             std::cmp::Ordering::Equal => 0.0,
         };
         let offset = offset + bias;
-        let d: Vec<f64> = poly
-            .points
-            .iter()
-            .map(|p| normal.dot(*p) + offset)
-            .collect();
+        d.clear();
+        d.extend(poly.points.iter().map(|p| normal.dot(*p) + offset));
         let pos = d.iter().any(|&v| v > PLANE_EPS);
         let neg = d.iter().any(|&v| v < -PLANE_EPS);
         match (pos, neg) {
@@ -543,9 +591,7 @@ fn build(
             }
         }
     }
-    node.front = build(front, plates, eye, budget);
-    node.back = build(back, plates, eye, budget);
-    Some(Box::new(node))
+    (node, front, back)
 }
 
 /// Splits `poly` (signed distances `d` to the plane) into its front and back
@@ -615,22 +661,32 @@ fn split(
     (piece(fp, 1.0), piece(bp, -1.0))
 }
 
-fn emit(node: Option<Box<Node>>, eye: DVec3, out: &mut Vec<Fragment>) {
-    let Some(node) = node else { return };
-    let node = *node;
-    // The half-space without the eye is farther away: draw it first.
-    let eye_in_front = node.normal.dot(eye) + node.offset >= 0.0;
-    let (first, second) = if eye_in_front {
-        (node.back, node.front)
-    } else {
-        (node.front, node.back)
-    };
-    emit(first, eye, out);
-    out.extend(node.on.into_iter().map(|p| Fragment {
-        item: p.item,
-        clips: p.clips,
-    }));
-    emit(second, eye, out);
+/// What is in `tree`, the farthest from `eye` first.
+fn in_order(mut tree: Vec<Node>, eye: DVec3) -> Vec<Poly> {
+    enum Next {
+        All(usize),
+        InPlane(usize),
+    }
+    let mut out = Vec::new();
+    let mut open = Vec::new();
+    open.extend((!tree.is_empty()).then_some(Next::All(0)));
+    while let Some(next) = open.pop() {
+        match next {
+            Next::InPlane(at) => out.append(&mut tree[at].on),
+            Next::All(at) => {
+                let node = &tree[at];
+                // The half-space without the eye is farther away: it comes first.
+                let (first, second) = match node.normal.dot(eye) + node.offset >= 0.0 {
+                    true => (node.back, node.front),
+                    false => (node.front, node.back),
+                };
+                open.extend(second.map(Next::All));
+                open.push(Next::InPlane(at));
+                open.extend(first.map(Next::All));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -932,5 +988,37 @@ mod tests {
         for i in 0..plates.len() {
             assert!(order.iter().any(|f| f.item == i));
         }
+    }
+
+    /// Each behind the last: the tree is as deep as there are layers, the stack is not.
+    #[test]
+    fn thousands_one_behind_the_other() {
+        let plates: Vec<Plate> = (0..4000).map(|i| plate(f64::from(i) * 0.01, 0.0)).collect();
+        let run = std::thread::Builder::new().stack_size(128 << 10);
+        let order = run.spawn(move || depth_order(&plates, EYE)).unwrap();
+        let order: Vec<usize> = order.join().unwrap().iter().map(|f| f.item).collect();
+        // (Those within a pixel of each other are in the stack's order.)
+        let near = |w: &[usize]| w[0] < w[1] || w[0] - w[1] > 90;
+        assert_eq!(order.len(), 4000);
+        assert!(order.windows(2).all(near), "{order:?}");
+    }
+
+    /// In one plane, turned from the camera or not, the stack is the order.
+    #[test]
+    fn layers_in_one_plane_keep_the_stacks_order() {
+        let turned = DMat4::from_translation(DVec3::new(0.0, 0.0, 50.0))
+            * DMat4::from_rotation_y(0.8)
+            * DMat4::from_rotation_x(-0.4);
+        let plates: Vec<Plate> = (0..50)
+            .map(|i| Plate {
+                matrix: turned
+                    * DMat4::from_translation(DVec3::new(f64::from(i * 37 % 50), 0.0, 0.0)),
+                rect: Rect::from_size(40.0, 40.0),
+            })
+            .collect();
+        let bounds = vec![IRect::new(-100, -100, 100, 100); plates.len()];
+        let order = draw_order(&plates, &bounds, EYE, DVec3::Z);
+        assert!(order.iter().map(|f| f.item).eq(0..50));
+        assert!(order.iter().all(|f| f.clips.is_empty()));
     }
 }

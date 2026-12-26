@@ -2652,7 +2652,9 @@ impl CompiledComp {
         look_along_in_comp(away * square, parent)
     }
 
-    /// World matrix of layer `i` (memoised in `world`; parent cycles are cut).
+    /// World matrix of layer `i` (memoised in `world`; parent cycles are cut). A parent can
+    /// have a parent, and so on through thousands of layers (`chain`: room to list them):
+    /// the farthest one comes first, nothing here calls itself.
     #[allow(clippy::too_many_arguments)]
     fn world_matrix(
         &self,
@@ -2660,21 +2662,44 @@ impl CompiledComp {
         out: &mut [EvaluatedLayer],
         world: &mut [Option<DMat4>],
         camera: Option<usize>,
-        visiting: &mut Vec<usize>,
+        chain: &mut Vec<usize>,
         comp_id: usize,
         js: Option<&Ctx<'_>>,
     ) -> DMat4 {
         if let Some(m) = world[i] {
             return m;
         }
-        visiting.push(i);
-        let layer = &self.layers[i];
-        let parent_world = match layer.parent {
-            Some(p) if !visiting.contains(&p) => {
-                Some(self.world_matrix(p, out, world, camera, visiting, comp_id, js))
+        chain.clear();
+        chain.push(i);
+        let mut above = self.layers[i].parent;
+        while let Some(p) = above.filter(|&p| world[p].is_none()) {
+            if chain.contains(&p) {
+                above = None;
+                break;
             }
-            _ => None,
-        };
+            chain.push(p);
+            above = self.layers[p].parent;
+        }
+        let mut m = above.and_then(|p| world[p]);
+        while let Some(i) = chain.pop() {
+            m = Some(self.placed_in(i, m, out, world, camera, comp_id, js));
+        }
+        m.expect("the layer itself is in the chain")
+    }
+
+    /// World matrix of layer `i` in its parent, which is at `parent_world`.
+    #[allow(clippy::too_many_arguments)]
+    fn placed_in(
+        &self,
+        i: usize,
+        parent_world: Option<DMat4>,
+        out: &mut [EvaluatedLayer],
+        world: &mut [Option<DMat4>],
+        camera: Option<usize>,
+        comp_id: usize,
+        js: Option<&Ctx<'_>>,
+    ) -> DMat4 {
+        let layer = &self.layers[i];
         let cx = Cx {
             comp: comp_id,
             layer: i,
@@ -2735,7 +2760,6 @@ impl CompiledComp {
         };
         out[i].flat_matrix = flat;
         world[i] = Some(m);
-        visiting.pop();
         m
     }
 }
@@ -2995,9 +3019,9 @@ struct Instance {
     held: Option<Vec<Time>>,
 }
 
-/// Pre-comp nesting deeper than this is not evaluated (deeper nesting in practice
-/// means a reference loop through several comps).
-const MAX_NESTING: usize = 64;
+/// So many comps can be in each other, the outermost counted: one further in is not
+/// evaluated (deeper nesting in practice means a reference loop through several comps).
+pub const MAX_NESTING: usize = 64;
 
 /// The comps the evaluators of this process have compiled: the viewer, playback on its threads, a
 /// drag and the panels all look at the same comp, and each would compile it again and keep its
@@ -4563,67 +4587,67 @@ impl CompiledComp {
         comp_id: usize,
         js: Option<&Ctx<'_>>,
     ) -> DMat4 {
-        let mut visiting = Vec::new();
-        self.world_at_inner(i, ct, comp_id, js, false, &mut visiting)
-    }
-
-    /// `flat`: evaluate this layer as a 2D transform (it is an ancestor of a 2D layer).
-    #[allow(clippy::too_many_arguments)]
-    fn world_at_inner(
-        &self,
-        i: usize,
-        ct: Time,
-        comp_id: usize,
-        js: Option<&Ctx<'_>>,
-        flat: bool,
-        visiting: &mut Vec<usize>,
-    ) -> DMat4 {
-        visiting.push(i);
-        let layer = &self.layers[i];
-        crate::expr::note_read(|| {
-            crate::reads::ExprRead::prim(layer.path.clone(), crate::reads::ReadKind::Prim, Some(ct))
-        });
-        let cx = Cx {
-            comp: comp_id,
-            layer: i,
-            ct,
-            lt: layer.timing.layer_time(ct),
-            js,
-        };
-        let three_d = layer.switches.three_d;
-        let mut tf = sample_transform(layer, &cx);
-        let square = self.square_pixels(i);
-        let parent = layer.parent.filter(|p| !visiting.contains(p));
-        let parent =
-            parent.map(|p| self.world_at_inner(p, ct, comp_id, js, flat || !three_d, visiting));
-        tf.auto_orient = match (layer.auto_orient, layer.kind) {
-            (AutoOrient::AlongPath, _) => along_path(layer, &cx, three_d, self.tick()),
-            (AutoOrient::Towards, LayerKind::Camera | LayerKind::Light) => {
-                look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
-            }
-            // (Not on the way to the camera itself, when it is parented to this.)
-            (AutoOrient::Towards, _)
-                if three_d
-                    && !flat
-                    && visiting
-                        .iter()
-                        .all(|v| self.layers[*v].kind != LayerKind::Camera) =>
-            {
-                let eye = self.camera_at(ct, comp_id, js).0.inverse().w_axis;
-                self.towards_camera(i, tf.position, parent, eye.truncate())
-            }
-            _ => AutoOrientRotation::None,
-        };
-        let camera = !flat && matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
-        let local = match layer.kind {
-            _ if flat => tf.matrix(false),
-            _ if camera => tf.camera_matrix(),
-            _ => tf.matrix(three_d),
-        };
-        let local = square.matrix(&tf, local, camera);
-        let m = parent.map_or(local, |p| p * local);
-        visiting.pop();
-        m
+        // The layer, its parent, the parent of that and so on (thousands, maybe), each with its
+        // transform; and whether it counts as a 2D one, as an ancestor of a 2D layer.
+        let mut chain = Vec::new();
+        let (mut next, mut flat) = (Some(i), false);
+        while let Some(i) = next {
+            let layer = &self.layers[i];
+            crate::expr::note_read(|| {
+                let kind = crate::reads::ReadKind::Prim;
+                crate::reads::ExprRead::prim(layer.path.clone(), kind, Some(ct))
+            });
+            let cx = Cx {
+                comp: comp_id,
+                layer: i,
+                ct,
+                lt: layer.timing.layer_time(ct),
+                js,
+            };
+            chain.push((i, flat, sample_transform(layer, &cx)));
+            flat |= !layer.switches.three_d;
+            next = (layer.parent).filter(|p| chain.iter().all(|(on, ..)| on != p));
+        }
+        let mut world = None;
+        while let Some((i, flat, mut tf)) = chain.pop() {
+            let layer = &self.layers[i];
+            let cx = Cx {
+                comp: comp_id,
+                layer: i,
+                ct,
+                lt: layer.timing.layer_time(ct),
+                js,
+            };
+            let three_d = layer.switches.three_d;
+            let square = self.square_pixels(i);
+            // On the way to the camera itself, when it is parented to this.
+            let to_camera = || {
+                let below = chain.iter().map(|(on, ..)| *on).chain([i]);
+                below
+                    .into_iter()
+                    .any(|on| self.layers[on].kind == LayerKind::Camera)
+            };
+            tf.auto_orient = match (layer.auto_orient, layer.kind) {
+                (AutoOrient::AlongPath, _) => along_path(layer, &cx, three_d, self.tick()),
+                (AutoOrient::Towards, LayerKind::Camera | LayerKind::Light) => look_along(
+                    square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position),
+                ),
+                (AutoOrient::Towards, _) if three_d && !flat && !to_camera() => {
+                    let eye = self.camera_at(ct, comp_id, js).0.inverse().w_axis;
+                    self.towards_camera(i, tf.position, world, eye.truncate())
+                }
+                _ => AutoOrientRotation::None,
+            };
+            let camera = !flat && matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
+            let local = match layer.kind {
+                _ if flat => tf.matrix(false),
+                _ if camera => tf.camera_matrix(),
+                _ => tf.matrix(three_d),
+            };
+            let local = square.matrix(&tf, local, camera);
+            world = Some(world.map_or(local, |p: DMat4| p * local));
+        }
+        world.expect("the layer itself is in the chain")
     }
 }
 

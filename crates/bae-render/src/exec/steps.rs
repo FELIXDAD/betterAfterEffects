@@ -589,8 +589,22 @@ impl Planner<'_> {
         }
     }
 
-    /// Plans `roots` and all they are made from.
+    /// Plans `roots` and all they are made from. (A comp can have thousands of adjustment
+    /// layers, each made from the one below it: nothing here calls itself.)
     fn draw(&mut self, roots: &[usize]) {
+        let mut open = vec![Open::Draw(roots.to_vec())];
+        while let Some(next) = open.pop() {
+            match next {
+                Open::Draw(roots) => self.draw_or_open(&roots, &mut open),
+                Open::Commit(step) => self.commit(step),
+                Open::Parts(parts) => self.parts(parts, &mut open),
+            }
+        }
+    }
+
+    /// Plans `roots`, if they fit; else what they take one after the other goes on `open`,
+    /// the first last.
+    fn draw_or_open(&mut self, roots: &[usize], open: &mut Vec<Open>) {
         let mut seen = vec![false; self.graph.nodes.len()];
         let nodes = self.collect(roots, &mut seen);
         if nodes.is_empty() {
@@ -599,27 +613,37 @@ impl Planner<'_> {
         if let Some(memory) = self.fits(&self.memory, &nodes, None) {
             return self.commit_all(memory, &nodes, None);
         }
-        if let [root] = *roots {
-            match &self.graph.nodes[root].kind {
-                NodeKind::Composite(c) if in_parts(c) => return self.parts(root, c.ops.len()),
-                kind => {
-                    let mut inputs = Vec::new();
-                    kind.for_each_input(|id| inputs.push(id.index()));
-                    for input in inputs {
-                        self.draw(&[input]);
-                    }
-                    return self.commit(self.whole(root));
-                }
+        let [root] = *roots else {
+            open.extend(roots.iter().rev().map(|&root| Open::Draw(vec![root])));
+            return;
+        };
+        match &self.graph.nodes[root].kind {
+            NodeKind::Composite(c) if in_parts(c) => open.push(Open::Parts(Parts {
+                node: root,
+                ops: c.ops.len(),
+                from: 0,
+                guess: 4,
+                step: 4,
+            })),
+            kind => {
+                open.push(Open::Commit(self.whole(root)));
+                let inputs = open.len();
+                kind.for_each_input(|id| open.push(Open::Draw(vec![id.index()])));
+                open[inputs..].reverse();
             }
-        }
-        for &root in roots {
-            self.draw(&[root]);
         }
     }
 
-    /// Composite `node`, as many of its layers at a time as fit.
-    fn parts(&mut self, node: usize, ops: usize) {
-        let (mut from, mut guess, mut step) = (0, 4, 4);
+    /// Composites `parts.node`, as many of its layers at a time as fit; before one that takes
+    /// more by itself, what it is made from is drawn.
+    fn parts(&mut self, parts: Parts, open: &mut Vec<Open>) {
+        let Parts {
+            node,
+            ops,
+            mut from,
+            mut guess,
+            mut step,
+        } = parts;
         while from < ops {
             let part = |to: usize| Step {
                 node,
@@ -656,40 +680,61 @@ impl Planner<'_> {
                 };
                 step *= 2;
             }
-            match best {
-                Some((memory, nodes, to)) => {
-                    // Layers reading the same image (a matte, a pre-comp) go
-                    // together, if that makes the part only a little smaller:
-                    // it would be held until the next.
-                    let mut cut = (memory, nodes, to);
-                    let least = self.memory.used.max(self.bytes(self.kind(node)));
-                    let mut back = if to < ops { to } else { 0 };
-                    while cut.0.used > least && back > from + ((to - from) * 3).div_ceil(4) {
-                        back -= 1;
-                        if let Some(other) = attempt(back)
-                            && other.0.used < cut.0.used
-                        {
-                            cut = other;
-                        }
-                    }
-                    let (memory, nodes, to) = cut;
-                    let last = part(to);
-                    // The next is likely to hold as many.
-                    (guess, step) = (to - from, 1);
-                    self.commit_all(memory, &nodes, Some(last));
-                    from = to;
-                }
+            let Some((memory, nodes, to)) = best else {
                 // One layer that takes more by itself.
-                None => {
-                    let (reads, one) = (reads(from + 1), part(from + 1));
-                    self.draw(&reads);
-                    self.commit(one);
-                    (guess, step) = (1, 1);
-                    from += 1;
+                open.push(Open::Parts(Parts {
+                    from: from + 1,
+                    guess: 1,
+                    step: 1,
+                    ..parts
+                }));
+                open.push(Open::Commit(part(from + 1)));
+                open.push(Open::Draw(reads(from + 1)));
+                return;
+            };
+            // Layers reading the same image (a matte, a pre-comp) go
+            // together, if that makes the part only a little smaller:
+            // it would be held until the next.
+            let mut cut = (memory, nodes, to);
+            let least = self.memory.used.max(self.bytes(self.kind(node)));
+            let mut back = if to < ops { to } else { 0 };
+            while cut.0.used > least && back > from + ((to - from) * 3).div_ceil(4) {
+                back -= 1;
+                if let Some(other) = attempt(back)
+                    && other.0.used < cut.0.used
+                {
+                    cut = other;
                 }
             }
+            let (memory, nodes, to) = cut;
+            let last = part(to);
+            // The next is likely to hold as many.
+            (guess, step) = (to - from, 1);
+            self.commit_all(memory, &nodes, Some(last));
+            from = to;
         }
     }
+}
+
+/// What [`Planner::draw`] has still to do.
+enum Open {
+    /// These nodes, and what they are made from.
+    Draw(Vec<usize>),
+    /// A step: what it reads is drawn.
+    Commit(Step),
+    /// The rest of a composite.
+    Parts(Parts),
+}
+
+/// A composite drawn some layers at a time: those from `from` on are left.
+#[derive(Clone, Copy)]
+struct Parts {
+    node: usize,
+    ops: usize,
+    from: usize,
+    /// How many are tried first, and how many more next.
+    guess: usize,
+    step: usize,
 }
 
 /// Whether `c` can be drawn a few layers at a time. Lit layers read the
