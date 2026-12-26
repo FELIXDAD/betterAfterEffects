@@ -26,6 +26,7 @@ mod decibels;
 mod from_comp;
 mod linked;
 pub mod otio;
+pub mod panel;
 mod part;
 pub mod prproj;
 pub mod timeline;

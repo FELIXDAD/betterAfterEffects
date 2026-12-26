@@ -13,7 +13,7 @@ function folder(root, without = []) {
     for (const f of ['base.prproj', 'base.xml', 'Main.prproj', 'Main.xml', 'Main.otio', 'ae.prproj', 'live/a.mov', 'live/b.mov']) {
         if (!without.includes(f)) { fs.writeFileSync(path.join(root, 'files', f), f); }
     }
-    for (const f of ['host.jsx', 'check/check.jsx', 'check/ae.jsx']) { fs.copyFileSync(path.join(PR, f), path.join(root, path.basename(f))); }
+    for (const f of ['panel/host.jsx', 'check/check.jsx', 'check/ae.jsx']) { fs.copyFileSync(path.join(PR, f), path.join(root, path.basename(f))); }
 }
 
 function start(root, extension, stop) {

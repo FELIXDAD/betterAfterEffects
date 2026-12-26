@@ -319,9 +319,7 @@ mod tests {
         let mut source = AnimationSource::open(path).unwrap();
         let video = source.info().video.clone().unwrap();
         (0..video.frame_count.unwrap() as i64)
-            .map(|f| {
-                source.decode_cpu(&FrameRequest::new(f)).unwrap().data[0]
-            })
+            .map(|f| source.decode_cpu(&FrameRequest::new(f)).unwrap().data[0])
             .collect()
     }
 

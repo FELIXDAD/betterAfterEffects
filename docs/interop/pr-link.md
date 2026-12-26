@@ -6,9 +6,9 @@
 | --- | --- | --- |
 | 渲合成、只重渲变了的帧、记住渲过什么 | `crates/bae-ui-motion/src/live.rs`、`crates/bae-media/src/splice.rs` | 做完，自动测试真的用显卡渲 |
 | 选中的片段变成一个合成 | `timeline.import` 的 `clips` 参数，`crates/bae-interop-edit/src/part.rs` | 做完，自动测试 |
-| Premiere 里的面板 | `bridges/pr/panel/`、`bridges/pr/host.jsx` | 做完，用假的 Premiere 测过，**真的还没有** |
+| Premiere 里的面板 | `bridges/pr/panel/` | 做完，用假的 Premiere 测过，**真的还没有** |
 | BAE 和面板之间的本机连接 | 从 `apps/bae/src/illustrator_link.rs` 拆出来 | 等 Illustrator 那边合完 |
-| 把面板装进 Premiere | — | 还没有做 |
+| 把面板装进 Premiere | `crates/bae-interop-edit/src/panel.rs`；签名用 `bridges/pr/sign.py` | 做完。签了名，不用打开 Adobe 的调试开关；菜单等连接通了再加 |
 
 所以现在还不能用：面板找不到 BAE。
 
