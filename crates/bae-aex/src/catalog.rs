@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
+use bae_aex_host::general::{General, InstalledEffect};
 pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
@@ -77,6 +78,18 @@ struct Cache {
     /// user allows it).
     #[serde(default)]
     blocked: BTreeMap<PathBuf, String>,
+    /// The general plug-ins there were: an effect that did not start for want of a suite is
+    /// read again when they are others.
+    #[serde(default)]
+    general: BTreeMap<PathBuf, GeneralFile>,
+}
+
+/// A general plug-in's file.
+#[derive(Clone, Serialize, Deserialize)]
+struct GeneralFile {
+    stamp: (u64, u64),
+    /// The names of suites in it, once it was read ([`General::names`]).
+    names: Option<Vec<String>>,
 }
 
 /// A `com.apple.quarantine` value macOS does not let run: the user has
@@ -231,6 +244,13 @@ impl CacheFile {
         };
         // Describing a file releases this lock. Never join a runner at exit.
         let mut cache = scan.cache.lock();
+        for (path, names) in scan.general.names() {
+            let file = cache.general.get_mut(path);
+            if let Some(file) = file.filter(|f| f.names.is_none()) {
+                file.names = Some(names.to_vec());
+                cache.changed = true;
+            }
+        }
         if !cache.changed {
             return;
         }
@@ -317,6 +337,7 @@ fn register_with(
         effects: mut found,
         skipped,
         unread,
+        general,
     } = found;
     let mut done = Registered {
         problems: skipped,
@@ -348,9 +369,33 @@ fn register_with(
                 files: BTreeMap::new(),
                 crashes,
                 blocked,
+                general: BTreeMap::new(),
             }
         }
     };
+    let others = general.len() != cache.general.len();
+    let known = |path: PathBuf| {
+        let stamp = stamp(&path);
+        let known = cache.general.get(&path).filter(|f| f.stamp == stamp);
+        let names = known.and_then(|f| f.names.clone());
+        (known.is_some(), path, GeneralFile { stamp, names })
+    };
+    let general: Vec<_> = general.into_iter().map(known).collect();
+    if others || general.iter().any(|(same, ..)| !same) {
+        let lacks =
+            |e: &Result<EffectInfo, String>| e.as_ref().is_err_and(|e| e.contains(NOT_PROVIDED));
+        cache
+            .files
+            .retain(|_, file| !file.effects.iter().any(lacks));
+        cache.changed = true;
+    }
+    let files = general
+        .iter()
+        .map(|(_, path, f)| (path.clone(), f.names.clone()));
+    let effects = installed_effects(registries, &found);
+    let plugins = Arc::new(General::new(files.collect(), effects));
+    plugins.install();
+    cache.general = general.into_iter().map(|(_, path, f)| (path, f)).collect();
     for (path, in_ae) in unread {
         match says_itself(&path, in_ae, &mut cache, &describe) {
             // (BAE has Adobe's own effects itself.)
@@ -387,6 +432,7 @@ fn register_with(
         describe,
         cache: Mutex::new(cache),
         learned,
+        general: plugins,
         done: Mutex::new(done),
     });
     cache_file
@@ -413,6 +459,38 @@ fn register_with(
     });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
+}
+
+/// Lists the effects there are for a plug-in that asks for all: BAE's own and those of the
+/// plug-ins found, which AE has all before it starts any.
+fn installed_effects(
+    registries: &AppEffectRegistries,
+    found: &[Installed],
+) -> Box<bae_aex_host::general::Effects> {
+    let registries = registries.clone();
+    let of_files: Vec<InstalledEffect> = found
+        .iter()
+        .map(|f| InstalledEffect {
+            match_name: f.descriptor.match_name.as_str().to_owned(),
+            name: f.descriptor.name.clone(),
+            category: category(&f.descriptor.category).to_owned(),
+        })
+        .collect();
+    Box::new(move || {
+        let own = registries.definitions.snapshot();
+        let own = own.iter().map(|entry| InstalledEffect {
+            match_name: entry.item().match_name.clone(),
+            name: entry.item().name.clone(),
+            category: entry.item().category.clone(),
+        });
+        let mut all: BTreeMap<String, InstalledEffect> = of_files
+            .iter()
+            .cloned()
+            .map(|e| (e.match_name.clone(), e))
+            .collect();
+        all.extend(own.map(|e| (e.match_name.clone(), e)));
+        all.into_values().collect()
+    })
 }
 
 /// The effects of a file without a PiPL that can be read: it is asked, in a
@@ -465,6 +543,7 @@ struct Scan {
     describe: Describe,
     cache: Mutex<Cache>,
     learned: Arc<crate::learned::Learned>,
+    general: Arc<General>,
     done: Mutex<Registered>,
 }
 
@@ -967,6 +1046,7 @@ mod tests {
                 },
             )]),
             blocked: BTreeMap::new(),
+            general: BTreeMap::new(),
         };
         std::fs::write(&cache, serde_json::to_vec(&noted).unwrap()).unwrap();
         let notices = Notices::default();
