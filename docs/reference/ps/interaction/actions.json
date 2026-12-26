@@ -1,0 +1,611 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-ACTIONS-001",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开动作",
+      "result": "378 × 217 物理像素。折算 252.0 × 144.67 px。组行左侧依次是启用、对话框、展开箭头和文件夹。底部从左到右是停止、记录、播放、新建组、新建动作和删除。",
+      "screenshot": "actions.png"
+    },
+    {
+      "id": "PS-ACTIONS-002",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 378 物理像素",
+      "result": "378 × 217 物理像素。折算 252.0 × 144.67 px。",
+      "screenshot": "actions-min.png"
+    },
+    {
+      "id": "PS-ACTIONS-003",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 217 物理像素。折算 522.0 × 144.67 px。",
+      "screenshot": "actions-wide.png"
+    },
+    {
+      "id": "PS-ACTIONS-004",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "前述文档，动作在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 31 项。弹层折算 118.67 × 688.67 px。按 Esc 收起。",
+      "screenshot": "actions-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        378,
+        217
+      ],
+      "size": [
+        252.0,
+        144.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            236.0,
+            128.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            234.67,
+            32.0,
+            16.0,
+            88.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#2F2F2F",
+        "#212121",
+        "#E1E1E1",
+        "#D6D6D6"
+      ],
+      "rules": [
+        {
+          "top": 120.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "actions.png",
+      "originPx": [
+        2917,
+        115
+      ],
+      "body": [
+        0.67,
+        30.0,
+        250.0,
+        113.33
+      ],
+      "footerInk": [
+        {
+          "label": "停止",
+          "rect": [
+            66.0,
+            129.33,
+            6.67,
+            6.67
+          ]
+        },
+        {
+          "label": "记录",
+          "rect": [
+            93.33,
+            128.0,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "播放",
+          "rect": [
+            124.0,
+            128.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建组",
+          "rect": [
+            150.0,
+            127.33,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建动作",
+          "rect": [
+            182.0,
+            126.67,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            212.0,
+            126.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        378,
+        217
+      ],
+      "size": [
+        252.0,
+        144.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            236.0,
+            128.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            234.67,
+            32.0,
+            16.0,
+            88.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#2F2F2F",
+        "#212121",
+        "#E1E1E1",
+        "#D6D6D6"
+      ],
+      "rules": [
+        {
+          "top": 120.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "actions-min.png",
+      "originPx": [
+        2917,
+        115
+      ],
+      "body": [
+        0.67,
+        30.0,
+        250.0,
+        113.33
+      ],
+      "footerInk": [
+        {
+          "label": "停止",
+          "rect": [
+            66.0,
+            129.33,
+            6.67,
+            6.67
+          ]
+        },
+        {
+          "label": "记录",
+          "rect": [
+            93.33,
+            128.0,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "播放",
+          "rect": [
+            124.0,
+            128.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建组",
+          "rect": [
+            150.0,
+            127.33,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建动作",
+          "rect": [
+            182.0,
+            126.67,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            212.0,
+            126.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        217
+      ],
+      "size": [
+        522.0,
+        144.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            128.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            32.0,
+            16.0,
+            88.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#2F2F2F",
+        "#212121",
+        "#292929",
+        "#2A2A2A",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 120.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "actions-wide.png",
+      "originPx": [
+        2512,
+        115
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        113.33
+      ],
+      "footerInk": [
+        {
+          "label": "停止",
+          "rect": [
+            336.0,
+            129.33,
+            6.67,
+            6.67
+          ]
+        },
+        {
+          "label": "记录",
+          "rect": [
+            363.33,
+            128.0,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "播放",
+          "rect": [
+            394.0,
+            128.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建组",
+          "rect": [
+            420.0,
+            127.33,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建动作",
+          "rect": [
+            452.0,
+            126.67,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            482.0,
+            126.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "按钮模式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "新建动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "新建组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "播放",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "开始记录",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "再次记录",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "插入菜单项目",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "插入停止",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "插入条件",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "插入路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "动作选项",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "回放选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "允许工具记录",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "清除全部动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复位动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "载入动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "替换动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "存储动作",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "命令",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "画框",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "图像效果",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "LAB-黑白技术",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "制作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "流星",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "文字效果",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "纹理",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "视频动作",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
