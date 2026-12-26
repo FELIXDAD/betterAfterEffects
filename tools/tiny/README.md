@@ -7,6 +7,10 @@ python tools/tiny/compare.py base/bae.exe candidate/bae.exe
 python tools/tiny/compare.py base/bae.exe candidate/bae.exe --project fixture.bae --comp Main --frames 0 5 12
 ```
 
+除了清单，还让两边各做一遍 agent 常做的事（`same.py`，172 项，几秒钟）：中英文各跑一串脚本，建带效果和表达式的工程，存成 `.aep`、`.bae`、`.baez` 再打开、再画，把测试用的 98 个 AE 工程读成 JSON，再试各种出错的情况。清单一样不等于做得一样：第一版无头版清单全同，AE 工程里的效果却读错、存丢了。
+
+无头版没有随构建采集的清单，用 `--live` 只比程序自己能给出的，这时没有差异就返回 0。
+
 程序输出 Markdown 差异表，并列出新增、缺失和改变的项目键。退出码 0 表示已检查各项一致，1 表示有差异，2 表示缺测或检查中断。程序文件大小只列数值，不影响退出码。
 
 默认由基线生成一份两层动画工程，两边各用独立的临时 BAE_HOME 和安全模式读同一份工程。每个 PNG 检查数据块边界和 CRC，再比较文件的全部字节，含透明度和元数据。默认工程还要求两帧不同。工程参数只用测试副本，外部素材应保留相对位置。

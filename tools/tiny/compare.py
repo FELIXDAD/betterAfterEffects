@@ -10,6 +10,7 @@ import tempfile
 import zlib
 
 from registry import digest, sidecar
+from same import behaviour, where
 
 HERE = Path(__file__).resolve().parent
 REGISTRY = ("commands", "mcp.catalog", "effects", "parameters", "menus", "shortcuts",
@@ -155,7 +156,7 @@ def compare(options, root):
     left, right = [inventory(*pair, body) for pair, body in zip(pairs, bodies)]
     differences = {}
     missing = False
-    for group in REGISTRY + LIVE:
+    for group in LIVE if options.live else REGISTRY + LIVE:
         a, b = left.get(group), right.get(group)
         if not a or not b:
             print(f"|{group}|{len(a or {})}|{len(b or {})}|缺测|")
@@ -165,6 +166,11 @@ def compare(options, root):
         if delta:
             differences[group] = delta
         print(f"|{group}|{len(a)}|{len(b)}|{len(delta)} 项差异|")
+    a, b = behaviour(binaries, root)
+    delta = diff(*({k: v.hex() if isinstance(v, bytes) else v for k, v in side.items()} for side in (a, b)))
+    if delta:
+        differences["agent"] = {key: [what, *where(a.get(key), b.get(key))] for key, what in delta.items()}
+    print(f"|agent 常做的事|{len(a)}|{len(b)}|{len(delta)} 项差异|")
     project = options.project
     if not project:
         project = root / "tiny.bae"
@@ -199,6 +205,8 @@ def main():
     parser.add_argument("--project", type=Path)
     parser.add_argument("--launcher", action="store_true",
                         help="test the Windows front process with a byte-identical program/bae.exe")
+    parser.add_argument("--live", action="store_true",
+                        help="only what the two programs themselves show, without the lists taken at build time")
     parser.add_argument("--comp", default="Tiny")
     parser.add_argument("--frames", nargs="+", type=int, default=[0, 17])
     options = parser.parse_args()

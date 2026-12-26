@@ -8,6 +8,7 @@ from unittest.mock import patch
 import zlib
 
 import compare
+import same
 
 
 def png(color):
@@ -42,6 +43,10 @@ class Compare(unittest.TestCase):
         self.assertEqual(compare.frame_diff(b"abc", b"abd"), "首个不同字节 2（从 0 起）")
         self.assertEqual(compare.frame_diff(b"a", b"ab"), "首个不同字节 1（从 0 起）")
 
+    def test_where(self):
+        self.assertEqual(same.where("x" * 100 + "24", "x" * 100 + "0"), ["…" + "x" * 80 + "24…", "…" + "x" * 80 + "0…"])
+        self.assertEqual(same.where(b"ab", None), ["2 bytes", "None"])
+
     def test_workflow(self):
         def reply(i, result):
             return json.dumps({"id": i, "result": result}).encode() + b"\n"
@@ -61,11 +66,16 @@ class Compare(unittest.TestCase):
             value = 0 if freeze else int(args[5]) + int(change and binary == right)
             args[-1].write_bytes(png(value))
 
-        with tempfile.TemporaryDirectory() as directory, patch("compare.run", fake):
+        def did(programs, folder):
+            return [{"script": "24", "drawn": png(1)}, {"script": said, "drawn": drawn}]
+
+        with tempfile.TemporaryDirectory() as directory, patch("compare.run", fake), \
+                patch("compare.behaviour", did):
             left, right = [Path(directory).resolve() / name for name in ("a", "b")]
             for program in (left, right):
                 program.write_bytes(b"test")
             change = freeze = False
+            said, drawn = "24", png(1)
             with patch("sys.argv", ["compare.py", str(left), str(right)]), \
                     contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(compare.main(), 2)
@@ -74,6 +84,12 @@ class Compare(unittest.TestCase):
                 for program in (left, right):
                     compare.sidecar(program).write_text(json.dumps(data))
                 self.assertEqual(compare.main(), 0)
+                # The lists are the same, an answer or a picture is not.
+                said = "0"
+                self.assertEqual(compare.main(), 1)
+                said, drawn = "24", png(2)
+                self.assertEqual(compare.main(), 1)
+                drawn = png(1)
                 change = True
                 self.assertEqual(compare.main(), 1)
                 freeze = True

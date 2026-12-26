@@ -97,7 +97,7 @@ jobs:
         run: |
           py="$(command -v python3 || command -v python)"
           exe=; [[ "$RUNNER_OS" == Windows ]] && exe=.exe
-          "$py" tools/tiny/compare.py full/bae$exe out/BAE-cli/bae-cli$exe > results/${{ matrix.name }}-compare.md 2>&1 || true
+          "$py" tools/tiny/compare.py --live full/bae$exe out/BAE-cli/bae-cli$exe > results/${{ matrix.name }}-compare.md 2>&1 || true
           tail -50 results/${{ matrix.name }}-compare.md
       - uses: actions/upload-artifact@v4
         if: always()
