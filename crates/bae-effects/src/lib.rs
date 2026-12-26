@@ -52,6 +52,7 @@ mod obsolete;
 mod packed;
 pub(crate) use packed::wgsl;
 mod params;
+pub mod premiere;
 #[cfg(windows)]
 mod project_warmup;
 #[cfg(windows)]

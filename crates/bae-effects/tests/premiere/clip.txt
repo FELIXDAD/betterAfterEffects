@@ -1,0 +1,33 @@
+# Premiere 26.0.2 at eight places: match name, picture, settings that are not as a new one has them (b: on), straight colours and alpha. (bridges/pr/effects)
+ADBE AECrop|place|1=20|0000000000000000556f33ff7b4d33ff808933ffabb433ffb58033ffc93a33ff
+ADBE AECrop|place|1=10,2=20,3=30,4=15|0000000000000000556f33ff00000000808933ff000000000000000000000000
+ADBE AECrop|place|1=10,2=20,3=30,4=15,5=b1|448433ff515d33ff577933ff6e6333ff718a33ff8ba633ff908433ff9c5633ff
+ADBE AECrop|place|1=20,2=20,3=20,4=20,6=20|000000004b443314556f33ff7b4d33b6808933ffabb433b6b580335500000000
+ADBE AECrop|place|1=20,2=20,3=20,4=20,6=-20|0000000000000000556f335500000000808933ff000000000000000000000000
+ADBE Horizontal Flip|place||ca8033ffb54433ffab6f33ff854d33ff808933ff54b433ff4b8133ff383a33ff
+ADBE Vertical Flip|place||368033ff4bbc33ff559133ff7cb333ff807733ffab4c33ffb57f33ffc8c633ff
+ADBE Black & White|cube||161616ff3b3b3bffaaaaaaff1d1d1dffa3a3a3ffb2b2b2ffb0b0b0ffb6b6b6ff
+ADBE ProcAmp|cube|1=30|8f4d5dfff24d9fffffd9d9ff6e6676ff5dffffff9fffb8ffe1ffffffffff87ff
+ADBE ProcAmp|cube|1=-30|000000ff590006ffa34040ff000000ff009a79ff06a31fff486992ff8a7100ff
+ADBE ProcAmp|cube|2=150|4d0b1bffc31d70ffffe2e2ff302838ff61ffffffabffc4ffedffffffffff95ff
+ADBE ProcAmp|cube|2=50|380005ff880035ff9b3737ff130a1bff009574ff009713ff3c5d87ff7c6300ff
+ADBE ProcAmp|cube|3=60|281600ff802c00ffb9b44fff27181fff7199ffff52d5f7ffc29de6ff72ec55ff
+ADBE ProcAmp|cube|4=150|59000dffdb005effff7e7eff23172fff00ffd7ff23ff49ff87b8f6ffe7c100ff
+ADBE ProcAmp|cube|4=50|2c0b13ff701d47ffcd9b9bff1f1b23ff59c5b4ff82d18fffa2b3c8ffc6ba78ff
+ADBE ProcAmp|cube|1=10,2=120,3=-30,4=130|691352ffcc13d2ffffb1feff3b3a4dff26ff8bffa7ff51ffb6ffffffffd783ff
+ADBE ProcAmp|cube|1=30,5=b1,6=40|8f4d5dfff24d9fffffd9d9ff6e6676ff10e7c6ff52f06cff95b6dfffd7be3aff
+ADBE AEASCCDL|cube|1=1.5,4=0.7|640010fff80052ffff628dff321229ff18a2c6ff7ba86cffdf7fdfffff853aff
+ADBE AEASCCDL|cube|2=0.1,5=-0.1|5c0010ffbf0052ffff738dff3b0029ff2acdc6ff6cd66cffae9cdffff0a43aff
+ADBE AEASCCDL|cube|3=1.5,6=0.6|220310ff850152ffe9b28dff0c3f29ff04f0c6ff2ff66cff71d0dfffc5d63aff
+ADBE AEASCCDL|cube|10=0.5|290810ff67153effc99797ff1f1b23ff63cfbeff8cda98ffa3b4c8ffc8bc7aff
+ADBE AEASCCDL|cube|1=1.3,2=0.05,3=1.2,7=0.8,8=0.1,10=1.6|770031ffff0072ffff736fff30164bff00ffb8ff2cff3affccb3d6ffffb500ff
+ADBE Replicate|place||383433ff645633ff77ac33ffc46733ff344533ff8a9b33ff9d3433ffc44133ff
+ADBE Replicate|place|1=3|3b8133ff7c6833ff994e33ff738133ff819b33ff698133ff868133ffbf4933ff
+ADBE Edge Feather|place||368033ff4b4433ff556f33ff7b4d33ff808933ffabb433ffb58033ffc93a33ff
+ADBE Edge Feather|place|1=40|3680331c4b443363556f33ff7b4d3392808933ffabb43392b58033f1c93a332a
+ADBE Edge Feather|place|1=100|3680330b4b443328556f33877b4d333b8089339aabb4333bb5803361c93a3311
+ADBE Legacy Key Luma|ramp||08080808141414141f1f1f1f6464646441414141abababab69696969fbfbfbfb
+ADBE Legacy Key Luma|ramp|1=50|08080810141414281f1f1f3e646464c941414182abababff696969d3fbfbfbff
+ADBE Legacy Key Luma|ramp|1=50,2=20|08080800141414001f1f1f00646464d841414162abababff696969e8fbfbfbff
+ADBE Legacy Key Luma|cube|1=60,2=30|43001000a6005200f08c8dff2119290010e7c6ff52f06cff95b6dfffd7be3aff
+ADBE Legacy Key Luma|ramp|1=20,2=60|080808ff141414ff1f1f1fff646464ff414141ffababab53696969f7fbfbfb00
