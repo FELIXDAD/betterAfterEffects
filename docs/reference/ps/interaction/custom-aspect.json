@@ -1,0 +1,197 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CUSTOMASPECT-001",
+      "covers": [
+        "ps:menu/view-1202"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "视图 → 像素长宽比 → 自定像素长宽比",
+      "result": "窗口 530 × 176 物理像素，折算 353.33 × 117.33 px。第一行名称为未标题且全选。第二行因子为 1.000，显示三位小数。",
+      "screenshot": "custom-aspect.png"
+    },
+    {
+      "id": "PS-CUSTOMASPECT-002",
+      "covers": [
+        "ps:menu/view-1202"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        530,
+        176
+      ],
+      "size": [
+        353.33,
+        117.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            17.33,
+            44.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            60.67,
+            44.0,
+            204.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "因子",
+          "rect": [
+            17.33,
+            82.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "因子 1.000",
+          "rect": [
+            60.67,
+            82.0,
+            52.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            282.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            282.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#0078D4",
+        "#0F64D2",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "custom-aspect.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        },
+        {
+          "label": "因子",
+          "display": "1.000"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 41982
+        },
+        {
+          "color": "#292929",
+          "pixels": 10737
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 751
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 693
+        },
+        {
+          "color": "#474747",
+          "pixels": 239
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 186
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 125
+        },
+        {
+          "color": "#616161",
+          "pixels": 93
+        }
+      ]
+    }
+  ]
+}
