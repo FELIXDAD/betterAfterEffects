@@ -1,0 +1,11 @@
+    Checking loro-common v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-common)
+   Compiling bae-anim v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-anim)
+   Compiling bae-interop-ae v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-ae)
+    Checking bae-color v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-color)
+    Checking loro-kv-store v1.18.0
+    Checking loro-internal v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-internal)
+    Checking loro v1.18.0
+    Checking bae-model v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-model)
+    Checking bae-interop-psd v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-psd)
+    Checking bae-interop-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-edit)
+    Finished `dev` profile [unoptimized] target(s) in 18.51s

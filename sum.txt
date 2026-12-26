@@ -1,0 +1,2 @@
+0  cargo run -p bae-interop-edit --example premiere_effects -- /FOOTAGE ../o && cp ../o/effects.prproj ../out_effects.prproj
+0  cargo clippy --no-deps -p bae-interop-edit --examples -- -D warnings

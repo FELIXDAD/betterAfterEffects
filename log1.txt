@@ -1,0 +1,13 @@
+    Updating crates.io index
+   Compiling loro-common v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-common)
+   Compiling bae-anim v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-anim)
+   Compiling bae-interop-ae v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-ae)
+   Compiling bae-color v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-color)
+   Compiling loro-kv-store v1.18.0
+   Compiling loro-internal v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-internal)
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-model)
+   Compiling bae-interop-psd v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-psd)
+   Compiling bae-interop-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-edit)
+    Finished `dev` profile [unoptimized] target(s) in 1m 00s
+     Running `target/debug/examples/premiere_effects /FOOTAGE ../o`
