@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "透视网格选项（Perspective Grid Options）",
+  "coverage": {
+    "total": 2,
+    "observed": 2,
+    "remaining": "本次没有变更构件位置，未测临时平面移动。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-058",
+      "covers": [
+        "ai:tool/Perspective Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "透视网格",
+      "slot": "17",
+      "before": "未选对象",
+      "action": "在高级工具栏双击透视网格工具 (55.33, 270.67)",
+      "result": "透视网格选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+P",
+      "button": [
+        55.33,
+        270.67
+      ],
+      "statusBar": "tool-perspective-grid-before.png",
+      "dialogTitle": "透视网格选项",
+      "evidence": [
+        "tool-perspective-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-059",
+      "covers": [
+        "ai:tool/Perspective Selection Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "透视选区",
+      "slot": "17.1",
+      "before": "未选对象",
+      "action": "展开第 17 槽，点第 2 项。在高级工具栏双击透视选区工具 (55.33, 270.67)",
+      "result": "透视网格选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+V",
+      "button": [
+        55.33,
+        270.67
+      ],
+      "statusBar": "tool-perspective-selection-before.png",
+      "dialogTitle": "透视网格选项",
+      "evidence": [
+        "tool-perspective-selection.png"
+      ],
+      "kind": "dialog"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "透视网格",
+      "dialog": "透视网格选项",
+      "size": [
+        234.0,
+        352.67
+      ],
+      "screenshot": "tool-perspective-grid.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": [],
+      "editorFaces": [],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#CDCDCD",
+        "#2E2E2E",
+        "#999999"
+      ]
+    },
+    {
+      "tool": "透视选区",
+      "dialog": "透视网格选项",
+      "size": [
+        234.0,
+        352.67
+      ],
+      "screenshot": "tool-perspective-selection.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": [],
+      "editorFaces": [],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#CDCDCD",
+        "#2E2E2E",
+        "#999999"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "两个入口",
+      "body": [
+        "从透视网格和透视选区进入，标题、窗口外框和下列四个字段一致。标题栏底色 #F3F3F3，高约 30。内容区 #323232，标签可见字高约 12。",
+        "显示现用平面构件 (23.33,53.33,12,12) 已勾。构件位置下拉框约 (107.33,77.33,76.67,20.67)，初值上－左，箭头在右端。",
+        "自动平面定位分组框约 (22.67,115.33,188.67,151.33)。上方说明 Shift 临时定位现用平面。透视图稿的锚点、网格线交叉均勾选，两框左 33.33，顶约 213.33 和 238，边长 12。",
+        "确定、取消按钮左约 23.33、120.67，顶约 289.33，宽约 92，高约 26。确定的外描边较粗。两窗均未见数值框。"
+      ]
+    }
+  ]
+}
