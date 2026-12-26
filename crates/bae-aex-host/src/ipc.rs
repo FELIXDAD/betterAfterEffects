@@ -946,6 +946,14 @@ pub struct PreRendered {
     /// expression at, that BAE did not send ([`ParamKeys::samples`]).
     #[serde(default)]
     pub values_at: Vec<f64>,
+    /// Whether its picture goes by the time itself, as the parameters are now
+    /// (`NON_PARAM_VARY`, `WIDE_TIME_INPUT` after QUERY_DYNAMIC_FLAGS); `None`: it was
+    /// not asked, or does not say.
+    #[serde(default)]
+    pub varies: Option<bool>,
+    /// What the plug-in mixed into what the frame is kept under (`GuidMixInPtr`).
+    #[serde(default)]
+    pub mixed: Option<u64>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in

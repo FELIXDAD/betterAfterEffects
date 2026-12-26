@@ -2475,15 +2475,40 @@ impl ExecCtx<'_> {
                     }
                 }
                 let variant = p.variant;
+                // Layers of one image that are not drawn one by one.
                 #[cfg(target_os = "macos")]
-                let one_by_one = variant.batches_images() && {
+                let small = |run: &[Planned]| {
                     let pixels =
                         |p: &Planned| u64::from(p.bounds.width()) * u64::from(p.bounds.height());
-                    let count = (end - i) as u64;
-                    count == 1
-                        || planned[i..end].iter().map(pixels).sum::<u64>()
-                            >= ONE_IMAGE_PIXELS * count
+                    let count = run.len() as u64;
+                    count > 1 && run.iter().map(pixels).sum::<u64>() < ONE_IMAGE_PIXELS * count
                 };
+                // Side by side in an atlas some are drawn a hair larger than they are, some
+                // smaller (layers in space): what draws the smaller draws both.
+                #[cfg(target_os = "macos")]
+                let variant = if batchable && variant.batches_images() && !p.backdrop {
+                    let mut all = end;
+                    while all < seg_end
+                        && planned[all].textures == p.textures
+                        && !planned[all].backdrop
+                        && planned[all].kind == p.kind
+                        && planned[all].mode == p.mode
+                        && planned[all].kept == p.kept
+                        && planned[all].variant.batches_images()
+                    {
+                        all += 1;
+                    }
+                    if all > end && small(&planned[i..all]) {
+                        end = all;
+                        Variant::AffineImage
+                    } else {
+                        variant
+                    }
+                } else {
+                    variant
+                };
+                #[cfg(target_os = "macos")]
+                let one_by_one = variant.batches_images() && !small(&planned[i..end]);
                 #[cfg(target_os = "macos")]
                 let variant = if one_by_one {
                     variant.of_one()
@@ -2528,7 +2553,7 @@ impl ExecCtx<'_> {
                 };
                 // These do not clip themselves.
                 #[cfg(target_os = "macos")]
-                let scissor = if p.variant == Variant::WholeImage {
+                let scissor = if variant == Variant::WholeImage {
                     canvas.intersect(&scissor)
                 } else {
                     scissor
