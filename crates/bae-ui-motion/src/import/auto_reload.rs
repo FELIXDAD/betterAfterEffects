@@ -2,6 +2,7 @@
 //! Scan for Changed Footage. All filesystem work runs on one worker.
 use super::{ImportDefaults, Probed};
 use bae_app::Resources;
+use bae_interop_psd::{format::PsdFile, import::Document};
 use bae_model::{AssetFile, PrimPath};
 use bae_ui::PanelContext;
 use std::collections::{HashMap, HashSet};
@@ -25,6 +26,18 @@ struct Source {
     unplaced: bool,
 }
 
+impl Source {
+    /// Whether the project has the file as it is now (`current`). Of a Photoshop
+    /// file its time counts alone: projects BAE up to 0.2.4 read from AE's have
+    /// the size of the layer's picture for the file's.
+    fn is_as_known(&self, current: &AssetFile, photoshop: bool) -> bool {
+        if photoshop {
+            return bae_model::asset::same_second(current.mtime_ms, self.file.mtime_ms);
+        }
+        current.size == self.file.size && current.mtime_ms == self.file.mtime_ms
+    }
+}
+
 struct Scan {
     revision: u64,
     project: Option<PathBuf>,
@@ -35,21 +48,36 @@ struct Scan {
     forced: bool,
     /// The footage of an After Effects project just opened ([`check_opened`]).
     opened: bool,
+    /// Every file is read again, changed or not ([`read_again`]).
+    again: bool,
     ctx: egui::Context,
 }
 
 struct Updated {
     source: Source,
-    revision: u64,
     probed: Probed,
+}
+
+/// A changed Photoshop file, read once for all the items that are layers of it.
+struct Layered {
+    path: PathBuf,
+    sources: Vec<Source>,
+    read: Result<(Arc<PsdFile>, Document), String>,
+}
+
+/// The changed files of one scan (reloaded as one undo step; each Photoshop
+/// file as one).
+struct Batch {
+    revision: u64,
     forced: bool,
     opened: bool,
+    files: Vec<Updated>,
+    layered: Vec<Layered>,
 }
 
 struct Worker {
     send: mpsc::Sender<Scan>,
-    /// The changed files of one scan (reloaded as one undo step).
-    results: Mutex<mpsc::Receiver<Vec<Updated>>>,
+    results: Mutex<mpsc::Receiver<Batch>>,
 }
 
 #[derive(Default)]
@@ -60,6 +88,8 @@ pub(super) struct FocusReload {
     requested: AtomicBool,
     /// Items to look at once, from the next frame on ([`check_opened`]).
     opened: Mutex<Vec<PrimPath>>,
+    /// Items to read again, from the next frame on ([`read_again`]).
+    again: Mutex<Vec<PrimPath>>,
 }
 
 impl FocusReload {
@@ -110,8 +140,16 @@ impl SequenceStamp {
 /// By the file a sequence was imported from and the part of it.
 type Stamps = HashMap<(String, Option<(i64, i64)>), Arc<SequenceStamp>>;
 
-fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
+fn read_photoshop(path: &Path) -> Result<(Arc<PsdFile>, Document), String> {
+    let file = bae_media::psd::prepare(path, true).map_err(|e| e.to_string())?;
+    let document = bae_interop_psd::import::describe(&file).map_err(|e| e.to_string())?;
+    Ok((file, document))
+}
+
+fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Batch>) {
     let mut sequences = Stamps::new();
+    // Photoshop files that could not be read, as they were then: said once.
+    let mut unreadable = HashMap::<PathBuf, (u64, Option<i64>)>::new();
     for scan in scans {
         let assets = match &scan.project {
             Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
@@ -121,7 +159,8 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             None => bae_render::AssetFiles::new(None),
         };
         let mut next = Stamps::new();
-        let mut updated = Vec::new();
+        let mut files = Vec::new();
+        let mut layered = Vec::<(PathBuf, AssetFile, Vec<Source>)>::new();
         for source in scan.sources {
             // The file it was imported from, not a copy of it in the project.
             let mut location = assets.locator().locate_source(&source.file);
@@ -162,11 +201,19 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
             let Ok(current) = AssetFile::from_path(path, None, false) else {
                 continue;
             };
-            if !changed
-                && current.size == source.file.size
-                && current.mtime_ms == source.file.mtime_ms
+            let photoshop = super::is_photoshop(path);
+            if !scan.again
+                && !changed
+                && source.is_as_known(&current, photoshop)
                 && !(scan.opened && (source.unplaced || another_size(path, source.size)))
             {
+                continue;
+            }
+            if photoshop {
+                match layered.iter_mut().find(|(p, ..)| p == path) {
+                    Some((.., sources)) => sources.push(source),
+                    None => layered.push((path.to_owned(), current, vec![source])),
+                }
                 continue;
             }
             let mut probed = Probed::default();
@@ -182,17 +229,35 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
                 &mut HashSet::new(),
                 &mut probed,
             );
-            updated.push(Updated {
-                source,
-                revision: scan.revision,
-                probed,
-                forced: scan.forced,
-                opened: scan.opened,
-            });
+            files.push(Updated { source, probed });
         }
         sequences = next;
-        if !updated.is_empty() {
-            if complete.send(updated).is_err() {
+        let layered = layered.into_iter().filter_map(|(path, current, sources)| {
+            let version = (current.size, current.mtime_ms);
+            if !scan.forced && unreadable.get(&path) == Some(&version) {
+                return None;
+            }
+            let read = read_photoshop(&path);
+            if read.is_err() {
+                unreadable.insert(path.clone(), version);
+            } else {
+                unreadable.remove(&path);
+            }
+            Some(Layered {
+                path,
+                sources,
+                read,
+            })
+        });
+        let batch = Batch {
+            revision: scan.revision,
+            forced: scan.forced,
+            opened: scan.opened,
+            layered: layered.collect(),
+            files,
+        };
+        if !batch.files.is_empty() || !batch.layered.is_empty() {
+            if complete.send(batch).is_err() {
                 return;
             }
             scan.ctx.request_repaint();
@@ -250,6 +315,14 @@ pub fn check_opened(resources: &Resources, items: Vec<PrimPath>) {
     }
 }
 
+/// File ▸ Reload Footage: the Photoshop files `items` are layers of are read
+/// again in the background, each once.
+pub(super) fn read_again(resources: &Resources, items: Vec<PrimPath>) {
+    if let Some(w) = resources.get::<Arc<FocusReload>>() {
+        w.again.lock().unwrap().extend(items);
+    }
+}
+
 /// File ▸ Scan for Changed Footage (Cmd/Ctrl+Alt+Shift+Q): every footage
 /// item whose file changed on disk is read again at the next frame, whatever
 /// Preferences ▸ Import says about reloading on focus.
@@ -267,6 +340,7 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let focused = ctx.input(|i| i.focused);
     let transition = w.focused.swap(focused, Ordering::Relaxed) != focused;
     let opened = std::mem::take(&mut *w.opened.lock().unwrap());
+    let again = std::mem::take(&mut *w.again.lock().unwrap());
     let prefs = crate::prefs::current(cx.resources);
     let mode = prefs.str("import.auto_reload_mode");
     let all = mode == "all_footage_types";
@@ -291,7 +365,14 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             item,
         })
     };
-    let send = |sources: Vec<Source>, focused: bool, forced: bool, opened: bool| {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Why {
+        Opened,
+        Again,
+        Forced,
+        Focus,
+    }
+    let send = |sources: Vec<Source>, focused: bool, why: Why| {
         if sources.is_empty() {
             return;
         }
@@ -302,8 +383,9 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             revision,
             sources,
             focused,
-            forced,
-            opened,
+            forced: matches!(why, Why::Again | Why::Forced),
+            opened: why == Why::Opened,
+            again: why == Why::Again,
             project: cx
                 .resources
                 .get::<bae_ui::files::ProjectFile>()
@@ -312,58 +394,112 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
             ctx: ctx.clone(),
         });
     };
-    if !opened.is_empty() {
-        // Layered Photoshop files are rebuilt as a step of the user's.
-        let whole = |s: &Source| !super::is_photoshop(Path::new(&s.file.original));
-        let sources = opened.into_iter().filter_map(source).filter(whole);
-        send(sources.collect(), true, false, true);
-    }
+    let opened = opened.into_iter().filter_map(source).collect();
+    send(opened, true, Why::Opened);
+    send(
+        again.into_iter().filter_map(source).collect(),
+        true,
+        Why::Again,
+    );
     if forced || transition && mode != "off" && (focused || all) {
         // A forced scan reads every file now, as on focus with all types.
         let (focused, all) = (focused || forced, all || forced);
         let sources = cx.stage.traverse().into_iter().filter_map(source);
         let wanted = |s: &Source| focused && !s.sequence || all;
-        send(sources.filter(wanted).collect(), focused, forced, false);
+        let why = if forced { Why::Forced } else { Why::Focus };
+        send(sources.filter(wanted).collect(), focused, why);
     }
-    if let Some(Ok(worker)) = w.worker.get() {
-        let batches: Vec<_> = worker.results.lock().unwrap().try_iter().collect();
-        let (mut reloads, mut opened) = (Vec::new(), Vec::new());
-        for mut result in batches.into_iter().flatten() {
-            let wanted = result.forced
-                || result.opened
-                || mode != "off" && (!result.source.sequence || mode == "all_footage_types");
-            if !wanted || cx.stage.changes_since(result.revision).is_none() {
-                continue;
-            }
-            let current = cx
-                .stage
-                .prim(&result.source.item)
-                .and_then(|prim| AssetFile::from_prim(&prim));
-            if current.as_ref() != Some(&result.source.file) {
-                continue;
-            }
-            if let Some((path, _)) = result.probed.photoshop.pop() {
-                // A changed layered PSD goes through the Photoshop import, as
-                // File > Reload Footage does (its layers are rebuilt).
-                let defaults = ImportDefaults::of(&prefs);
-                super::queue_psd_replace(cx, &path, &result.source.item, &defaults, true);
-            } else if let Some(file) = result.probed.files.pop() {
-                let list = if result.opened {
-                    &mut opened
-                } else {
-                    &mut reloads
-                };
-                list.push(bae_motion::ReloadItem {
+    let Some(Ok(worker)) = w.worker.get() else {
+        return;
+    };
+    let batches: Vec<Batch> = worker.results.lock().unwrap().try_iter().collect();
+    for batch in batches {
+        let as_it_was = |source: &Source| {
+            let wanted = batch.forced
+                || batch.opened
+                || mode != "off" && (!source.sequence || mode == "all_footage_types");
+            let current = cx.stage.prim(&source.item);
+            let current = current.and_then(|prim| AssetFile::from_prim(&prim));
+            wanted && current.as_ref() == Some(&source.file)
+        };
+        if cx.stage.changes_since(batch.revision).is_none() {
+            continue;
+        }
+        let mut layered = batch.layered;
+        for file in &mut layered {
+            file.sources.retain(as_it_was);
+        }
+        let mut files = batch.files;
+        files.retain(|f| as_it_was(&f.source));
+        let mut reloads = Vec::new();
+        for mut result in files {
+            if let Some(file) = result.probed.files.pop() {
+                reloads.push(bae_motion::ReloadItem {
                     item: result.source.item,
                     file,
                 });
             }
             super::verify::report(cx, bae_ui::tr("Reload Footage"), result.probed);
         }
-        super::apply_reloads(cx, reloads, false);
-        super::apply_reloads(cx, opened, true);
+        super::apply_reloads(cx, reloads, batch.opened);
+        reload_photoshop(cx, layered, batch.opened);
     }
 }
+
+/// The items of each Photoshop file find their layers in it again, as one undo
+/// step a file; `by_itself`: as none of the user's. What could not be read and
+/// the layers that are gone are said together, once.
+fn reload_photoshop(cx: &mut PanelContext<'_>, files: Vec<Layered>, by_itself: bool) {
+    let (mut unread, mut gone) = (Vec::new(), Vec::new());
+    for file in files {
+        if file.sources.is_empty() {
+            continue;
+        }
+        let (source, document) = match file.read {
+            Ok(read) => read,
+            Err(e) => {
+                unread.push(format!("{}\n{e}", file.path.display()));
+                continue;
+            }
+        };
+        let mut layers = Vec::new();
+        for item in &file.sources {
+            let Some(view) = cx.stage.prim(&item.item) else {
+                continue;
+            };
+            if bae_motion::photoshop::shown(&document, &view).is_none() {
+                let name = view.value("psd:layer_name").and_then(|v| v.as_str());
+                let name = name.unwrap_or(bae_ui::tr("Merged Layers")).to_owned();
+                if !layers.contains(&name) {
+                    layers.push(name);
+                }
+            }
+        }
+        if !layers.is_empty() {
+            let file = super::file_name(&file.path);
+            gone.push(format!("{file}\n• {}", layers.join("\n• ")));
+        }
+        invalidate(cx.resources, &file.path.to_string_lossy());
+        bae_media::psd::keep_for_open(source);
+        let items: Vec<_> = file.sources.into_iter().map(|s| s.item).collect();
+        let mut params =
+            serde_json::json!({ "file": file.path, "document": document, "items": items });
+        if by_itself {
+            params[bae_model::BY_ITSELF] = true.into();
+        }
+        cx.invoke_with("item.reload_photoshop", params);
+    }
+    if !gone.is_empty() {
+        gone.insert(0, bae_ui::tr(GONE).to_owned());
+    }
+    unread.extend(gone);
+    if !unread.is_empty() {
+        crate::dialogs::alert(cx, bae_ui::tr("Reload Footage"), unread.join("\n\n"));
+    }
+}
+
+/// Said above the Photoshop files and the layers they no longer have.
+pub(super) const GONE: &str = "These layers are no longer in the Photoshop file. The footage that shows them is missing until the file has them again.";
 
 #[cfg(test)]
 mod tests {
@@ -445,5 +581,231 @@ mod tests {
             // No step of the user's.
             assert_eq!(stage.undo_label(&author).map(str::to_owned), steps);
         }
+    }
+
+    /// A Photoshop file 8 × 6 with a layer for each of `names`: 2 × 1, or as wide
+    /// as its name says (`"b 5"`).
+    fn psd(names: &[&str]) -> Vec<u8> {
+        fn long(out: &mut Vec<u8>, bytes: &[u8]) {
+            out.extend((bytes.len() as u32).to_be_bytes());
+            out.extend(bytes);
+        }
+        let (mut records, mut pixels) = (Vec::new(), Vec::new());
+        for name in names {
+            let width = name.split_once(' ').map_or(2, |(_, w)| w.parse().unwrap());
+            for edge in [0, 0, 1, width] {
+                records.extend(i32::to_be_bytes(edge));
+            }
+            records.extend(4u16.to_be_bytes());
+            for channel in [-1i16, 0, 1, 2] {
+                records.extend(channel.to_be_bytes());
+                records.extend((2 + width as u32).to_be_bytes());
+                pixels.extend([0, 0]);
+                pixels.extend(vec![255; width as usize]);
+            }
+            records.extend(b"8BIMnorm\xff\0\0\0");
+            let name = name.split(' ').next().unwrap().as_bytes();
+            let mut extra = vec![0; 8];
+            extra.push(name.len() as u8);
+            extra.extend(name);
+            extra.resize(extra.len().next_multiple_of(4), 0);
+            long(&mut records, &extra);
+        }
+        let mut layers = (names.len() as u16).to_be_bytes().to_vec();
+        layers.extend(records);
+        layers.extend(pixels);
+        layers.resize(layers.len().next_multiple_of(2), 0);
+        let mut section = Vec::new();
+        long(&mut section, &layers);
+        section.extend([0; 4]);
+        let mut out = b"8BPS\0\x01\0\0\0\0\0\0\0\x03\0\0\0\x06\0\0\0\x08\0\x08\0\x03".to_vec();
+        out.extend([0; 8]);
+        long(&mut out, &section);
+        out.extend([0; 2 + 8 * 6 * 3]);
+        out
+    }
+
+    /// A project with a layered Photoshop file, as an .aep brings it (issue 2191): each
+    /// layer twice, known by its place, the file's size unknown.
+    struct Layers {
+        file: PathBuf,
+        reg: CommandRegistry,
+        author: AuthorId,
+        stage: Stage,
+        resources: Resources,
+        items: Vec<PrimPath>,
+        _dir: tempfile::TempDir,
+    }
+
+    impl Layers {
+        fn new(names: &[&str]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("art.psd");
+            std::fs::write(&file, psd(names)).unwrap();
+            let mut reg = CommandRegistry::with_builtins();
+            bae_motion::register_commands(&mut reg);
+            let author = AuthorId::new("user:test").unwrap();
+            let mut stage = Stage::new();
+            let mut items = Vec::new();
+            for canvas in [false, true] {
+                for (i, name) in names.iter().enumerate() {
+                    let name = name.split(' ').next().unwrap();
+                    let attrs = json!({
+                        "width": Value::Int(2), "height": Value::Int(1),
+                        "psd:layer": Value::Int(!(i as i64)), "psd:canvas": Value::Bool(canvas),
+                        "psd:layer_name": Value::String(name.into()),
+                    });
+                    let files = json!({"files": [{"path": file, "name": name, "attrs": attrs}]});
+                    let out = reg
+                        .execute(&mut stage, &author, "item.import", files)
+                        .unwrap();
+                    items.push(PrimPath::new(out.output["items"][0].as_str().unwrap()).unwrap());
+                }
+            }
+            let mut resources = Resources::new();
+            resources.insert(Arc::new(FocusReload::default()));
+            Layers {
+                file,
+                reg,
+                author,
+                stage,
+                resources,
+                items,
+                _dir: dir,
+            }
+        }
+
+        /// The file is written again, at another time than before.
+        fn change(&self, bytes: &[u8]) {
+            std::fs::write(&self.file, bytes).unwrap();
+            let file = std::fs::File::options().write(true).open(&self.file);
+            let later = std::time::Duration::from_secs(60 + bytes.len() as u64);
+            let file = file.unwrap();
+            let time = file.metadata().unwrap().modified().unwrap() + later;
+            file.set_modified(time).unwrap();
+        }
+
+        /// What BAE runs once it looked at the files, which it then does.
+        fn look(&mut self) -> Vec<(String, serde_json::Value)> {
+            let ctx = egui::Context::default();
+            let id = bae_ui::PanelId::new("test");
+            let mut asked = Vec::new();
+            for _ in 0..60 {
+                let mut requests = bae_ui::PanelRequests::default();
+                let mut cx = PanelContext::new(
+                    &id,
+                    "test",
+                    &self.stage,
+                    &self.author,
+                    &self.resources,
+                    &mut requests,
+                );
+                on_focus(&ctx, &mut cx);
+                for i in requests.invocations {
+                    asked.push((i.id.clone(), i.params.clone()));
+                    (self
+                        .reg
+                        .execute(&mut self.stage, &self.author, &i.id, i.params))
+                    .unwrap();
+                }
+                if !asked.is_empty() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            asked
+        }
+
+        /// The alert up now, which is closed.
+        fn alert(&self) -> Option<String> {
+            let dialogs = crate::dialogs::shared(&self.resources);
+            let mut d = dialogs.lock();
+            match d.open.take() {
+                Some(crate::dialogs::Dialog::Alert { message, .. }) => Some(message),
+                _ => None,
+            }
+        }
+
+        fn value(&self, item: usize, attr: &str) -> Option<Value> {
+            (self.stage.prim(&self.items[item]).unwrap().value(attr)).cloned()
+        }
+    }
+
+    /// Issue 2191: a Photoshop file as it was is left alone, whatever size the
+    /// project has for it. One that changed is read once for all its layers, which
+    /// find their place in it again.
+    #[test]
+    fn a_photoshop_file_is_read_again_once_when_it_changed() {
+        let mut p = Layers::new(&["a", "b", "c"]);
+        // As BAE 0.2.4 left it: the size of the layer's picture.
+        for item in p.items.clone() {
+            let size = json!({"path": item, "attr": "file:size", "value": Value::Int(8)});
+            p.reg
+                .execute(&mut p.stage, &p.author, "attr.set", size)
+                .unwrap();
+        }
+        scan_now(&p.resources);
+        assert_eq!(p.look(), []);
+        check_opened(&p.resources, p.items.clone());
+        assert_eq!(p.look(), []);
+
+        p.change(&psd(&["c", "a", "b 5"]));
+        let steps = p.stage.undo_label(&p.author).map(str::to_owned);
+        check_opened(&p.resources, p.items.clone());
+        let asked = p.look();
+        let ids: Vec<_> = asked.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["item.reload_photoshop"]);
+        assert_eq!(asked[0].1["items"], json!(p.items));
+        // Opening is no step of the user's.
+        assert_eq!(p.stage.undo_label(&p.author).map(str::to_owned), steps);
+        assert_eq!(p.alert(), None);
+        let place = |i: i64| Some(Value::Int(!i));
+        let places = |p: &Layers| [0, 1, 2].map(|i| p.value(i, "psd:layer"));
+        assert_eq!(places(&p), [place(1), place(2), place(0)]);
+        let widths = [1, 4].map(|b| p.value(b, "width"));
+        assert_eq!(widths, [5, 8].map(|w| Some(Value::Int(w))));
+        // An AE project has the layers' styles and masks on the layers showing them.
+        assert_eq!(p.value(0, "psd:ignore_styles"), None);
+        scan_now(&p.resources);
+        assert_eq!(p.look(), []);
+    }
+
+    /// Layers the file no longer has are said once, together, and are left
+    /// alone until the file changes again.
+    #[test]
+    fn photoshop_layers_that_are_gone_are_said_once() {
+        let mut p = Layers::new(&["a", "b", "c"]);
+        p.change(&psd(&["b"]));
+        scan_now(&p.resources);
+        assert_eq!(p.look().len(), 1);
+        let said = p.alert().unwrap();
+        assert!(said.ends_with("art.psd\n• a\n• c"), "{said}");
+        assert_eq!(p.alert(), None);
+        // Not the layer that is now where "a" was.
+        assert_eq!(p.value(0, "psd:layer"), Some(Value::Int(!9999)));
+        scan_now(&p.resources);
+        assert_eq!(p.look(), []);
+        // One undo step for the file; a layer that is back is found.
+        p.stage.undo(&p.author).unwrap();
+        assert_eq!(p.value(0, "psd:layer"), Some(Value::Int(!0)));
+        p.stage.redo(&p.author).unwrap();
+        p.change(&psd(&["b", "c", "a"]));
+        read_again(&p.resources, p.items.clone());
+        assert_eq!(p.look().len(), 1);
+        assert_eq!(p.alert(), None);
+        assert_eq!(p.value(0, "psd:layer"), Some(Value::Int(!2)));
+    }
+
+    /// A file that is no Photoshop file any more (half written) is said once.
+    #[test]
+    fn a_photoshop_file_that_cannot_be_read_is_said_once() {
+        let mut p = Layers::new(&["a", "b"]);
+        p.change(&psd(&["a", "b"])[..40]);
+        check_opened(&p.resources, p.items.clone());
+        assert_eq!(p.look(), []);
+        assert!(p.alert().unwrap().contains("art.psd"));
+        check_opened(&p.resources, p.items.clone());
+        assert_eq!(p.look(), []);
+        assert_eq!(p.alert(), None);
     }
 }

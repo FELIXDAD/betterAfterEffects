@@ -122,6 +122,7 @@ pub(super) fn comp(id: u32) -> Option<CompInfo> {
     let bg = facts.get(6).and_then(Json::as_array);
     let channel = |i: usize| bg.and_then(|b| b.get(i)).and_then(Json::as_f64);
     let info = CompInfo {
+        project: None,
         id,
         name: facts.first().and_then(Json::as_str)?.to_owned(),
         width: f(1) as u32,

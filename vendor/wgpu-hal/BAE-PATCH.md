@@ -106,3 +106,9 @@ BAE 建设备时开了 `memory_budget_thresholds.for_resource_creation = 95`（`
 - 系统给的数是 0（软件显卡不报）时不拦，否则在那上面什么都建不出来。
 
 报“显存不够”以后怎么办，在 `crates/bae-render/src/renderer.rs` 的 `render`：把留着备用的全还掉，每次少画一半，最多试四次；还不行就停下来，说清是谁占着显存。
+
+## DX12：显卡快满时，显存一小块一小块地要
+
+上游一次向系统要 128 到 256 MB 的一大块，再从里面切给各张贴图。一大块里只要还有一张在用，整块都不还：4K60 的导出实际用 1.5 GB，占着 2.9 GB。别的程序占满显卡时，Windows 会把这种大块整个挪到电脑内存里，BAE 之后新要的贴图又落进这些块里，一帧从 0.06 秒变成 10 秒。
+
+改在 `src/dx12/suballocation.rs`：`Allocator` 多了一个每块 32 MB 的分配器（更大的贴图单独一块），`small_memory_blocks(true)` 以后新要的都从它那里来，用完马上还。每块记着自己是谁的，来回切换也还得对。平时仍用大块，因为小块每次重新要更慢。什么时候切换见 `crates/bae-media/src/memory.rs` 的 `small_blocks`。

@@ -1,7 +1,8 @@
 use alloc::sync::Arc;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use gpu_allocator::{d3d12::AllocationCreateDesc, MemoryLocation};
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use windows::Win32::Graphics::{Direct3D12, Dxgi};
 
 use crate::{
@@ -22,6 +23,8 @@ enum AllocationInner {
     /// This resource is suballocated from a heap.
     Placed {
         inner: gpu_allocator::d3d12::Allocation,
+        /// BAE: whose it is, [`Allocator::small`]'s or [`Allocator::inner`]'s.
+        small: bool,
     },
     /// This resource is a committed resource and does not belong to a
     /// suballocated heap. We store an approximate size, so we can manage our counters
@@ -39,9 +42,13 @@ pub(crate) struct Allocation {
 }
 
 impl Allocation {
-    pub fn placed(inner: gpu_allocator::d3d12::Allocation, ty: AllocationType) -> Self {
+    pub fn placed(
+        inner: gpu_allocator::d3d12::Allocation,
+        small: bool,
+        ty: AllocationType,
+    ) -> Self {
         Self {
-            inner: AllocationInner::Placed { inner },
+            inner: AllocationInner::Placed { inner, small },
             ty,
         }
     }
@@ -55,7 +62,7 @@ impl Allocation {
 
     pub fn size(&self) -> u64 {
         match self.inner {
-            AllocationInner::Placed { ref inner } => inner.size(),
+            AllocationInner::Placed { ref inner, .. } => inner.size(),
             AllocationInner::Committed { size } => size,
         }
     }
@@ -80,10 +87,25 @@ impl Gate {
     }
 }
 
+const SMALL_BLOCK: u64 = 32 << 20;
+
+/// BAE: [`small_memory_blocks`].
+static SMALL_BLOCKS: AtomicBool = AtomicBool::new(false);
+
+/// BAE: from now on graphics memory is asked for in blocks of 32 MiB, and larger textures
+/// get one of their own size, instead of 128 to 256 MiB at a time. Of a large block all
+/// stays with the process while one texture is in it: twice what is used, at worst. Small
+/// ones go back at once, but asking anew takes time: they are for a card that is full.
+pub fn small_memory_blocks(on: bool) {
+    SMALL_BLOCKS.store(on, Ordering::Relaxed);
+}
+
 #[derive(Clone)]
 pub(crate) struct Allocator {
     gate: Arc<Mutex<Gate>>,
     inner: Arc<Mutex<gpu_allocator::d3d12::Allocator>>,
+    /// BAE: the same with small blocks ([`small_memory_blocks`]).
+    small: Arc<Mutex<gpu_allocator::d3d12::Allocator>>,
     device_memblock_size: u64,
     host_memblock_size: u64,
     pub memory_budget_thresholds: wgt::MemoryBudgetThresholds,
@@ -99,27 +121,56 @@ impl Allocator {
         let device_memblock_size = allocation_sizes.min_device_memblock_size;
         let host_memblock_size = allocation_sizes.min_host_memblock_size;
 
-        let allocator_desc = gpu_allocator::d3d12::AllocatorCreateDesc {
-            device: gpu_allocator::d3d12::ID3D12DeviceVersion::Device(raw.clone()),
-            debug_settings: Default::default(),
-            allocation_sizes: allocation_sizes.into(),
+        let allocator = |allocation_sizes: AllocationSizes| {
+            let allocator_desc = gpu_allocator::d3d12::AllocatorCreateDesc {
+                device: gpu_allocator::d3d12::ID3D12DeviceVersion::Device(raw.clone()),
+                debug_settings: Default::default(),
+                allocation_sizes: allocation_sizes.into(),
+            };
+            gpu_allocator::d3d12::Allocator::new(&allocator_desc).inspect_err(|e| {
+                log::error!("Failed to create d3d12 allocator, error: {e}");
+            })
         };
-
-        let allocator = gpu_allocator::d3d12::Allocator::new(&allocator_desc).inspect_err(|e| {
-            log::error!("Failed to create d3d12 allocator, error: {e}");
-        })?;
+        let small = AllocationSizes::from_memory_hints(&wgt::MemoryHints::Manual {
+            suballocated_device_memory_block_size: SMALL_BLOCK..SMALL_BLOCK,
+        });
 
         Ok(Self {
             gate: Arc::default(),
-            inner: Arc::new(Mutex::new(allocator)),
+            inner: Arc::new(Mutex::new(allocator(allocation_sizes)?)),
+            small: Arc::new(Mutex::new(allocator(small)?)),
             device_memblock_size,
             host_memblock_size,
             memory_budget_thresholds,
         })
     }
 
+    /// BAE: where new memory comes from now, and whether that is [`Self::small`].
+    fn now(&self) -> (bool, MutexGuard<'_, gpu_allocator::d3d12::Allocator>) {
+        let small = SMALL_BLOCKS.load(Ordering::Relaxed);
+        (small, self.of(small).lock())
+    }
+
+    fn of(&self, small: bool) -> &Mutex<gpu_allocator::d3d12::Allocator> {
+        if small {
+            &self.small
+        } else {
+            &self.inner
+        }
+    }
+
     pub(crate) fn generate_report(&self) -> wgt::AllocatorReport {
         let mut upstream = self.inner.lock().generate_report();
+        let small = self.small.lock().generate_report();
+        let before = upstream.allocations.len();
+        upstream.allocations.extend(small.allocations);
+        upstream.blocks.extend(small.blocks.into_iter().map(|mut block| {
+            block.allocations.start += before;
+            block.allocations.end += before;
+            block
+        }));
+        upstream.total_allocated_bytes += small.total_allocated_bytes;
+        upstream.total_capacity_bytes += small.total_capacity_bytes;
 
         let allocations = upstream
             .allocations
@@ -288,8 +339,8 @@ impl<'a> DeviceAllocationContext<'a> {
         };
         counter.sub(allocation.size() as isize);
 
-        if let AllocationInner::Placed { inner } = allocation.inner {
-            match self.mem_allocator.inner.lock().free(inner) {
+        if let AllocationInner::Placed { inner, small } = allocation.inner {
+            match self.mem_allocator.of(small).lock().free(inner) {
                 Ok(_) => (),
                 // TODO: Don't panic here
                 Err(e) => panic!("Failed to destroy dx12 {:?}, {e}", allocation.ty),
@@ -310,7 +361,7 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled buffer");
 
-        let mut allocator = self.mem_allocator.inner.lock();
+        let (small, mut allocator) = self.mem_allocator.now();
 
         let allocation_desc = AllocationCreateDesc {
             name,
@@ -335,7 +386,7 @@ impl<'a> DeviceAllocationContext<'a> {
         .into_device_result("Placed buffer creation")?;
 
         let resource = resource.ok_or(crate::DeviceError::Unexpected)?;
-        let wrapped_allocation = Allocation::placed(allocation, AllocationType::Buffer);
+        let wrapped_allocation = Allocation::placed(allocation, small, AllocationType::Buffer);
 
         Ok((resource, wrapped_allocation))
     }
@@ -349,7 +400,7 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled texture");
 
-        let mut allocator = self.mem_allocator.inner.lock();
+        let (small, mut allocator) = self.mem_allocator.now();
 
         let allocation_desc = AllocationCreateDesc {
             name,
@@ -374,7 +425,7 @@ impl<'a> DeviceAllocationContext<'a> {
         .into_device_result("Placed texture creation")?;
 
         let resource = resource.ok_or(crate::DeviceError::Unexpected)?;
-        let wrapped_allocation = Allocation::placed(allocation, AllocationType::Texture);
+        let wrapped_allocation = Allocation::placed(allocation, small, AllocationType::Texture);
 
         Ok((resource, wrapped_allocation))
     }
@@ -388,7 +439,7 @@ impl<'a> DeviceAllocationContext<'a> {
     ) -> Result<(Direct3D12::ID3D12Resource, Allocation), crate::DeviceError> {
         let name = desc.label.unwrap_or("Unlabeled acceleration structure");
 
-        let mut allocator = self.mem_allocator.inner.lock();
+        let (small, mut allocator) = self.mem_allocator.now();
 
         let allocation_desc = AllocationCreateDesc {
             name,
@@ -414,7 +465,7 @@ impl<'a> DeviceAllocationContext<'a> {
 
         let resource = resource.ok_or(crate::DeviceError::Unexpected)?;
         let wrapped_allocation =
-            Allocation::placed(allocation, AllocationType::AccelerationStructure);
+            Allocation::placed(allocation, small, AllocationType::AccelerationStructure);
 
         Ok((resource, wrapped_allocation))
     }
@@ -627,6 +678,7 @@ impl<'a> DeviceAllocationContext<'a> {
 
         let memblock_size = match location {
             MemoryLocation::Unknown => unreachable!(),
+            _ if SMALL_BLOCKS.load(Ordering::Relaxed) => SMALL_BLOCK,
             MemoryLocation::GpuOnly => self.mem_allocator.device_memblock_size,
             MemoryLocation::CpuToGpu | MemoryLocation::GpuToCpu => {
                 self.mem_allocator.host_memblock_size

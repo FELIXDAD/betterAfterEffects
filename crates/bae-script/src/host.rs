@@ -487,7 +487,13 @@ fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
     }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
-        None => to_js(v),
+        // An effect's checkbox is a number (AE 26.2.1).
+        None => match v {
+            Value::Bool(on) if bae_model::effect::param_id(attr).is_some() => {
+                json!(u8::from(*on))
+            }
+            _ => to_js(v),
+        },
     }
 }
 
@@ -667,6 +673,13 @@ impl RunState<'_, '_, '_> {
     /// parameter may be on the effect's own layer.
     fn reference(&self, path: &PrimPath, attr: &str, value: Option<&Value>) -> Option<Json> {
         use bae_model::ParamKind;
+        if self.is_text_path(path, attr) {
+            // (Its mask can be gone.)
+            return Some(match value {
+                Some(Value::PrimRef(mask)) => json!(mask_index(self.stage(), mask)),
+                _ => json!(0),
+            });
+        }
         let own = self.effect_param(path, attr, |p| match p.kind {
             ParamKind::Layer => Some(p.flags.default_ref == bae_model::effect::OWN_LAYER),
             ParamKind::Path => Some(false),
@@ -684,9 +697,17 @@ impl RunState<'_, '_, '_> {
         })
     }
 
+    /// Text ▸ Path Options ▸ Path.
+    fn is_text_path(&self, path: &PrimPath, attr: &str) -> bool {
+        attr == bae_motion::text_path::PATH
+            && query::layer_kind(self.stage(), path).as_deref() == Some("text")
+    }
+
     fn is_path_param(&self, path: &PrimPath, attr: &str) -> bool {
-        self.effect_param(path, attr, |p| matches!(p.kind, bae_model::ParamKind::Path))
-            .unwrap_or(false)
+        self.is_text_path(path, attr)
+            || self
+                .effect_param(path, attr, |p| matches!(p.kind, bae_model::ParamKind::Path))
+                .unwrap_or(false)
     }
 
     /// `f` of the definition of `attr` when `path` is an effect.
@@ -1024,22 +1045,31 @@ impl RunState<'_, '_, '_> {
             // AE's MASK_INDEX: a mask of the layer by its index, 0 for none.
             let index = value.as_u64().ok_or("expected a mask index")?;
             let stage = self.stage();
-            let layer = path.parent().and_then(|effects| effects.parent());
+            let of_text = self.is_text_path(&path, &attr);
+            let layer = match of_text {
+                true => Some(path.clone()),
+                false => path.parent().and_then(|effects| effects.parent()),
+            };
             let masks = layer.and_then(|l| l.child("masks").ok());
             let masks = masks.map(|m| stage.children(&m)).unwrap_or_default();
-            let v = match index {
-                0 => Value::String(String::new()),
-                n => Value::PrimRef(
+            let mask = match index {
+                0 => None,
+                n => Some(
                     masks
                         .get(n as usize - 1)
                         .cloned()
                         .ok_or_else(|| format!("{n} is not a mask of the layer"))?,
                 ),
             };
-            self.invoke(
-                "attr.set_at",
-                json!({ "path": path, "attr": attr, "time": kt, "value": v }),
-            )?;
+            if of_text {
+                self.invoke("text.set_path", json!({ "layer": path, "mask": mask }))?;
+            } else {
+                let v = mask.map_or(Value::String(String::new()), Value::PrimRef);
+                self.invoke(
+                    "attr.set_at",
+                    json!({ "path": path, "attr": attr, "time": kt, "value": v }),
+                )?;
+            }
         } else {
             let template = self.sample(&path, &attr, t);
             let v = match ae_conv(self.stage(), &path, &attr) {

@@ -839,7 +839,7 @@ impl PageInfo {
             extensions: self.infos.clone(),
             resource_bundle: json!(loaded.bundle.messages),
             title: loaded.extension.menu.clone().unwrap_or_default(),
-            host_origin: PAGE_ORIGIN.to_owned(),
+            host_origin: host_origin(),
             visible: !loaded.is_background(),
             node: loaded.extension.node(),
             file_access: loaded.extension.file_access(),
@@ -872,13 +872,75 @@ impl PageInfo {
     }
 }
 
-/// The origin of the pages' URLs (wry serves custom schemes as
-/// `http://<scheme>.<host>` on Windows).
+/// Where BAE answers pages (wry serves custom schemes as `http://<scheme>.<host>` on
+/// Windows). Up to 0.2.4 the pages themselves were there.
 pub const PAGE_ORIGIN: &str = if cfg!(windows) {
     "http://bae-cep.localhost"
 } else {
     "bae-cep://localhost"
 };
+
+/// The first part of every path BAE answers: only the pages it opened know it, not what
+/// they show from elsewhere.
+pub fn page_token() -> &'static str {
+    use std::hash::{BuildHasher as _, Hasher as _};
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(|| {
+        let one = || std::hash::RandomState::new().build_hasher().finish();
+        format!("{:016x}{:016x}", one(), one())
+    })
+}
+
+fn host_origin() -> String {
+    format!("{PAGE_ORIGIN}/{}", page_token())
+}
+
+/// The path of the page that posts what pages kept at [`PAGE_ORIGIN`]
+/// ([`bae_cep::bridge::STORED_PAGE`]).
+pub const STORED_PATH: &str = "/__stored";
+
+/// The address of the page in `file`, of the bundle in `folder`: its `file:` URL, as in CEP.
+/// One with a Content Security Policy could reach nothing of BAE's from there
+/// (`default-src 'self'`): BAE serves it.
+pub fn page_url(folder: &std::path::Path, file: &std::path::Path) -> String {
+    let policy = b"content-security-policy";
+    let has_policy = |page: Vec<u8>| {
+        let same = |part: &[u8]| part.eq_ignore_ascii_case(policy);
+        page.windows(policy.len()).any(same)
+    };
+    let inside = file.strip_prefix(folder);
+    match inside {
+        Ok(inside) if std::fs::read(file).is_ok_and(has_policy) => {
+            format!("{}/{}", host_origin(), encoded(&inside.to_string_lossy()))
+        }
+        _ => file_url(file),
+    }
+}
+
+/// `path` with `/` between its parts, percent-encoded for a URL.
+fn encoded(path: &str) -> String {
+    let mut out = String::new();
+    for b in path.replace('\\', "/").bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/:".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The address of `file` as in CEP: a `file:` URL. Pages cut their folder out of it.
+fn file_url(file: &std::path::Path) -> String {
+    let text = file.to_string_lossy().replace('\\', "/");
+    let text = text.strip_prefix("//?/").unwrap_or(&text);
+    let start = match text {
+        t if t.starts_with("//") => "file:",
+        t if t.starts_with('/') => "file://",
+        _ => "file:///",
+    };
+    start.to_owned() + &encoded(text)
+}
 
 /// The pages' synchronous calls (`cep.fs`, `cep.process`, `cep.util`,
 /// Node's `fs` and `child_process`): `/__host/<path>` with a JSON body,
@@ -888,6 +950,10 @@ pub struct HostCalls {
     processes: bae_cep::process::Processes,
     outbox: Arc<Mutex<Vec<(PanelId, String)>>>,
     wake: Arc<dyn Fn() + Send + Sync>,
+    /// What pages posted, in order.
+    posted: Mutex<Vec<(PanelId, String)>>,
+    /// What pages kept up to 0.2.4 ([`Self::keep_stored`]).
+    stored: Option<PathBuf>,
 }
 
 /// The handles a page can use live only as long as its WebView.
@@ -899,6 +965,14 @@ pub struct PageCalls {
 }
 
 impl PageCalls {
+    /// The page posted `message`: the shell takes it when woken.
+    pub fn post(&self, message: String) {
+        let mut posted = self.host.posted.lock().unwrap();
+        posted.push((self.panel.clone(), message));
+        drop(posted);
+        (self.host.wake)();
+    }
+
     pub fn call(&self, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         if let Some(op) = path.strip_prefix("net/") {
             let net = self.network.as_ref()?;
@@ -937,7 +1011,38 @@ impl HostCalls {
             processes: Default::default(),
             outbox: Default::default(),
             wake: Arc::new(wake),
+            posted: Mutex::default(),
+            stored: None,
         }
+    }
+
+    /// Moves what pages kept at [`PAGE_ORIGIN`] through `file`, once.
+    pub fn moving_stored(self, file: PathBuf) -> Self {
+        HostCalls {
+            stored: Some(file),
+            ..self
+        }
+    }
+
+    /// Whether what pages kept is still to be asked for.
+    pub fn wants_stored(&self) -> bool {
+        self.stored.as_ref().is_some_and(|f| !f.exists())
+    }
+
+    /// What pages kept at [`PAGE_ORIGIN`]: the first page of a file gets it (`stored/take`).
+    pub fn keep_stored(&self, items: &std::collections::BTreeMap<String, String>) {
+        let Some(file) = self.stored.as_ref().filter(|_| self.wants_stored()) else {
+            return;
+        };
+        let text = json!(items).to_string();
+        if let Err(error) = std::fs::write(file, text) {
+            tracing::warn!("{}: {error}", file.display());
+        }
+    }
+
+    /// What pages posted since the last call.
+    pub fn take_posted(&self) -> Vec<(PanelId, String)> {
+        std::mem::take(&mut self.posted.lock().unwrap())
     }
 
     /// Scripts to run in pages since the last call (programs' output).
@@ -949,8 +1054,20 @@ impl HostCalls {
     /// `util/openURL`) from `panel`'s page; `None` for an unknown path.
     pub fn call(&self, panel: &PanelId, path: &str, body: &[u8]) -> Option<serde_json::Value> {
         let args: serde_json::Value = bae_model::read_json(body).unwrap_or(json!({}));
+        if path == "stored/take" {
+            let read = |file: &PathBuf| {
+                let items = bae_model::read_json::<serde_json::Value>(&std::fs::read(file).ok()?);
+                std::fs::write(file, "{}").ok()?;
+                items.ok()
+            };
+            let items = self.stored.as_ref().and_then(read);
+            return Some(json!({ "err": 0, "data": items.unwrap_or(json!({})) }));
+        }
         if let Some(op) = path.strip_prefix("fs/") {
             return Some(bae_cep::fs::call(op, &args));
+        }
+        if let Some(op) = path.strip_prefix("files/") {
+            return Some(bae_cep::files::call(op, &args));
         }
         if let Some(op) = path.strip_prefix("process/") {
             return Some(self.process(panel, op, &args));
@@ -1159,6 +1276,52 @@ fn percent_decode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_have_file_addresses_as_in_cep() {
+        let of = |p: &str| file_url(std::path::Path::new(p));
+        assert_eq!(
+            of("/Library/Application Support/客户 #1/index.html"),
+            "file:///Library/Application%20Support/%E5%AE%A2%E6%88%B7%20%231/index.html"
+        );
+        assert_eq!(
+            of(r"C:\Program Files\a\b.html"),
+            "file:///C:/Program%20Files/a/b.html"
+        );
+        assert_eq!(of(r"\\nas\share\b.html"), "file://nas/share/b.html");
+
+        // One that may reach only its own origin stays at BAE's.
+        let dir = tempfile::tempdir().unwrap();
+        let page = dir.path().join("panel 1/index.html");
+        std::fs::create_dir(page.parent().unwrap()).unwrap();
+        std::fs::write(&page, "<title>one</title>").unwrap();
+        assert_eq!(page_url(dir.path(), &page), file_url(&page));
+        let policy = r#"<meta http-equiv="content-security-policy" content="default-src 'self'">"#;
+        std::fs::write(&page, policy).unwrap();
+        let ours = format!("{PAGE_ORIGIN}/{}/panel%201/index.html", page_token());
+        assert_eq!(page_url(dir.path(), &page), ours);
+    }
+
+    /// What pages kept at the address BAE served them from before goes to the first page
+    /// of a file, once.
+    #[test]
+    fn what_pages_kept_is_moved_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("cep-stored.json");
+        let host = HostCalls::new(|| {}).moving_stored(file.clone());
+        let take = || host.call(&PanelId::new("p"), "stored/take", b"{}").unwrap()["data"].clone();
+        assert!(host.wants_stored());
+        assert_eq!(take(), json!({}));
+        assert!(host.wants_stored(), "nothing was asked for yet");
+        let items = |v: &str| [("token".to_owned(), v.to_owned())].into();
+        host.keep_stored(&items("a"));
+        host.keep_stored(&items("b"));
+        assert!(!host.wants_stored());
+        assert_eq!((take(), take()), (json!({ "token": "a" }), json!({})));
+        host.keep_stored(&items("c"));
+        assert_eq!(take(), json!({}));
+        assert!(!HostCalls::new(|| {}).wants_stored());
+    }
 
     #[test]
     fn page_keys_are_window_keys() {

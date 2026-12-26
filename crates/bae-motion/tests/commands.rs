@@ -3277,8 +3277,9 @@ fn grouped_shapes_stay_published() {
     assert_eq!(published(&f), there(&["Color"]));
 }
 
-/// Pre-composing a layer takes its published properties into the new comp;
-/// the pre-comp layer showing it can give them values.
+/// Pre-composing a layer publishes its published properties in the new comp
+/// too; the pre-comp layer showing it can give them values, and the layers
+/// further out still can.
 #[test]
 fn precomposing_moves_published_properties() {
     use bae_model::essential;
@@ -3303,8 +3304,11 @@ fn precomposing_moves_published_properties() {
         let list = essential::properties(&f.stage, comp);
         list.into_iter().map(|p| p.name).collect()
     };
-    assert_eq!(names(&comp), ["A"]);
+    // AE 26.2.1: the comp still publishes what is one comp further in now.
+    assert_eq!(names(&comp), ["A", "B"]);
     assert_eq!(names(&new), ["B"]);
+    let still = &essential::properties(&f.stage, &comp)[1];
+    assert!(f.stage.has_prim(&still.target) && still.target.as_str().starts_with(new.as_str()));
     let moved = &essential::properties(&f.stage, &new)[0];
     assert!(f.stage.has_prim(&moved.target) && moved.target.as_str().starts_with(new.as_str()));
     let attr = moved.override_attr();
@@ -3318,6 +3322,10 @@ fn precomposing_moves_published_properties() {
         panic!("not a comp")
     };
     assert!((nested.as_ref().unwrap().layers[0].opacity - 0.25).abs() < 1e-9);
+    // Deleted in there, it is published nowhere.
+    let inside = moved.target.clone();
+    f.run("layer.delete", json!({"layers": [inside]}));
+    assert_eq!(essential::properties(&f.stage, &comp).len(), 1);
 }
 
 /// Replaceable media: a layer's source published, one pre-comp layer shows

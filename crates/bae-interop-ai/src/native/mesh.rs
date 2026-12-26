@@ -144,7 +144,7 @@ fn draw([a, b, c, d]: &[Corner; 4], to_image: Affine, out: &mut [u8], [w, h]: [u
 }
 
 /// Fills the pixels whose middle is in a triangle, its sides included.
-fn triangle(corners: [&(Vec2, [f32; 4]); 3], out: &mut [u8], [w, h]: [usize; 2]) {
+pub(crate) fn triangle(corners: [&(Vec2, [f32; 4]); 3], out: &mut [u8], [w, h]: [usize; 2]) {
     let [p, q, r] = corners.map(|c| c.0);
     let double = (q - p).cross(r - p);
     if double == 0.0 || !double.is_finite() {

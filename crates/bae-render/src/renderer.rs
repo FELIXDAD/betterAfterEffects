@@ -1301,15 +1301,30 @@ impl Renderer {
 
     /// Before a frame is drawn: what BAE gave back of the card's memory is free only when
     /// the GPU is done with it. Frames that come faster than it draws them would pile up:
-    /// over BAE's limit the next one waits for those before it.
-    #[cfg_attr(not(all(windows, feature = "media")), allow(clippy::unnecessary_wraps))]
-    fn hold_back(&self) -> Result<(), RenderError> {
+    /// over BAE's limit the next one waits for those before it. Where Windows moved some of
+    /// it out of the card, everything kept goes too ([`bae_media::memory::moved_away`]).
+    #[cfg_attr(
+        not(all(windows, feature = "media")),
+        allow(
+            clippy::unnecessary_wraps,
+            clippy::needless_pass_by_ref_mut,
+            clippy::unused_self
+        )
+    )]
+    fn hold_back(&mut self) -> Result<(), RenderError> {
         #[cfg(all(windows, feature = "media"))]
         {
             /// A frame that takes this long is not waited for: another one is as well off.
             const LONGEST: Duration = Duration::from_secs(5);
-            let over = || bae_media::memory::gpu_memory().is_some_and(|m| m.used > m.limit());
-            if !crate::is_interactive_thread() && over() {
+            if crate::is_interactive_thread() {
+                return Ok(());
+            }
+            if bae_media::memory::moved_away() {
+                // (However long that takes: it draws all the while.)
+                self.gpu.wait_idle()?;
+                self.give_all_back();
+                self.gpu.wait_idle()?;
+            } else if bae_media::memory::gpu_memory().is_some_and(|m| m.used > m.limit()) {
                 let began = Instant::now();
                 (self.gpu).wait_until_or_idle(|idle| idle || began.elapsed() > LONGEST)?;
             }

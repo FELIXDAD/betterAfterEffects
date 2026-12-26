@@ -17,6 +17,8 @@ pub(crate) enum ColorSpace {
     Gray,
     Rgb,
     Cmyk,
+    /// The same in footage: as After Effects shows it.
+    Inks,
     /// With the profile it is printed by.
     Print(super::icc::Cmyk),
     Lab,
@@ -41,7 +43,7 @@ impl ColorSpace {
         match self {
             ColorSpace::Gray | ColorSpace::Indexed { .. } => 1,
             ColorSpace::Rgb | ColorSpace::Lab => 3,
-            ColorSpace::Cmyk | ColorSpace::Print(_) => 4,
+            ColorSpace::Cmyk | ColorSpace::Inks | ColorSpace::Print(_) => 4,
             ColorSpace::Tint { n, .. } => *n,
             ColorSpace::Pattern => 0,
         }
@@ -50,7 +52,7 @@ impl ColorSpace {
     /// The initial colour (black, tint 1, index 0).
     pub fn initial(&self) -> Vec<f64> {
         match self {
-            ColorSpace::Cmyk | ColorSpace::Print(_) => vec![0.0, 0.0, 0.0, 1.0],
+            ColorSpace::Cmyk | ColorSpace::Inks | ColorSpace::Print(_) => vec![0.0, 0.0, 0.0, 1.0],
             ColorSpace::Tint { n, .. } => vec![1.0; *n],
             ColorSpace::Lab => vec![0.0, 0.0, 0.0],
             other => vec![0.0; other.components()],
@@ -64,6 +66,7 @@ impl ColorSpace {
             ColorSpace::Gray => [at(0); 3],
             ColorSpace::Rgb => [at(0), at(1), at(2)],
             ColorSpace::Cmyk => with_black([at(0), at(1), at(2), at(3)], printed),
+            ColorSpace::Inks => inks([at(0), at(1), at(2), at(3)]),
             ColorSpace::Print(profile) => profile.to_rgb([at(0), at(1), at(2), at(3)]),
             ColorSpace::Lab => lab_to_rgb(
                 c.first().copied().unwrap_or(0.0),
@@ -110,7 +113,7 @@ fn parse_cs(pdf: &PdfFile<'_>, obj: &Obj, warnings: &mut Vec<String>, depth: usi
     match family {
         b"DeviceGray" | b"G" | b"CalGray" => ColorSpace::Gray,
         b"DeviceRGB" | b"RGB" | b"CalRGB" => ColorSpace::Rgb,
-        b"DeviceCMYK" | b"CMYK" => ColorSpace::Cmyk,
+        b"DeviceCMYK" | b"CMYK" => pdf.device_cmyk(),
         b"Lab" => ColorSpace::Lab,
         b"Pattern" => ColorSpace::Pattern,
         b"ICCBased" => {
@@ -127,7 +130,7 @@ fn parse_cs(pdf: &PdfFile<'_>, obj: &Obj, warnings: &mut Vec<String>, depth: usi
             }
             match n {
                 Some(1) => ColorSpace::Gray,
-                Some(4) => ColorSpace::Cmyk,
+                Some(4) => pdf.device_cmyk(),
                 _ => ColorSpace::Rgb,
             }
         }
@@ -181,6 +184,28 @@ fn parse_cs(pdf: &PdfFile<'_>, obj: &Obj, warnings: &mut Vec<String>, depth: usi
             ColorSpace::Rgb
         }
     }
+}
+
+/// Inks without a profile as After Effects 26.2.1 shows them in a PDF: measured where
+/// each of them is 0, 1/4 … 1 (cyan first, then magenta, yellow, black), mixed between.
+fn inks(of: [f64; 4]) -> [f64; 3] {
+    const MEASURED: &[u8; 1875] = include_bytes!("inks.bin");
+    let at = of.map(|v| (v * 4.0).clamp(0.0, 4.0));
+    let first = at.map(|v| (v as usize).min(3));
+    let mut rgb = [0.0; 3];
+    for corner in 0..16usize {
+        let (mut part, mut place) = (1.0, 0);
+        for ink in (0..4).rev() {
+            let next = corner >> ink & 1;
+            let along = at[ink] - first[ink] as f64;
+            part *= if next == 1 { along } else { 1.0 - along };
+            place = place * 5 + first[ink] + next;
+        }
+        for (out, v) in rgb.iter_mut().zip(&MEASURED[place * 3..]) {
+            *out += part * f64::from(*v) / 255.0;
+        }
+    }
+    rgb
 }
 
 /// CIE L*a*b* (D50 white, as PDF's default) → sRGB, without adaptation.
@@ -751,6 +776,23 @@ pub(crate) fn midway(t: f64, middle: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inks_of_footage_are_as_measured() {
+        let near = |inks: [f64; 4], want: [i32; 3]| {
+            let is = ColorSpace::Inks
+                .to_rgb(&inks)
+                .map(|v| (v * 255.0).round() as i32);
+            let off = is.iter().zip(want).all(|(a, b)| (a - b).abs() <= 3);
+            assert!(off, "{inks:?}: {is:?} is not {want:?}");
+        };
+        near([0.0; 4], [255; 3]);
+        near([1.0, 0.0, 0.0, 0.0], [28, 174, 208]);
+        near([0.0, 0.0, 0.0, 1.0], [0; 3]);
+        // Between those measured.
+        near([0.05, 0.05, 0.12, 0.0], [242, 241, 224]);
+        near([0.0, 0.5, 1.0, 0.1], [233, 137, 22]);
+    }
 
     #[test]
     fn cmyk_and_gray() {

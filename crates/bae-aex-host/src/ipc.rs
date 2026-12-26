@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::answers::{Answers, Question};
 use crate::caps::EffectCaps;
 use crate::definitions::{Definition, Told};
+use crate::general::{Answer, General, Question as Asked};
 use crate::keys::{KeySet, KeysHeld};
 use crate::memory::{self, Watch};
 use crate::params::{ParamDescriptor, ParamValue};
@@ -570,6 +571,9 @@ pub struct CompInfo {
     /// Its comment in the Project panel.
     #[serde(default)]
     pub comment: String,
+    /// The file the project is in; none before it is saved.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -1281,6 +1285,8 @@ pub enum Request {
     },
     /// The answer to [`Reply::PickColor`].
     Picked(Option<Rgba>),
+    /// The answer to [`Reply::Asks`].
+    Answer(Answer),
     /// An instance is no longer used.
     Forget {
         /// Which.
@@ -1336,6 +1342,9 @@ pub enum Reply {
         /// The script.
         source: String,
     },
+    /// While a command runs: the plug-in wants to know of others installed with it.
+    /// Answered with [`Request::Answer`].
+    Asks(Asked),
 }
 
 /// What a plug-in may ask about the comp's layers besides where they are:
@@ -1646,6 +1655,8 @@ pub struct Runner {
     /// The plug-in file, and what [`log_runner_output`] found once its error output
     /// ended; none for a runner without CUDA.
     cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
+    /// The general plug-in it starts for its own ([`crate::general`]).
+    starting: Option<PathBuf>,
 }
 
 /// [`Runner::serves`].
@@ -1743,6 +1754,7 @@ impl Runner {
             restores: None,
             answers: Answers::default(),
             cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
+            starting: None,
         })
     }
 
@@ -1941,6 +1953,18 @@ impl Runner {
         self.alive = false;
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(plugin) = self.starting.take()
+            && let Some(general) = General::installed()
+        {
+            tracing::warn!(
+                "{}: stopped when it was started for a plug-in that asks for its suite ({why}); \
+                 plug-ins do without it from now on",
+                plugin.display()
+            );
+            general.failed(&plugin);
+            // (It is no fault of what the plug-in keeps.)
+            self.restores = None;
+        }
         if let Some(id) = self.restores.take() {
             tracing::warn!(
                 "{}: stopped when it took back what it keeps in the project ({why}); it starts \
@@ -1967,7 +1991,7 @@ impl Runner {
             ));
         }
         match request {
-            Request::Bounds { .. } => {}
+            Request::Bounds { .. } | Request::Answer(_) => {}
             Request::Render { instance, at, .. } => self.answers.drawn(*instance, *at),
             _ => self.answers.clear(),
         }
@@ -2009,12 +2033,15 @@ impl Runner {
         loop {
             let left = until.saturating_duration_since(std::time::Instant::now());
             match self.replies.recv_timeout(left.min(memory::EVERY)) {
-                Ok(message) => return Ok(Some(message)),
+                Ok(message) => match self.answered(message)? {
+                    None => continue,
+                    message => return Ok(message),
+                },
                 Err(RecvTimeoutError::Disconnected) => return Err(self.crashed()),
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if let Some(bytes) = watch.look(&self.child) {
-                self.restores = None;
+                (self.restores, self.starting) = (None, None);
                 self.stop("it took too much memory".into());
                 return Err(RunnerError::TooMuchMemory(bytes));
             }
@@ -2022,6 +2049,35 @@ impl Runner {
                 return Ok(None);
             }
         }
+    }
+
+    /// Answers `message` if it is a question of its plug-in's ([`Reply::Asks`]); what else
+    /// it is is for others.
+    fn answered(
+        &mut self,
+        message: io::Result<Vec<u8>>,
+    ) -> Result<Option<io::Result<Vec<u8>>>, RunnerError> {
+        // (Few are as short as this, and none so often that reading them twice matters.)
+        const QUESTION: &[u8] = b"{\"Asks\":";
+        let Ok(bytes) = &message else {
+            return Ok(Some(message));
+        };
+        if !bytes.starts_with(QUESTION) {
+            return Ok(Some(message));
+        }
+        let Ok(Reply::Asks(question)) = bae_model::read_json::<Reply>(bytes) else {
+            return Ok(Some(message));
+        };
+        self.starting = None;
+        let answer = match General::installed() {
+            Some(general) => general.answer(&question),
+            None => question.unknown(),
+        };
+        if let Answer::Plugin(plugin) = &answer {
+            self.starting = plugin.clone();
+        }
+        self.send(&Request::Answer(answer))?;
+        Ok(None)
     }
 
     /// The runner's reply to a frame, waited for with [`Patience`]: as long
@@ -2053,7 +2109,7 @@ impl Runner {
                 return Err(self.stop(why));
             }
             if now - asked >= p.min && self.wanted.as_ref().is_some_and(|w| !w()) {
-                self.restores = None;
+                (self.restores, self.starting) = (None, None);
                 self.stop("the frame was no longer wanted".into());
                 return Err(RunnerError::Abandoned);
             }
@@ -2067,7 +2123,7 @@ impl Runner {
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };
-        self.restores = None;
+        (self.restores, self.starting) = (None, None);
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
             Reply::Cancelled => Err(RunnerError::Cancelled),

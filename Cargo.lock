@@ -855,6 +855,7 @@ version = "0.2.4"
 dependencies = [
  "bae-anim",
  "bae-color",
+ "bae-gpu",
  "bae-interop-ae",
  "bae-interop-ai",
  "bae-model",
@@ -865,13 +866,16 @@ dependencies = [
  "kurbo",
  "md5",
  "parking_lot",
+ "png",
  "rustc-hash 2.1.3",
  "ruzstd",
  "schemars",
  "serde",
  "serde_json",
+ "skrifa 0.49.0",
  "thiserror 2.0.21",
  "tracing",
+ "zune-jpeg",
 ]
 
 [[package]]
