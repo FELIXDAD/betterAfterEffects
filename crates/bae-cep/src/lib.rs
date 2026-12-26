@@ -29,6 +29,7 @@ pub mod bridge;
 pub mod c14n;
 pub mod descriptors;
 pub mod discover;
+pub mod files;
 pub mod fs;
 pub mod host;
 pub mod manifest;
