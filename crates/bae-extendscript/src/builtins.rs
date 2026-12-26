@@ -7,7 +7,7 @@ use crate::heap::*;
 use crate::number::{
     number_to_string, parse_float, parse_int, to_exponential, to_fixed, to_precision, to_radix,
 };
-use crate::vm::{ErrorKind, NativeCall, NativeFn, Vm, str_value};
+use crate::vm::{ErrorKind, MAX_NESTED, NativeCall, NativeFn, Vm, str_value};
 
 mod date;
 mod dollar;
@@ -19,7 +19,7 @@ mod source;
 mod unit_value;
 
 pub(crate) use dollar::{dollar_property, find_file, run_file};
-pub(crate) use host_lib::{HostLib, MapData, json_text};
+pub(crate) use host_lib::{HostLib, MapData};
 pub(crate) use reflect::reflection;
 pub(crate) use regexp::{regexp_exec, regexp_static};
 
@@ -257,12 +257,8 @@ fn length_of(vm: &mut Vm, o: Obj) -> Result<u32, Value> {
 fn array(vm: &mut Vm) {
     let proto = vm.realm.array_proto;
     constructor(vm, "Array", 1, array_ctor, proto);
-    method(vm, proto, "toString", 0, |vm, c| {
-        join(vm, &c.this, &Value::Undefined)
-    });
-    method(vm, proto, "toLocaleString", 0, |vm, c| {
-        join(vm, &c.this, &Value::Undefined)
-    });
+    method(vm, proto, "toString", 0, list_text);
+    method(vm, proto, "toLocaleString", 0, list_text);
     method(vm, proto, "join", 1, |vm, c| join(vm, &c.this, &c.arg(0)));
     method(vm, proto, "push", 1, |vm, c| {
         let o = vm.to_object(&c.this)?;
@@ -409,6 +405,23 @@ fn replace_elements(vm: &mut Vm, o: Obj, items: Vec<Value>) -> Result<(), Value>
         vm.delete(o, Key::Index(i));
     }
     vm.put(o, Key::Atom(vm.names.length), Value::Number(f64::from(n)))
+}
+
+/// A list's items with commas. One that is in itself shows there as an object
+/// does, `[object Array]` (AE).
+fn list_text(vm: &mut Vm, c: &NativeCall) -> R {
+    let o = vm.to_object(&c.this)?;
+    if vm.joining.contains(&o) {
+        let class = vm.heap.get(o).class.name();
+        return Ok(str_value(&format!("[object {class}]")));
+    }
+    if vm.joining.len() >= MAX_NESTED {
+        return vm.throw(ErrorKind::Internal, "Stack overrun");
+    }
+    vm.joining.push(o);
+    let text = join(vm, &Value::Object(o), &Value::Undefined);
+    vm.joining.pop();
+    text
 }
 
 fn join(vm: &mut Vm, this: &Value, sep: &Value) -> R {

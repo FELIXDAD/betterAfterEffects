@@ -6,7 +6,18 @@ use std::time::{Duration, Instant};
 
 use super::{R, method};
 use crate::heap::*;
-use crate::vm::{ErrorKind, Vm, str_value};
+use crate::vm::{ErrorKind, NativeCall, Vm, str_value};
+
+fn write(vm: &mut Vm, c: &NativeCall) -> R {
+    for a in &c.args {
+        let s = vm.to_str(a)?.to_rust();
+        // (A loop without end may write.)
+        if vm.output.len() < vm.output_most {
+            vm.output.push_str(&s);
+        }
+    }
+    Ok(Value::Undefined)
+}
 
 pub fn install(vm: &mut Vm) {
     let d = vm.new_object();
@@ -30,19 +41,12 @@ pub fn install(vm: &mut Vm) {
     vm.define(d, "level", Value::Number(0.0), DONT_DELETE);
     vm.define(d, "flags", Value::Number(0.0), DONT_DELETE);
     vm.define(d, "strict", Value::Bool(false), DONT_DELETE);
-    method(vm, d, "write", 1, |vm, c| {
-        for a in &c.args {
-            let s = vm.to_str(a)?.to_rust();
-            vm.output.push_str(&s);
-        }
-        Ok(Value::Undefined)
-    });
+    method(vm, d, "write", 1, write);
     method(vm, d, "writeln", 1, |vm, c| {
-        for a in &c.args {
-            let s = vm.to_str(a)?.to_rust();
-            vm.output.push_str(&s);
+        write(vm, c)?;
+        if vm.output.len() < vm.output_most || !vm.output.ends_with('\n') {
+            vm.output.push('\n');
         }
-        vm.output.push('\n');
         Ok(Value::Undefined)
     });
     method(vm, d, "sleep", 1, |vm, c| {

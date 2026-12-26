@@ -4,7 +4,7 @@
 use super::{R, method};
 use crate::heap::*;
 use crate::number::number_to_string;
-use crate::vm::{Vm, str_value};
+use crate::vm::{ErrorKind, MAX_NESTED, Vm, str_value};
 
 pub fn install(vm: &mut Vm) {
     let g = vm.realm.global;
@@ -210,6 +210,9 @@ fn write(
             return Ok(());
         }
         _ => {}
+    }
+    if seen.len() >= MAX_NESTED {
+        return vm.throw(ErrorKind::Internal, "Stack overrun");
     }
     seen.push(o);
     if let Kind::Array { .. } = vm.heap.get(o).kind {

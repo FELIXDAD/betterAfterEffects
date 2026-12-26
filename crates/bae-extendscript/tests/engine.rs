@@ -1161,6 +1161,8 @@ fn memory_is_limited() {
         "var a = []; for (;;) a.push('x' + a.length)".to_owned(),
         "var o = {}, i = 0; for (;;) o['k' + i++] = i".to_owned(),
         "var a = [1]; for (;;) a = a.concat(a)".to_owned(),
+        "var a = []; for (;;) a.push(new Function('return ' + a.length))".to_owned(),
+        "var a = []; for (;;) a.push(new RegExp('x' + a.length))".to_owned(),
         "var f = null; for (;;) f = (function (g) { return function () { return g } })(f)"
             .to_owned(),
         "[1, 2].sort(function () { var a = []; for (;;) a.push([1]); })".to_owned(),
@@ -1181,6 +1183,53 @@ fn memory_is_limited() {
         assert!(error.message.contains("Out of memory"), "{source}: {error}");
         assert!(e.run("a = s = o = f = null; 1", "after.jsx").is_ok());
     }
+}
+
+/// A list that is in itself shows as an object there, as in AE 26.2.1 (which
+/// ends when two lists are in each other), and however deep lists are in each
+/// other, the script ends and not the program.
+#[test]
+fn lists_in_themselves_become_text() {
+    let deep = |n: u32| format!("var a = [1]; for (var i = 0; i < {n}; i++) a = [a, 2]; ");
+    for (source, text) in [
+        (
+            "var a = []; a[0] = a; String(a)".to_owned(),
+            "[object Array]",
+        ),
+        (
+            "var a = [1, 2]; a[2] = a; a[3] = 4; a.join('-')".to_owned(),
+            "1-2-1,2,[object Array],4-4",
+        ),
+        (
+            "var a = [1], b = [2, a]; a[1] = b; String(a)".to_owned(),
+            "1,2,[object Array]",
+        ),
+        ("var b = [1, 2]; String([b, b])".to_owned(), "1,2,1,2"),
+        (deep(100) + "String(a).length", "201"),
+    ] {
+        let mut e = Engine::new();
+        let v = e.run(&source, "in.jsx").unwrap();
+        assert_eq!(e.display(&v), text, "{source}");
+    }
+    for how in ["String(a)", "a.toLocaleString()", "a.toSource()", "a == ''"] {
+        let mut e = Engine::new();
+        let error = e.run(&(deep(100_000) + how), "in.jsx").map(|_| ());
+        let error = error.unwrap_err().message;
+        assert!(error.contains("Stack overrun"), "{how}: {error}");
+        let v = e.run("String([1, [2]])", "after.jsx").unwrap();
+        assert_eq!(e.display(&v), "1,2", "{how}");
+    }
+}
+
+/// What nobody reads of a script's output is not kept.
+#[test]
+fn output_is_limited() {
+    let mut e = Engine::new();
+    e.vm.output_most = 100;
+    let source = "$.write('ab'); for (var i = 0; i < 1000; i++) $.writeln('0123456789')";
+    e.run(source, "out.jsx").unwrap();
+    assert!(e.vm.output.starts_with("ab0123456789\n0123"));
+    assert!(e.vm.output.ends_with("9\n") && e.vm.output.len() < 120);
 }
 
 /// What a script does in one step ends with its time, too.

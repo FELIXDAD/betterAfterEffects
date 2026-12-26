@@ -21,7 +21,9 @@
 //! - **Errors keep earlier changes** (like AE): the run stops, the error and its
 //!   line are reported in [`ScriptReport::error`], and Edit ▸ Undo reverts the
 //!   whole run.
-//! - **Limits:** 128 MiB of JS heap and 30 s per run; scripts never render.
+//! - **Limits:** 2 GiB of memory, what a script hands to a command and its
+//!   result included (128 MiB on QuickJS, a plug-in's scripts what its manifest
+//!   says), and 30 s per run unless the user started it; scripts never render.
 //!
 //! The command [`RunScript`] (`script.run`) runs a script from menus (File ▸
 //! Scripts), `bae --headless` and MCP agents; [`ScriptModule`] publishes it.

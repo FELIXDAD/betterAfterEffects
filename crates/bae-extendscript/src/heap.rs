@@ -23,6 +23,23 @@ fn strings_take(bytes: usize) {
     STRINGS.with(|s| s.set(s.get().saturating_add(bytes)));
 }
 
+/// Bytes something beside objects and strings takes as long as it is there
+/// (compiled code, regular expressions), counted with the strings.
+pub struct Counted(usize);
+
+impl Counted {
+    pub fn new(bytes: usize) -> Self {
+        strings_take(bytes);
+        Self(bytes)
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        STRINGS.with(|s| s.set(s.get().saturating_sub(self.0)));
+    }
+}
+
 /// An immutable UTF-16 string.
 pub struct JsString {
     /// Growable: a string only one value holds is appended to in place
@@ -196,6 +213,14 @@ fn mask_bit(key: Key) -> u64 {
 }
 
 impl Props {
+    /// The memory they take, about.
+    fn bytes(&self) -> usize {
+        let index = self.index.as_ref().map_or(0, HashMap::capacity);
+        self.keys.capacity() * size_of::<Key>()
+            + self.props.capacity() * size_of::<Prop>()
+            + index * (size_of::<(Key, usize)>() + 4)
+    }
+
     fn position(&self, key: Key) -> Option<usize> {
         if self.mask & mask_bit(key) == 0 {
             return None;
@@ -398,9 +423,7 @@ impl Object {
             Kind::Map(m) => 2 * m.entries.capacity(),
             _ => 0,
         };
-        // (With its place in the index.)
-        let prop = size_of::<Key>() + size_of::<Prop>() + 16;
-        size_of::<Option<Self>>() + list * size_of::<Value>() + self.props.props.capacity() * prop
+        size_of::<Option<Self>>() + list * size_of::<Value>() + self.props.bytes()
     }
 
     pub fn new(proto: Option<Obj>, class: Class, kind: Kind) -> Self {
@@ -501,6 +524,8 @@ pub struct Heap {
     held: usize,
     /// Bytes the names of properties take (they stay).
     pub(crate) names: usize,
+    /// Bytes of what the host is being given ([`crate::Vm::lend`]).
+    pub(crate) lent: usize,
 }
 
 impl Default for Heap {
@@ -516,6 +541,7 @@ impl Default for Heap {
             taken: 0,
             held: 0,
             names: 0,
+            lent: 0,
         }
     }
 }
@@ -563,13 +589,13 @@ impl Heap {
     /// Whether there may be more in memory than a script is given, which a
     /// collection has to tell.
     pub(crate) fn may_be_full(&self) -> bool {
-        self.held + self.taken + self.names + STRINGS.get() > self.most
+        self.held + self.taken + self.names + self.lent + STRINGS.get() > self.most
     }
 
     /// Whether what is still in use is more than a script is given (after a
     /// collection).
     pub(crate) fn is_full(&self) -> bool {
-        self.held + self.names + STRINGS.get() > self.most
+        self.held + self.names + self.lent + STRINGS.get() > self.most
     }
 
     /// Marks everything reachable from `roots`, frees the rest.

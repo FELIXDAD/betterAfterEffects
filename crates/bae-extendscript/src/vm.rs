@@ -192,6 +192,8 @@ enum Lookup {
 
 /// How deep native functions may call back into scripts.
 const MAX_REENTRY: u32 = 200;
+/// How many lists and objects deep in each other native functions go.
+pub(crate) const MAX_NESTED: usize = 200;
 /// Frames on the value stack before "stack overrun" (AE's message).
 const MAX_FRAMES: usize = 10_000;
 
@@ -229,6 +231,10 @@ pub struct Vm {
     /// What `$.write` and `$.writeln` wrote (the host shows and empties
     /// it).
     pub output: String,
+    /// Bytes of it nobody would read: what is written then is not kept.
+    pub output_most: usize,
+    /// Lists being made text, outermost first.
+    pub(crate) joining: Vec<Obj>,
     /// `$.engineName` (`#targetengine`).
     pub engine_name: String,
     /// `$.os`.
@@ -358,6 +364,8 @@ impl Vm {
             host_lib: Default::default(),
             host: None,
             output: String::new(),
+            output_most: usize::MAX,
+            joining: Vec::new(),
             engine_name: "main".into(),
             os: if cfg!(windows) {
                 "Windows/64".into()
@@ -2150,6 +2158,23 @@ impl Vm {
             return self.out_of_memory();
         }
         Ok(())
+    }
+
+    /// `bytes` more of what the host is given of the script's: a copy, counted
+    /// like what the script has itself. (The host's own code sets it back.)
+    pub fn lend(&mut self, bytes: usize) -> Result<(), Value> {
+        self.goes_on()?;
+        self.heap.lent = self.heap.lent.saturating_add(bytes);
+        self.room(self.heap.lent)?;
+        if self.heap.is_full() {
+            return self.out_of_memory();
+        }
+        Ok(())
+    }
+
+    /// Bytes lent, set to `bytes` ([`Vm::lend`]).
+    pub fn set_lent(&mut self, bytes: usize) -> usize {
+        std::mem::replace(&mut self.heap.lent, bytes)
     }
 
     /// In a long run of native code: whether to go on.
