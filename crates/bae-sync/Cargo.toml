@@ -23,6 +23,8 @@ hub = ["dep:tungstenite"]
 
 [dependencies]
 bae-model.workspace = true
+# Whoever closes a project last takes the pixels in its team folder into it.
+bae-blocks.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 blake3.workspace = true

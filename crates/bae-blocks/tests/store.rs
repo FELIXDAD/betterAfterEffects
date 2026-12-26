@@ -423,14 +423,22 @@ fn others_get_what_is_painted_also_if_it_comes_late() {
     one.close(false);
     two.close(false);
     let mut project = Project::new();
+    project.save_as(desk.file()).unwrap();
+    let all: Vec<BlockName> = before.iter().chain(&late).copied().collect();
+    let to = desk.0.path().join("taken");
+    let wanted = |name: &BlockName| all[1..].contains(name);
+    let taken = bae_blocks::from_team(&desk.team(), &desk.file(), wanted, &to).unwrap();
     let contents = project
         .contents()
-        .also(Blocks::of_team(&desk.team()), Vec::new());
+        .also(taken.into_iter().collect(), Vec::new());
     let saved = contents.write(&desk.file(), WriteJob::default()).unwrap();
     project.saved(&saved);
     let again = Blocks::new(&desk.cache("three"), Some(&desk.file()));
-    check(&again, &before, &records);
-    check(&again, &late, &records[4..]);
+    check(&again, &all[1..], &records[1..]);
+    assert!(again.read(all[0]).is_err());
+    // A second look: all that is wanted is there.
+    let taken = bae_blocks::from_team(&desk.team(), &desk.file(), wanted, &to).unwrap();
+    assert!(taken.is_none());
 }
 
 /// Somebody else saved the project, and what is where in it is not as before.

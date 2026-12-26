@@ -57,6 +57,8 @@ const OTHER_PROJECTS: &str = "Other projects it refers to, not included:";
 const NOT_TRIMMED: &str = "Movies that cannot be trimmed, included whole:";
 const TRIM_FAILED: &str = "Movies whose trimming failed, included whole:";
 const NOT_SMALLER: &str = "Movies that trimming does not make smaller, included whole:";
+const NO_PIXELS: &str =
+    "Layers with pixels that could not be found; they are missing in the package:";
 /// Missing files the warnings name before the rest is only counted.
 const NAMED: usize = 10;
 
@@ -110,6 +112,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (NOT_TRIMMED, "这些影片不能修剪，放进去的是整个文件:"),
     (TRIM_FAILED, "这些影片修剪失败，放进去的是整个文件:"),
     (NOT_SMALLER, "这些影片修剪后不会变小，放进去的是整个文件:"),
+    (NO_PIXELS, "这些图层有像素找不到，包里缺这几处:"),
     (FAILED, "打包项目失败。"),
     ("Collect Fonts", "收集字体"),
     (
@@ -678,11 +681,13 @@ pub(super) fn warnings(report: &PackageReport) -> Vec<String> {
             }
             WarningCode::TrimNotAvailable
             | WarningCode::TrimFailed
-            | WarningCode::TrimNotSmaller => {
+            | WarningCode::TrimNotSmaller
+            | WarningCode::MissingPixels => {
                 let which = w.message.split_once(": ").map_or("", |(_, which)| which);
                 let why = match w.code {
                     WarningCode::TrimNotAvailable => NOT_TRIMMED,
                     WarningCode::TrimFailed => TRIM_FAILED,
+                    WarningCode::MissingPixels => NO_PIXELS,
                     _ => NOT_SMALLER,
                 };
                 format!("{} {which}", tr(why))

@@ -101,6 +101,8 @@ bae-motion = { path = "crates/bae-motion" }
 bae-vision = { path = "crates/bae-vision" }
 bae-vector = { path = "crates/bae-vector" }
 bae-draw = { path = "crates/bae-draw" }
+bae-photo = { path = "crates/bae-photo" }
+bae-blocks = { path = "crates/bae-blocks" }
 bae-ui-motion = { path = "crates/bae-ui-motion" }
 bae-effects = { path = "crates/bae-effects" }
 bae-text = { path = "crates/bae-text" }

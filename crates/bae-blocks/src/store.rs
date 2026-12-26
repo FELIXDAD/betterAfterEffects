@@ -448,6 +448,28 @@ impl Blocks {
         Ok(out)
     }
 
+    /// The blocks `needed` in one file at `to`, to be taken into a package or a copy that is to
+    /// stand for itself: as [`Blocks::for_save`], without looking at what a file has already.
+    pub fn for_copy(
+        &self,
+        needed: impl IntoIterator<Item = BlockName>,
+        to: &Path,
+    ) -> io::Result<ForSave> {
+        let mut needed: Vec<BlockName> = needed.into_iter().collect();
+        needed.sort_unstable();
+        needed.dedup();
+        let (written, missing) = self.0.copy(&needed, to)?;
+        let embed = written.map(|source| BaezAsset {
+            name: format!("{FOLDER}{}.{EXT}", new_id()),
+            source,
+        });
+        Ok(ForSave {
+            embed: embed.into_iter().collect(),
+            forget: Vec::new(),
+            missing,
+        })
+    }
+
     /// The project is at `path` now, written or not: its blocks are read from there.
     pub fn saved(&self, path: Option<&Path>) {
         let some = {
@@ -521,21 +543,6 @@ impl Blocks {
             self.start(&mut state);
             MutexGuard::unlock_fair(state);
         }
-    }
-
-    /// The files in the team folder `folder`, to be taken into the project's by whoever closes it
-    /// last.
-    pub fn of_team(folder: &Path) -> Vec<BaezAsset> {
-        let files = files_in(&folder.join(FOLDER)).into_iter();
-        files
-            .filter_map(|source| {
-                let name = source.file_name()?.to_str()?;
-                Some(BaezAsset {
-                    name: format!("{FOLDER}{name}"),
-                    source,
-                })
-            })
-            .collect()
     }
 
     /// The project is closed. `keep`: what is not saved is to be found again (it was not asked).
@@ -1048,7 +1055,7 @@ impl Inner {
             let writer = match &mut writer {
                 Some(writer) => writer,
                 None => {
-                    fs::create_dir_all(&self.own)?;
+                    to.parent().map_or(Ok(()), fs::create_dir_all)?;
                     writer.insert(Writer::create(to)?)
                 }
             };
@@ -1228,6 +1235,60 @@ impl Inner {
         }
         true
     }
+}
+
+/// The files of blocks in the team folder `team`, with their length and time: whether somebody
+/// wrote into it since.
+pub fn team_files(team: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
+    let one = |path: PathBuf| {
+        let (len, time) = shelf::stamp(&fs::metadata(&path).ok()?);
+        Some((path.file_name()?.to_string_lossy().into_owned(), len, time))
+    };
+    let files = files_in(&team.join(FOLDER)).into_iter();
+    files.filter_map(one).collect()
+}
+
+/// What whoever closes the project `file` last takes into it from its team folder `team`: the
+/// blocks that `wanted` says, as far as they are in no file of the project, in one file at `to`.
+/// `None`: there is nothing to take.
+pub fn from_team(
+    team: &Path,
+    file: &Path,
+    wanted: impl Fn(&BlockName) -> bool,
+    to: &Path,
+) -> io::Result<Option<BaezAsset>> {
+    let (on_file, ..) = shelf::in_project(file)?;
+    let mut there: HashSet<BlockName> = on_file.places.into_keys().collect();
+    let mut writer = None;
+    for path in files_in(&team.join(FOLDER)) {
+        let (part, _open) = Part::opened(&path)?;
+        let blocks = match part.list(0) {
+            // (One that is not of blocks is somebody else's.)
+            Err(e) if e.raw_os_error().is_none() => continue,
+            listed => listed?.0,
+        };
+        for (name, place) in blocks {
+            if there.contains(&name) || !wanted(&name) {
+                continue;
+            }
+            let packed = part.record(place)?;
+            if Record::unpack(&packed).is_none_or(|r| r.name() != name) {
+                tracing::warn!("a damaged block in {}: {name}", path.display());
+                continue;
+            }
+            let writer = match &mut writer {
+                Some(writer) => writer,
+                None => writer.insert(Writer::create(to)?),
+            };
+            writer.add([(name, &packed[..])])?;
+            there.insert(name);
+        }
+    }
+    let source = writer.map(Writer::finish).transpose()?;
+    Ok(source.map(|source| BaezAsset {
+        name: format!("{FOLDER}{}.{EXT}", new_id()),
+        source,
+    }))
 }
 
 /// The blocks that `stage` needs: those of every sublayer, also of what was painted on pictures
