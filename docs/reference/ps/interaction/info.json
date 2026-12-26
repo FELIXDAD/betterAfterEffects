@@ -1,0 +1,232 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-INFO-001",
+      "covers": [
+        "ps:panel/static.info",
+        "ps:menu/window-1055"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开信息",
+      "result": "378 × 418 物理像素。折算 252.0 × 278.67 px。上部左右分别为 RGB 和 CMYK，均显示 8 位。下部左侧为 X、Y，右侧为 W、H。文档大小和工具提示各占一行区域。",
+      "screenshot": "info.png"
+    },
+    {
+      "id": "PS-INFO-002",
+      "covers": [
+        "ps:panel/static.info",
+        "ps:menu/window-1055"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 378 物理像素",
+      "result": "378 × 418 物理像素。折算 252.0 × 278.67 px。",
+      "screenshot": "info-min.png"
+    },
+    {
+      "id": "PS-INFO-003",
+      "covers": [
+        "ps:panel/static.info",
+        "ps:menu/window-1055"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 753 物理像素",
+      "result": "753 × 418 物理像素。折算 502.0 × 278.67 px。",
+      "screenshot": "info-wide.png"
+    },
+    {
+      "id": "PS-INFO-004",
+      "covers": [
+        "ps:panel/static.info",
+        "ps:menu/window-1055"
+      ],
+      "start": "前述文档，信息在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 4 项。弹层折算 107.33 × 94.0 px。按 Esc 收起。",
+      "screenshot": "info-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        378,
+        418
+      ],
+      "size": [
+        252.0,
+        278.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#ADADAD",
+        "#232323",
+        "#292929",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 112.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 152.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 182.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "info.png",
+      "originPx": [
+        2917,
+        364
+      ],
+      "body": [
+        0.67,
+        30.0,
+        250.0,
+        247.33
+      ]
+    },
+    {
+      "sizePx": [
+        378,
+        418
+      ],
+      "size": [
+        252.0,
+        278.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#ADADAD",
+        "#232323",
+        "#292929",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 112.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 152.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 182.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "info-min.png",
+      "originPx": [
+        2917,
+        364
+      ],
+      "body": [
+        0.67,
+        30.0,
+        250.0,
+        247.33
+      ]
+    },
+    {
+      "sizePx": [
+        753,
+        418
+      ],
+      "size": [
+        502.0,
+        278.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#232323",
+        "#ADADAD",
+        "#272727",
+        "#2A2A2A"
+      ],
+      "rules": [
+        {
+          "top": 112.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 152.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 182.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "info-wide.png",
+      "originPx": [
+        2542,
+        364
+      ],
+      "body": [
+        0.67,
+        30.0,
+        500.0,
+        247.33
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "面板选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "颜色取样器",
+        "enabled": false,
+        "checked": true,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
