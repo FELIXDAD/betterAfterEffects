@@ -1,0 +1,8 @@
+mac-hot out/before/sizes.tsv
+program	file	code	zip
+bae-cli	30852544	25963968	15835191
+bae-aex-runner	2594720	2195296	1149122
+mac-hot out/sizes.tsv
+program	file	code	zip
+bae-cli	21443808	16427836	12568857
+bae-aex-runner	1742096	1342448	914471
