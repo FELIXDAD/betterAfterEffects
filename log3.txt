@@ -1,0 +1,104 @@
+    Updating crates.io index
+ Downloading crates ...
+  Downloaded sha1 v0.11.0
+  Downloaded itoa v1.0.19
+  Downloaded quote v1.0.47
+  Downloaded block-buffer v0.12.1
+  Downloaded cpufeatures v0.3.1
+  Downloaded crypto-common v0.2.2
+  Downloaded md5 v0.7.0
+  Downloaded windows-link v0.2.1
+  Downloaded cfg-if v1.0.5
+  Downloaded fastrand v2.5.0
+  Downloaded zmij v1.0.23
+  Downloaded sha2 v0.11.1
+  Downloaded serde v1.0.229
+  Downloaded digest v0.11.3
+  Downloaded hybrid-array v0.4.15
+  Downloaded once_cell v1.21.4
+  Downloaded serde_core v1.0.229
+  Downloaded getrandom v0.4.3
+  Downloaded tempfile v3.27.0
+  Downloaded unicode-ident v1.0.27
+  Downloaded proc-macro2 v1.0.107
+  Downloaded serde_derive v1.0.229
+  Downloaded roxmltree v0.21.2
+  Downloaded flate2 v1.1.11
+  Downloaded memchr v2.8.3
+  Downloaded typenum v1.20.1
+  Downloaded serde_json v1.0.154
+  Downloaded zlib-rs v0.6.8
+  Downloaded syn v3.0.10
+  Downloaded windows-sys v0.61.2
+   Compiling typenum v1.20.1
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling serde_core v1.0.229
+   Compiling hybrid-array v0.4.15
+   Compiling block-buffer v0.12.1
+   Compiling crypto-common v0.2.2
+   Compiling zlib-rs v0.6.8
+   Compiling zmij v1.0.23
+   Compiling syn v3.0.10
+   Compiling flate2 v1.1.11
+   Compiling digest v0.11.3
+   Compiling serde_json v1.0.154
+   Compiling getrandom v0.4.3
+   Compiling cpufeatures v0.3.1
+   Compiling memchr v2.8.3
+   Compiling serde v1.0.229
+   Compiling windows-link v0.2.1
+   Compiling itoa v1.0.19
+   Compiling windows-sys v0.61.2
+   Compiling bae-cep v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-cep)
+   Compiling roxmltree v0.21.2
+   Compiling sha2 v0.11.1
+   Compiling sha1 v0.11.0
+   Compiling fastrand v2.5.0
+   Compiling md5 v0.7.0
+   Compiling once_cell v1.21.4
+   Compiling tempfile v3.27.0
+   Compiling serde_derive v1.0.229
+    Finished `test` profile [unoptimized] target(s) in 26.82s
+     Running unittests src\lib.rs (target\debug\build\bae-cep/0c8210ff1daf9377\out\bae_cep-0c8210ff1daf9377.exe)
+
+running 28 tests
+test bridge::tests::eval_results_convert_like_extendscript ... ok
+test c14n::tests::elements_in_canonical_form ... ok
+test bridge::tests::messages_from_the_page ... ok
+test bridge::tests::bootstrap_and_calls_are_javascript_strings ... ok
+test descriptors::tests::descriptors_are_private_and_positioned_io_preserves_cursor ... ok
+test files::tests::a_folder_lists_what_is_in_it ... ok
+test files::tests::folders_and_files_are_removed_as_node_removes_them ... ok
+test discover::tests::newer_version_wins_in_one_folder_but_a_user_copy_still_overrides_it ... ok
+test files::tests::paths_are_plain ... ok
+test files::tests::times_sizes_and_permissions_are_read_and_set ... ok
+test fs::tests::base64_round_trips ... ok
+test files::tests::folders_are_made_with_those_above_and_with_new_names ... ok
+test files::tests::files_are_copied_and_renamed_over_others ... ok
+test host::tests::environment_and_paths_in_cep_shapes ... ok
+test manifest::tests::broken_manifests_say_why ... ok
+test manifest::tests::a_bundle_with_a_panel_and_a_helper ... ok
+test manifest::tests::host_geometry_keeps_the_shared_page_and_navigation_suffix ... ok
+test menu::tests::xml_and_json_menus ... ok
+test fs::tests::files_round_trip_with_cep_codes ... ok
+test node::tests::digests_as_node_gives_them ... ok
+test node::codec_tests::zlib_round_trips_raw_wrapped_and_gzip ... ok
+test rsa::tests::certificate_validity_and_der_times ... ok
+test net::tests::only_the_owning_page_can_exchange_local_bytes ... ok
+test rsa::tests::openssl_signatures_verify ... ok
+test version::tests::ranges_and_minimums ... ok
+test discover::tests::ae_rules_decide_what_loads ... ok
+test signature::tests::signatures_match_their_certificate_and_the_files ... ok
+test signature::tests::certificates_are_valid_or_the_signature_timestamped ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+   Doc-tests bae_cep
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

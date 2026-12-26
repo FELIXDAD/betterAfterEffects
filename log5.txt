@@ -1,0 +1,25 @@
+SUCCESS: The process "bae.exe" with PID 3120 has been terminated.
+2026-12-26T16:44:03.097128Z  WARN bae_ui_motion::session: Audio output unavailable error=Audio output device unavailable
+2026-12-26T16:44:03.104256Z  INFO bae::cep: CEP extension folders ["D:\\a\\betterAfterEffects\\home\\data\\CEP/extensions"], PlayerDebugMode on
+2026-12-26T16:44:03.104314Z  INFO bae::cep: CEP extension bae.check.panel without a window (D:\a\betterAfterEffects\home\data\CEP/extensions\bae.check)
+2026-12-26T16:44:03.104327Z  INFO bae::cep: CEP extension bae.policy.panel without a window (D:\a\betterAfterEffects\home\data\CEP/extensions\bae.policy)
+2026-12-26T16:44:04.481285Z  INFO bae_gpu::context: GPU device created adapter=Microsoft Basic Render Driver backend=Dx12 device_type=Cpu driver=10.0.26100.33648
+ICU4X data error: No segmentation model for complex script: Chinese/Japanese
+2026-12-26T16:44:11.083460Z  WARN bae::shell: CEP panel bae.policy.panel: say http://bae-cep.localhost/9e4d148aae8ed460d244c7807f1ee739/client/index%20%E9%A1%B5.html hidden
+2026-12-26T16:44:11.362102Z  WARN bae::shell: CEP panel bae.policy.panel: say image error
+2026-12-26T16:44:11.706214Z  WARN bae::shell: CEP panel bae.policy.panel: say xhr {"own": "数据"}
+2026-12-26T16:44:11.706307Z  WARN bae::shell: CEP panel bae.policy.panel: say fetch 数据
+2026-12-26T16:44:11.834381Z  WARN bae::shell: CEP panel bae.policy.panel: say evalScript 2
+2026-12-26T16:44:12.610272Z  WARN bae::shell: CEP panel bae.policy.panel: say write
+2026-12-26T16:44:28.946944Z  INFO bae_gpu::warm_up: warm-up done in 24s (audio output 125µs, fonts 6s, font names 3ms, vector renderer 292µs, built-in script panels 36ms, compositor (text and shapes) 522ms, vertical text 16ms, compositor 10s, expressions 4ms, Photoshop decoder 158µs, Windows movi
+bae-gui.lock
+bae-gui.pid
+cep-stored.json
+collab-client-id
+illustrator-link.json
+mcp-endpoint.json
+session-running
+== /tmp/bae-check-check.json
+{"href":"file:///D:/a/betterAfterEffects/home/data/CEP/extensions/bae.check/client/index%20%E9%A1%B5.html","protocol":"file:","dirname":"D:\\a\\betterAfterEffects\\home\\data\\CEP/extensions\\bae.check","folder":"D:/a/betterAfterEffects/home/data/CEP/extensions/bae.check/client","list":["data.json","dot.png","first.js","index 页.html","module.js","plain.js"],"json":"{\"own\": \"数据\"}\n","module":"ran","image":"3 200,100,50,255","xhr":"{\"own\": \"数据\"}","evalScript":"2","fetch":"数据","localStorage":[],"wrote":{"data":null,"err":0}}
+== /tmp/bae-check-policy.json
+{"href":"http://bae-cep.localhost/9e4d148aae8ed460d244c7807f1ee739/client/index%20%E9%A1%B5.html","protocol":"http:","dirname":"D:\\a\\betterAfterEffects\\home\\data\\CEP/extensions\\bae.policy","folder":"http://bae-cep.localhost/9e4d148aae8ed460d244c7807f1ee739/client","list":"Error: EINVAL: invalid argument, scandir 'http://bae-cep.localhost/9e4d148aae8ed460d244c7807f1ee739/client'","image":"error","module":"ran","xhr":"{\"own\": \"数据\"}","fetch":"数据","evalScript":"2","localStorage":["kept-by-policy=旧设置"],"wrote":{"data":null,"err":0}}
