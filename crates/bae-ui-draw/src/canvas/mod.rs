@@ -25,12 +25,12 @@ use crate::state::{self, SharedDraw};
 use select::{Screen, Select};
 use tiles::{Tiles, View};
 
-/// Of the panel's own actions.
 /// Points in one of a unit, as the rulers count.
 pub fn points_in(units: &str) -> f64 {
     rulers::unit(units).0
 }
 
+/// Of the panel's own actions.
 pub mod ids {
     pub const ZOOM_IN: &str = "draw.zoom_in";
     pub const ZOOM_OUT: &str = "draw.zoom_out";
