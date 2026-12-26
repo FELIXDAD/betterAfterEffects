@@ -9,9 +9,9 @@
 //! * [`Homography`] is a planar projective map (a 3D layer seen through a camera,
 //!   or a 2D affine), with the clipping and bounds the render graph needs for ROI
 //!   negotiation.
-//! * [`depth_order`] orders the layers of one 3D group back to front for the
-//!   camera (AE-CMP-404) and splits layers that pass through each other along the
-//!   intersection line (AE-CMP-405), BSP style: every layer is a planar quad, so
+//! * [`draw_order`] orders the layers of one 3D group back to front for the
+//!   camera (AE-CMP-404), and [`depth_order`] splits those that pass through each other
+//!   along the intersection line (AE-CMP-405), BSP style: every layer is a planar quad, so
 //!   the order is exact per pixel. Each [`Fragment`] is a layer drawn with up to
 //!   [`MAX_CLIPS`] half-planes in its own layer space. Layers less than
 //!   [`TIE_DEPTH`] apart keep the stacking order (the higher layer in front),
@@ -20,7 +20,7 @@
 use glam::{DAffine2, DMat3, DMat4, DVec2, DVec3};
 
 use crate::blend::MaskMode;
-use crate::geom::Rect;
+use crate::geom::{IRect, Rect};
 use crate::input::{LayerContent, RenderLayer};
 
 /// Part of a comp's layer stack, bottom first.
@@ -295,6 +295,141 @@ struct Node {
     on: Vec<Poly>,
     front: Option<Box<Node>>,
     back: Option<Box<Node>>,
+}
+
+/// Back-to-front drawing order of `plates` (bottom of the stack first), each within its
+/// `bounds` on the screen, seen from `eye` in the direction `along`: most by how far away
+/// they are, and [`depth_order`] for those that overlap on the screen and in depth, which
+/// alone may pass through each other. (A plane has no end: sorted by planes only, two
+/// thousand cards in a row were cut into four and a half thousand pieces.)
+pub fn draw_order(plates: &[Plate], bounds: &[IRect], eye: DVec3, along: DVec3) -> Vec<Fragment> {
+    let whole = |item: usize| Fragment {
+        item,
+        clips: Vec::new(),
+    };
+    // Where each ends and begins, away from the camera. One that begins behind another's
+    // end is behind it wherever both show.
+    let mut far: Vec<(f64, f64, usize)> = (plates.iter().enumerate())
+        .map(|(i, p)| {
+            let at = p.rect.corners().map(|c| {
+                let c = p.matrix.transform_point3(c.extend(0.0));
+                along.dot(c - eye)
+            });
+            let end = at.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let begin = at.iter().copied().fold(f64::INFINITY, f64::min);
+            (end, begin, i)
+        })
+        .collect();
+    far.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.cmp(&b.2)));
+    let n = far.len();
+    let on: Vec<IRect> = far.iter().map(|f| bounds[f.2]).collect();
+    // By this order, what overlaps in depth too: those before that it may pass through,
+    // and the last after it. From the first to the last of them, what is between may have
+    // to be sorted with them.
+    let mut through = vec![Vec::new(); n];
+    let mut last = vec![0; n];
+    for i in 0..n {
+        for j in i + 1..n {
+            // (Near each other, the stack decides.)
+            if far[j].0 < far[i].1 - 2.0 * TIE_DEPTH {
+                break;
+            }
+            if meet(&on[i], &on[j]) {
+                through[j].push(i);
+                last[i] = j;
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut from = 0;
+    while from < n {
+        let (mut to, mut at) = (last[from], from);
+        while at < to {
+            at += 1;
+            to = to.max(last[at]);
+        }
+        if to <= from {
+            out.push(whole(far[from].2));
+            from += 1;
+            continue;
+        }
+        for together in sorted_together(&on[from..=to], &through[from..=to], from) {
+            let mut items: Vec<usize> = together.iter().map(|i| far[from + i].2).collect();
+            if let [one] = items[..] {
+                out.push(whole(one));
+                continue;
+            }
+            // Bottom of the stack first.
+            items.sort_unstable();
+            let some: Vec<Plate> = items.iter().map(|&i| plates[i]).collect();
+            out.extend(depth_order(&some, eye).into_iter().map(|f| Fragment {
+                item: items[f.item],
+                ..f
+            }));
+        }
+        from = to + 1;
+    }
+    out
+}
+
+fn meet(a: &IRect, b: &IRect) -> bool {
+    (a.x0 < b.x1) & (b.x0 < a.x1) & (a.y0 < b.y1) & (b.y0 < a.y1)
+}
+
+/// Which of `on` have to be sorted together, in drawing order: each is behind every later
+/// one it meets, and those in `through` (counted from `first`) are behind it and in front
+/// of it. These are the strongly connected components of that graph (Tarjan's, without
+/// recursion).
+fn sorted_together(on: &[IRect], through: &[Vec<usize>], first: usize) -> Vec<Vec<usize>> {
+    const NEW: usize = usize::MAX;
+    let n = on.len();
+    // What is in front of `i`, from place `at` on: the later ones, then those in `through`.
+    let next = |i: usize, at: usize| {
+        let later = (at..n).find(|&j| meet(&on[i], &on[j]));
+        if let Some(j) = later {
+            return Some((j, j + 1));
+        }
+        let at = at.max(n);
+        (through[i].get(at - n)).map(|j| (j - first, at + 1))
+    };
+    let (mut index, mut low, mut open) = (vec![NEW; n], vec![0; n], vec![false; n]);
+    let (mut stack, mut found, mut count) = (Vec::new(), Vec::new(), 0);
+    let mut path: Vec<(usize, usize)> = Vec::new();
+    for start in 0..n {
+        if index[start] == NEW {
+            path.push((start, start + 1));
+        }
+        while let Some((i, at)) = path.last_mut() {
+            let i = *i;
+            if index[i] == NEW {
+                (index[i], low[i], open[i]) = (count, count, true);
+                count += 1;
+                stack.push(i);
+            }
+            if let Some((j, then)) = next(i, *at) {
+                *at = then;
+                if index[j] == NEW {
+                    path.push((j, j + 1));
+                } else if open[j] {
+                    low[i] = low[i].min(index[j]);
+                }
+                continue;
+            }
+            path.pop();
+            if let Some(&(before, _)) = path.last() {
+                low[before] = low[before].min(low[i]);
+            }
+            if low[i] == index[i] {
+                let from = (stack.iter().rposition(|&k| k == i)).expect("on the stack");
+                let all = stack.split_off(from);
+                all.iter().for_each(|&k| open[k] = false);
+                found.push(all);
+            }
+        }
+    }
+    // The first found has nothing in front of it.
+    found.reverse();
+    found
 }
 
 /// Back-to-front drawing order of `plates` (bottom of the stack first) seen
@@ -688,6 +823,102 @@ mod tests {
         let side = |f: &Fragment, x: f64| f.clips[0][0] * x + f.clips[0][2];
         assert!(side(first, 0.0) > 0.0, "{first:?}");
         assert!(side(last, 100.0) > 0.0, "{last:?}");
+    }
+
+    /// Where a ray from [`EYE`] hits `plate`: how far away, and where on it.
+    fn hit(plate: &Plate, ray: DVec3) -> Option<(f64, DVec2)> {
+        let back = plate.matrix.inverse();
+        let (eye, ray) = (back.transform_point3(EYE), back.transform_vector3(ray));
+        let away = -eye.z / ray.z;
+        let at = (eye + ray * away).truncate();
+        let r = &plate.rect;
+        let inside = at.x > r.x0 && at.x < r.x1 && at.y > r.y0 && at.y < r.y1;
+        (away.is_finite() && away > 0.0 && inside).then_some((away, at))
+    }
+
+    /// Cards in a row, each turned its own way, that never touch: none is cut, and all are
+    /// drawn from the farthest to the nearest.
+    #[test]
+    fn layers_that_do_not_touch_are_not_cut() {
+        let plates: Vec<Plate> = (0..60)
+            .map(|i| plate(f64::from((i * 37) % 60) * 120.0, f64::from(i * 41)))
+            .collect();
+        let bounds = vec![IRect::new(0, 0, 100, 100); plates.len()];
+        let order = draw_order(&plates, &bounds, EYE, DVec3::Z);
+        assert_eq!(order.len(), plates.len());
+        assert!(order.iter().all(|f| f.clips.is_empty()));
+        let middle = |f: &Fragment| {
+            plates[f.item]
+                .matrix
+                .transform_point3(DVec3::new(50.0, 50.0, 0.0))
+                .z
+        };
+        assert!(order.windows(2).all(|w| middle(&w[0]) > middle(&w[1])));
+    }
+
+    /// A few cards anywhere, some through each other: along any ray they are drawn from the
+    /// farthest to the nearest.
+    #[test]
+    fn a_ray_meets_layers_in_their_order() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = |from: f64, to: f64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            from + (to - from) * ((seed >> 11) as f64 / (1u64 << 53) as f64)
+        };
+        let (mut rays, mut cut) = (0, 0);
+        for _ in 0..400 {
+            let plates: Vec<Plate> = (0..5)
+                .map(|_| Plate {
+                    matrix: DMat4::from_translation(DVec3::new(
+                        random(-150.0, 150.0),
+                        random(-150.0, 150.0),
+                        random(-300.0, 300.0),
+                    )) * DMat4::from_rotation_y(random(-1.4, 1.4))
+                        * DMat4::from_rotation_x(random(-1.4, 1.4))
+                        * DMat4::from_translation(DVec3::new(-150.0, -100.0, 0.0)),
+                    rect: Rect::from_size(300.0, 200.0),
+                })
+                .collect();
+            // On a screen through the origin.
+            let bounds: Vec<IRect> = (plates.iter())
+                .map(|p| {
+                    let on = p.rect.corners().map(|c| {
+                        let v = p.matrix.transform_point3(c.extend(0.0)) - EYE;
+                        v.truncate() * 1000.0 / v.z
+                    });
+                    let r = points_bounds(&on);
+                    let [x0, y0] = [r.x0, r.y0].map(|v| v.floor() as i32);
+                    IRect::new(x0, y0, r.x1.ceil() as i32, r.y1.ceil() as i32)
+                })
+                .collect();
+            let order = draw_order(&plates, &bounds, EYE, DVec3::Z);
+            cut += order.len() - plates.len();
+            for _ in 0..40 {
+                let ray = DVec3::new(random(-250.0, 250.0), random(-250.0, 250.0), 1000.0);
+                let ray = ray.normalize();
+                let mut hits: Vec<(f64, usize)> = Vec::new();
+                for (item, plate) in plates.iter().enumerate() {
+                    let Some((away, at)) = hit(plate, ray) else {
+                        continue;
+                    };
+                    let shows = |f: &&Fragment| {
+                        let sides = |c: &[f64; 4]| c[0] * at.x + c[1] * at.y + c[2] >= 0.0;
+                        f.item == item && f.clips.iter().all(sides)
+                    };
+                    let drawn = order.iter().rposition(|f| shows(&f));
+                    hits.push((away, drawn.expect("a piece of each shows")));
+                }
+                hits.sort_by(|a, b| b.0.total_cmp(&a.0));
+                // (Near each other the stack decides.)
+                if hits.windows(2).all(|w| w[0].0 - w[1].0 > 4.0) {
+                    rays += usize::from(hits.len() > 1);
+                    assert!(hits.windows(2).all(|w| w[0].1 < w[1].1), "{hits:?}");
+                }
+            }
+        }
+        assert!(rays > 2000 && cut > 100, "{rays} rays, {cut} cuts");
     }
 
     #[test]
