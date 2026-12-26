@@ -149,9 +149,9 @@
 ### PR-FX-018 · 过渡对齐与调整（Alignment / Trimming Transitions）
 
 - **行为要点：** 对齐方式：中心切入（默认）、起点切入（过渡从切点开始，全部在后一剪辑上）、终点切入（全部在前一剪辑上）、自定义起点（拖动过渡在切点两侧不对称）。在时间轴上拖动过渡的边缘改变时长；拖动过渡中间平移它；用滚动编辑工具拖动过渡中线是滚动修剪下面的编辑点；在效果控件的过渡时间轴里可以分别拖动 A、B 剪辑。
-- **优先级：** M4（M1 预留 `alignment`、`offset`）
+- **优先级：** M4（M1 预留 `before`、`after`）
 - **BAE 模块：** bae-edit (+ bae-ui-edit)
-- **数据模型：** Transition 的 `duration`、`alignment`、`offset`（edit-model.md 第 6 节）。
+- **数据模型：** Transition 的 `before`、`after`，对齐方式由它们算出来（edit-model.md 第 6 节）。
 - **备注：** 过渡缩放到很短（1 帧）也要可选中，时间轴绘制给过渡留最小点击宽度。
 
 ### PR-FX-019 · 单侧过渡与媒体不足（One-Sided Transition / Insufficient Media）

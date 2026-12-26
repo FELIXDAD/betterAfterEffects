@@ -138,7 +138,7 @@
 - **优先级：** M4
 - **BAE 模块：** bae-model (+ bae-media, bae-color, bae-ui-edit)
 - **数据模型：** 复用 Asset 已有的 `frame_rate`、`pixel_aspect`、`alpha_mode`、`color_space`；新增 `field_order`、`timecode_start`（time）。和 AE 的解释素材是同一组属性。
-- **备注：** 改帧率后，已经在序列里的剪辑保持 `start` 和 `duration` 不变，按新帧率重新换算源时间（Pr 行为：剪辑长度不变、内容速度变化），待核。
+- **备注：** 改帧率后，已经在序列里的剪辑保持开始和结束不变，按新帧率重新换算源时间（Pr 行为：剪辑长度不变、内容速度变化），待核。
 
 ### PR-PRJ-017 · 链接媒体、设为脱机、替换素材（Link Media / Make Offline / Replace Footage）
 

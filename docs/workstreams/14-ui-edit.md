@@ -54,7 +54,7 @@
    - Track：`track_kind` 枚举含 `caption`、`submix`、`master`；`enabled`、`locked`、`solo`、`sync_lock`、`audio:channel_format`。
    - Clip：`name`、`link`、`group`、`enabled`、`reverse`、`source_channels`；固有效果和时间重映射的属性名（`transform:*`、`audio:level`、`audio:pan`、`time:remap*`）先定名字。
    - **Transition 子 Prim** 和归属规则（两个片段之间的过渡存在后一个片段的 `transition_in`）。#66 现在用的 `transition_in:kind` / `:duration` 属性在 PR A 合并前改成子 Prim（已决定第 3 条），不保留属性写法。
-   - **片段时间与关键帧时间基准**：片段属性的关键帧时间 = `source_in + (t − start) × speed / 100`（edit-model.md 第 5.6 节）。
+   - **片段时间与关键帧时间基准**：片段的开始、结束、源时间由 `anchor`、`anchor_source`、`head`、`tail` 算出来；关键帧时间就是源时间（edit-model.md 第 5.1、5.6 节）。
    - Asset：`kind` 增加 `adjustment`、`generator`、`subclip`；代理文件引用 `proxy:file:*`。源监视器的入出点按已决定第 4 条的默认方向是每个用户的本地状态，不进 schema；#66 目前写在来源上的 `mark_in` / `mark_out` 先保留，M2 时和 09 一起确认后再迁移。
 2. **命令约定**（edit-model.md 第 11 节）：
    - 不读界面状态：目标轨道 `targets`、源修补 `patch`（源轨道 → 序列轨道的映射，替代 #66 的 `track` + `audio_track`）、播放头时间都是参数。
