@@ -1,0 +1,55 @@
+   Compiling loro-common v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-common)
+   Compiling wgpu-hal v30.0.2 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/wgpu-hal)
+   Compiling bae-app v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-app)
+   Compiling bae-anim v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-anim)
+   Compiling bae-render v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-render)
+   Compiling bae-platform v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-platform)
+   Compiling vello_common v0.1.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/vello_common)
+warning: function `worth` is never used
+   --> crates/bae-platform/src/clipboard.rs:188:4
+    |
+188 | fn worth(kind: &str, all: &[String]) -> bool {
+    |    ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `bae-platform` (lib) generated 1 warning
+   Compiling loro-kv-store v1.18.0
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling wgpu-core v30.0.2 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/wgpu-core)
+   Compiling loro-internal v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-internal)
+   Compiling vello_shaders v0.12.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/vello_shaders)
+   Compiling vello_cpu v0.1.0
+   Compiling bae-interop-ae v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-ae)
+   Compiling bae-script v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-script)
+   Compiling bae-extendscript v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-extendscript)
+   Compiling wgpu v30.0.2
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-model)
+   Compiling bae-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-edit)
+   Compiling bae-interop-psd v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-psd)
+   Compiling bae-gpu v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-gpu)
+   Compiling vello v0.12.0
+   Compiling bae-vision v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-vision)
+   Compiling bae-effects v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-effects)
+   Compiling bae-ipc v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-ipc)
+   Compiling bae-plugin-sdk v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-plugin-sdk)
+   Compiling bae-media v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-media)
+   Compiling bae-package v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-package)
+   Compiling bae-color v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-color)
+   Compiling bae-vector v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-vector)
+   Compiling bae-interop-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-edit)
+   Compiling bae-text v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-text)
+   Compiling bae-draw v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-draw)
+   Compiling bae-interop-ai v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-ai)
+   Compiling bae-motion v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-motion)
+   Compiling bae-plugin v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-plugin)
+    Finished `test` profile [unoptimized] target(s) in 1m 37s
+     Running unittests src/lib.rs (target/debug/build/bae-effects/ab7e82ecabb1f6dc/out/bae_effects-ab7e82ecabb1f6dc)
+
+running 2 tests
+test transitions::mix::tests::the_curve_is_premieres ... ok
+test transitions::mix::tests::the_parts_are_premieres ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.00s
+
