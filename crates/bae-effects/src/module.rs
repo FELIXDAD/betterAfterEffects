@@ -19,7 +19,7 @@ use std::sync::Arc;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::EffectDef;
 use bae_render::Effect;
-use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, registry_id};
+use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, LONG_SHADOW_ID, registry_id};
 
 use crate::catalog::EffectInfo;
 
@@ -96,6 +96,10 @@ impl AppModule for EffectsModule {
             let glow = Arc::new(crate::effects::deep_glow::DeepGlow::default());
             if let Err(e) = tx.register_arc(owner.clone(), DEEP_GLOW_ID, glow) {
                 tracing::warn!("Deep Glow is not registered: {e}");
+            }
+            let shadow = Arc::new(crate::effects::long_shadow::LongShadow::default());
+            if let Err(e) = tx.register_arc(owner.clone(), LONG_SHADOW_ID, shadow) {
+                tracing::warn!("Long Shadow is not registered: {e}");
             }
             for b in crate::builtins() {
                 if let Err(e) =

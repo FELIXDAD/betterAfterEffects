@@ -1726,6 +1726,9 @@ pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 /// where one is installed ([`Effect::stand_in`]); not an effect of its own.
 pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
 
+/// The same for LaForge's Crates Long Shadow.
+pub const LONG_SHADOW_ID: &str = "bae.effects/long-shadow";
+
 /// Effect implementations by effect ID (match name).
 #[derive(Default)]
 pub struct EffectLibrary {
