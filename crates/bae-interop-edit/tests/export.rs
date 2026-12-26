@@ -302,6 +302,41 @@ fn a_layer_that_mixes_is_not_put_together_with_others() {
     assert_eq!(with(true), [(8, "")]);
 }
 
+/// The pictures of a comp with a very long name still have names of their own.
+#[test]
+fn long_names_keep_their_number() {
+    let mut stage = edit();
+    change(&mut stage, |tx| {
+        let long = bae_model::Value::String("很长的名字".repeat(40));
+        for (name, from) in [("a", 1.0), ("b", 3.0)] {
+            let attrs = [
+                ("kind", kind("shape")),
+                ("name", long.clone()),
+                ("blend_mode", kind("screen")),
+                ("in_point", of(from)),
+                ("out_point", of(from + 1.0)),
+            ];
+            add(tx, &format!("/Edit/layers/{name}"), PrimType::LAYER, &attrs);
+        }
+        tx.apply(Op::SetAttr {
+            path: PrimPath::new("/Edit").unwrap(),
+            attr: "name".into(),
+            spec: Some(AttrSpec::with_value(long)),
+        })
+        .unwrap();
+    });
+    let made = export(&stage, XML_CAN);
+    let names = made
+        .renders
+        .iter()
+        .map(|r| &made.timeline.sources[r.source].name);
+    let names: Vec<_> = names.collect();
+    assert_eq!(names.len(), 2);
+    for (i, n) in names.iter().enumerate() {
+        assert!(n.contains(&format!(" {} ", i + 1)) && n.len() < 220, "{n}");
+    }
+}
+
 /// An adjustment layer changes everything below it: that is all one picture.
 #[test]
 fn a_layer_that_works_on_what_is_below_takes_it_along() {
@@ -552,7 +587,7 @@ fn a_premiere_project_says_the_same_when_it_is_read_again() {
             (
                 s.name.clone(),
                 s.kind.clone(),
-                s.path.clone(),
+                s.path.as_deref().map(|p| p.replace('\\', "/")),
                 s.size,
                 s.duration,
             )
@@ -582,6 +617,9 @@ fn a_premiere_project_says_the_same_when_it_is_read_again() {
         }
         assert_eq!(a.link.is_some(), b.link.is_some());
     }
+    // Windows' paths are as Premiere writes them there.
+    let mut paths = back.sources.iter().filter_map(|s| s.path.as_deref());
+    assert!(paths.any(|p| p == r"C:\footage\s.mov"));
     // 576 pixels a second to the right are 0.3 of the frame.
     let first = &clips(s)[4].motion.position.keys[0];
     assert!((first.ease_out.speed - 0.3).abs() < 1e-9, "{first:?}");

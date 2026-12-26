@@ -118,6 +118,16 @@ fn escaped(text: &str) -> String {
     out
 }
 
+/// A path of Windows with its own separators: Premiere's projects have those.
+fn native(path: &str) -> String {
+    let drive = path.as_bytes().get(1) == Some(&b':');
+    if drive || path.starts_with("//") {
+        path.replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
 /// A list of references, numbered.
 fn list(name: &str, item: &str, ids: &[String], unique: bool) -> String {
     let kind = if unique { "ObjectURef" } else { "ObjectRef" };
@@ -628,7 +638,7 @@ impl Writer<'_> {
                 )
             }
             _ => (
-                escaped(s.path.as_deref().unwrap_or_default()),
+                escaped(&native(s.path.as_deref().unwrap_or_default())),
                 String::new(),
             ),
         };

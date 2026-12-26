@@ -1,0 +1,3 @@
+# Read byte for byte: no other line ends on Windows.
+check/run.ps1 -text
+check/run.cmd -text
