@@ -1,6 +1,8 @@
 //! What layers made of another program's artwork note about it, to follow the file it is
 //! from (bae-interop-ai has what is in it).
 
+/// What all of these begin with.
+pub const PREFIX: &str = "artwork:";
 /// On a layer: the prim that says which file it follows (of [`LINK_TYPE`], in [`LINKS`]).
 pub const LINK: &str = "artwork:link";
 /// On every prim made of artwork: fingerprints of what it was made with.
