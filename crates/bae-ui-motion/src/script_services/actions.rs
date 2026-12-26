@@ -163,6 +163,7 @@ impl Menus {
             return false;
         };
         let actions = bae_ui::menu::handled_actions(
+            crate::menus::WORKSPACE,
             &handlers.snapshot(),
             &self.infos.snapshot(),
             &self.panels.snapshot(),

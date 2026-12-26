@@ -32,6 +32,7 @@ mod common;
 mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
+mod craft;
 mod data_layers;
 pub mod dates;
 pub mod demo;
@@ -249,6 +250,7 @@ impl AppModule for MotionUiModule {
             .resource::<SharedSession>()
             .expect("motion session")
             .clone();
+        let _ = app.register_arc::<dyn bae_ui::Craft>(bae_ui::workspace::MOTION, session.craft());
         // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
             session.downgrade(),
@@ -409,6 +411,7 @@ impl AppModule for MotionUiModule {
         // AE's shortcuts for the AE commands other modules handle (registered in
         // their `build`): bound now that every handler is known.
         let handled = bae_ui::menu::handled_actions(
+            menus::WORKSPACE,
             &app.registry::<dyn ActionHandler>().snapshot(),
             &app.registry::<ActionInfo>().snapshot(),
             &app.registry::<PanelKind>().snapshot(),

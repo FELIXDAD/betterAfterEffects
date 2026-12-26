@@ -9,8 +9,8 @@ use bae_ui::action::ids;
 use bae_ui::dock::Node;
 use bae_ui::{Binding, Keymap, PanelKind, WorkspacePreset};
 
-/// Id of the workspace.
-pub const WORKSPACE: &str = "edit";
+/// Id of the workspace and of the craft ([`bae_ui::Craft`]) it belongs to.
+pub const WORKSPACE: &str = bae_ui::workspace::EDIT;
 /// Id of the keymap with Premiere's shortcuts.
 pub const KEYMAP: &str = "pr";
 
@@ -81,6 +81,7 @@ fn workspace() -> WorkspacePreset {
         ]),
     )
     .order(0)
+    .craft(WORKSPACE)
 }
 
 fn keymap() -> Keymap {

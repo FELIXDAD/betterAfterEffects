@@ -212,7 +212,8 @@ pub struct MenuItemSpec {
     /// Items are sorted by group, then order; groups are separated by a line.
     pub group: i32,
     pub order: i32,
-    /// Workspace of the contributing module: it wins conflicts while active.
+    /// Whose item it is ([`crate::Craft`]'s id): it shows only in that craft's workspaces.
+    /// `None`: in all.
     pub workspace: Option<String>,
     /// Position at each level of `path` (top-level menu first, the item's own
     /// level last); levels without one use `(group, order)`.
@@ -583,13 +584,16 @@ pub fn handler_key(action: &str, params: &serde_json::Value) -> String {
 /// `window.panel:<kind>` for every real (not placeholder) panel kind. The shell
 /// passes them to [`MenuContext::with_actions`].
 pub fn handled_actions(
+    craft: &str,
     handlers: &RegistrySnapshot<dyn ActionHandler>,
     infos: &RegistrySnapshot<ActionInfo>,
     panels: &RegistrySnapshot<crate::PanelKind>,
 ) -> HashSet<String> {
     let mut out: HashSet<String> = infos.iter().map(|e| e.id().to_string()).collect();
     for e in handlers.iter() {
-        out.extend(e.item().actions());
+        if crate::craft::has(e.item().workspace(), craft) {
+            out.extend(e.item().actions());
+        }
     }
     for e in panels.iter() {
         if !e.item().is_placeholder {
@@ -599,23 +603,24 @@ pub fn handled_actions(
     out
 }
 
-/// Resolve the registered items into menus (see the module docs), with the
+/// Resolve the registered items into the menus of `craft` ([`crate::Craft`]'s id): its own
+/// items and those that are nobody's (see the module docs), with the
 /// entries AE sorts by name ([`MenuPos::sorted`]) in the order of their titles
 /// as `localize` shows them (the shell passes `tr`).
 pub fn build_menus_localized(
     items: &RegistrySnapshot<MenuItemSpec>,
-    active_workspace: &str,
+    craft: &str,
     localize: &dyn Fn(&str) -> String,
 ) -> MenuTree {
-    // Priority: items of the active workspace first, then registration order.
+    // Priority: items of the craft first, then registration order.
     let mut ranked: Vec<(usize, &str, Arc<MenuItemSpec>)> = items
         .iter()
         .enumerate()
         .filter(|(_, e)| !e.item().path.is_empty())
+        .filter(|(_, e)| crate::craft::has(e.item().workspace.as_deref(), craft))
         .map(|(i, e)| (i, e.id().as_ref(), e.item().clone()))
         .collect();
-    ranked
-        .cold_sort_by_key(|(i, _, spec)| (spec.workspace.as_deref() != Some(active_workspace), *i));
+    ranked.cold_sort_by_key(|(i, _, spec)| (spec.workspace.as_deref() != Some(craft), *i));
     let mut tree = MenuTree::default();
     let mut seen: HashMap<(&[String], &str), &str> = HashMap::new();
     let mut kept: Vec<(usize, &str, Arc<MenuItemSpec>)> = Vec::new();
@@ -768,7 +773,8 @@ mod tests {
         ]);
         let motion = build_menus(&r.snapshot(), "motion");
         assert_eq!(motion.items()[0].1.action, "a.run");
-        assert_eq!(motion.conflicts.len(), 2);
+        // (`b` is not in these menus: it is of another craft.)
+        assert_eq!(motion.conflicts.len(), 1);
         let edit = build_menus(&r.snapshot(), "edit");
         assert_eq!(edit.items()[0].1.action, "b.run");
         assert_eq!(edit.items().len(), 1);
@@ -981,7 +987,12 @@ mod tests {
                 crate::PanelKind::new("Project", |_| Box::new(Empty)),
             )
             .unwrap();
-        let actions = handled_actions(&handlers.snapshot(), &infos.snapshot(), &panels.snapshot());
+        let actions = handled_actions(
+            "motion",
+            &handlers.snapshot(),
+            &infos.snapshot(),
+            &panels.snapshot(),
+        );
         assert!(actions.contains("viewer.fit"));
         let cx = cx.with_actions(&actions);
         assert!(item.is_enabled(&cx));
