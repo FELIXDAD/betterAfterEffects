@@ -1,0 +1,344 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESTECHNOLOGYPREVIEWS-001",
+      "covers": [
+        "ps:menu/edit-2327"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 技术预览",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。保留细节 2.0、16 位精确预览和现代用户界面开。内容感知描摹、HDR 显示器管理、无背景 JPEG 和旧版 GPU 模式关。下半部为说明框。",
+      "screenshot": "preferences-technology-previews.png"
+    },
+    {
+      "id": "PS-PREFERENCESTECHNOLOGYPREVIEWS-002",
+      "covers": [
+        "ps:menu/edit-2327"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "保留细节2.0",
+          "rect": [
+            204.0,
+            62.0,
+            162.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "内容感知描摹",
+          "rect": [
+            204.0,
+            88.0,
+            164.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "HDR显示管理",
+          "rect": [
+            204.0,
+            114.67,
+            196.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "16位精确预览",
+          "rect": [
+            204.0,
+            141.33,
+            154.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "无背景JPEG",
+          "rect": [
+            204.0,
+            167.33,
+            212.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "旧版GPU",
+          "rect": [
+            204.0,
+            194.0,
+            212.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "现代界面",
+          "rect": [
+            204.0,
+            220.67,
+            137.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "重启提示",
+          "rect": [
+            442.0,
+            300.0,
+            246.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            204.0,
+            372.0,
+            682.67,
+            173.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "了解更多...",
+          "rect": [
+            194.0,
+            564.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#3B3B3B"
+      ],
+      "ink": [],
+      "screenshot": "preferences-technology-previews.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1295599
+        },
+        {
+          "color": "#262626",
+          "pixels": 6932
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6524
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 4586
+        },
+        {
+          "color": "#292929",
+          "pixels": 3722
+        },
+        {
+          "color": "#783232",
+          "pixels": 1095
+        },
+        {
+          "color": "#955732",
+          "pixels": 1084
+        },
+        {
+          "color": "#323278",
+          "pixels": 1060
+        }
+      ]
+    }
+  ]
+}
