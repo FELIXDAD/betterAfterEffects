@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE xmeml>
+<xmeml version="4">
+	<sequence id="hold">
+		<name>Hold</name>
+		<duration>50</duration>
+		<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+		<media>
+			<video>
+				<format><samplecharacteristics><rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate><width>320</width><height>180</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format>
+				<track>
+					<clipitem id="hold-1">
+						<name>coded_25.mov</name>
+						<enabled>TRUE</enabled>
+						<duration>250</duration>
+						<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+						<start>0</start>
+						<end>50</end>
+						<in>100</in>
+						<out>150</out>
+						<stillframe>TRUE</stillframe>
+						<stillframeoffset>100</stillframeoffset>
+						<file id="hold-file">
+							<name>coded_25.mov</name>
+							<pathurl>file://localhost/@ROOTURL@/files/media/coded_25.mov</pathurl>
+							<rate><timebase>25</timebase><ntsc>FALSE</ntsc></rate>
+							<duration>250</duration>
+							<media><video><samplecharacteristics><width>320</width><height>180</height></samplecharacteristics></video></media>
+						</file>
+					</clipitem>
+				</track>
+			</video>
+		</media>
+	</sequence>
+</xmeml>
