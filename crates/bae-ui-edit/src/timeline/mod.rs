@@ -66,7 +66,7 @@ impl Panel for TimelinePanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let shared = self.session.clone();
         let mut session = shared.lock();
-        session.sync(cx.stage);
+        session.tick(cx.stage, cx.resources, ui.ctx());
         let whole = ui.available_rect_before_wrap();
         ui.painter().rect_filled(whole, 0.0, colors::TIMELINE_BG);
         let Some(t) = session.timeline().cloned() else {

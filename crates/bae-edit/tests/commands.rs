@@ -483,6 +483,22 @@ fn a_program_has_them() {
 }
 
 #[test]
+fn in_and_out() {
+    let mut stage = film(&[(0.0, 3.0)]);
+    let marks = |stage: &Stage| {
+        let s = read(stage).sequence;
+        [s.mark_in, s.mark_out].map(|t| t.map(Time::as_seconds))
+    };
+    let mark = |from: Option<f64>, to: Option<f64>| json!({"sequence": SEQUENCE, "from": from.map(s), "to": to.map(s)});
+    // On frames.
+    run(&mut stage, "sequence.mark", mark(Some(1.01), Some(2.0)));
+    assert_eq!(marks(&stage), [Some(1.0), Some(2.0)]);
+    run(&mut stage, "sequence.mark", mark(None, Some(2.0)));
+    assert_eq!(marks(&stage), [None, Some(2.0)]);
+    assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
+}
+
+#[test]
 fn sliding() {
     let start = [(0.0, 3.0), (3.0, 5.0), (5.0, 8.0)];
     let slide = |by: f64| {
