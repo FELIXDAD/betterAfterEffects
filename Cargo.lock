@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-panels"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-gpu",
