@@ -22,8 +22,8 @@ impl Pack {
         Self { deflated, all }
     }
 
-    /// What is in the file `name`.
-    pub fn file(&'static self, name: &str) -> &'static [u8] {
+    /// Each file with its name.
+    pub fn files(&'static self) -> impl Iterator<Item = (&'static str, &'static [u8])> {
         fn part(rest: &mut &'static [u8]) -> &'static [u8] {
             let (length, more) = rest.split_first_chunk().expect("a length");
             let (part, more) = more.split_at(u32::from_le_bytes(*length) as usize);
@@ -37,13 +37,18 @@ impl Pack {
                 .expect("a build script deflated them");
             all
         });
-        while !rest.is_empty() {
-            let (path, content) = (part(&mut rest), part(&mut rest));
-            if path == name.as_bytes() {
-                return content;
-            }
-        }
-        panic!("no {name} is packed")
+        std::iter::from_fn(move || {
+            (!rest.is_empty()).then(|| {
+                let name = std::str::from_utf8(part(&mut rest)).expect("a name");
+                (name, part(&mut rest))
+            })
+        })
+    }
+
+    /// What is in the file `name`.
+    pub fn file(&'static self, name: &str) -> &'static [u8] {
+        let found = self.files().find(|(path, _)| *path == name);
+        found.unwrap_or_else(|| panic!("no {name} is packed")).1
     }
 
     /// [`Self::file`] of a text.

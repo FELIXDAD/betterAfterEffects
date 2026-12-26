@@ -84,6 +84,7 @@ bae-ui-collab = { path = "crates/bae-ui-collab" }
 bae-shell = { path = "crates/bae-shell" }
 bae-ui-draw = { path = "crates/bae-ui-draw" }
 bae-ui-edit = { path = "crates/bae-ui-edit" }
+bae-ui-panels = { path = "crates/bae-ui-panels" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
@@ -364,6 +365,8 @@ opt-level = "s"
 [profile.release.package.bae-agent]
 opt-level = "s"
 [profile.release.package.bae-ui-motion]
+opt-level = "s"
+[profile.release.package.bae-ui-panels]
 opt-level = "s"
 [profile.release.package.bae-motion]
 opt-level = "s"

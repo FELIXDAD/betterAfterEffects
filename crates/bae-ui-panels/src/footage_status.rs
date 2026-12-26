@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// Why an item cannot be shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Unavailable {
+pub enum Unavailable {
     /// The file is not found.
     Missing,
     /// The file is there, but cannot be read (the decoder's message).
@@ -25,7 +25,7 @@ pub(crate) enum Unavailable {
 
 impl Unavailable {
     /// The hover text.
-    pub(crate) fn describe(&self) -> String {
+    pub fn describe(&self) -> String {
         match self {
             Self::Missing => {
                 bae_ui::tr("The file is missing. Colour bars are shown instead.").to_owned()
@@ -39,15 +39,15 @@ impl Unavailable {
     }
 }
 
-pub(crate) type Items = Arc<HashMap<PrimPath, Unavailable>>;
+pub type Items = Arc<HashMap<PrimPath, Unavailable>>;
 
 /// The files of the footage for who has no [`egui::Context`] at hand (the
 /// sound of the previews): what [`FootageStatus`] found last.
 #[derive(Default)]
-pub(crate) struct Found(Mutex<Arc<Snapshot>>);
+pub struct Found(Mutex<Arc<Snapshot>>);
 
 /// What [`Found`] has.
-pub(crate) fn found(resources: &Resources) -> Arc<Snapshot> {
+pub fn found(resources: &Resources) -> Arc<Snapshot> {
     match resources.get::<Arc<Found>>() {
         Some(found) => found.0.lock().unwrap().clone(),
         None => Arc::default(),
@@ -57,7 +57,7 @@ pub(crate) fn found(resources: &Resources) -> Arc<Snapshot> {
 /// A complete, immutable view for all the consumers of one preview scene.
 /// Paths, including those of proxies, and their disk-cache stamps are published together.
 #[derive(Default)]
-pub(crate) struct Snapshot {
+pub struct Snapshot {
     pub files: Arc<HashMap<PrimPath, PathBuf>>,
     pub stamps: Arc<FileStamps>,
     pub generation: u64,
@@ -133,7 +133,7 @@ struct State {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct FootageStatus {
+pub struct FootageStatus {
     state: Arc<Mutex<State>>,
 }
 
@@ -264,7 +264,7 @@ impl FootageStatus {
 /// Whether the edits since `revision`, when there were these `items`, may have
 /// changed which footage items there are or where their files are: not those of
 /// other prims. (Nor is a history that no longer reaches back that far enough.)
-pub(crate) fn footage_changed(stage: &Stage, revision: u64, items: &Arc<[PrimPath]>) -> bool {
+pub fn footage_changed(stage: &Stage, revision: u64, items: &Arc<[PrimPath]>) -> bool {
     !Arc::ptr_eq(items, &stage.prims_of(&PrimType::ASSET))
         || !stage.holds_since(revision, |change| {
             matches!(change, bae_model::Change::AttrChanged { path, .. }
@@ -452,7 +452,7 @@ fn sequence_stamps(first: &std::path::Path, alphabetical: bool, stamps: &mut Fil
 }
 
 /// AE's icon of a missing item: colour bars over a grey ramp.
-pub(crate) fn paint_icon(p: &egui::Painter, rect: egui::Rect) {
+pub fn paint_icon(p: &egui::Painter, rect: egui::Rect) {
     use egui::{Color32, Rect, pos2};
     let r = Rect::from_center_size(rect.center(), egui::vec2(rect.width(), rect.height() * 0.8));
     let bars = [

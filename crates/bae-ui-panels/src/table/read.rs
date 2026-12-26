@@ -1,0 +1,360 @@
+//! The text of the tables (docs/spec/table-windows.md): a line for a part, what is in it further
+//! to the right.
+
+use std::collections::HashSet;
+
+use bae_ui::Icon;
+
+use super::{Kind, Names, Number, Part, Place, Runs, Value, When, Window};
+
+/// A word of a line: `"in quotes"`, or not.
+enum Word {
+    Name(&'static str),
+    Plain(&'static str),
+}
+
+#[derive(Clone)]
+struct Line {
+    at: usize,
+    indent: usize,
+    kind: &'static str,
+    id: &'static str,
+    names: Vec<&'static str>,
+    /// `key=value`, and flags without a value.
+    more: Vec<(&'static str, &'static str)>,
+    range: Option<(f64, f64)>,
+}
+
+type Result<T> = std::result::Result<T, String>;
+
+/// The windows of a text; what is wrong, after the number of its line.
+pub fn windows(text: &'static str) -> Result<Vec<Window>> {
+    let mut lines = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if !matches!(line.trim_start().chars().next(), None | Some('#')) {
+            lines.push(read_line(i + 1, line).map_err(|e| format!("{}: {e}", i + 1))?);
+        }
+    }
+    let mut rest = lines.as_slice();
+    let mut out = Vec::new();
+    while let Some((line, more)) = rest.split_first() {
+        let inside = inside(line, more);
+        out.push(window(line, &more[..inside]).map_err(|(n, e)| format!("{n}: {e}"))?);
+        rest = &more[inside..];
+    }
+    Ok(out)
+}
+
+/// How many of `more` are in `line`.
+fn inside(line: &Line, more: &[Line]) -> usize {
+    more.iter().take_while(|l| l.indent > line.indent).count()
+}
+
+fn words(line: &'static str) -> Result<Vec<Word>> {
+    let mut out = Vec::new();
+    let mut rest = line.trim();
+    while !rest.is_empty() {
+        if let Some(quoted) = rest.strip_prefix('"') {
+            let end = quoted.find('"').ok_or("a quote does not end")?;
+            out.push(Word::Name(&quoted[..end]));
+            rest = quoted[end + 1..].trim_start();
+        } else {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            out.push(Word::Plain(&rest[..end]));
+            rest = rest[end..].trim_start();
+        }
+    }
+    Ok(out)
+}
+
+fn read_line(at: usize, text: &'static str) -> Result<Line> {
+    let mut line = Line {
+        at,
+        indent: text.len() - text.trim_start().len(),
+        kind: "",
+        id: "",
+        names: Vec::new(),
+        more: Vec::new(),
+        range: None,
+    };
+    for word in words(text)? {
+        match word {
+            Word::Name(name) => line.names.push(name),
+            Word::Plain(word) if line.kind.is_empty() => line.kind = word,
+            Word::Plain(word) => match (word.split_once('='), word.split_once("..")) {
+                (Some(pair), _) => line.more.push(pair),
+                (None, Some((from, to))) => line.range = Some((end(from, -1.0)?, end(to, 1.0)?)),
+                _ if line.id.is_empty() && line.names.is_empty() => line.id = word,
+                _ => line.more.push((word, "")),
+            },
+        }
+    }
+    Ok(line)
+}
+
+/// An end of a range: nothing is no end.
+fn end(text: &str, side: f64) -> Result<f64> {
+    match text {
+        "" => Ok(side * f64::INFINITY),
+        text => number(text),
+    }
+}
+
+fn number(text: &str) -> Result<f64> {
+    text.parse()
+        .map_err(|_| format!("`{text}` is not a number"))
+}
+
+impl Line {
+    fn take(&mut self, key: &str) -> Option<&'static str> {
+        let at = self.more.iter().position(|(k, _)| *k == key)?;
+        Some(self.more.remove(at).1)
+    }
+
+    fn flag(&mut self, key: &str) -> bool {
+        self.take(key).is_some()
+    }
+
+    fn number(&mut self, key: &str) -> Result<Option<f64>> {
+        self.take(key).map(number).transpose()
+    }
+
+    fn names(&self) -> Result<Names> {
+        match self.names[..] {
+            [] => Ok(Names::default()),
+            [en, zh] => Ok(Names { en, zh }),
+            // (A name that is the same in both: `X`, `pt`.)
+            [en] => Ok(Names { en, zh: en }),
+            _ => Err("more than two names".into()),
+        }
+    }
+
+    /// Nothing is left that nobody has read.
+    fn done(&self) -> Result<()> {
+        match self.more.first() {
+            Some((key, _)) => Err(format!("`{}` has no `{key}`", self.kind)),
+            None => Ok(()),
+        }
+    }
+}
+
+type At<T> = std::result::Result<T, (usize, String)>;
+
+fn window(line: &Line, inside: &[Line]) -> At<Window> {
+    let number = line.at;
+    let at = |e: String| (number, e);
+    let place = match line.kind {
+        "panel" => Place::Panel,
+        "dialog" => Place::Dialog,
+        "bar" => Place::Bar,
+        "menubar" => Place::Menus,
+        other => return Err(at(format!("`{other}` is not a window"))),
+    };
+    let mut line = line.clone();
+    let runs = line.take("runs");
+    let preview = line.flag("preview");
+    let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
+    let title = line.names().map_err(at)?;
+    line.done().map_err(at)?;
+    if line.id.is_empty() || title.is_empty() {
+        return Err(at("a window has an id and a title".into()));
+    }
+    let window = Window {
+        id: line.id,
+        place,
+        title,
+        runs,
+        preview,
+        wide,
+        parts: parts(inside)?,
+    };
+    let mut wrong = None;
+    let mut ids = HashSet::new();
+    window.each(&mut |part| {
+        // (A line of a menu and a button can be the same.)
+        if part.is.is_some() && !ids.insert(part.id) {
+            wrong = Some(format!("there are two `{}`", part.id));
+        }
+        for when in part.when.into_iter().chain(part.shown) {
+            wrong = wrong.take().or_else(|| never(&window, part, when));
+        }
+    });
+    wrong.map_or(Ok(window), |e| Err(at(e)))
+}
+
+/// What is wrong with a condition: nothing is called so, or it is never that.
+fn never(window: &Window, part: &Part, when: When) -> Option<String> {
+    let Some(other) = window.part(when.id) else {
+        let [part, id] = [part.id, when.id];
+        return Some(format!("`{part}` waits for `{id}`, which is not there"));
+    };
+    let mut wanted = when.is.split('|').filter(|is| !is.is_empty());
+    let mut options = other.parts.iter().filter(|p| p.kind == Kind::Option);
+    // (Without any the craft gives them.)
+    let known = options.next().is_some();
+    let is_one = |is: &str| other.parts.iter().any(|p| p.id == is);
+    let is = wanted.find(|is| known && !is_one(is))?;
+    Some(format!("`{}` is never `{is}`", when.id))
+}
+
+/// `id`, `id:value|value`, either with `!` before it.
+fn condition(text: &'static str) -> When {
+    let (text, not) = match text.strip_prefix('!') {
+        Some(text) => (text, true),
+        None => (text, false),
+    };
+    let (id, is) = text.split_once(':').unwrap_or((text, ""));
+    When { id, is, not }
+}
+
+fn parts(lines: &[Line]) -> At<Vec<Part>> {
+    let mut rest = lines;
+    let mut out: Vec<Part> = Vec::new();
+    while let Some((line, more)) = rest.split_first() {
+        let n = inside(line, more);
+        let new = part(line, &more[..n])?;
+        out.push(new);
+        rest = &more[n..];
+    }
+    Ok(out)
+}
+
+fn part(line: &Line, inside: &[Line]) -> At<Part> {
+    let number = line.at;
+    let at = |e: String| (number, e);
+    let mut line = line.clone();
+    let is = line.take("is");
+    let kind = match line.kind {
+        "row" => Kind::Row,
+        "column" => Kind::Column,
+        "group" => Kind::Group,
+        "fold" => Kind::Fold,
+        "tabs" => Kind::Tabs,
+        "tab" => Kind::Tab,
+        "menu" => Kind::Menu,
+        "line" => Kind::Line,
+        "space" => Kind::Space,
+        "note" => Kind::Note,
+        "check" => Kind::Check,
+        "choice" => Kind::Choice,
+        "radio" => Kind::Radio,
+        "icons" => Kind::Icons,
+        "toggle" => Kind::Toggle,
+        "button" => Kind::Button,
+        "color" => Kind::Color,
+        "text" => Kind::Text,
+        "item" => Kind::Item,
+        "-" => Kind::Option,
+        "own" => Kind::Own(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
+        "number" => {
+            let (from, to) = line.range.take().unwrap_or((-1e9, 1e9));
+            let decimals = line.number("decimals").map_err(at)?.unwrap_or(0.0) as u8;
+            let by = line.number("by").map_err(at)?;
+            Kind::Number(Number {
+                from,
+                to,
+                decimals,
+                by: by.unwrap_or(1.0),
+                unit: line.take("in").unwrap_or_default(),
+                slider: line.flag("slider"),
+            })
+        }
+        other => return Err(at(format!("there is no `{other}`"))),
+    };
+    let [when, shown] = ["when", "shown"].map(|key| line.take(key).map(condition));
+    let icon = line.take("icon").map(|name| {
+        let found = Icon::ALL.iter().find(|i| format!("{i:?}") == name);
+        found.copied().ok_or(format!("there is no icon `{name}`"))
+    });
+    let icon = icon.transpose().map_err(at)?;
+    let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
+    let runs = match kind {
+        Kind::Item => Runs {
+            opens: line.take("opens"),
+            action: line.take("runs"),
+            key: line.take("key"),
+            on: line.take("on"),
+        },
+        _ => Runs::default(),
+    };
+    let bare = line.flag("bare");
+    let ends = kind == Kind::Button && line.flag("ends");
+    let name = line.names().map_err(at)?;
+    line.done().map_err(at)?;
+    if line.range.is_some() {
+        return Err(at(format!("`{}` has no range", line.kind)));
+    }
+    let parts = parts(inside)?;
+    let is = value(kind, is, &parts).map_err(at)?;
+    let needs_id = !matches!(
+        kind,
+        Kind::Row
+            | Kind::Column
+            | Kind::Group
+            | Kind::Fold
+            | Kind::Tab
+            | Kind::Line
+            | Kind::Space
+            | Kind::Note
+    );
+    // (The menu of the panel itself has none, one in it has a name.)
+    if needs_id && line.id.is_empty() && kind != Kind::Menu {
+        return Err(at(format!("`{}` needs an id", line.kind)));
+    }
+    let options = parts.iter().any(|p| p.kind == Kind::Option);
+    let chooses = matches!(
+        kind,
+        Kind::Choice | Kind::Radio | Kind::Icons | Kind::Number(_)
+    );
+    if options && !chooses {
+        return Err(at(format!("`{}` has nothing to choose", line.kind)));
+    }
+    Ok(Part {
+        kind,
+        id: line.id,
+        name,
+        bare,
+        ends,
+        when,
+        shown,
+        is,
+        icon,
+        wide,
+        runs,
+        parts,
+    })
+}
+
+/// What a control is at first: as the table says it, or 0, off, the first choice, black.
+fn value(kind: Kind, is: Option<&str>, options: &[Part]) -> Result<Option<Value>> {
+    Ok(Some(match kind {
+        Kind::Number(n) => {
+            let v = is
+                .map(number)
+                .transpose()?
+                .unwrap_or(0.0f64.clamp(n.from, n.to));
+            if v < n.from || v > n.to {
+                return Err(format!("{v} is out of its range"));
+            }
+            Value::Number(v)
+        }
+        Kind::Check | Kind::Toggle => Value::On(match is {
+            None | Some("off") => false,
+            Some("on") => true,
+            Some(other) => return Err(format!("`{other}` is not on or off")),
+        }),
+        Kind::Choice | Kind::Radio | Kind::Icons => {
+            let mut ids = options.iter().filter(|p| p.kind == Kind::Option);
+            let first = match is {
+                Some(is) if options.is_empty() || ids.any(|p| p.id == is) => is,
+                Some(is) => return Err(format!("`{is}` is none of its choices")),
+                None => ids.next().map_or("", |p| p.id),
+            };
+            Value::Text(first.to_owned())
+        }
+        Kind::Text => Value::Text(is.unwrap_or_default().to_owned()),
+        Kind::Color => Value::Color([0.0, 0.0, 0.0, 1.0]),
+        _ if is.is_some() => return Err("it has no value".into()),
+        _ => return Ok(None),
+    }))
+}
