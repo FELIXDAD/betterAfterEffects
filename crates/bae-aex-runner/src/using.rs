@@ -285,6 +285,7 @@ pub(crate) fn comp_layers(match_name: &str) -> Vec<CompLayer> {
 
 fn comp_info(downsample: u32) -> CompInfo {
     CompInfo {
+        project: None,
         preserve_frame_rate: false,
         label: 0,
         comment: String::new(),

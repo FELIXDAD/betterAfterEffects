@@ -487,7 +487,13 @@ fn to_script(stage: &Stage, path: &PrimPath, attr: &str, v: &Value) -> Json {
     }
     match ae_conv(stage, path, attr).and_then(|c| c.export(v)) {
         Some(ae) => to_js(&ae),
-        None => to_js(v),
+        // An effect's checkbox is a number (AE 26.2.1).
+        None => match v {
+            Value::Bool(on) if bae_model::effect::param_id(attr).is_some() => {
+                json!(u8::from(*on))
+            }
+            _ => to_js(v),
+        },
     }
 }
 

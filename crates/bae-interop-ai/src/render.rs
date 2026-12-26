@@ -1,8 +1,7 @@
 //! Illustrator and PDF files as footage (feature `render`): the first
 //! artboard's artwork drawn by bae-vector's renderer for
 //! [`bae_render::VECTOR_FOOTAGE_PROVIDER`] content, sharp at any scale (AE
-//! rasterizes vector footage; BAE keeps it vector). Text and clipping are not
-//! drawn yet (the reader keeps text as placeholders).
+//! rasterizes vector footage; BAE keeps it vector).
 
 use std::path::PathBuf;
 use std::sync::Arc;

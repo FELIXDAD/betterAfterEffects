@@ -49,6 +49,8 @@ struct Update {
 struct News {
     updates: Vec<Update>,
     links: Vec<SavedFile>,
+    /// Files of links that were saved while the project was not open.
+    newer: Vec<PathBuf>,
 }
 
 struct Thread {
@@ -110,10 +112,12 @@ impl Saved {
             for more in thread.saved.lock().unwrap().try_iter() {
                 news.updates.extend(more.updates);
                 news.links.extend(more.links);
+                news.newer.extend(more.newer);
             }
         }
         if let Some(followers) = cx.resources.get::<Arc<Followers>>() {
             followers.frame(ctx, cx, &links, news.links);
+            crate::artwork::follow::say_newer(cx, &news.newer);
         }
         let updates = news.updates;
         if updates.is_empty() {
@@ -213,6 +217,8 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
     // As they were read last, or when they were first asked for.
     let mut known = HashMap::<PathBuf, Option<Stamp>>::new();
     let mut waiting = HashMap::<PathBuf, Waiting>::new();
+    // The links whose file was compared with what the project notes of it.
+    let mut compared = HashSet::<PrimPath>::new();
     loop {
         let next = waiting.values().map(|w| w.at).min();
         let heard = watch.wait(next.map(|at| at.saturating_duration_since(Instant::now())));
@@ -236,6 +242,7 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
             }
         }
         let Some(follow) = &follow else { continue };
+        let mut news = News::default();
         if others {
             files.clear();
             let assets = asset_files(follow.project.as_deref());
@@ -255,6 +262,17 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
             {
                 known.insert(file.clone(), stamp(file));
             }
+            for (file, [_, of]) in &files {
+                let of = of.iter().map(|i| &follow.links[*i]);
+                let mut new = of.filter(|l| !compared.contains(&l.link)).peekable();
+                let current = new
+                    .peek()
+                    .and_then(|_| AssetFile::from_path(file, None, false).ok());
+                if current.is_some_and(|now| new.any(|l| !same(&l.file, &now))) {
+                    news.newer.push(file.clone());
+                }
+            }
+            compared = follow.links.iter().map(|l| l.link.clone()).collect();
             waiting.retain(|f, _| files.contains_key(f));
             watch.set(files.keys().cloned());
         }
@@ -264,7 +282,6 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
             .filter(|(_, w)| w.at <= now)
             .map(|(f, _)| f.clone())
             .collect();
-        let mut news = News::default();
         for file in due {
             let Some(mut waited) = waiting.remove(&file) else {
                 continue;
@@ -309,7 +326,7 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
                 _ => tracing::warn!("{}: saved, but it cannot be read", file.display()),
             }
         }
-        if !(news.updates.is_empty() && news.links.is_empty()) {
+        if !(news.updates.is_empty() && news.links.is_empty() && news.newer.is_empty()) {
             if complete.send(news).is_err() {
                 return;
             }

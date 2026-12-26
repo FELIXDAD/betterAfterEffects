@@ -373,7 +373,7 @@ impl<'s> Old<'s> {
         let known = |name: &&str| OURS.contains(name) || !self.touched(name);
         let gone = |name: &String| !self.attrs.contains_key(name.as_str());
         !self.more
-            && self.attrs.keys().all(|n| known(n))
+            && self.attrs.keys().all(known)
             && !self.was.keys().any(gone)
             && self.children.iter().all(Old::pristine)
             && self.comp.iter().flat_map(|(_, l)| l).all(Old::pristine)
@@ -731,7 +731,19 @@ fn again(link: &Link, copied: &Copied) -> Result<Artwork, String> {
         .map_or(Point::ZERO, |b| b.rect.origin());
     let around = [link.shift[0] - first.x, link.shift[1] - first.y];
     let made = crate::paste::layers_again(copied, link.size, &link.placing, link.apart, around);
-    made.map_err(|e| e.to_string())
+    let mut made = made.map_err(|e| e.to_string())?;
+    if link.placing.outlines {
+        drop_texts(&mut made);
+    }
+    Ok(made)
+}
+
+/// The texts became shapes, which know nothing of the file: they stay as they are.
+fn drop_texts(artwork: &mut Artwork) {
+    let is_text = |l: &PrimTree| l.spec.attrs.contains_key("text:source");
+    artwork.layers.retain(|l| !is_text(l));
+    let comps = artwork.comps.iter_mut();
+    comps.for_each(|(_, comp)| drop_texts(&mut comp.artwork));
 }
 
 /// The layers that follow `link`, by the comp they are in.
@@ -910,7 +922,7 @@ impl Work<'_> {
         for (tree, at) in new.iter().zip(&pairs).rev() {
             let Some(at) = at else {
                 if link.is_none() || self.whole {
-                    let first = next.map_or(0, |n| n);
+                    let first = next.unwrap_or(0);
                     next = Some(first + 1);
                     self.add(comp, below.clone(), &[tree], artwork, first, link);
                     self.out
@@ -1113,11 +1125,12 @@ impl Work<'_> {
         let comp = artwork.comps.iter().find(|(l, _)| *l == new.name);
         now.size = comp.map(|(_, c)| c.size);
         let mut more = false;
-        if let (Some((_, image)), true) = (image, now.picture != object.picture) {
-            if let Some(Value::PrimRef(item) | Value::AssetRef(item)) = old.value("source") {
-                more = true;
-                self.out.pictures.push((item.clone(), image.clone()));
-            }
+        if let Some((_, image)) = image
+            && now.picture != object.picture
+            && let Some(Value::PrimRef(item) | Value::AssetRef(item)) = old.value("source")
+        {
+            more = true;
+            self.out.pictures.push((item.clone(), image.clone()));
         }
         if let (Some((_, new)), Some((path, inside))) = (comp, &old.comp)
             && self.done.insert(path.clone())
@@ -1310,7 +1323,7 @@ impl Work<'_> {
             .iter()
             .filter(|(_, w)| !w.own)
             .map(|(n, _)| n.as_str());
-        names.extend(was.filter(|n| !new.spec.attrs.contains_key(*n)));
+        names.extend(was.filter(|n| !new.spec.attrs.contains_key(n)));
         let mut kept = false;
         for name in names.into_iter().filter(|n| !skip(n)) {
             let value = new.spec.attrs.get(name).and_then(|s| s.value.as_ref());

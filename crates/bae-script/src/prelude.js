@@ -1266,10 +1266,14 @@
   function editKey(p, i, fields) {
     H("editKey", { path: p._p, attr: p._a, index: i, fields: fields });
   }
+  // The keys of what does not interpolate (a checkbox) are all hold.
+  function interpolationOf(p, key, field) {
+    return propInfo(p).interpolates ? key["interp_" + field] : "hold";
+  }
   ["In", "Out"].forEach(function (side) {
     var field = side.toLowerCase();
     Property.prototype["key" + side + "InterpolationType"] = function (i) {
-      return KeyframeInterpolationType[keyData(this, i)["interp_" + field].toUpperCase()];
+      return KeyframeInterpolationType[interpolationOf(this, keyData(this, i), field).toUpperCase()];
     };
     // A key with no ease of its own reads as AE 26.2.1's: a linear side has
     // the speed of its segment (0 when the segment holds, as it does when
@@ -1281,7 +1285,7 @@
     Property.prototype["key" + side + "TemporalEase"] = function (i) {
       var k = keyData(this, i), e = k["ease_" + field];
       if (e.length) return e.map(function (v) { return readEase(v.speed, v.influence); });
-      var keys = keysOf(this), type = k["interp_" + field];
+      var keys = keysOf(this), type = interpolationOf(this, k, field);
       var a = side === "In" ? member(keys, i - 2) : k, b = side === "In" ? k : member(keys, i);
       var speeds = type === "linear" && a && b && a.interp_out !== "hold" && b.interp_in !== "hold"
         ? segmentSpeeds(a, b, k.dimensions) : [];

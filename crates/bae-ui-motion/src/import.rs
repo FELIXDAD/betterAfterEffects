@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 pub(crate) mod auto_reload;
 mod decoder;
+mod drawings;
 pub(crate) mod locate;
 mod saved;
 pub(crate) use auto_reload::{asset_files, located};
@@ -289,10 +290,13 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let Ok([w, h]) = bae_interop_ai::footage::read(path) else {
+        let Ok(page) = bae_interop_ai::footage::read(path) else {
             out.failed.push(file_name(path));
             return;
         };
+        let [w, h] = page.size;
+        let notice = drawings::notice(&file_name(path), &page.lacks);
+        out.notices.extend(notice);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
         // AE rounds the artboard up to whole pixels.
@@ -1086,8 +1090,14 @@ fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Op
 }
 
 /// Edit > Edit Original (Cmd/Ctrl+E): the footage file in the application the
-/// system opens it with.
+/// system opens it with; of layers from Illustrator, the document they are from.
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
+    if session.lock().selected_items.is_empty() {
+        let files = crate::artwork::follow::originals(cx, session);
+        if !files.is_empty() {
+            return files.iter().for_each(|f| bae_platform::open(f));
+        }
+    }
     if let Some(path) = its_file(cx, session, ids::EDIT_ORIGINAL) {
         bae_platform::open(&path);
     }
@@ -1372,6 +1382,7 @@ pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
     bae_ui::i18n::register(crate::artwork::follow::ZH);
     app.insert_resource(Arc::new(crate::artwork::follow::Followers::default()));
+    bae_ui::i18n::register(drawings::ZH);
     let watcher = Arc::new(auto_reload::FocusReload::default());
     app.insert_resource(watcher.clone());
     let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.media/focus-reload", watcher);

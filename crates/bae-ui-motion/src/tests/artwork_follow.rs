@@ -6,14 +6,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bae_interop_ai::{
-    AiDocument, AiGroup, AiItem, AiLayer, AiPath, AiText, Artboard, read_native, write_native,
-    write_pdf,
+    AiDocument, AiGroup, AiItem, AiLayer, AiPath, AiText, Artboard, Placing, read_native,
+    write_native, write_pdf,
 };
 use bae_model::{BezierPath, Keyframe, PrimType, Time};
 use bae_vector::{BlendMode, Brush, Composite, FillRule, Paint, PaintKind};
 
 use super::*;
-use crate::artwork::follow::Followers;
+use crate::artwork::follow::{self, Followers};
 use crate::artwork::{Job, Paster, Placement, Target};
 use crate::import::auto_reload::{FocusReload, on_focus};
 
@@ -83,6 +83,10 @@ struct Follow {
 impl Follow {
     /// `copied` of a document is pasted, whose file has `all`.
     fn new(copied: Vec<AiItem>, all: Vec<AiItem>) -> Self {
+        Self::placed(Default::default(), copied, all)
+    }
+
+    fn placed(placing: Placing, copied: Vec<AiItem>, all: Vec<AiItem>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut h = Harness::new();
         let mut app = bae_app::AppBuilder::new();
@@ -113,7 +117,7 @@ impl Follow {
         };
         out.save(all);
         let target = Target::of(&out.h.stage, &out.h.session()).unwrap();
-        let job = Job::new(Default::default());
+        let job = Job::new(placing);
         let queue = out.pasted.clone();
         let copied = read_native(&write_native(&document(copied)));
         job.place(copied, target, |p| queue.lock().unwrap().push_back(p));
@@ -145,10 +149,9 @@ impl Follow {
     }
 
     fn work(&mut self) {
-        while let Some(mut placement) = {
-            let next = self.pasted.lock().unwrap().pop_front();
-            next
-        } {
+        let queue = self.pasted.clone();
+        let next = || queue.lock().unwrap().pop_front();
+        while let Some(mut placement) = next() {
             let session = self.h.session();
             let h = &mut self.h;
             let mut run = |i: &Invocation| {
@@ -170,29 +173,35 @@ impl Follow {
     fn frames(&mut self, limit: Duration, done: impl Fn(&Self) -> bool) {
         let end = Instant::now() + limit;
         while Instant::now() < end && !done(self) {
-            let id = PanelId::new("test");
-            let mut requests = PanelRequests::default();
-            let h = &self.h;
-            let mut cx = PanelContext::new(
-                &id,
-                "test",
-                &h.stage,
-                &h.author,
-                &h.resources,
-                &mut requests,
-            );
-            on_focus(&h.ctx, &mut cx);
-            for i in requests.invocations {
-                if i.id == bae_ui::action::ids::NOTICE {
-                    self.notices
-                        .push(i.params["text"].as_str().unwrap().to_owned());
-                    continue;
-                }
-                self.h.exec(&i);
-            }
+            self.panel(|h, cx| on_focus(&h.ctx, cx));
             self.work();
             std::thread::sleep(Duration::from_millis(4));
         }
+    }
+
+    /// Does what a panel asks for.
+    fn panel<R>(&mut self, ask: impl FnOnce(&Harness, &mut PanelContext<'_>) -> R) -> R {
+        let id = PanelId::new("test");
+        let mut requests = PanelRequests::default();
+        let h = &self.h;
+        let mut cx = PanelContext::new(
+            &id,
+            "test",
+            &h.stage,
+            &h.author,
+            &h.resources,
+            &mut requests,
+        );
+        let out = ask(h, &mut cx);
+        for i in requests.invocations {
+            if i.id == bae_ui::action::ids::NOTICE {
+                self.notices
+                    .push(i.params["text"].as_str().unwrap().to_owned());
+                continue;
+            }
+            self.h.exec(&i);
+        }
+        out
     }
 
     /// The file is saved with `items`, and the layers follow: the undo step that makes.
@@ -451,6 +460,53 @@ fn layers_take_the_order_of_the_file() {
     f.h.run("layer.reorder", json!({"layers": [hello], "index": 3}));
     f.follow(three());
     assert_eq!(f.layers(), ["Own", "Art 2", "Card", "Hello"]);
+}
+
+/// Saved while the project was closed, it is said, and done when the user asks for it.
+#[test]
+fn a_file_saved_since_is_the_users_to_take() {
+    let mut f = Follow::new(three(), three());
+    // As when BAE starts again.
+    f.h.resources.insert(Arc::new(Followers::default()));
+    f.h.resources.insert(Arc::new(FocusReload::default()));
+    let mut now = three();
+    now[0] = named("Card", [100.0, 100.0], 80.0, GREEN);
+    f.save(now);
+    f.frames(Duration::from_secs(5), |f| !f.notices.is_empty());
+    assert!(f.notices[0].contains("art.ai"), "{:?}", f.notices);
+    f.frames(Duration::from_millis(100), |_| false);
+    assert_eq!(f.color("Card"), [255, 0, 0]);
+    let card = f.layer("Card");
+    f.h.session().lock().selected_layers = vec![card];
+    let (file, session) = (f.file.clone(), f.h.session());
+    let originals = f.panel(|_, cx| follow::originals(cx, &session));
+    let whole = |p: &PathBuf| p.canonicalize().unwrap();
+    let originals: Vec<PathBuf> = originals.iter().map(whole).collect();
+    assert_eq!(originals, [whole(&file)]);
+    f.panel(|_, cx| assert!(follow::chosen(cx, &session, follow::UPDATE)));
+    f.frames(Duration::from_secs(5), |f| f.color("Card") != [255, 0, 0]);
+    assert_eq!(f.color("Card"), [0, 255, 0]);
+    assert_eq!(f.notices.len(), 1, "{:?}", f.notices);
+}
+
+/// Texts that became shapes stay as they are, and are no reason to bring in the texts.
+#[test]
+fn texts_made_outlines_stay() {
+    let placing = Placing {
+        outlines: true,
+        ..Placing::default()
+    };
+    let mut f = Follow::placed(placing, three(), three());
+    let before = f.layers();
+    assert_eq!(before.len(), 3);
+    f.follow(vec![
+        named("Card", [100.0, 100.0], 80.0, GREEN),
+        unnamed([300.0, 100.0], 40.0, BLUE),
+        text(None, "Other words", [80.0, 280.0]),
+    ]);
+    assert_eq!(f.layers(), before);
+    assert_eq!(f.color("Card"), [0, 255, 0]);
+    assert_eq!(f.notices, [""; 0]);
 }
 
 /// A group with a text in it is a comp here: that is followed inside. A copy of a layer follows

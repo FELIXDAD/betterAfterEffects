@@ -19,7 +19,7 @@ use bae_interop_ai::follow::{self, Changes, Link, Told};
 use bae_interop_ai::{Copied, read_own_data};
 use bae_model::{AssetFile, BY_ITSELF, Change, PrimPath, PrimType, Stage, Value, asset};
 use bae_ui::presence::Collaborators;
-use bae_ui::{Actions, Invocation, PanelContext, tr};
+use bae_ui::{Invocation, PanelContext, tr};
 use serde_json::json;
 
 use super::{Job, Paster, Placement, STACK, Target, on_axes};
@@ -72,7 +72,7 @@ enum Found {
         what: Box<Result<(Arc<Job>, Changes), String>>,
     },
     /// The layers are as the file is, or why they are not.
-    Done(PathBuf, Told, Result<(), String>),
+    Done(SavedFile, Told, Result<(), String>),
 }
 
 /// Looks after the links: a part of what is looked at every frame.
@@ -183,10 +183,15 @@ impl Followers {
                         self.next(ctx, cx, &mut state, &of.link);
                     }
                 },
-                Found::Done(path, told, Ok(())) => say(cx, &path, &told),
-                Found::Done(path, _, Err(why)) => {
-                    let text = tr(NOT_READ).replace("{file}", &name(&path));
-                    cx.notice(text.replace("{why}", tr(&why)));
+                Found::Done(of, told, result) => {
+                    match result {
+                        Ok(()) => say(cx, &of.path, &told),
+                        Err(why) => {
+                            let text = tr(NOT_READ).replace("{file}", &name(&of.path));
+                            cx.notice(text.replace("{why}", tr(&why)));
+                        }
+                    }
+                    self.next(ctx, cx, &mut state, &of.link);
                 }
             }
         }
@@ -290,14 +295,15 @@ impl Followers {
             self.next(ctx, cx, state, &of.link);
             return;
         }
-        let (send, repaint, path) = (self.send.clone(), ctx.clone(), of.path.clone());
+        let (send, repaint, saved) = (self.send.clone(), ctx.clone(), of.clone());
         let done = move |result| {
-            let _ = send.send(Found::Done(path, told, result));
+            let _ = send.send(Found::Done(saved, told, result));
             repaint.request_repaint();
         };
         let placement = Placement::follow(job, changes, &target(cx, &of.link), done);
         match (placement, cx.resources.get::<Paster>()) {
-            (Ok(placement), Some(paster)) => paster.paste(placement),
+            // (What is saved meanwhile waits until this is done.)
+            (Ok(placement), Some(paster)) => return paster.paste(placement),
             (Err(why), _) => tracing::warn!("{}: {why}", of.path.display()),
             (_, None) => {}
         }
@@ -418,6 +424,7 @@ fn name(path: &Path) -> String {
 
 pub(crate) const NOT_READ: &str = "The layers from “{file}” were not updated: {why}";
 pub(crate) const UPDATED: &str = "Updated from “{file}”: {parts}.";
+const NEWER: &str = "Saved since the project was: {names}. To bring the layers from there up to date, right-click one and choose Illustrator ▸ Update from the File.";
 const PARTS: [&str; 5] = [
     "{n} changed",
     "{n} added",
@@ -430,6 +437,15 @@ pub(crate) const LOST: &str = "More than a third of the layers from “{file}”
 /// So many names.
 const NAMED: usize = 4;
 
+/// `files` were saved while the project was not open: whether its layers are to be as they are
+/// now is the user's to say.
+pub(crate) fn say_newer(cx: &mut PanelContext<'_>, files: &[PathBuf]) {
+    if !files.is_empty() {
+        let names: Vec<String> = files.iter().map(|f| name(f)).collect();
+        cx.notice(tr(NEWER).replace("{names}", &listed(&names)));
+    }
+}
+
 fn say(cx: &mut PanelContext<'_>, path: &Path, told: &Told) {
     if let Some(text) = said(&name(path), told) {
         cx.notice(text);
@@ -437,17 +453,18 @@ fn say(cx: &mut PanelContext<'_>, path: &Path, told: &Told) {
 }
 
 /// `None`: there is nothing to say.
+fn listed(names: &[String]) -> String {
+    let mut out = names[..names.len().min(NAMED)].join(", ");
+    if names.len() > NAMED {
+        out += ", …";
+    }
+    out
+}
+
 pub(crate) fn said(file: &str, told: &Told) -> Option<String> {
-    let names = |all: &[String]| {
-        let mut out = all[..all.len().min(NAMED)].join(", ");
-        if all.len() > NAMED {
-            out += ", …";
-        }
-        out
-    };
     if !told.lost.is_empty() {
         let text = tr(LOST).replace("{file}", file);
-        return Some(text.replace("{names}", &names(&told.lost)));
+        return Some(text.replace("{names}", &listed(&told.lost)));
     }
     let lists = [
         &told.changed,
@@ -460,7 +477,7 @@ pub(crate) fn said(file: &str, told: &Told) -> Option<String> {
         .filter(|(_, list)| !list.is_empty())
         .map(|(part, list)| {
             let text = tr(part).replace("{n}", &list.len().to_string());
-            text.replace("{names}", &names(list))
+            text.replace("{names}", &listed(list))
         })
         .collect();
     // What only changed is seen.
@@ -476,6 +493,10 @@ pub(crate) fn said(file: &str, told: &Told) -> Option<String> {
 pub(crate) const ZH: &[(&str, &str)] = &[
     (NOT_READ, "“{file}”的图层没有更新：{why}"),
     (UPDATED, "已按“{file}”更新：{parts}。"),
+    (
+        NEWER,
+        "工程存过以后，这些文件又存过：{names}。要让它们的图层跟上，右键点一个图层，选“Illustrator > 按文件更新”。",
+    ),
     (PARTS[0], "改了 {n} 个"),
     (PARTS[1], "新增 {n} 个"),
     (PARTS[2], "删掉了：{names}"),
@@ -631,8 +652,9 @@ fn paths_in(settings: &str) -> Vec<PathBuf> {
     out
 }
 
-/// After a paste: the file of its layers is looked for, on this thread.
-pub(super) fn connect(job: &Job, said: Option<&Path>, project: Option<&Path>, actions: &Actions) {
+/// After the paste `job`: the file of its layers is looked for, on this thread, and `run` is
+/// given what connects them. `said`: Illustrator said which it is.
+pub fn connect(job: &Job, said: Option<&Path>, project: Option<&Path>, run: &dyn Fn(Invocation)) {
     let Some((link, title, boards)) = job.link.lock().clone() else {
         return;
     };
@@ -646,7 +668,7 @@ pub(super) fn connect(job: &Job, said: Option<&Path>, project: Option<&Path>, ac
         started.elapsed()
     );
     let params = json!({"link": link, "file": path, BY_ITSELF: true});
-    actions.send(Invocation::with_params("layer.connect_artwork", params));
+    run(Invocation::with_params("layer.connect_artwork", params));
 }
 
 // ---------------------------------------------------------------- the layer menu
@@ -691,25 +713,42 @@ pub(crate) fn off(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<&'stati
     off
 }
 
-/// Runs what was chosen; `false`: that was none of these.
-pub(crate) fn chosen(cx: &mut PanelContext<'_>, session: &SharedSession, title: &str) -> bool {
-    let layers = selected(cx, session);
-    let mut of: Vec<PrimPath> = layers.iter().filter_map(|l| link_of(cx.stage, l)).collect();
+/// The links of `layers`, each once.
+fn links_of(stage: &Stage, layers: &[PrimPath]) -> Vec<PrimPath> {
+    let mut of: Vec<PrimPath> = layers.iter().filter_map(|l| link_of(stage, l)).collect();
     of.sort();
     of.dedup();
+    of
+}
+
+/// Those of the links `of` whose file is there, and where.
+fn files(cx: &PanelContext<'_>, of: &[PrimPath]) -> Vec<(Linked, PathBuf)> {
     let known = links(cx.stage);
     let known = known.iter().filter(|l| of.contains(&l.link)).cloned();
     let assets = crate::import::asset_files(project(cx).as_deref());
-    let files: Vec<(Linked, PathBuf)> = known
-        .filter_map(|l| crate::import::located(&assets, &l.file).map(|path| (l, path)))
-        .collect();
+    let place = |l: Linked| crate::import::located(&assets, &l.file).map(|path| (l, path));
+    known.filter_map(place).collect()
+}
+
+/// The files the selected layers are from.
+pub(crate) fn originals(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PathBuf> {
+    let of = links_of(cx.stage, &selected(cx, session));
+    let mut paths: Vec<PathBuf> = files(cx, &of).into_iter().map(|(_, p)| p).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+}
+
+/// Runs what was chosen; `false`: that was none of these.
+pub(crate) fn chosen(cx: &mut PanelContext<'_>, session: &SharedSession, title: &str) -> bool {
+    let layers = selected(cx, session);
+    let of = links_of(cx.stage, &layers);
+    let files = files(cx, &of);
     match title {
         EDIT | UPDATE if files.is_empty() => cx.notice(tr(NO_FILE)),
-        EDIT => {
-            let mut paths: Vec<&PathBuf> = files.iter().map(|(_, p)| p).collect();
-            paths.dedup();
-            paths.into_iter().for_each(|p| bae_platform::open(p));
-        }
+        EDIT => originals(cx, session)
+            .iter()
+            .for_each(|p| bae_platform::open(p)),
         UPDATE => {
             if let Some(followers) = cx.resources.get::<Arc<Followers>>() {
                 let mut asked = followers.asked.lock().unwrap();

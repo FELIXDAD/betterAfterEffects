@@ -25,6 +25,7 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
+pub use follow::connect;
 pub(crate) use out::{Format, copied, export, exported};
 pub use pictures::{Draw, Drawn};
 pub use placement::{COMPS, NOTHING_CHANGED, Paster, Placement, Run, Target};
@@ -259,6 +260,8 @@ pub struct Job {
     scraps: Mutex<Vec<PathBuf>>,
     /// What the layers follow their file by, the document's name and artboards.
     link: Mutex<Option<(PrimPath, String, Vec<String>)>>,
+    /// Its layers are pictures of what was copied ([`Job::draw`]).
+    drawn: AtomicBool,
 }
 
 /// What has become of a [`Job`].
@@ -308,11 +311,16 @@ impl Job {
             written: Mutex::default(),
             scraps: Mutex::default(),
             link: Mutex::default(),
+            drawn: AtomicBool::new(false),
         })
     }
 
     pub fn progress(&self) -> Progress {
         self.progress.lock().clone()
+    }
+
+    fn is_drawn(&self) -> bool {
+        self.drawn.load(Ordering::Relaxed)
     }
 
     /// Waits until the layers are in the comp, or are not going to be.
@@ -532,7 +540,7 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         // (The layers are made on the document's thread, and may be refused there.)
         let progress = job.wait(LONGEST);
         if progress.failed.is_none() {
-            follow::connect(&job, None, project.as_deref(), &actions);
+            connect(&job, None, project.as_deref(), &|i| actions.send(i));
         }
         // (With other differences to Illustrator the window says the fonts, too, once the layers
         // are there.)

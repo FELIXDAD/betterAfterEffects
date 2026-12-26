@@ -11,7 +11,7 @@ use std::sync::Mutex;
 
 use after_effects_sys as ae;
 
-use super::script::{idle_comp, item_handle, item_of, source_handle};
+use super::script::{idle_comp, item_handle, item_of, source_handle, utf16_handle};
 use super::{STUB_SLOTS, Stub, bad, by_name, ok};
 use crate::host::running;
 
@@ -59,6 +59,67 @@ unsafe extern "C" fn project_by_index(index: ae::A_long, out: *mut ae::AEGP_Proj
     }
     // SAFETY: the plug-in's out value.
     unsafe { put(out, project()) }
+}
+
+/// The file the project is in; nothing before it is saved.
+fn path() -> String {
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    let known = frame.and_then(|f| f.comp_info.as_ref()?.project.clone());
+    known
+        .or_else(|| {
+            let asked = "(app.project.file ? app.project.file.fsName : '')";
+            super::script::run_script(asked)?.ok()
+        })
+        .unwrap_or_default()
+}
+
+/// AEGP_GetProjectPath: a UTF-16 handle, of an empty text before the project is saved (AE
+/// 26.2.1).
+unsafe extern "C" fn project_path(p: ae::AEGP_ProjectH, out: *mut ae::AEGP_MemHandle) -> ae::A_Err {
+    if !is_project(p) {
+        // SAFETY: the plug-in's out value, or null.
+        if let Some(out) = unsafe { out.as_mut() } {
+            *out = std::ptr::null_mut();
+        }
+        return bad();
+    }
+    if out.is_null() {
+        return bad();
+    }
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, utf16_handle(&path())) }
+}
+
+/// AEGP_GetProjectName: the name of its file, in UTF-8. (Before it is saved AE has one in
+/// its language, and none where it renders.)
+unsafe extern "C" fn project_name(p: ae::AEGP_ProjectH, out: *mut std::ffi::c_char) -> ae::A_Err {
+    if !is_project(p) || out.is_null() {
+        return bad();
+    }
+    let path = path();
+    let name = path.rsplit(['/', '\\']).next().unwrap_or_default();
+    let most = ae::AEGP_MAX_PROJ_NAME_SIZE as usize - 1;
+    let end = (0..=name.len().min(most)).rev();
+    let end = end.into_iter().find(|n| name.is_char_boundary(*n));
+    let name = &name.as_bytes()[..end.unwrap_or(0)];
+    // SAFETY: the plug-in's buffer of AEGP_MAX_PROJ_NAME_SIZE bytes.
+    unsafe {
+        std::ptr::copy_nonoverlapping(name.as_ptr().cast(), out, name.len());
+        *out.add(name.len()) = 0;
+    }
+    ok()
+}
+
+/// AEGP_ProjectIsDirty: not where AE renders, which has a copy of it.
+unsafe extern "C" fn is_dirty(p: ae::AEGP_ProjectH, out: *mut ae::A_Boolean) -> ae::A_Err {
+    if !is_project(p) {
+        return bad();
+    }
+    let said = super::script::run_script("String(app.project.dirty)");
+    let dirty = said.is_some_and(|said| said.is_ok_and(|said| said == "true"));
+    // SAFETY: the plug-in's out value.
+    unsafe { put(out, dirty.into()) }
 }
 
 /// AEGP_GetProjectRootFolder: the folder every item is in.
@@ -170,6 +231,21 @@ fn implemented() -> Vec<(&'static str, Stub)> {
             unsafe extern "C" fn(P, *mut ae::AEGP_ItemH) -> E
         ),
         f!(
+            "AEGP_GetProjectPath",
+            project_path,
+            unsafe extern "C" fn(P, *mut ae::AEGP_MemHandle) -> E
+        ),
+        f!(
+            "AEGP_GetProjectName",
+            project_name,
+            unsafe extern "C" fn(P, *mut std::ffi::c_char) -> E
+        ),
+        f!(
+            "AEGP_ProjectIsDirty",
+            is_dirty,
+            unsafe extern "C" fn(P, *mut ae::A_Boolean) -> E
+        ),
+        f!(
             "AEGP_GetProjectBitDepth",
             bit_depth,
             unsafe extern "C" fn(P, *mut ae::AEGP_ProjBitDepth) -> E
@@ -214,6 +290,54 @@ mod tests {
                 Some(super::super::items::ROOT)
             );
             assert_ne!(root_folder(std::ptr::null_mut(), &mut root), ok());
+        }
+    }
+
+    /// The project's file: where a frame of it renders, and before it was saved, where AE
+    /// 26.2.1 gives a handle of nothing and no error.
+    #[test]
+    fn where_the_project_is() {
+        use bae_aex_host::ipc::Depth;
+        let mut pixels = [0u8; 32];
+        let mut input = crate::host::World {
+            width: 4,
+            height: 2,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        let when = crate::host::tests::still_frame();
+        for (file, path, name) in [
+            (None, "", ""),
+            (Some("/films/x 测试.aep"), "/films/x 测试.aep", "x 测试.aep"),
+            (Some(r"D:\films\a.bae"), r"D:\films\a.bae", "a.bae"),
+        ] {
+            crate::host::Call::running_frame(when, &mut input, &mut [], &[], true, |call| {
+                let info = call.frame.as_mut().unwrap();
+                let mut comp = super::super::comp::alone(&when);
+                comp.project = file.map(str::to_owned);
+                info.comp_info = Some(comp);
+                let mut handle = std::ptr::dangling_mut();
+                let mut said = [1; ae::AEGP_MAX_PROJ_NAME_SIZE as usize];
+                let mut dirty = 1;
+                // SAFETY: the project's handle; out values are locals.
+                unsafe {
+                    assert_eq!(project_path(project(), &mut handle), ok());
+                    let units = super::super::script::taken_block(handle);
+                    let units = units.chunks(2).map(|b| u16::from_ne_bytes([b[0], b[1]]));
+                    let text = String::from_utf16(&units.collect::<Vec<_>>()).unwrap();
+                    assert_eq!(text, format!("{path}\0"));
+                    assert_eq!(project_name(project(), said.as_mut_ptr()), ok());
+                    let said = std::ffi::CStr::from_ptr(said.as_ptr());
+                    assert_eq!(said.to_str(), Ok(name));
+                    assert_eq!(is_dirty(project(), &mut dirty), ok());
+                    assert_eq!(dirty, 0);
+                    // No handle that is none, whatever was there.
+                    let mut handle = std::ptr::dangling_mut();
+                    assert_ne!(project_path(std::ptr::null_mut(), &mut handle), ok());
+                    assert!(handle.is_null());
+                }
+            });
         }
     }
 

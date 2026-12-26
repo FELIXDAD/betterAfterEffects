@@ -217,6 +217,8 @@ pub struct MenuItemSpec {
     pub mnemonic: Option<char>,
     /// Running it changes the project ([`MenuItemSpec::edits_project`]).
     pub edits: bool,
+    /// Others of its name are no conflict ([`MenuItemSpec::beside_its_namesakes`]).
+    pub shares_name: bool,
     enabled: Option<Arc<MenuEnabled>>,
     checked: Option<Arc<MenuChecked>>,
     label: Option<Arc<MenuLabel>>,
@@ -266,6 +268,7 @@ impl MenuItemSpec {
             handler_needed: false,
             mnemonic: None,
             edits: false,
+            shares_name: false,
             enabled: None,
             checked: None,
             label: None,
@@ -366,6 +369,13 @@ impl MenuItemSpec {
     /// read ([`crate::ProjectReadOnly`]), whatever its own check says.
     pub fn edits_project(mut self) -> Self {
         self.edits = true;
+        self
+    }
+
+    /// It is shown also when the submenu has an item of its name already: plug-ins' effects
+    /// can have the same one.
+    pub fn beside_its_namesakes(mut self) -> Self {
+        self.shares_name = true;
         self
     }
 
@@ -602,7 +612,9 @@ pub fn build_menus_localized(
     let mut seen: HashMap<(&[String], &str), &str> = HashMap::new();
     let mut kept: Vec<(usize, &str, Arc<MenuItemSpec>)> = Vec::new();
     for &(i, id, ref spec) in &ranked {
-        if let Some(winner) = seen.get(&(spec.path.as_slice(), spec.title.as_str())) {
+        if let Some(winner) = seen.get(&(spec.path.as_slice(), spec.title.as_str()))
+            && !spec.shares_name
+        {
             let message = format!(
                 "menu item `{id}` ({} > {}) conflicts with `{winner}`; `{winner}` is used",
                 spec.path.join(" > "),

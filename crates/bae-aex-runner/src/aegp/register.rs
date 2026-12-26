@@ -73,6 +73,70 @@ unsafe extern "C" fn death_hook(
     ok()
 }
 
+/// What AE asks for its About box and its versions: BAE has neither.
+unsafe extern "C" fn about_hook(
+    _: ae::AEGP_PluginID,
+    hook: *const c_void,
+    _: *const c_void,
+) -> ae::A_Err {
+    if hook.is_null() { bad() } else { ok() }
+}
+
+/// A 3D renderer.
+unsafe extern "C" fn artisan(
+    _: ae::A_Version,
+    _: ae::A_Version,
+    _: ae::AEGP_PluginID,
+    _: *mut c_void,
+    _: *const c_char,
+    _: *const c_char,
+    entries: *mut ae::PR_ArtisanEntryPoints,
+) -> ae::A_Err {
+    if entries.is_null() {
+        return bad();
+    }
+    shown_nowhere("3D renderers");
+    ok()
+}
+
+/// A kind of file it reads or writes, or (Stardust) a way to be asked at the start.
+unsafe extern "C" fn file_kind(
+    _: ae::AEGP_PluginID,
+    _: ae::AEGP_IORefcon,
+    info: *const ae::AEIO_ModuleInfo,
+    functions: *const ae::AEIO_FunctionBlock4,
+) -> ae::A_Err {
+    if info.is_null() || functions.is_null() {
+        return bad();
+    }
+    shown_nowhere("kinds of files");
+    ok()
+}
+
+unsafe extern "C" fn tracker(
+    _: ae::A_Version,
+    _: ae::A_Version,
+    _: ae::AEGP_PluginID,
+    _: *const c_void,
+    _: *const c_char,
+    _: *const c_char,
+    entries: *const c_void,
+) -> ae::A_Err {
+    if entries.is_null() {
+        return bad();
+    }
+    shown_nowhere("trackers");
+    ok()
+}
+
+unsafe extern "C" fn preset_text(english: *const c_char, own: *const c_char) -> ae::A_Err {
+    if english.is_null() || own.is_null() {
+        bad()
+    } else {
+        ok()
+    }
+}
+
 /// Slots of AEGP_RegisterSuite5 (version 6).
 pub(super) static REGISTER_SUITE5: LazyLock<[Stub; STUB_SLOTS]> = LazyLock::new(|| {
     type Command = unsafe extern "C" fn(
@@ -97,13 +161,47 @@ pub(super) static REGISTER_SUITE5: LazyLock<[Stub; STUB_SLOTS]> = LazyLock::new(
         ae::AEGP_IdleHook,
         ae::AEGP_IdleRefcon,
     ) -> ae::A_Err;
+    type About = unsafe extern "C" fn(ae::AEGP_PluginID, *const c_void, *const c_void) -> ae::A_Err;
+    type Artisan = unsafe extern "C" fn(
+        ae::A_Version,
+        ae::A_Version,
+        ae::AEGP_PluginID,
+        *mut c_void,
+        *const c_char,
+        *const c_char,
+        *mut ae::PR_ArtisanEntryPoints,
+    ) -> ae::A_Err;
+    type FileKind = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_IORefcon,
+        *const ae::AEIO_ModuleInfo,
+        *const ae::AEIO_FunctionBlock4,
+    ) -> ae::A_Err;
+    type Tracker = unsafe extern "C" fn(
+        ae::A_Version,
+        ae::A_Version,
+        ae::AEGP_PluginID,
+        *const c_void,
+        *const c_char,
+        *const c_char,
+        *const c_void,
+    ) -> ae::A_Err;
+    type Text = unsafe extern "C" fn(*const c_char, *const c_char) -> ae::A_Err;
     table(
         stubs_of(ae::kAEGPRegisterSuite),
         &[
             (0, slot!(command_hook, Command)),
             (1, slot!(menu_hook, Menu)),
             (2, slot!(death_hook, Death)),
+            (3, slot!(about_hook, About)),
+            (4, slot!(about_hook, About)),
+            (5, slot!(about_hook, About)),
+            (6, slot!(artisan, Artisan)),
+            (7, slot!(file_kind, FileKind)),
             (8, slot!(register_idle_hook, Idle)),
+            (9, slot!(tracker, Tracker)),
+            (10, slot!(artisan, Artisan)),
+            (11, slot!(preset_text, Text)),
         ],
     )
 });

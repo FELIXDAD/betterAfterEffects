@@ -19,10 +19,14 @@
 pub(crate) mod color;
 pub(crate) mod content;
 mod crypt;
+pub(crate) mod draw;
 pub(crate) mod file;
 mod font;
+mod glyphs;
 pub(crate) mod icc;
+mod image;
 mod lexer;
+mod mesh;
 mod write;
 
 use bae_model::ColdSort as _;
@@ -52,15 +56,7 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
     let root = pdf
         .root()
         .ok_or_else(|| Error::Malformed("no document catalog".into()))?;
-    let mut pages = Vec::new();
-    collect_pages(
-        &pdf,
-        &pdf.dict_get(&root, b"Pages"),
-        &Dict::default(),
-        &mut pages,
-        &mut HashSet::new(),
-        0,
-    );
+    let pages = pages(&pdf, &root);
     if pages.is_empty() {
         return Err(Error::Malformed("the PDF has no pages".into()));
     }
@@ -129,10 +125,7 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
 /// Illustrator's own data in an .ai file, which has them in the first page.
 pub(crate) fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
     let pdf = PdfFile::open(bytes).ok()?;
-    let (all, none) = (pdf.dict_get(&pdf.root()?, b"Pages"), Dict::default());
-    let (mut pages, mut seen) = (Vec::new(), HashSet::new());
-    collect_pages(&pdf, &all, &none, &mut pages, &mut seen, 0);
-    let mut dict = pages.into_iter().next()?;
+    let mut dict = pages(&pdf, &pdf.root()?).into_iter().next()?;
     for key in [b"PieceInfo".as_slice(), b"Illustrator", b"Private"] {
         dict = pdf.dict_get(&dict, key).as_dict()?.clone();
     }
@@ -143,6 +136,14 @@ pub(crate) fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
     };
     let data: Vec<u8> = (1..).map_while(piece).flatten().collect();
     (!data.is_empty()).then_some(data)
+}
+
+/// The pages of a document.
+fn pages(pdf: &PdfFile<'_>, root: &Dict) -> Vec<Dict> {
+    let (all, none) = (pdf.dict_get(root, b"Pages"), Dict::default());
+    let (mut pages, mut seen) = (Vec::new(), HashSet::new());
+    collect_pages(pdf, &all, &none, &mut pages, &mut seen, 0);
+    pages
 }
 
 /// Leaf pages with inherited attributes merged in.

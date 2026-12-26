@@ -33,6 +33,8 @@ pub struct Target {
     pub(super) duration: Time,
     /// Where the artwork's pictures go.
     pub(super) pictures: PathBuf,
+    /// The project's file.
+    pub(super) project: Option<PathBuf>,
     /// Where in the comp its layers begin, if not at the start.
     pub(super) start: Option<Time>,
     /// Its comps and pictures go into the folders where the panel has them in After Effects.
@@ -57,6 +59,7 @@ impl Target {
             frame_rate: info.frame_rate,
             duration: info.duration,
             pictures: super::pictures::folder(None),
+            project: None,
             start: None,
             filed: false,
             undo_group: None,
@@ -73,6 +76,7 @@ impl Target {
             frame_rate,
             duration,
             pictures: super::pictures::folder(None),
+            project: None,
             start: None,
             filed: false,
             undo_group: None,
@@ -97,8 +101,13 @@ impl Target {
     pub fn beside(self, project: Option<&Path>) -> Self {
         Target {
             pictures: super::pictures::folder(project),
+            project: project.map(Path::to_owned),
             ..self
         }
+    }
+
+    pub fn project(&self) -> Option<&Path> {
+        self.project.as_deref()
     }
 }
 
@@ -208,26 +217,28 @@ impl Placement {
             }
         }
         let mut sheets = Vec::new();
-        // (What the layers note about themselves is of what is written on them now.)
-        follow::tag(&mut artwork, 0, &["start_time", "in_point", "out_point"]);
-        let how = follow::link(copied, target.size, &job.placing);
-        let link = new_link()?;
-        for layer in &mut artwork.layers {
-            let link = AttrSpec::with_value(Value::PrimRef(link.clone()));
-            layer.spec.attrs.insert(follow::LINK.into(), link);
+        let mut before = VecDeque::new();
+        // (Pictures of the objects are not what is in the file.)
+        if !job.is_drawn() {
+            // (What the layers note about themselves is of what is written on them now.)
+            follow::tag(&mut artwork, 0, &["start_time", "in_point", "out_point"]);
+            let how = follow::link(copied, target.size, &job.placing);
+            let link = new_link()?;
+            for layer in &mut artwork.layers {
+                let link = AttrSpec::with_value(Value::PrimRef(link.clone()));
+                layer.spec.attrs.insert(follow::LINK.into(), link);
+            }
+            *job.link.lock() = Some((link.clone(), how.title.clone(), how.boards.clone()));
+            let how = serde_json::to_string(&how).map_err(|e| e.to_string())?;
+            before.push_back(("layer.link_artwork", json!({"link": link, "how": how})));
         }
-        *job.link.lock() = Some((link.clone(), how.title.clone(), how.boards.clone()));
         let last = sheet(job, artwork, &target, &mut sheets)?;
         let main = &mut sheets[last];
         main.comp = Some(target.comp.clone());
         main.above.clone_from(&target.above);
         job.step("commands");
-        let link = match serde_json::to_string(&how) {
-            Ok(how) => json!({"link": link, "how": how}),
-            Err(e) => return Err(e.to_string()),
-        };
         Ok(Placement {
-            before: [("layer.link_artwork", link)].into(),
+            before,
             ..Placement::empty(job, target, sheets)
         })
     }
