@@ -1,0 +1,26 @@
+name: tmp bpr all
+on: { push: { branches: ['tmp/bpr-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bpr-ubuntu-latest }
+      - if: '!cancelled()'
+        run: 'sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers >/dev/null'
+      - if: '!cancelled()'
+        run: 'cargo clippy --locked --no-deps -p bae-edit -p bae-motion -p bae-ui-edit --all-targets -- -D warnings'
+      - if: '!cancelled()'
+        run: 'BAE_REQUIRE_GPU=1 cargo test --locked -p bae-ui-edit --features bae-gpu/vulkan --no-fail-fast'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-edit --test commands --no-fail-fast'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-motion --test commands markers'
+      - if: '!cancelled()'
+        run: 'CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo run --locked --release -p bae-ui-edit --example timeline_frames'
