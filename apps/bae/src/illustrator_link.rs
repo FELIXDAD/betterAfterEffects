@@ -17,7 +17,9 @@
 //!   `pictures` (`one`, `objects`, `board`) and `scale`: pictures BAE draws of it instead;
 //! - `copying` every few seconds and `copied` at the end: while Illustrator copies, which takes
 //!   it long on a busy computer. The answer to `copied` may be `again`: another program got in its
-//!   way, and Illustrator is to copy once more;
+//!   way, and Illustrator is to copy once more. `copied` has the `file` the document is saved in:
+//!   the layers follow it from then on. Without it (an older panel, a document that never was
+//!   saved) the file is looked for as after a paste;
 //! - `progress`, `cancel`: of the paste that runs.
 
 use bae_model::ColdSort as _;
@@ -69,6 +71,8 @@ pub enum Ask {
     },
     /// Artwork to put into the comp, a few commands at a time.
     Paste(Box<Placement>),
+    /// A command, after a paste.
+    Run(Invocation),
 }
 
 #[derive(Deserialize)]
@@ -93,6 +97,9 @@ struct Request {
     /// Pixels to a point of those.
     #[serde(default)]
     scale: Option<f64>,
+    /// With `copied`: the document's file, if it has one.
+    #[serde(default)]
+    file: Option<PathBuf>,
     /// With `cancel`: `false` where Illustrator did not copy anything and is not going to.
     #[serde(default)]
     copied: Option<bool>,
@@ -109,6 +116,8 @@ struct Shared {
     /// user's clipboard back then.
     late: AtomicBool,
     copy: Mutex<Word>,
+    /// Where the document is saved, once Illustrator has copied.
+    file: Mutex<Option<PathBuf>>,
     tries: Mutex<Tries>,
     /// A paste has looked at the clipboard: what comes there now is new to it.
     #[cfg(test)]
@@ -170,6 +179,7 @@ impl Link {
             job: Mutex::default(),
             late: AtomicBool::new(false),
             copy: Mutex::new(Word::Failed),
+            file: Mutex::default(),
             tries: Mutex::default(),
             #[cfg(test)]
             looked: AtomicBool::new(false),
@@ -221,6 +231,7 @@ fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
                         }
                         *copy = Word::Interrupted;
                     } else {
+                        lock(&shared.file).clone_from(&asked.file);
                         *copy = Word::Copied(Instant::now());
                     }
                 }
@@ -394,6 +405,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());
+    *lock(&shared.file) = None;
     *lock(&shared.tries) = Tries::default();
     let last = lock(&shared.job).replace(job.clone());
     if let Some(last) = last.filter(|last| last.progress().steps.is_empty()) {
@@ -465,13 +477,39 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         }
         (copied, ..) => copied,
     };
+    let project = target.as_ref().and_then(Target::project);
+    let project = project.map(Path::to_owned);
     match target {
         Some(target) => job.place(copied, target, |placement| {
             (shared.ask)(Ask::Paste(Box::new(placement)));
         }),
         None => job.finish(Err("there is no comp to paste into".into())),
     }
-    job.wait(Duration::from_secs(60))
+    let progress = job.wait(Duration::from_secs(60));
+    if progress.layers.is_some() {
+        connect(shared, job, project);
+    }
+    progress
+}
+
+/// The layers of `job` follow the file they are from; the panel does not wait for it.
+fn connect(shared: &Arc<Shared>, job: Arc<Job>, project: Option<PathBuf>) {
+    let shared = shared.clone();
+    let look = move || {
+        // The layers can be there before Illustrator says that it has copied them.
+        let end = Instant::now() + SILENCE;
+        let is_last = || (lock(&shared.job).as_ref()).is_some_and(|last| Arc::ptr_eq(last, &job));
+        while is_last() && matches!(*lock(&shared.copy), Word::Copying(_)) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let file = lock(&shared.file).clone().filter(|f| f.is_absolute());
+        let run = |command| (shared.ask)(Ask::Run(command));
+        artwork::connect(&job, file.as_deref(), project.as_deref(), &run);
+    };
+    let thread = std::thread::Builder::new().name("follow artwork".into());
+    if let Err(e) = thread.stack_size(artwork::STACK).spawn(look) {
+        tracing::warn!("the layers follow no file: {e}");
+    }
 }
 
 impl Ask {
@@ -524,6 +562,9 @@ impl Ask {
                 let _ = reply.send(target.map(|t| t.beside(document.location())));
             }
             Ask::Paste(placement) => return Some(placement),
+            Ask::Run(command) => {
+                document.run(&command);
+            }
         }
         None
     }
@@ -561,7 +602,7 @@ pub fn work(
             Outcome::Changed => Ok(output),
             Outcome::ReadOnly => Err("the project is read-only".into()),
             Outcome::Failed(error) => Err(error.to_string()),
-            Outcome::Unchanged | Outcome::Unknown => Err("nothing changed".into()),
+            Outcome::Unchanged | Outcome::Unknown => Err(artwork::NOTHING_CHANGED.into()),
         }
     })
 }
