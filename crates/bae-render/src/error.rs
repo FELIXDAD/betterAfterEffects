@@ -5,6 +5,10 @@ use std::path::PathBuf;
 
 use bae_model::PrimPath;
 
+/// What [`RenderError::TooManyShapes`] says, also of a layer that an export went on without
+/// ([`crate::FailedEffect`]).
+pub const TOO_MANY_SHAPES: &str = "too many shapes to be drawn at a time";
+
 /// Errors from evaluation, graph building, GPU execution and output.
 ///
 /// `Debug` prints the message (see the impl below), not a field dump.
@@ -73,6 +77,9 @@ pub enum RenderError {
         /// What it would take.
         bytes: u64,
     },
+    /// A layer has more shapes than can be drawn at a time: nothing of it is drawn.
+    #[error("{TOO_MANY_SHAPES}")]
+    TooManyShapes,
     /// The graphics card has no memory left for the frame, however little of it is drawn
     /// at a time. Nothing of it was kept.
     #[error("the graphics card has too little free memory for this frame{0}")]

@@ -2192,7 +2192,8 @@ pub struct ExportReport {
 /// An effect left out of some frames of an export ([`ExportReport`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FailedEffect {
-    /// The effect's name.
+    /// The effect's name; the layer's path where the message is
+    /// [`crate::error::TOO_MANY_SHAPES`].
     pub effect: String,
     /// What went wrong.
     pub message: String,
@@ -2205,6 +2206,13 @@ impl FailedEffect {
     /// The warning that says so: `effect “Swarm” could not render frames
     /// 0–2, 15 and was left out of them: SMART_RENDER failed (515)`.
     pub fn warning(&self) -> String {
+        if self.message == crate::error::TOO_MANY_SHAPES {
+            let frames = frames_text(&self.frames);
+            return format!(
+                "layer {} is missing in {frames}: {}",
+                self.effect, self.message
+            );
+        }
         format!(
             "effect “{}” could not render {} and was left out of them: {}",
             self.effect,

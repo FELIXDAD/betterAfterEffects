@@ -55,6 +55,15 @@ struct Slot {
     at: [u32; 2],
 }
 
+impl Slot {
+    /// Its texels in the atlas.
+    fn viewport(&self, job: &Job) -> Rect {
+        let [x, y] = self.at.map(f64::from);
+        let [w, h] = job.size.map(f64::from);
+        Rect::new(x, y, x + w, y + h)
+    }
+}
+
 struct Atlas {
     size: [u32; 2],
     slots: Vec<Slot>,
@@ -157,6 +166,47 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
     atlases
 }
 
+/// Adds the rasters of `slots` to `scene`, each where it is in the atlas.
+fn encode(scene: &mut vello::Scene, jobs: &[Job], slots: &[Slot]) {
+    for slot in slots {
+        let job = &jobs[slot.job];
+        let viewport = slot.viewport(job);
+        // Glyphs reaching past the region stay out of the next slot.
+        scene.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &viewport);
+        let to_texels = Affine::translate((viewport.x0, viewport.y0))
+            * Affine::scale(job.scale)
+            * Affine::translate((-f64::from(job.roi.x0), -f64::from(job.roi.y0)));
+        job.draw.encode(scene, to_texels, viewport);
+        scene.pop_layer();
+    }
+}
+
+/// An atlas in as many renders as Vello has room for it, each raster where it was (that is in
+/// the last bits of its pixels). What is too much on its own is left to its layer.
+fn cut(jobs: &[Job], atlas: Atlas) -> Vec<Atlas> {
+    let size = atlas.size;
+    let mut pieces: Vec<Atlas> = Vec::new();
+    let mut load = Load::default();
+    let mut one = vello::Scene::new();
+    for slot in atlas.slots {
+        one.reset();
+        encode(&mut one, jobs, std::slice::from_ref(&slot));
+        let at = slot.viewport(&jobs[slot.job]);
+        let more = Load::of(one.encoding(), [at.x0, at.y0, at.x1, at.y1]);
+        if !more.fits(size) {
+            continue;
+        }
+        load = load.plus(more);
+        if pieces.is_empty() || !load.fits(size) {
+            let slots = Vec::new();
+            pieces.push(Atlas { size, slots });
+            load = more;
+        }
+        pieces.last_mut().expect("pushed").slots.push(slot);
+    }
+    pieces
+}
+
 impl FrameBatch for VectorBatch {
     fn end_group(&mut self) {
         self.group += 1;
@@ -185,122 +235,94 @@ impl FrameBatch for VectorBatch {
         if renderer.backend() != VectorBackend::Gpu {
             return;
         }
-        let mut one = vello::Scene::new();
-        let mut waiting: std::collections::VecDeque<Atlas> = pack(&jobs).into();
-        while let Some(mut atlas) = waiting.pop_front() {
-            let mut scene = vello::Scene::new();
-            let mut load = Load::default();
-            let mut full = None;
-            for (i, slot) in atlas.slots.iter().enumerate() {
-                let job = &jobs[slot.job];
-                let [x, y] = slot.at.map(f64::from);
-                let viewport =
-                    Rect::new(x, y, x + f64::from(job.size[0]), y + f64::from(job.size[1]));
-                one.reset();
-                // Glyphs reaching past the region stay out of the next slot.
-                one.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &viewport);
-                let to_texels = Affine::translate((x, y))
-                    * Affine::scale(job.scale)
-                    * Affine::translate((-f64::from(job.roi.x0), -f64::from(job.roi.y0)));
-                job.draw.encode(&mut one, to_texels, viewport);
-                one.pop_layer();
-                let more = Load::of(one.encoding(), [x, y, viewport.x1, viewport.y1]);
-                if !load.plus(more).fits(atlas.size) {
-                    full = Some(i);
-                    break;
-                }
-                load = load.plus(more);
-                scene.append(&one, None);
-            }
-            // Vello has no room for that one with those before it: from there on in another
-            // render, each where it is now (that is in the last bits of its pixels). What is
-            // too much on its own is left to its layer.
-            if let Some(i) = full {
-                let slots = atlas.slots.split_off(i.max(1));
-                if i == 0 {
-                    atlas.slots.clear();
-                }
-                if !slots.is_empty() {
-                    let size = atlas.size;
-                    waiting.push_front(Atlas { size, slots });
-                }
-            }
-            if atlas.slots.is_empty() {
-                continue;
-            }
+        let mut scene = vello::Scene::new();
+        for whole in pack(&jobs) {
+            scene.reset();
+            encode(&mut scene, &jobs, &whole.slots);
+            let [w, h] = whole.size.map(f64::from);
+            let load = Load::of(scene.encoding(), [0.0, 0.0, w, h]);
             #[cfg(test)]
-            tests::DRAWN.with(|n| {
-                n.set(n.get() + 1);
-                tests::USED.with(|used| used.set(load.used(atlas.size)));
-            });
-            // Atlases and rasters come from the renderer's texture pool: the
-            // next frame reuses them instead of making new textures.
-            let [w, h] = atlas.size;
-            let Ok(texture) = target.allocate(VELLO_FORMAT, IRect::from_size(w, h), 1.0, [w, h])
-            else {
-                continue;
-            };
-            if renderer
-                .render_into(gpu, &scene, &texture.view, w, h)
-                .is_err()
-            {
-                continue;
-            }
-            let mut encoder =
-                gpu.device()
-                    .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("bae-vector.batch"),
-                    });
-            let mut images = Vec::with_capacity(atlas.slots.len());
-            for slot in &atlas.slots {
-                let job = &jobs[slot.job];
-                if !job.memo.drawn_again(job.roi, job.scale) {
-                    // Drawn for the first time at this transform (a moving
-                    // layer is, every frame): the frame's composite draws
-                    // its slot of the atlas, no copy and nothing kept.
-                    let mut part = texture.part(slot.at, job.roi, 1.0 / job.scale);
-                    part.alpha = ImageAlpha::Straight;
-                    job.memo.give_once(turn, job.roi, job.scale, part, job.uses);
-                    continue;
+            tests::USED.with(|used| used.set(load.used(whole.size)));
+            let fits = load.fits(whole.size);
+            let pieces = if fits { vec![whole] } else { cut(&jobs, whole) };
+            for atlas in pieces {
+                if !fits {
+                    scene.reset();
+                    encode(&mut scene, &jobs, &atlas.slots);
                 }
-                let size = wgpu::Extent3d {
-                    width: job.size[0],
-                    height: job.size[1],
-                    depth_or_array_layers: 1,
-                };
-                let Ok(mut own) = target.allocate(VELLO_FORMAT, job.roi, 1.0 / job.scale, job.size)
+                #[cfg(test)]
+                tests::DRAWN.with(|n| n.set(n.get() + 1));
+                // Atlases and rasters come from the renderer's texture pool: the
+                // next frame reuses them instead of making new textures.
+                let [w, h] = atlas.size;
+                let Ok(texture) =
+                    target.allocate(VELLO_FORMAT, IRect::from_size(w, h), 1.0, [w, h])
                 else {
                     continue;
                 };
-                own.alpha = ImageAlpha::Straight;
-                encoder.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &texture.texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: slot.at[0],
-                            y: slot.at[1],
-                            z: 0,
+                if renderer
+                    .render_into(gpu, &scene, &texture.view, w, h)
+                    .is_err()
+                {
+                    continue;
+                }
+                let mut encoder =
+                    gpu.device()
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("bae-vector.batch"),
+                        });
+                let mut images = Vec::with_capacity(atlas.slots.len());
+                for slot in &atlas.slots {
+                    let job = &jobs[slot.job];
+                    if !job.memo.drawn_again(job.roi, job.scale) {
+                        // Drawn for the first time at this transform (a moving
+                        // layer is, every frame): the frame's composite draws
+                        // its slot of the atlas, no copy and nothing kept.
+                        let mut part = texture.part(slot.at, job.roi, 1.0 / job.scale);
+                        part.alpha = ImageAlpha::Straight;
+                        job.memo.give_once(turn, job.roi, job.scale, part, job.uses);
+                        continue;
+                    }
+                    let size = wgpu::Extent3d {
+                        width: job.size[0],
+                        height: job.size[1],
+                        depth_or_array_layers: 1,
+                    };
+                    let Ok(mut own) =
+                        target.allocate(VELLO_FORMAT, job.roi, 1.0 / job.scale, job.size)
+                    else {
+                        continue;
+                    };
+                    own.alpha = ImageAlpha::Straight;
+                    encoder.copy_texture_to_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &texture.texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d {
+                                x: slot.at[0],
+                                y: slot.at[1],
+                                z: 0,
+                            },
+                            aspect: wgpu::TextureAspect::All,
                         },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &own.texture,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d::ZERO,
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    size,
-                );
-                images.push((slot.job, own));
-            }
-            gpu.queue().submit([encoder.finish()]);
-            for (i, image) in images {
-                let job = &jobs[i];
-                job.memo.remember(gpu, job.roi, job.scale, &image);
-                // This frame has it even if the ones after it push it out.
-                job.memo
-                    .give_once(turn, job.roi, job.scale, image, job.uses);
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &own.texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d::ZERO,
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        size,
+                    );
+                    images.push((slot.job, own));
+                }
+                gpu.queue().submit([encoder.finish()]);
+                for (i, image) in images {
+                    let job = &jobs[i];
+                    job.memo.remember(gpu, job.roi, job.scale, &image);
+                    // This frame has it even if the ones after it push it out.
+                    job.memo
+                        .give_once(turn, job.roi, job.scale, image, job.uses);
+                }
             }
         }
     }
@@ -707,6 +729,58 @@ pub(crate) mod tests {
                 same(&picture, &apart, &what);
             }
         }
+    }
+
+    /// A layer that is too much for a render of its own is missing, the others are there; and
+    /// each frame says so, one that comes from a cache and one with the comp in it too.
+    #[test]
+    fn a_layer_that_is_too_much_is_said_to_be_missing() {
+        use bae_render::{LayerContent, OutputAlpha, RenderComp, RenderLayer, RenderRequest};
+        let Some(mut renderer) = drawing_all() else {
+            return;
+        };
+        let gpu = bae_gpu::testing::shared_context().unwrap();
+        let mut keeping = bae_render::Renderer::new(gpu);
+        let shapes = Arc::new(crate::render::ShapeProvider::new());
+        keeping.providers_mut().register(shapes);
+        let size = [1920, 1080];
+        let mut comp = starry(size, 3, 1, &|_, _| ());
+        comp.layers[1].content = starry(size, 1, 9000, &|_, _| ()).layers[0].content.clone();
+        let crowded = comp.layers[1].path.clone();
+        let missing = |frame: &bae_render::RenderedFrame| {
+            let said = frame.effect_failures.iter();
+            said.map(|f| (f.effect.clone(), f.message.clone()))
+                .collect::<Vec<_>>()
+        };
+        let told = vec![(
+            crowded.as_str().to_owned(),
+            bae_render::TOO_MANY_SHAPES.to_owned(),
+        )];
+        let request = RenderRequest::full();
+        let mut outer = RenderComp::new(bae_model::PrimPath::new("/comps/O").unwrap(), 1920, 1080);
+        outer.layers = vec![RenderLayer::new(
+            outer.path.child("l").unwrap(),
+            LayerContent::Comp(Arc::new(comp.clone())),
+        )];
+        for frame in 0..3 {
+            for comp in [&mut comp, &mut outer] {
+                comp.time = bae_model::Time::from_flicks(frame);
+                let frame = keeping.render_frame(comp, &request).expect("the frame");
+                assert_eq!(missing(&frame), told, "{} {frame:?}", comp.path);
+            }
+        }
+        assert_eq!(bae_render::source::undrawn_layer(), Some(crowded));
+        let mut picture = |comp: &RenderComp| {
+            let frame = renderer.render_frame(comp, &request).expect("the frame");
+            let pixels = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+            (missing(&frame).len(), pixels.data)
+        };
+        let (_, _) = picture(&comp);
+        let (one, with) = picture(&comp);
+        comp.layers.remove(1);
+        let (none, without) = picture(&comp);
+        assert_eq!((one, none), (1, 0));
+        same(&with, &without, "the other layers");
     }
 
     #[test]

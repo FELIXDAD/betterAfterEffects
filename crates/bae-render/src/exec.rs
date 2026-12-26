@@ -573,6 +573,8 @@ pub(crate) fn execute(
     // was; the content keys of what is already given back.
     let mut begun: FxHashMap<usize, (GpuImage, bool)> = FxHashMap::default();
     let mut content = vec![None; graph.nodes.len()];
+    // Layers missing in what the nodes drew ([`GpuImage::missing`]).
+    let mut missing: FxHashMap<usize, Arc<[bae_model::PrimPath]>> = FxHashMap::default();
     let gpu_timed = gpu_timer
         .as_deref_mut()
         .is_some_and(|t| t.begin(steps.len()));
@@ -764,6 +766,16 @@ pub(crate) fn execute(
                         incomplete = true;
                         let empty = pool.acquire(device, format, IRect::from_size(1, 1), 1.0)?;
                         clear(&mut encoder, &empty.view);
+                        empty
+                    }
+                    // Not in the picture: said of the layer, not passed over.
+                    Err(RenderError::TooManyShapes) => {
+                        let content = src.source.content_hash(src.request.time);
+                        crate::source::too_many_shapes(&src.layer, content);
+                        let mut empty =
+                            pool.acquire(device, format, IRect::from_size(1, 1), 1.0)?;
+                        clear(&mut encoder, &empty.view);
+                        empty.missing = Some([src.layer.clone()].into());
                         empty
                     }
                     Err(e) => return Err(e),
@@ -1212,6 +1224,19 @@ pub(crate) fn execute(
                 && (!effect_parts[index] || surface_key.is_some())
             {
                 image = whole(&mut encoder, pool, device, &image)?;
+            }
+            if image.missing.is_some() || !missing.is_empty() {
+                let mut all: Vec<_> = image.missing.iter().flat_map(|m| m.to_vec()).collect();
+                node.kind.for_each_input(|id| {
+                    all.extend(missing.get(&id.index()).iter().flat_map(|m| m.to_vec()));
+                });
+                all.sort_unstable();
+                all.dedup();
+                if !all.is_empty() {
+                    let all: Arc<[_]> = all.into();
+                    image.missing = Some(all.clone());
+                    missing.insert(index, all);
+                }
             }
             // Read by one effect as a layer it may overwrite, or as the first
             // op of one composite that then draws onto it.

@@ -2039,7 +2039,7 @@ pub(crate) fn render_job(
                 for w in report
                     .failed_effects
                     .iter()
-                    .map(failed_effect)
+                    .map(|f| failed_effect(stage, f))
                     .chain(
                         report
                             .failed_footage
@@ -2088,7 +2088,16 @@ const BARS_MISSING: &str =
 const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
 
 /// The warning for an effect left out of frames.
-fn failed_effect(failed: &bae_render::FailedEffect) -> String {
+fn failed_effect(stage: &Stage, failed: &bae_render::FailedEffect) -> String {
+    if failed.message == bae_render::TOO_MANY_SHAPES {
+        let layer = PrimPath::new(&failed.effect);
+        let layer = layer.map(|l| bae_motion::query::display_name_of(stage, &l));
+        return tr(
+            "Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}",
+        )
+        .replace("{layer}", layer.as_deref().unwrap_or(&failed.effect))
+        .replace("{frames}", &bae_render::frame_spans(&failed.frames));
+    }
     let Some(memory) = bae_aex::effect::memory_taken(&failed.message) else {
         return failed.warning();
     };
@@ -3850,6 +3859,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more",
         "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
+    ),
+    (
+        "Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}",
+        "图层“{layer}”的图形太多，画不出来，第 {frames} 帧里没有它",
     ),
     (
         "Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings",

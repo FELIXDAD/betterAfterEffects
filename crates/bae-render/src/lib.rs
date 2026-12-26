@@ -86,7 +86,7 @@ pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
 pub use effect::{Effect, EffectLibrary, EffectParams, Store};
-pub use error::RenderError;
+pub use error::{RenderError, TOO_MANY_SHAPES};
 pub use eval::{CompEvaluator, MockEvaluator};
 pub use export::{
     ExportAlpha, ExportFormat, ExportJob, ExportReadback, ExportReport, ExportSettings,
