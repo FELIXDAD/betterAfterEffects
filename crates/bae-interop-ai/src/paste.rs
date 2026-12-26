@@ -60,6 +60,17 @@ pub struct Copied {
     pub boards: Vec<Board>,
     /// What the document is called in Illustrator.
     pub title: String,
+    /// Which of the artboards of an Illustrator file this is, where it is one of them alone.
+    pub board: Option<String>,
+}
+
+/// What the artboard `n` of a file is known by, also when it was saved again.
+pub(crate) fn board_key(boards: &[Board], n: usize) -> Option<String> {
+    let board = boards.get(n)?;
+    Some(match board.id.as_str() {
+        "" => format!("#{n}"),
+        id => id.to_owned(),
+    })
 }
 
 impl Copied {
@@ -79,7 +90,51 @@ impl Copied {
     pub(crate) fn is_apart(&self, placing: &Placing) -> bool {
         let layers = self.doc.artboards.first().map_or(&[][..], |b| &b.layers);
         let objects: usize = layers.iter().map(|l| l.items.len()).sum();
-        placing.flat || objects <= OWN_LAYERS
+        let few = objects <= OWN_LAYERS;
+        placing.apart.unwrap_or(placing.flat || few)
+    }
+
+    /// How many objects there are, hidden ones too.
+    pub fn objects(&self) -> usize {
+        let layers = self.doc.artboards.iter().flat_map(|b| &b.layers);
+        layers.map(|l| l.items.len()).sum()
+    }
+
+    /// What is on the artboard `n` alone.
+    pub fn on_board(&self, n: usize) -> Copied {
+        let Some(board) = self.boards.get(n) else {
+            return Copied::default();
+        };
+        let mut out = Copied {
+            board: board_key(&self.boards, n),
+            doc: AiDocument {
+                artboards: Vec::new(),
+                ..self.doc.clone()
+            },
+            boards: vec![board.clone()],
+            title: self.title.clone(),
+        };
+        let area = board.rect;
+        let is_on = |item: &AiItem| {
+            let place = crate::native::extent(item, true);
+            let place = place.or_else(|| crate::native::extent(&shown(item.clone()), true));
+            // (A straight line has no area.)
+            place.is_some_and(|r| {
+                r.x0 < area.x1 && r.x1 > area.x0 && r.y0 < area.y1 && r.y1 > area.y0
+                    || r.area() == 0.0 && area.contains(r.center())
+            })
+        };
+        for page in &self.doc.artboards {
+            let layers = page.layers.iter().map(|l| AiLayer {
+                items: l.items.iter().filter(|i| is_on(i)).cloned().collect(),
+                ..l.clone()
+            });
+            out.doc.artboards.push(Artboard {
+                layers: layers.filter(|l| !l.items.is_empty()).collect(),
+                ..page.clone()
+            });
+        }
+        out
     }
 
     /// The size of that artboard.
@@ -88,15 +143,46 @@ impl Copied {
     }
 }
 
+/// `item`, if it was hidden no more.
+fn shown(mut item: AiItem) -> AiItem {
+    let hidden = match &mut item {
+        AiItem::Group(g) => &mut g.hidden,
+        AiItem::Path(p) => &mut p.hidden,
+        AiItem::Text(t) => &mut t.hidden,
+        AiItem::Image(i) => &mut i.hidden,
+    };
+    *hidden = false;
+    item
+}
+
+fn is_hidden(item: &AiItem) -> bool {
+    match item {
+        AiItem::Group(g) => g.hidden,
+        AiItem::Path(p) => p.hidden,
+        AiItem::Text(t) => t.hidden,
+        AiItem::Image(i) => i.hidden,
+    }
+}
+
 /// Reads the artwork out of Illustrator's own data alone, which it gives many times faster
 /// than the PDF. `Err`: what is in it that only the PDF has, for [`read_clipboard`].
 pub fn read_native(native: &[u8]) -> Result<Copied, String> {
+    read_native_with(native, false)
+}
+
+/// [`read_native`]; `hidden`: with the hidden layers.
+pub(crate) fn read_native_with(native: &[u8], hidden: bool) -> Result<Copied, String> {
     let native = crate::native::read(native).ok_or("another format")?;
     let lacks = || native.lacks().unwrap_or("nothing to see").to_owned();
-    let (mut doc, boards) = native.document().ok_or_else(lacks)?;
+    let (mut doc, boards) = native.document(hidden).ok_or_else(lacks)?;
     doc.source = SourceFormat::Clipboard;
     let title = native.title.clone();
-    Ok(Copied { doc, boards, title })
+    Ok(Copied {
+        doc,
+        boards,
+        title,
+        board: None,
+    })
 }
 
 /// Reads the PDF Illustrator (or another vector program) copied. `native`: Illustrator's own
@@ -120,7 +206,12 @@ pub fn read_clipboard(
     let boards = native
         .and_then(|n| crate::native::arrange(&n, &mut doc))
         .unwrap_or_default();
-    Ok(Copied { doc, boards, title })
+    Ok(Copied {
+        doc,
+        boards,
+        title,
+        board: None,
+    })
 }
 
 /// What of the objects is not here as it is in Illustrator, after reading the PDF: `lost` says
@@ -152,6 +243,17 @@ pub struct Placing {
     pub board: bool,
     /// Texts are to become shapes: by whoever puts the layers into a comp, who has the fonts.
     pub outlines: bool,
+    /// Whether every object is a layer, or every layer of Illustrator's one; else it is by how
+    /// many there are.
+    #[serde(default)]
+    pub apart: Option<bool>,
+    /// Of a file that is opened: hidden layers and objects come, too, and are off, and every
+    /// layer is called after its layer in Illustrator ([`comp_layers`]).
+    #[serde(default)]
+    pub import: bool,
+    /// A layer's anchor point is in the middle of the comp.
+    #[serde(default)]
+    pub middle: bool,
 }
 
 /// What of the artboard there is in the comp.
@@ -174,6 +276,9 @@ impl Default for Placing {
             centered: true,
             board: false,
             outlines: false,
+            apart: None,
+            import: false,
+            middle: false,
         }
     }
 }
@@ -235,6 +340,7 @@ impl Copied {
                     },
                     boards: vec![Board::unnamed(area + by)],
                     title: String::new(),
+                    board: None,
                 },
             }
         };
@@ -276,6 +382,7 @@ impl Copied {
             board.layers.push(layer);
             let alone = Copied {
                 title: String::new(),
+                board: None,
                 doc: AiDocument {
                     source,
                     artboards: vec![board],
@@ -431,6 +538,9 @@ pub fn artwork_layers(
     size: [f64; 2],
     placing: &Placing,
 ) -> Result<Artwork, Error> {
+    if placing.import {
+        return Ok(comp_layers(copied, placing)?.artwork);
+    }
     let how = How::first(copied, size, placing);
     match copied.board().filter(|_| placing.board) {
         Some(board) => board_layer(copied, board, size, placing, how.apart),
@@ -447,9 +557,83 @@ pub(crate) fn layers_again(
     apart: bool,
     around: [f64; 2],
 ) -> Result<Artwork, Error> {
+    if placing.import {
+        let apart = Some(apart);
+        return Ok(comp_layers(copied, &Placing { apart, ..*placing })?.artwork);
+    }
+    let hidden = true;
     match copied.board().filter(|_| placing.board) {
         Some(board) => board_layer(copied, board, size, placing, apart),
-        None => layers_within(copied, size, placing, &How { apart, around }, 0),
+        None => {
+            let how = How {
+                apart,
+                around,
+                hidden,
+            };
+            layers_within(copied, size, placing, &how, 0)
+        }
+    }
+}
+
+/// The comp an artboard is, for a file that is opened: `copied` is what is on it
+/// ([`Copied::on_board`]).
+pub fn comp_layers(copied: &Copied, placing: &Placing) -> Result<NestedComp, Error> {
+    let board = copied.board().ok_or(Error::NoArtboards)?;
+    // As large as the file is as footage.
+    let size = [board.rect.width(), board.rect.height()].map(|v| v.ceil().clamp(1.0, 30_000.0));
+    let placing = Placing {
+        fit: Fit::Corner,
+        board: false,
+        import: true,
+        ..*placing
+    };
+    let how = How {
+        hidden: true,
+        ..How::first(copied, size, &placing)
+    };
+    let mut artwork = layers_within(copied, size, &placing, &how, 0)?;
+    if placing.middle {
+        artwork.layers.iter_mut().for_each(|l| to_middle(l, size));
+    }
+    Ok(NestedComp {
+        name: board.name.trim().to_owned(),
+        size: size.map(|v| v as u32),
+        artwork,
+    })
+}
+
+/// Has the layer's anchor point in the middle of its comp of `size`; it stays where it is.
+fn to_middle(layer: &mut PrimTree, size: [f64; 2]) {
+    let attrs = &mut layer.spec.attrs;
+    let two = |name: &str, or: f64| match attrs.get(name).and_then(|a| a.value.as_ref()) {
+        Some(Value::Vec3([x, y, _]) | Value::Vec2([x, y])) => kurbo::Vec2::new(*x, *y),
+        _ => kurbo::Vec2::new(or, or),
+    };
+    let turned = match attrs
+        .get("transform:rotation")
+        .and_then(|a| a.value.as_ref())
+    {
+        Some(Value::Float(v)) => *v,
+        _ => 0.0,
+    };
+    let (at, scale) = (
+        two("transform:position", 0.0),
+        two("transform:scale", 100.0),
+    );
+    let anchor = two("transform:anchor_point", 0.0);
+    let to_comp = kurbo::Affine::rotate(turned.to_radians())
+        * kurbo::Affine::scale_non_uniform(scale.x / 100.0, scale.y / 100.0);
+    if to_comp.determinant().abs() < 1e-12 {
+        return;
+    }
+    let middle = kurbo::Vec2::new(size[0] / 2.0, size[1] / 2.0);
+    let anchor = anchor + (to_comp.inverse() * (middle - at).to_point()).to_vec2();
+    let (at, anchor) = ([middle.x, middle.y, 0.0], [anchor.x, anchor.y, 0.0]);
+    for (name, v) in [
+        ("transform:position", at),
+        ("transform:anchor_point", anchor),
+    ] {
+        attrs.insert(name.into(), AttrSpec::with_value(Value::Vec3(v)));
     }
 }
 
@@ -459,6 +643,8 @@ struct How {
     apart: bool,
     /// Where the page's corner is in the comp, for what is on no artboard.
     around: [f64; 2],
+    /// Hidden objects are layers that are off.
+    hidden: bool,
 }
 
 impl How {
@@ -467,6 +653,7 @@ impl How {
         How {
             apart: copied.is_apart(placing),
             around: [0, 1].map(|i| ((size[i] - page[i]) / 2.0).round()),
+            hidden: false,
         }
     }
 }
@@ -543,7 +730,7 @@ fn layers_within(
     let doc = &copied.doc;
     let board = doc.artboards.first().ok_or(Error::NoArtboards)?;
     let options = ImportOptions {
-        skip_hidden: true,
+        skip_hidden: !placing.import,
         ..ImportOptions::default()
     };
     let stage = Stage::default();
@@ -574,8 +761,12 @@ fn layers_within(
             .collect(),
     };
     let mut layers = Vec::new();
-    for layer in board.layers.iter().filter(|l| l.visible) {
+    for layer in board.layers.iter().filter(|l| l.visible || how.hidden) {
         let mut layer = layer.clone();
+        if placing.import && depth == 0 {
+            layer.locked = false;
+            called_after(&mut layer);
+        }
         let items = layer.items.into_iter();
         let own_comp = |i: &AiItem| nest && needs_comp(i);
         let taken = |i: AiItem| match own_comp(&i) {
@@ -583,7 +774,29 @@ fn layers_within(
             false => apart(i, placing.flat),
         };
         layer.items = items.flat_map(taken).collect();
-        plan.ai_layer(&folder, &layer, [0.0; 2])?;
+        // A hidden object is a layer that is off, if it is one.
+        let own = plan.own_layers;
+        let off = |i: &AiItem| how.hidden && is_hidden(i) && (own || special(i));
+        let mut units = 0;
+        let mut rest = layer.items.as_slice();
+        while let Some(first) = rest.first() {
+            let alone = off(first);
+            let some = match alone {
+                true => 1,
+                false => rest.iter().take_while(|i| !off(i)).count(),
+            };
+            let (here, more) = rest.split_at(some);
+            let part = AiLayer {
+                visible: layer.visible && !alone,
+                items: match alone {
+                    true => vec![shown(here[0].clone())],
+                    false => here.to_vec(),
+                },
+                ..layer.clone()
+            };
+            plan.ai_layer_from(&folder, &part, [0.0; 2], &mut units)?;
+            rest = more;
+        }
         layers.push(layer);
     }
     let warnings = [&doc.warnings[..], &plan.report.warnings].concat();
@@ -600,6 +813,7 @@ fn layers_within(
         board.layers = vec![inside];
         let alone = Copied {
             title: String::new(),
+            board: None,
             boards: vec![Board::unnamed(group.area + by)],
             doc: AiDocument {
                 artboards: vec![board],
@@ -631,6 +845,31 @@ fn layers_within(
         warnings,
         unlike,
     })
+}
+
+/// Has the objects of a layer of Illustrator's called after it, so that it is known again: one
+/// alone as the layer, others "layer/object". (What has no name is anyway.)
+fn called_after(layer: &mut AiLayer) {
+    let alone = layer.items.len() == 1;
+    for item in &mut layer.items {
+        let name = match item {
+            AiItem::Group(g) => &mut g.name,
+            AiItem::Path(p) => &mut p.name,
+            AiItem::Image(i) => &mut i.name,
+            AiItem::Text(t) => {
+                let words = t.text.split(['\r', '\n']).next().unwrap_or_default();
+                let words: String = words.trim().chars().take(64).collect();
+                t.name = t.name.take().filter(|n| !n.trim().is_empty());
+                t.name.get_or_insert(words);
+                &mut t.name
+            }
+        };
+        if alone {
+            *name = Some(layer.name.clone());
+        } else if let Some(name) = name {
+            *name = format!("{}/{name}", layer.name);
+        }
+    }
 }
 
 /// Whether an item is a group that one layer cannot show: with texts, images or clips among

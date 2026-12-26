@@ -402,6 +402,7 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         centered: asked.centered,
         board: asked.comp,
         outlines: asked.texts.as_deref() == Some("outlines"),
+        ..Placing::default()
     };
     let job = Job::new(placing);
     *lock(&shared.copy) = Word::Copying(Instant::now());

@@ -70,7 +70,7 @@ pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
     Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
-    read_clipboard, read_native,
+    comp_layers, read_clipboard, read_native,
 };
 pub use svg::{outlined_in_svg, write_svg};
 pub use unlike::{Difference, Unlike};
@@ -121,10 +121,56 @@ pub fn read_document(path: &Path) -> Result<AiDocument, Error> {
 
 /// Reads an .ai file by Illustrator's own data in it: the same objects, in the same way, as if
 /// all of them were copied there. `Err`: why not.
+///
+/// Hidden layers are in it, too.
 pub fn read_own_data(path: &Path) -> Result<Copied, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let data = pdf::own_data(&bytes).ok_or("it has no data of Illustrator's")?;
-    read_native(&data)
+    paste::read_native_with(&data, true)
+}
+
+/// Reads a file to make comps of it: what is on each of its artboards. By Illustrator's own data
+/// if it has them, else by the PDF.
+pub fn read_boards(path: &Path) -> Result<Vec<Copied>, Error> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    let own = match sniff(&bytes) {
+        FileKind::Pdf => pdf::own_data(&bytes),
+        _ => None,
+    };
+    let title = path.file_name().unwrap_or_default().to_string_lossy();
+    let native = own.as_ref().map(|data| paste::read_native_with(data, true));
+    if let Some(Ok(copied)) = &native {
+        let boards = (0..copied.boards.len()).map(|n| copied.on_board(n));
+        return Ok(boards.collect());
+    }
+    let mut document = read_bytes("", &bytes)?;
+    if let Some(Err(why)) = native {
+        // (With the names and groups: that is of one page.)
+        if document.artboards.len() == 1 {
+            return Ok(vec![read_clipboard(&bytes, own.as_deref(), None)?]);
+        }
+        document.warnings.push(format!("read by its PDF: {why}"));
+    }
+    let one = |page: &Artboard| {
+        let [w, h] = page.size;
+        Copied {
+            boards: vec![Board {
+                name: page.name.clone(),
+                rect: kurbo::Rect::new(0.0, 0.0, w, h),
+                id: String::new(),
+            }],
+            title: title.clone().into_owned(),
+            board: None,
+            doc: AiDocument {
+                artboards: vec![page.clone()],
+                ..document.clone()
+            },
+        }
+    };
+    Ok(document.artboards.iter().map(one).collect())
 }
 
 /// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the

@@ -39,6 +39,9 @@ pub struct Link {
     /// From the first artboard's corner to the comp's, for what is on no artboard that
     /// was fitted to it.
     pub shift: [f64; 2],
+    /// The artboard that is the comp, of a file that was opened ([`crate::comp_layers`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board: Option<String>,
     /// All that was to see in the file is in the comp: so is what comes later.
     #[serde(default)]
     pub whole: bool,
@@ -996,13 +999,23 @@ pub fn link(copied: &Copied, size: [f64; 2], placing: &Placing) -> Link {
             .filter(|id| !id.is_empty())
             .collect(),
         shift: [around[0] + first.x, around[1] + first.y],
-        whole: false,
+        board: copied.board.clone(),
+        // (All of an artboard is there.)
+        whole: placing.import,
         others: Vec::new(),
     }
 }
 
 /// The layers `copied`, all of a file, makes when it is put into a comp as `link` says.
 fn again(link: &Link, copied: &Copied) -> Result<Artwork, String> {
+    let placing = Placing {
+        apart: Some(link.apart),
+        ..link.placing
+    };
+    if placing.import {
+        let made = crate::comp_layers(&on_board(link, copied)?, &placing);
+        return made.map(|comp| comp.artwork).map_err(|e| e.to_string());
+    }
     let first = copied
         .boards
         .first()
@@ -1022,6 +1035,12 @@ fn drop_texts(artwork: &mut Artwork) {
     artwork.layers.retain(|l| !is_text(l));
     let comps = artwork.comps.iter_mut();
     comps.for_each(|(_, comp)| drop_texts(&mut comp.artwork));
+}
+
+fn on_board(link: &Link, copied: &Copied) -> Result<Copied, String> {
+    let is = |n: &usize| crate::paste::board_key(&copied.boards, *n) == link.board;
+    let board = (0..copied.boards.len()).find(is);
+    Ok(copied.on_board(board.ok_or("the artboard is not in it any more")?))
 }
 
 /// The layers that follow `link`, by the comp they are in.
@@ -1066,6 +1085,8 @@ pub fn begin(
     let mut link = read_link(stage, link_path).ok_or("no link")?;
     let artwork = again(&link, copied)?;
     let new: Vec<&PrimTree> = artwork.layers.iter().collect();
+    // What is hidden is not copied, and nobody misses it.
+    let missed = |tree: &PrimTree| link.placing.import || !is_off(tree);
     let layers: Vec<Old<'_>> = (followers(stage, link_path).into_iter())
         .flat_map(|(_, layers)| layers)
         .collect();
@@ -1074,7 +1095,8 @@ pub fn begin(
     let mut others = Vec::new();
     for (tree, old_at) in new.iter().zip(&pairs) {
         match old_at {
-            None => others.push(sign(tree)),
+            None if missed(tree) => others.push(sign(tree)),
+            None => {}
             // One layer for all of a layer of Illustrator's: some of it may not be there.
             Some(o) if !link.apart => {
                 let (Some(was), Some(is)) = (contents_of(old[*o]), contents(tree)) else {
@@ -1131,6 +1153,7 @@ pub fn changes(stage: &Stage, link_path: &PrimPath, copied: &Copied) -> Result<C
         others: link.others.iter().copied().collect(),
         left_out: Vec::new(),
         whole: link.whole,
+        import: link.placing.import,
         apart: link.apart,
         out: Changes::default(),
         done: HashSet::new(),
@@ -1145,6 +1168,16 @@ pub fn changes(stage: &Stage, link_path: &PrimPath, copied: &Copied) -> Result<C
     let mut out = work.out;
     let mut new = link.clone();
     new.others = others;
+    if link.placing.import {
+        // The comp is as large as the artboard, unless it was given another size.
+        let board = on_board(&link, copied)?.board_size().unwrap_or(link.size);
+        new.size = board.map(|v| v.ceil().clamp(1.0, 30_000.0));
+        if new.size != link.size {
+            for (comp, _) in followers(stage, link_path) {
+                out.set.extend(resized(stage, &comp, link.size, new.size));
+            }
+        }
+    }
     out.link = Some(new).filter(|new| *new != link);
     let names = [
         &mut out.told.changed,
@@ -1164,6 +1197,8 @@ struct Work<'s> {
     /// What of the file is still not in the comp.
     left_out: Vec<u32>,
     whole: bool,
+    /// The file was opened: what is hidden in it is a layer that is off.
+    import: bool,
     apart: bool,
     out: Changes,
     /// The comps looked into: two layers can show one.
@@ -1227,7 +1262,7 @@ impl Work<'_> {
         let mut order: Vec<PrimPath> = Vec::new();
         for (tree, at) in new.iter().zip(&pairs) {
             let Some(at) = at else {
-                if link.is_some() && !self.whole {
+                if link.is_some() && !self.whole && !is_off(tree) {
                     self.left_out.push(sign(tree));
                 }
                 continue;
@@ -1252,7 +1287,11 @@ impl Work<'_> {
             if end > start {
                 let beside = |n: Option<usize>| Some(old[pairs.get(n?).copied().flatten()?]);
                 let around = [beside(start.checked_sub(1)), beside(Some(end))];
-                self.add(comp, around, &mut taken, &new[start..end], artwork, link);
+                let mut come = new[start..end].to_vec();
+                come.retain(|t| self.import || !is_off(t));
+                if !come.is_empty() {
+                    self.add(comp, around, &mut taken, &come, artwork, link);
+                }
             }
             start = end + 1;
         }
@@ -1799,8 +1838,37 @@ fn point_here(tree: &mut PrimTree, here: &HashMap<PrimPath, PrimPath>) {
     tree.children.iter_mut().for_each(|c| point_here(c, here));
 }
 
+/// Whether a layer made of the file is hidden there.
+fn is_off(new: &PrimTree) -> bool {
+    let enabled = new.spec.attrs.get("enabled").and_then(|a| a.value.as_ref());
+    enabled == Some(&Value::Bool(false))
+}
+
 fn is_locked(old: &Old<'_>) -> bool {
     old.value("locked") == Some(&Value::Bool(true)) && old.touched("locked")
+}
+
+/// What has a comp that still has the size it `was` made with be as large as the artboard `is`.
+fn resized(
+    stage: &Stage,
+    comp: &PrimPath,
+    was: [f64; 2],
+    is: [f64; 2],
+) -> Vec<(PrimPath, String, Option<Value>)> {
+    let view = stage.prim(comp);
+    let names = ["width", "height"];
+    let now = names.map(|name| match view.as_ref()?.value(name)? {
+        Value::Int(v) => Some(*v as f64),
+        _ => None,
+    });
+    if now != was.map(Some) {
+        return Vec::new();
+    }
+    let one = |(name, v): (&str, f64)| {
+        let value = Some(Value::Int(v as i64));
+        (comp.clone(), name.to_owned(), value)
+    };
+    names.into_iter().zip(is).map(one).collect()
 }
 
 /// The layers of `comp` that others point to: their parent, their matte, whatever an effect

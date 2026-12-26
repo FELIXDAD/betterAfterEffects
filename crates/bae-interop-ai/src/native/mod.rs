@@ -1255,13 +1255,15 @@ impl Native {
 
     /// The artwork and the artboards on its page, a rectangle around it. `None` where the
     /// data do not say how all of it looks.
-    pub fn document(&self) -> Option<(AiDocument, Vec<Board>)> {
+    /// `hidden`: with the hidden layers, which are not seen.
+    pub fn document(&self, hidden: bool) -> Option<(AiDocument, Vec<Board>)> {
         if self.lacks.is_some() {
             return None;
         }
         let mut layers = Vec::new();
-        for node in self.layers.iter().rev().filter(|n| !n.hidden) {
+        for node in self.layers.iter().rev().filter(|n| hidden || !n.hidden) {
             let mut layer = AiLayer::new(node.name.clone().unwrap_or_else(|| "Layer".into()));
+            layer.visible = !node.hidden;
             layer.items = seen_through(node, items(node));
             if !layer.items.is_empty() {
                 layers.push(layer);
@@ -1269,6 +1271,7 @@ impl Native {
         }
         let all = layers
             .iter()
+            .filter(|l| l.visible)
             .flat_map(|l| &l.items)
             .map(|i| extent(i, false));
         let page = all.fold(None, union)?;

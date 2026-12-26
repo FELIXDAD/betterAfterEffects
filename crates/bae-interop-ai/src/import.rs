@@ -775,7 +775,18 @@ impl<'s, 'o> Planner<'s, 'o> {
         layer: &AiLayer,
         center: [f64; 2],
     ) -> Result<(), Error> {
-        let mut shape_units = 0;
+        self.ai_layer_from(layers, layer, center, &mut 0)
+    }
+
+    /// [`Self::ai_layer`] of a part of a layer; `shape_units`: how many shape layers the others
+    /// have made.
+    pub(crate) fn ai_layer_from(
+        &mut self,
+        layers: &PrimPath,
+        layer: &AiLayer,
+        center: [f64; 2],
+        shape_units: &mut usize,
+    ) -> Result<(), Error> {
         let mut lifted_warned = false;
         let units = self.units(layer);
         let last = units.len().saturating_sub(1);
@@ -809,7 +820,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                         !own && !(apart && (blends(a).is_some() || blends(b).is_some()))
                     };
                     for items in items.chunk_by(together) {
-                        shape_units += 1;
+                        *shape_units += 1;
                         let name = match items {
                             [AiItem::Group(AiGroup { name, .. })]
                             | [AiItem::Path(AiPath { name, .. })]
@@ -820,7 +831,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                             _ => None,
                         };
                         let named = Named::of(name.as_ref());
-                        let name = name.unwrap_or_else(|| numbered(&layer.name, shape_units));
+                        let name = name.unwrap_or_else(|| numbered(&layer.name, *shape_units));
                         let all = items.iter().filter_map(|i| item_bounds(i));
                         let bounds = all.reduce(|a, b| a.union(b));
                         let center = self.middle(bounds, center);
@@ -842,11 +853,11 @@ impl<'s, 'o> Planner<'s, 'o> {
                     }
                 }
                 Unit::Clipped(g) => {
-                    shape_units += 1;
+                    *shape_units += 1;
                     let display = g
                         .name
                         .clone()
-                        .unwrap_or_else(|| numbered(&layer.name, shape_units));
+                        .unwrap_or_else(|| numbered(&layer.name, *shape_units));
                     let bounds = g.clip.as_deref().and_then(bounds_of);
                     let center = self.middle(bounds, center);
                     let (lpath, contents) =
