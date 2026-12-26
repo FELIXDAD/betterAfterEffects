@@ -1,0 +1,653 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "编组选择工具（Group Selection）",
+  "status": "共 28 条，实测 28 条。",
+  "remaining": "工具由脚本按清单 ID 切换，状态栏已核对。未测工具栏长按、输入框焦点和无文档状态。",
+  "method": "实机用 Windows 键鼠操作。用 Illustrator 脚本创建测试图形，读取选区、锚点和几何框。用菜单文字和画面核对界面状态。清单只用于关联 ID。",
+  "setup": [
+    "新建单画板 RGB 文档，1200 × 720 pt。以下坐标以画板左上角为原点，向右、向下为正。矩形用左、上、宽、高表示。拖量用屏幕物理 px，几何读数用 pt。",
+    "视图中心在画板中心，脚本 View.zoom = 1，窗口显示 47.06%。用 A 的 160 × 100 pt 对应屏幕 160 × 100 px 校准。本机这个视图下，鼠标坐标和画板坐标相差一个固定的原点偏移。",
+    "同层矩形用普通闭合路径。除 D 外，均有填色、无描边。A 红 (180,140,160,100)，B 蓝 (480,140,100,140)，C 与 A 同色 (710,140,160,100)。D 无填色、黑色描边 2 pt，路径框 (180,390,160,100)。",
+    "E 绿 (480,390,90,100)，F 蓝 (600,390,90,100)，G 紫 (720,390,90,100)。先把 E、F 编为 Inner，再把 Inner 和 G 编为 Outer。锁定 L (940,140,80,100)，隐藏 H (940,390,80,100)，两者与 A 同色。",
+    "另用 Ctrl+1 切到 100%，测得 View.zoom = 2.125，A 宽 340 物理 px。下表的 100% 列按原点不变、每 pt 乘 2.125 折算，按各行从左到右列出坐标或位移，保留小数。折算只用于定位，未在 100% 重测吸附或命中范围。系统缩放保持 150%。",
+    "100% 下左上和宽高的物理 px 分别为 A (382.5,297.5,340,212.5)，B (1020,297.5,212.5,297.5)，C (1508.75,297.5,340,212.5)，D (382.5,828.75,340,212.5)，E (1020,828.75,191.25,212.5)，F (1275,828.75,191.25,212.5)，G (1530,828.75,191.25,212.5)，L (1997.5,297.5,170,212.5)，H (1997.5,828.75,170,212.5)。",
+    "初始显示定界框和边缘。智能参考线和对齐点开启，对齐网格、对齐像素关闭。下表每行按起始状态单独准备。",
+    "拖动从 E 的 (526,445) 起。中途按住指从约 1/3 处按到松鼠标。中途按下并释放指只在中间 1/3 的距离内按住该键。"
+  ],
+  "findings": [
+    "单击同一个成员，选区从路径逐层扩大到最外层。改点另一个成员会改选该成员。",
+    "Shift 可从已选组内单独减去一个成员。选齐子组时，脚本返回子组名称。",
+    "框选只要碰到路径的一部分，就能选中整条路径。"
+  ],
+  "unlisted": [
+    "重复单击逐层扩大选区",
+    "修饰键中途变化"
+  ],
+  "cases": [
+    {
+      "id": "AI-GROUP-001",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选，状态栏显示编组选择",
+      "action": "单击 E (526,430)",
+      "result": "只选 E，四点全选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1117.75,
+            913.75
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-002",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 E",
+      "action": "隔 610 ms 以上再点 E 的同一位置",
+      "result": "选 Inner，含 E、F。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {}
+    },
+    {
+      "id": "AI-GROUP-003",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 Inner",
+      "action": "隔 610 ms 以上再点同一位置",
+      "result": "选 Outer，含 E、F、G。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {}
+    },
+    {
+      "id": "AI-GROUP-004",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 Outer",
+      "action": "隔 610 ms 以上再点同一位置",
+      "result": "仍选 Outer。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {}
+    },
+    {
+      "id": "AI-GROUP-005",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "单击 E (516,433)",
+      "result": "只选 E。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1096.5,
+            920.125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-006",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "只选 E",
+      "action": "改点同组的 F (643,462)",
+      "result": "选区改为 F，E 落选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1366.375,
+            981.75
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-007",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "只选 F",
+      "action": "改点 G (746,435)",
+      "result": "只选 G。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1585.25,
+            924.375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-008",
+      "group": "由内到外",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 Inner",
+      "action": "右击 F (650,458) 后按 Esc",
+      "result": "仍选 Inner。隔离选定的组、取消编组可用。裁剪图像和透视灰显。没有取消全部编组。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1381.25,
+            973.25
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-009",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "单击 L (980,178)",
+      "result": "不选锁定对象。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            2082.5,
+            378.25
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-010",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "单击 H 所在位置 (952,412)",
+      "result": "不选隐藏对象。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            2023.0,
+            875.5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-011",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "单击 D 空心处 (245,431)",
+      "result": "选区为空。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            520.625,
+            915.875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-012",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "单击 D 的左边 (180,433)",
+      "result": "选整条 D，四点全选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            382.5,
+            920.125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-013",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 D",
+      "action": "单击 A 左上点 (180,140)",
+      "result": "选整条 A，四点全选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            382.5,
+            297.5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-014",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 A",
+      "action": "Shift 单击 E (522,442)",
+      "result": "选 E、A。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1109.25,
+            939.25
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-015",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 E、A",
+      "action": "Shift 单击 F (645,432)",
+      "result": "选 Inner 和 A。Inner 的两条路径都已选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1370.625,
+            918.0
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-016",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 Inner 和 A",
+      "action": "Shift 单击 E (522,442)",
+      "result": "选 F 和 A。E 单独落选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1109.25,
+            939.25
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-017",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "选 F 和 A",
+      "action": "Ctrl 单击 G (753,441)",
+      "result": "改选整个 Outer。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            1600.125,
+            937.125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-018",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 Outer",
+      "action": "从 (102,99) 框到 (203,167)",
+      "result": "只碰到 A 左上角，选 A 全部四点。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            216.75,
+            210.375
+          ],
+          [
+            431.375,
+            354.875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-019",
+      "group": "单击与框选",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "选 A",
+      "action": "从 (434,314) 框到 (630,528)",
+      "result": "完整覆盖 E，仅碰到 F 左侧。选中 Inner，E、F 的四点各自全选。",
+      "undo": "未单独核对",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            922.25,
+            667.25
+          ],
+          [
+            1338.75,
+            1122.0
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-020",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "选 Inner",
+      "action": "按 Shift+→",
+      "result": "E、F 左上从 (480,390)、(600,390) 变为 (490,390)、(610,390)。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "result": [
+          [
+            1020.0,
+            828.75
+          ],
+          [
+            1275.0,
+            828.75
+          ],
+          [
+            1041.25,
+            828.75
+          ],
+          [
+            1296.25,
+            828.75
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-021",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "从 E 内拖 (+48,+31)",
+      "result": "只选 E。左上到 (530,421)，宽高不变。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            102.0,
+            65.875
+          ]
+        ],
+        "result": [
+          [
+            1126.25,
+            894.625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-022",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+48,+31)，中途按住 Shift",
+      "result": "只选 E。左上到 (519.5,429.5)，两轴各移 39.5。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            102.0,
+            65.875
+          ]
+        ],
+        "result": [
+          [
+            1103.9375,
+            912.6875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-023",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+48,+31)，中途按住 Alt",
+      "result": "路径数 9 → 10。选中 E 的副本，左上 (525,421)。",
+      "undo": "还原复制，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            102.0,
+            65.875
+          ]
+        ],
+        "result": [
+          [
+            1115.625,
+            894.625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-024",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+48,+31)，中途按住 Ctrl",
+      "result": "只选 E。左上到 (528,421)。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            102.0,
+            65.875
+          ]
+        ],
+        "result": [
+          [
+            1122.0,
+            894.625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-025",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "未选",
+      "action": "拖 (+48,+31)，松手前按 Esc",
+      "result": "E 被选中，左上仍在 (480,390)。",
+      "undo": "没有新增移动，原来的重做移动仍可用",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            102.0,
+            65.875
+          ]
+        ],
+        "result": [
+          [
+            1020.0,
+            828.75
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-026",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+61,+38)，中途按下并释放 Shift",
+      "result": "E 左上变为 (541,428)。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            129.625,
+            80.75
+          ]
+        ],
+        "result": [
+          [
+            1149.625,
+            909.5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-027",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+61,+38)，中途按下并释放 Alt",
+      "result": "E 左上变为 (541,428)，共 9 条路径。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            129.625,
+            80.75
+          ]
+        ],
+        "result": [
+          [
+            1149.625,
+            909.5
+          ]
+        ]
+      }
+    },
+    {
+      "id": "AI-GROUP-028",
+      "group": "键盘与拖动",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/undo"
+      ],
+      "before": "未选",
+      "action": "拖 (+61,+38)，中途按下并释放 Ctrl",
+      "result": "E 左上变为 (541,428)。",
+      "undo": "还原移动，一步",
+      "status": "实测",
+      "canvasPxAt100": {
+        "action": [
+          [
+            129.625,
+            80.75
+          ]
+        ],
+        "result": [
+          [
+            1149.625,
+            909.5
+          ]
+        ]
+      }
+    }
+  ]
+}

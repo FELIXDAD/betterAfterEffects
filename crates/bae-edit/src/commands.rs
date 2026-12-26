@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Put, Trim, Way, part_of};
+use crate::edits::{Put, STILL, Trim, Way, part_of};
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
@@ -81,9 +81,6 @@ impl AppModule for EditModule {
 fn yes() -> bool {
     true
 }
-
-/// What a source without a length gets: Premiere's still image default.
-const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
 #[derive(Debug, Serialize)]
 pub struct Edited {

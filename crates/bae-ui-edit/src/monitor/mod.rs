@@ -12,13 +12,14 @@ use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::Time;
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color as colors};
-use bae_ui::widgets::{TimeFormat, list_dropdown};
+use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, Panel, PanelContext, tr};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::actions;
 use crate::session::{EditSession, SharedEdit};
+use crate::timecode::timecode;
 pub(crate) use screen::Kit;
 use screen::{Screen, Wanted};
 
@@ -139,9 +140,8 @@ impl ProgramPanel {
     /// The time, how large and how fine the picture is, how long the marked part is.
     fn info(&mut self, ui: &mut Ui, session: &EditSession, t: &Timeline, bar: Rect) {
         let rate = t.sequence.frame_rate;
-        let format = TimeFormat::timecode(rate.as_f64());
         let inner = bar.shrink2(vec2(8.0, 2.0));
-        let text = |time: Time| format.format(rate.time_to_frame(time));
+        let text = |time: Time| timecode(rate, time);
         let font = egui::FontId::monospace(13.0);
         let now = text(session.playhead() + t.sequence.start_timecode);
         let p = ui.painter();
