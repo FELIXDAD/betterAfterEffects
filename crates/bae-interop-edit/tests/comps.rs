@@ -3,7 +3,7 @@
 
 mod common;
 
-use bae_interop_edit::{Choice, read_bytes};
+use bae_interop_edit::{Choice, read_bytes, to_comps};
 use bae_model::{FrameRate, Interpolation, PrimPath, Time, Value};
 use common::{Item, Made, import_as, linear, mask_path, number, project};
 
@@ -276,6 +276,38 @@ fn a_track_matte_key_is_a_track_matte() {
     assert_eq!(m.value(matte, "enabled"), Some(Value::Bool(false)));
     assert_eq!(m.value(lost, "track_matte"), None);
     assert!(m.said("Track Matte Key"));
+}
+
+/// Buttons and group titles are among an effect's parameters in the file;
+/// they hold no value.
+#[test]
+fn effects_get_the_parameters_bae_has() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let xml = project(|p| {
+        let a = p.media("a.mp4", 10.0);
+        let off = "<StartKeyframe>-91445760000000000,false,0,0,0,0,0,0</StartKeyframe>";
+        let params = [(1, FLOAT, &*number(60.0)), (2, FLOAT, off), (3, FLOAT, off)];
+        p.video(&[Item::clip(a, 0.0, 1.0, 0.0).effect("AE.ADBE Tint", &params)]);
+    });
+    let timeline = read_bytes(xml.as_bytes()).unwrap();
+    let param = |id: u32, kind: ParamKind| EffectParamDef {
+        id,
+        name: String::new(),
+        match_name: None,
+        kind,
+        default: None,
+        flags: Default::default(),
+    };
+    let json = serde_json::json!({ "match_name": "ADBE Tint", "name": "Tint", "params": [] });
+    let mut def: EffectDef = serde_json::from_value(json).unwrap();
+    def.params = vec![param(1, ParamKind::Angle), param(2, ParamKind::Button)];
+    let known = |m: &str| (m == "ADBE Tint").then(|| def.clone());
+    let doc = to_comps(&timeline, "x".as_ref(), &Choice::default(), &known);
+    let layer = &doc.root("comps").unwrap().children[0].children[0].children[0];
+    let effect = &layer.children[0].children[0];
+    let own = effect.spec.attrs.keys().filter(|k| k.starts_with("param:"));
+    let own: Vec<&str> = own.map(|k| &**k).collect();
+    assert_eq!(own, ["param:0001"]);
 }
 
 const DISSOLVE: &str = "AE.ADBE Cross Dissolve New";

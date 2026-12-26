@@ -157,7 +157,7 @@ fn damaged_files_are_errors() {
         let otio = OTIO.replace(what, broken);
         for text in [xml, otio] {
             if let Ok(t) = read_bytes(text.as_bytes()) {
-                bae_interop_edit::to_comps(&t, "x".as_ref(), &Default::default());
+                bae_interop_edit::to_comps(&t, "x".as_ref(), &Default::default(), &|_| None);
             }
         }
     }

@@ -136,7 +136,7 @@ fn plan_with(
     effects: EffectLookup<'_>,
     options: &ImportOptions,
 ) -> Result<ImportPlan, Error> {
-    let doc = to_comps(timeline, file, choice);
+    let doc = to_comps(timeline, file, choice, effects);
     let mut made = bae_interop_ae::plan_import(&doc, file, stage, effects, options)
         .map_err(|e| Error::Format(e.to_string()))?;
     made.report.timeline = true;

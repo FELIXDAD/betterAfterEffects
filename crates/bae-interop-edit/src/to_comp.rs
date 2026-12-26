@@ -10,7 +10,8 @@ use std::path::Path as FilePath;
 use std::sync::Arc;
 
 use bae_interop_ae::format::{Generator, Source as Origin};
-use bae_interop_ae::{AssetEntry, Interchange, ReportItem};
+use bae_interop_ae::{AssetEntry, EffectLookup, Interchange, ReportItem};
+use bae_model::effect::ParamKind;
 use bae_model::{
     AttrSpec, BezierPath, Ease, Interpolation, Keyframe, PrimPath, PrimSpec, PrimTree, PrimType,
     Time, Value,
@@ -43,8 +44,14 @@ impl Default for Choice {
 
 /// The sequences `choice` names (and what they show) as an AE project's
 /// comps, footage and folders. `file` is where the timeline was read from:
-/// linked After Effects projects are looked for next to it.
-pub fn to_comps(t: &Timeline, file: &FilePath, choice: &Choice) -> Interchange {
+/// linked After Effects projects are looked for next to it. `effects` knows
+/// what BAE's effects have for parameters.
+pub fn to_comps<'t>(
+    t: &'t Timeline,
+    file: &FilePath,
+    choice: &Choice,
+    effects: EffectLookup<'t>,
+) -> Interchange {
     let mut doc = Interchange::new(Generator {
         name: "bae-interop-edit".into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -67,6 +74,7 @@ pub fn to_comps(t: &Timeline, file: &FilePath, choice: &Choice) -> Interchange {
         report: Vec::new(),
         entries: Vec::new(),
         linked: Projects::new(file),
+        effects,
     };
     for n in &t.notes {
         made.note("", n.what.clone(), n.detail);
@@ -201,6 +209,7 @@ struct Maker<'t> {
     report: Vec<ReportItem>,
     entries: Vec<AssetEntry>,
     linked: Projects,
+    effects: EffectLookup<'t>,
 }
 
 /// When a clip is there, its transitions included, and how it comes and goes.
@@ -1238,15 +1247,31 @@ impl<'t> Maker<'t> {
                     "its masks: the effect is everywhere here",
                 );
             }
-            let mut t = prim(&free_name(&mut names, &e.name), PrimType::EFFECT);
+            let def = (self.effects)(name);
+            let shown = match &def {
+                // (After Effects writes no names.)
+                Some(d) if e.name == e.match_name => &d.name,
+                _ => &e.name,
+            };
+            let mut t = prim(&free_name(&mut names, shown), PrimType::EFFECT);
             set(&mut t, "match_name", Value::String(name.to_owned()));
-            set(&mut t, "name", Value::String(e.name.clone()));
+            set(&mut t, "name", Value::String(shown.clone()));
             set(&mut t, "enabled", Value::Bool(e.enabled));
             for p in &e.params {
                 if p.param.is_default() {
                     continue;
                 }
                 let id = p.id.unwrap_or_else(|| number_of(name, p.index));
+                // Buttons and the titles of groups are in the list too.
+                let holds = |k: &ParamKind| {
+                    use ParamKind::{Button, GroupEnd, GroupStart};
+                    !matches!(k, Button | GroupStart | GroupEnd)
+                };
+                if let Some(d) = &def
+                    && !d.param(id).is_some_and(|p| holds(&p.kind))
+                {
+                    continue;
+                }
                 let value = |v: &edit::Value| match v {
                     // Menus start at 1 in After Effects.
                     edit::Value::Choice(n) => Some(Value::Float((*n + 1) as f64)),

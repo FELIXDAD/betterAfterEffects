@@ -430,6 +430,6 @@ fn a_sequence_in_itself_does_not_end_it() {
         p.video(&[Item::clip(own, 0.0, 2.0, 0.0)]);
     });
     let t = read_bytes(xml.as_bytes()).unwrap();
-    let doc = bae_interop_edit::to_comps(&t, "x.prproj".as_ref(), &Default::default());
+    let doc = bae_interop_edit::to_comps(&t, "x.prproj".as_ref(), &Default::default(), &|_| None);
     assert_eq!(doc.root("comps").unwrap().children.len(), 1);
 }
