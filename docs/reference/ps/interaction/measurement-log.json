@@ -1,0 +1,415 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、子菜单和焦点操作未测。",
+  "cases": [
+    {
+      "id": "PS-MEASUREMENTLOG-001",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "窗口 → 测量记录",
+      "result": "3603 × 239 物理像素，折算 2402.0 × 159.33 px。无选区和数据行。左上记录测量呈灰色。右上四个图标，右侧和底边有滚动条。菜单中的自动显示面板已勾选。",
+      "screenshot": "measurement-log.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-002",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "将顶边往下拖至不能再缩",
+      "result": "3603 × 239 物理像素，折算 2402.0 × 159.33 px。",
+      "screenshot": "measurement-log-min.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-003",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "把顶边向上拖动 400 物理像素，切到该标签",
+      "result": "3603 × 639 物理像素，折算 2402.0 × 426.0 px。",
+      "screenshot": "measurement-log-wide.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-004",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "恢复组高 239 物理像素",
+      "action": "双击组左边向右 74.67 px、向下 14.67 px 的标签",
+      "result": "组高降至 47 物理像素，即 31.33 px。再次双击还原到 239。",
+      "screenshot": "measurement-log-collapsed.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-005",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "测量记录展开",
+      "action": "点击右边向左 12 px、向下 14.67 px 处的菜单",
+      "result": "共 10 项，弹层 [123.33, 232.67] px。按 Esc 返回。",
+      "screenshot": "measurement-log-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3603,
+        239
+      ],
+      "size": [
+        2402.0,
+        159.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            40.67,
+            142.67,
+            2344.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2384.67,
+            80.67,
+            16.0,
+            61.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "记录测量",
+          "rect": [
+            7.33,
+            32.67,
+            75.33,
+            24.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323"
+      ],
+      "topIconsInk": [
+        [
+          2291.33,
+          38.0,
+          14.67,
+          14.67
+        ],
+        [
+          2318.67,
+          38.67,
+          14.67,
+          12.67
+        ],
+        [
+          2344.67,
+          42.0,
+          15.33,
+          9.33
+        ],
+        [
+          2374.67,
+          38.67,
+          10.67,
+          12.0
+        ]
+      ],
+      "rules": [
+        [
+          80.0,
+          0.67,
+          "#262626"
+        ]
+      ]
+    },
+    {
+      "sizePx": [
+        3603,
+        239
+      ],
+      "size": [
+        2402.0,
+        159.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            40.67,
+            142.67,
+            2344.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2384.67,
+            80.67,
+            16.0,
+            61.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "记录测量",
+          "rect": [
+            7.33,
+            32.67,
+            75.33,
+            24.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323"
+      ],
+      "topIconsInk": [
+        [
+          2291.33,
+          38.0,
+          14.67,
+          14.67
+        ],
+        [
+          2318.67,
+          38.67,
+          14.67,
+          12.67
+        ],
+        [
+          2344.67,
+          42.0,
+          15.33,
+          9.33
+        ],
+        [
+          2374.67,
+          38.67,
+          10.67,
+          12.0
+        ]
+      ],
+      "rules": [
+        [
+          80.0,
+          0.67,
+          "#262626"
+        ]
+      ]
+    },
+    {
+      "sizePx": [
+        3603,
+        639
+      ],
+      "size": [
+        2402.0,
+        426.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            40.67,
+            409.33,
+            2344.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2384.67,
+            80.67,
+            16.0,
+            328.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "记录测量",
+          "rect": [
+            7.33,
+            32.67,
+            75.33,
+            24.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323"
+      ],
+      "topIconsInk": [
+        [
+          2291.33,
+          38.0,
+          14.67,
+          14.67
+        ],
+        [
+          2318.67,
+          38.67,
+          14.67,
+          12.67
+        ],
+        [
+          2344.67,
+          42.0,
+          15.33,
+          9.33
+        ],
+        [
+          2374.67,
+          38.67,
+          10.67,
+          12.0
+        ]
+      ],
+      "rules": [
+        [
+          80.0,
+          0.67,
+          "#262626"
+        ]
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "设置测量比例",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "选择数据点",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "记录测量",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "全选",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "全部取消选择",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导出所选测量",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除所选测量",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "自动显示面板",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
