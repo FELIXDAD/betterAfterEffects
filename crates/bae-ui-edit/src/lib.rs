@@ -61,10 +61,12 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
                 // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
                 // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
+                // Covers in part: `pr:panel/timeline`: heads and switches not as measured, no menu of its own
                 "edit_timeline" => PanelKind::new(*title, move |_| {
                     Box::new(timeline::TimelinePanel::new(session.clone()))
                 })
                 .edits_project(),
+                // Covers in part: `pr:panel/tools`: ten tools, not in groups
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))
                 }),
@@ -74,6 +76,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
+                // Covers in part: `pr:panel/program-monitor`: no menu of its own, no settings, no rulers and guides
                 "edit_program" => PanelKind::new(*title, move |_| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
@@ -86,11 +89,13 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
+                // Covers in part: `pr:panel/source-monitor`: no menu of its own, no settings, no waveform of a sound
                 "edit_source" => PanelKind::new(*title, move |_| {
                     let (source, program) = (source.clone(), session.clone());
                     Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
+                // Covers in part: `pr:panel/audio-meters`: not laid out as measured, no menu
                 "edit_meters" => PanelKind::new(*title, move |_| {
                     Box::new(meters::MetersPanel::new(session.clone()))
                 }),
