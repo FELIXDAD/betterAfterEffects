@@ -490,12 +490,19 @@ pub(crate) fn layer_menu(
     if crate::essential_graphics::media_to_add(cx.stage, session).is_empty() {
         off.push(crate::context_menu::ADD_MEDIA);
     }
-    match crate::context_menu::show_with(ui, cx, crate::context_menu::VIEWER_LAYER, &off) {
+    use crate::artwork::follow;
+    let entries = match follow::is_selected(cx, session) {
+        true => crate::context_menu::VIEWER_LAYER_LINKED,
+        false => crate::context_menu::VIEWER_LAYER,
+    };
+    off.extend(follow::off(cx, session));
+    match crate::context_menu::show_with(ui, cx, entries, &off) {
         Some("Rename") => return Some(LayerMenuOut::Rename),
         Some(crate::context_menu::ADD_MEDIA) => crate::essential_graphics::add_media(cx, session),
         Some("Invert Selection") => invert_layer_selection(cx.stage, session, layer),
         Some("Select Children") => select_children(cx.stage, session),
-        _ => {}
+        Some(title) => _ = follow::chosen(cx, session, title),
+        None => {}
     }
     None
 }

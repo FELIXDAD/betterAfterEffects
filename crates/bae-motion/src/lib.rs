@@ -144,7 +144,10 @@ use std::sync::Arc;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::{CommandRegistry, DynCommand};
 
-pub use artwork::{AddArtwork, ArtworkPart, Part, PasteArtwork, split_tree};
+pub use artwork::{
+    AddArtwork, ArtworkOrder, ArtworkPart, ArtworkPrim, ArtworkValue, ConnectArtwork,
+    FollowArtwork, LinkArtwork, Part, PasteArtwork, UnlinkArtwork, split_tree,
+};
 pub use camera::{CameraSettings, LightSettings, SetCameraSettings, SetLightSettings};
 pub use comp::{
     CompOutput, CompSwitch, CreateComp, CreateFolder, CropComp, MoveItems, ResizeAnchor,
@@ -268,6 +271,10 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(PasteLayers),
         r.register(PasteArtwork),
         r.register(AddArtwork),
+        r.register(FollowArtwork),
+        r.register(LinkArtwork),
+        r.register(ConnectArtwork),
+        r.register(UnlinkArtwork),
         r.register(SplitLayers),
         r.register(TrimLayers),
         r.register(ShiftLayers),

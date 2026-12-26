@@ -1803,6 +1803,7 @@ fn comps_of_groups_are_on_whole_pixels() {
     // Alone in the comp, and with an artboard that is made one and a half times as large.
     let rect = copied.doc.artboards[0].size.map(|v| v.max(100.0));
     let board = Board {
+        id: String::new(),
         name: String::new(),
         rect: Rect::new(0.0, 0.0, rect[0], rect[1]),
     };

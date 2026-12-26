@@ -217,6 +217,7 @@ impl Job {
             alone.boards = vec![Board {
                 name: String::new(),
                 rect: board,
+                id: String::new(),
             }];
             let (stage, comp) = self.scratch(&alone, size, target)?;
             let drawn = draw(&stage, &comp)?;
@@ -242,6 +243,7 @@ impl Job {
             });
         }
         self.step("draw");
+        self.drawn.store(true, std::sync::atomic::Ordering::Relaxed);
         match images.is_empty() {
             true => Err("there is nothing to see in it".into()),
             false => Ok(copied.with_images(images)),
@@ -291,6 +293,7 @@ impl Job {
             above: None,
             frame_rate: FrameRate::from_fps(30.0),
             duration: Time::from_seconds(1.0),
+            project: None,
             pictures: target.pictures.clone(),
             start: None,
             filed: false,
@@ -427,6 +430,7 @@ mod tests {
         let mut board = Artboard::new("", [64.0, 64.0]);
         board.layers.push(layer);
         let copied = Copied {
+            title: String::new(),
             doc: AiDocument {
                 artboards: vec![board],
                 ..AiDocument::default()
