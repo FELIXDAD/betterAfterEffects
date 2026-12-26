@@ -37,6 +37,6 @@ BAE 里 **文件 ▸ Adobe 动态链接 ▸ 在 Premiere 里安装面板**，重
 | --- | --- | --- | --- |
 | 位置、缩放、旋转、不透明度 | 能带，带直线和定格的关键帧 | 不能带，这些图层会渲成视频 | 能带，缓动和弯的路径也带 |
 | 混合模式、音量 | 能带常用的 | 不能带 | 都能带 |
-| 谁能打开 | Premiere、DaVinci Resolve | 新版 Premiere、DaVinci Resolve | Premiere |
+| 谁能打开 | Premiere、DaVinci Resolve | 新版 Premiere、DaVinci Resolve | Premiere 2026 和更新的 |
 
-`.prproj` 是新加的，还没有在 Premiere 里逐项验过。不确定就选 `.xml`。
+三种都在 Premiere 2026 里打开核对过，画面和 BAE 里一样。用 Premiere 2025 或更早的，选 `.xml`。

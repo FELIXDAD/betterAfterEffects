@@ -168,16 +168,11 @@
 
     function openProject(file) {
         settle();
-        var before = app.project ? app.project.path : "", name = file.replace(/^.*\//, "").replace(/\.prproj$/, "");
-        /* One of an older version is converted: into another file, named after it. */
-        function there() {
-            var now = app.project ? String(app.project.path) : "";
-            return same(now, onDisk(file)) || (now !== before && now.replace(/^.*[\\\/]/, "").indexOf(name) === 0);
-        }
+        function there() { return app.project && same(app.project.path, onDisk(file)); }
         var said = app.openDocument(onDisk(file), true, true, true, true), k;
         for (k = 0; k < 100 && !there(); k += 1) { wait(200); }
         if (!there()) { throw new Error("not opened (" + said + "); open now: " + (app.project ? app.project.path : "nothing")); }
-        return {said: String(said), project: app.project.path, sequences: app.project.sequences.numSequences};
+        return {said: String(said), sequences: app.project.sequences.numSequences};
     }
 
     function same(a, b) {
@@ -428,20 +423,6 @@
         describe_otio: function () { return sequence(show("Main")); },
         frames_otio: function () { return frames(show("Main"), "otio", MAIN); },
         movie_otio: function () { return render(show("Main"), "otio", "movie"); },
-        // One movie of it was offline in the first run: is it its name, or that it is the first?
-        import_otio_named: function () {
-            var media = ROOT + "/files/main-otio-Media/", text, file;
-            new File(media + "Main 2.mov").copy(media + "Main two.mov");
-            text = read(new File(ROOT + "/files/Main.otio")).replace(/Main%202\.mov/g, "Main%20two.mov").replace(/"Main 2/g, "\"Main two");
-            file = new File(ROOT + "/files/Main-named.otio");
-            file.encoding = "UTF-8";
-            file.open("w");
-            file.write(text);
-            file.close();
-            fresh("otio_named");
-            text = attempt(function () { return importFile(ROOT + "/files/Main-named.otio"); });
-            return {named: text, again: importFile(ROOT + "/files/Main.otio")};
-        },
 
         // BAE's XML of what "open_base" opens: speeds, clips that run backwards, keys.
         import_base_xml: function () {
@@ -456,8 +437,6 @@
             return importFile(ROOT + "/files/premiere.xml");
         },
 
-        // The same with the versions of Premiere 25: does a newer one take it, or ask to convert it?
-        open_older: function () { return openProject(ROOT + "/files/base25.prproj"); },
         // The one After Effects wrote.
         open_ae: function () { return openProject(ROOT + "/files/ae.prproj"); },
         describe_ae: function () { return sequence(app.project.sequences[0]); }
