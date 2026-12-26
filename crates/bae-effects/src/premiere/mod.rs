@@ -345,13 +345,19 @@ impl Rule {
                 }
                 // Outwards where it is more than nothing, inwards where less.
                 let feather = v.f(6) * v.p.scale;
-                let how = [feather.abs() + 1.0, feather.max(0.0), 0.0, 0.0];
+                let how = [
+                    feather.abs() + 1.0,
+                    feather.max(0.0),
+                    on(feather > 0.0),
+                    0.0,
+                ];
                 told(Kind::Crop, [[left, top, right, bottom], how, none, none])
             }
             Rule::EdgeFeather => {
                 // (Pixels, whatever the size of the frame.)
                 let wide = (v.f(1) * 4.0 / 3.0 + 0.5) * v.p.scale;
-                told(Kind::Feather, [none, [wide, -0.1, 0.0, 0.0], none, none])
+                let first = [wide, 0.4 * v.p.scale, v.p.scale, 0.0];
+                told(Kind::Feather, [none, first, none, none])
             }
             Rule::BlackAndWhite => {
                 let y = [LUMA[0], LUMA[1], LUMA[2], 0.0];

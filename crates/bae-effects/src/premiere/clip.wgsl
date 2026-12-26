@@ -75,15 +75,18 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         case CROP: {
             // How far into each of the edges (a: left, top, right, bottom), a pixel wide or as
-            // wide as its feather (b.x), which begins where b.y says.
+            // wide as its feather (b.x), which begins where b.y says: on the right and below one
+            // that goes outwards a pixel farther out (b.z), as Premiere has it.
             c = at(p);
             let i = floor(q);
-            let far = vec4(i - u.a.xy, u.a.zw - 1.0 - i) + u.b.y;
-            let part = clamp((far + 1.0) / u.b.x, vec4(0.0), vec4(1.0));
+            let far = vec4(i - u.a.xy + 1.0, u.a.zw - i + u.b.z) + u.b.y;
+            let part = clamp(far / u.b.x, vec4(0.0), vec4(1.0));
             c *= part.x * part.y * part.z * part.w;
         }
         case FEATHER: {
-            let near = min(min(q.x, q.y), min(u.layer.z - q.x, u.layer.w - q.y));
+            // (A pixel more on the right and below: Premiere's does not begin at the last one.)
+            let far = u.layer.zw - q + u.b.z;
+            let near = min(min(q.x, q.y), min(far.x, far.y));
             c = at(p) * saturate((near + u.b.y) / u.b.x);
         }
         case MATRIX: {
@@ -96,7 +99,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         }
         case CDL: {
             c = at(p);
-            let v = pow(max(straight(c) * u.a.xyz + u.b.xyz, vec3(0.0)), u.c.xyz);
+            // (Black is a little more than nothing to a power.)
+            let line = max(straight(c) * u.a.xyz + u.b.xyz, vec3(0.0));
+            let v = select(pow(max(line, vec3(1.0 / 2048.0)), u.c.xyz), line, u.c.xyz == vec3(1.0));
             let y = dot(v, vec3(0.2126, 0.7152, 0.0722));
             c = vec4((y + (v - y) * u.a.w) * c.a, c.a);
         }
