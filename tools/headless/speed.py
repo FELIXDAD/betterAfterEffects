@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """How fast BAE programs do what agents ask, one after the other on this computer.
 
-    speed.py <bae> <other bae>... [--runs 3] [--only <name>...]
+    speed.py <the program to be as fast as> <other>... [--runs 3] [--only <name>...]
 
-Each job runs the programs in turn, `--runs` times, one process at a time: the median and the
-best of each, and the median against the first program's. Memory is the most a process had."""
+Each job runs the programs in turn, `--runs` times, one process at a time. The best run of each
+is compared with the best of the first program, which runs twice in every turn: slower by more
+than 3%, and by more than the first program is against itself, is a failure, and the script
+ends with 1. The median, in brackets, swings with what else the computer does. Memory is the
+most a process had."""
 import argparse, gzip, json, os, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -61,6 +64,9 @@ LOOP = """(function () {
     for (var i = 0; i < 60; i++) { var l = c.layers.addNull(); l.name = "N" + i; l.property("ADBE Transform Group").property("ADBE Position").setValue([i, i]); s += l.property("ADBE Transform Group").property("ADBE Position").value[0]; }
     return [Math.round(s), a[777], c.numLayers].join();
 }())"""
+
+
+MAY_DIFFER = 3.0  # percent
 
 
 def environment(home): return dict(os.environ, BAE_HOME=str(home), NO_COLOR="1", BAE_LANG="en")
@@ -141,6 +147,8 @@ def main():
     a.add_argument("--only", nargs="*")
     a.add_argument("--json", type=Path)
     a = a.parse_args()
+    # (The first one again: how much one program differs from itself just now.)
+    a.programs.insert(1, a.programs[0])
     programs = [str(p.resolve()) for p in a.programs]
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder).resolve()
@@ -177,8 +185,9 @@ def main():
             "read a large .aep, print it as JSON": lambda i: whole(programs[i], homes[i], "export-json", root / "real.aep", "--compact")[:2],
             "250 frames of three movies to PNG": lambda i: whole(programs[i], homes[i], "render", film, "-c", "Film", "--frames", "0-249", "--compression", "fastest", "-o", out(i, "_####.png"))[:2],
         }
-        print("| | " + " | ".join(f"{p.parent.name}/{p.name}, median (best) ms, memory" + ("" if i == 0 else " | against the first") for i, p in enumerate(a.programs)) + " |")
+        print("Best of the runs in ms (the median), memory.\n\n| | " + " | ".join(("the same again" if i == 1 else f"{p.parent.name}/{p.name}") + ("" if i == 0 else " | against the first") for i, p in enumerate(a.programs)) + " |")
         print("|---" * (2 * len(programs)) + "|")
+        slower = []
         kept = {}
         for name, job in jobs.items():
             if a.only and not any(o in name for o in a.only): continue
@@ -189,15 +198,21 @@ def main():
                 order = range(len(programs)) if run % 2 == 0 else reversed(range(len(programs)))
                 for i in order: times[i].append(job(i))
             row, base = [], None
-            for t in times:
-                ms = [x for x, _ in t]; middle = statistics.median(ms); memory = max(m for _, m in t)
-                cell = f"{middle:.3g} ({min(ms):.3g})" if middle < 100 else f"{middle:.0f} ({min(ms):.0f})" + (f", {memory:.0f} MB" if memory else "")
-                if base is None: base = middle; row.append(cell)
-                else: row += [cell, f"{100 * middle / base - 100:+.1f}%"]
+            for i, t in enumerate(times):
+                ms = [x for x, _ in t]; best, middle, memory = min(ms), statistics.median(ms), max(m for _, m in t)
+                cell = f"{best:.3g} ({middle:.3g})" if best < 100 else f"{best:.0f} ({middle:.0f})"
+                if memory: cell += f", {memory:.0f} MB"
+                if base is None: base = best; row.append(cell); continue
+                more = 100 * best / base - 100
+                if i == 1: swing = abs(more); row += [cell, f"{more:+.1f}%"]; continue
+                if more > max(MAY_DIFFER, swing): slower.append(f"{a.programs[i].parent.name}: {name}, {more:+.0f}%")
+                row += [cell, f"{more:+.1f}%" + (" **slower**" if more > max(MAY_DIFFER, swing) else "")]
             print(f"| {name} | " + " | ".join(row) + " |", flush=True)
             kept[name] = times
         if a.json: a.json.write_text(json.dumps(kept))
+        print("\nSlower: " + "; ".join(slower) if slower else "\nNothing is slower.")
+        return bool(slower)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
