@@ -875,6 +875,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-interop-edit"
+version = "0.2.4"
+dependencies = [
+ "bae-interop-ae",
+ "bae-model",
+ "flate2",
+ "roxmltree",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "bae-interop-psd"
 version = "0.2.4"
 dependencies = [
@@ -969,6 +984,7 @@ dependencies = [
  "bae-app",
  "bae-interop-ae",
  "bae-interop-ai",
+ "bae-interop-edit",
  "bae-interop-psd",
  "bae-model",
  "bae-text",
@@ -1210,6 +1226,7 @@ dependencies = [
  "bae-gpu",
  "bae-interop-ae",
  "bae-interop-ai",
+ "bae-interop-edit",
  "bae-interop-psd",
  "bae-media",
  "bae-model",

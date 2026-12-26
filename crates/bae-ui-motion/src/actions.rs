@@ -96,6 +96,9 @@ pub mod ids {
     pub const IMPORT_PLACEHOLDER: &str = "motion.file.import_placeholder";
     /// File ▸ Import ▸ After Effects Project… (.aep or exported, BAE).
     pub const IMPORT_AE_PROJECT: &str = "motion.file.import_ae_project";
+    pub const IMPORT_PREMIERE_PROJECT: &str = "motion.file.import_adobe_premiere_project";
+    /// Adobe Dynamic Link's: the same.
+    pub const IMPORT_PREMIERE_SEQUENCE: &str = "motion.file.import_premiere_sequence";
     /// File ▸ Replace Footage ▸ Solid… / Placeholder…: a new solid or
     /// placeholder takes the selected footage item's place.
     pub const REPLACE_WITH_SOLID: &str = "motion.file.replace_footage_solid";
@@ -106,6 +109,7 @@ pub mod ids {
     pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
     /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
     pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
+    pub const EXPORT_PREMIERE_PROJECT: &str = "motion.file.export_adobe_premiere_project";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -921,6 +925,11 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::IMPORT_SOLID, "Solid..."),
     (ids::IMPORT_PLACEHOLDER, "Placeholder..."),
     (ids::IMPORT_AE_PROJECT, "After Effects Project..."),
+    (
+        ids::IMPORT_PREMIERE_PROJECT,
+        "Import Adobe Premiere Project...",
+    ),
+    (ids::IMPORT_PREMIERE_SEQUENCE, "Import Premiere Sequence..."),
     (ids::REPLACE_WITH_SOLID, "Replace Footage: Solid..."),
     (
         ids::REPLACE_WITH_PLACEHOLDER,
@@ -930,6 +939,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
     (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
     (ids::EXPORT_LOTTIE, "Lottie (.json)..."),
+    (
+        ids::EXPORT_PREMIERE_PROJECT,
+        "Export Adobe Premiere Project...",
+    ),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -3582,6 +3595,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             crate::interop::export_lottie(cx, session, &inv.params);
             return true;
         }
+        ids::EXPORT_PREMIERE_PROJECT => {
+            crate::dialogs::timeline_export::run(cx, session, &inv.params);
+            return true;
+        }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
             crate::render_queue::create_proxy(cx, session, inv.id == ids::CREATE_PROXY_STILL);
             return true;
@@ -3618,6 +3635,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::IMPORT_AE_PROJECT => {
             crate::dialogs::ae_import::import(cx);
+            return true;
+        }
+        ids::IMPORT_PREMIERE_PROJECT | ids::IMPORT_PREMIERE_SEQUENCE => {
+            crate::dialogs::timeline_import::import(cx);
             return true;
         }
         ids::REPLACE_FOOTAGE => {
@@ -5649,6 +5670,15 @@ fn layers_of(effects: &[PrimPath]) -> Vec<PrimPath> {
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Import Adobe Premiere Project...",
+        "导入 Adobe Premiere 项目...",
+    ),
+    ("Import Premiere Sequence...", "导入 Premiere 序列..."),
+    (
+        "Export Adobe Premiere Project...",
+        "导出 Adobe Premiere 项目...",
+    ),
     ("Interpret Footage: Main...", "解释素材：主要..."),
     ("Interpret Footage: Proxy...", "解释素材：代理..."),
     // Expression and keyframe commands (AE 26's Chinese menus).

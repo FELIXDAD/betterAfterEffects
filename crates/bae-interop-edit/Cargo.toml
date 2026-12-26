@@ -1,0 +1,26 @@
+[package]
+name = "bae-interop-edit"
+description = "Editing timelines <-> BAE: Premiere projects, Final Cut Pro XML and OpenTimelineIO, read into one representation, and sequences as comps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# No GPU, window or platform dependencies: imports run headless (agents, CI).
+[dependencies]
+bae-interop-ae.workspace = true
+bae-model.workspace = true
+flate2.workspace = true
+roxmltree = "0.21.2"
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
