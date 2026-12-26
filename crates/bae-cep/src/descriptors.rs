@@ -7,23 +7,14 @@ use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
-use crate::fs::{base64_decode, base64_encode, metadata};
+use crate::files::about;
+use crate::fs::{base64_decode, base64_encode};
 
 #[derive(Default)]
 pub struct Descriptors(Mutex<HashMap<u32, File>>);
 
 fn code(error: io::Error) -> &'static str {
-    use io::ErrorKind::*;
-    match error.kind() {
-        NotFound => "ENOENT",
-        PermissionDenied => "EACCES",
-        AlreadyExists => "EEXIST",
-        NotADirectory => "ENOTDIR",
-        IsADirectory => "EISDIR",
-        StorageFull => "ENOSPC",
-        InvalidInput => "EINVAL",
-        _ => "EIO",
-    }
+    crate::files::code(&error)
 }
 
 fn open(args: &Value) -> Result<File, &'static str> {
@@ -93,7 +84,7 @@ impl Descriptors {
         }
         let file = files.get_mut(&fd).ok_or("EBADF")?;
         match op {
-            "stat" => file.metadata().map(metadata).map_err(code),
+            "stat" => file.metadata().map(|m| about(&m)).map_err(code),
             "read" => {
                 // A read may return fewer bytes than requested. Bound the
                 // temporary allocation even for a large caller buffer.
