@@ -93,7 +93,9 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
     }
 
     fn comp_facts(&self, comp: &PrimPath) -> Option<crate::effect::CompFacts> {
-        comp_facts(self.stage, comp)
+        let mut facts = comp_facts(self.stage, comp)?;
+        facts.project = self.evaluator.project_file();
+        Some(facts)
     }
 
     fn layer_properties(&self, layer: &PrimPath, time: Time) -> Vec<crate::effect::LayerProperty> {
@@ -245,6 +247,11 @@ pub trait CompEvaluator {
     /// An independent evaluator for a sequence worker. Implementations
     /// with caller-owned state keep evaluation on the submitting thread.
     fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
+        None
+    }
+
+    /// The file of the project it evaluates, if that is known.
+    fn project_file(&self) -> Option<PathBuf> {
         None
     }
 
@@ -1048,6 +1055,7 @@ pub fn comp_facts(stage: &Stage, path: &PrimPath) -> Option<crate::effect::CompF
         preserve_frame_rate: boolean(&view, "preserve_frame_rate", t).unwrap_or(false),
         label: int(&view, "label", t).unwrap_or(15),
         comment: string(&view, "comment", t).unwrap_or_default(),
+        project: None,
     })
 }
 

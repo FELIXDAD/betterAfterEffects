@@ -69,6 +69,8 @@ impl Module {
             unheard: Vec::new(),
             handed: Vec::new(),
             times: Default::default(),
+            renders: Default::default(),
+            missed: 0,
         })
     }
 

@@ -1,7 +1,9 @@
 //! `evaluate_comp` / `evaluate_attribute` / `Evaluator` behaviour on small stages.
 
 use bae_anim::glam::DVec3;
-use bae_anim::{EvalError, Evaluator, LayerSource, TrackMatte, evaluate_attribute, evaluate_comp};
+use bae_anim::{
+    EvalError, EvaluatedComp, Evaluator, LayerSource, TrackMatte, evaluate_attribute, evaluate_comp,
+};
 use bae_model::{
     AttrSpec, AuthorId, BezierPath, FrameRate, Keyframe, Op, PrimPath, PrimType, Stage,
     TextDocument, Time, Transaction, Value,
@@ -825,6 +827,99 @@ fn essential_properties_change_one_instance_only() {
         panic!()
     };
     assert!((nested.as_ref().unwrap().layers[0].opacity - 0.55).abs() < 1e-9);
+}
+
+/// A comp can publish a property of a comp further in. The value of the
+/// outermost layer counts, its keys in the time of the property's comp (AE
+/// 26.2.1: what it draws of these comps, with an opacity published by the two
+/// comps around "deep").
+#[test]
+fn essential_properties_of_comps_further_in() {
+    let build = |late: f64| {
+        stage(|b| {
+            for comp in ["deep", "inner", "middle", "outer"] {
+                let comp = format!("/comps/{comp}");
+                b.prim(&comp, PrimType::COMP)
+                    .set(&comp, "duration", Value::Time(secs(4.0)))
+                    .folder(&format!("{comp}/layers"));
+            }
+            let card = b.layer("/comps/deep", "card", "solid");
+            b.set(&card, "transform:opacity", 10.0);
+            for comp in ["inner", "middle"] {
+                let list = format!("/comps/{comp}/essential");
+                let entry = format!("{list}/Property_1");
+                b.folder(&list)
+                    .prim(&entry, PrimType::ESSENTIAL_PROPERTY)
+                    .set(&entry, "target", Value::PrimRef(p(&card)))
+                    .set(&entry, "name", Value::String("Level".into()))
+                    .set(
+                        &entry,
+                        "target_attr",
+                        Value::String("transform:opacity".into()),
+                    );
+            }
+            let mut show = |comp: &str, of: &str, start: f64| {
+                let l = b.layer(&format!("/comps/{comp}"), of, "pre_comp");
+                b.set(&l, "source", Value::PrimRef(p(&format!("/comps/{of}"))))
+                    .set(&l, "start_time", Value::Time(secs(start)));
+                l
+            };
+            show("inner", "deep", late);
+            let inner = show("middle", "inner", late / 2.0);
+            let middle = show("outer", "middle", 0.0);
+            show("main", "middle", 0.0);
+            let keys = |at: [f64; 2], value: [f64; 2]| {
+                [0, 1].map(|i| (at[i], Keyframe::linear(value[i]))).to_vec()
+            };
+            let start = late / 2.0;
+            b.keys(
+                &inner,
+                "essential:Property_1",
+                keys([0.4 + late - start, 2.0 - start], [20.0, 60.0]),
+            );
+            b.keys(
+                &middle,
+                "essential:Property_1",
+                keys([1.0, 3.0], [30.0, 90.0]),
+            );
+        })
+    };
+    fn card(ec: &EvaluatedComp) -> f64 {
+        match &ec.layers[0].source {
+            LayerSource::Comp { nested, .. } => card(nested.as_ref().unwrap()),
+            _ => ec.layers[0].opacity * 100.0,
+        }
+    }
+    // The alpha AE draws, in percent, at 0, 0.8, 1.6 … seconds; `None`: not there yet.
+    let drawn = |late: f64, comp: &str, aes: [Option<f64>; 5]| {
+        let s = build(late);
+        for (i, ae) in aes.into_iter().enumerate() {
+            let at = secs(i as f64 * 0.8);
+            let ec = evaluate_comp(&s, &p(&format!("/comps/{comp}")), at).unwrap();
+            if let Some(ae) = ae {
+                let ours = card(&ec);
+                assert!(
+                    (ours - ae).abs() < 0.3,
+                    "{comp} {late} at {at:?}: {ours}, AE {ae}"
+                );
+            }
+        }
+    };
+    let all = |v: [f64; 5]| v.map(Some);
+    drawn(0.0, "inner", all([10.2; 5]));
+    drawn(0.0, "middle", all([20.0, 30.2, 50.2, 60.0, 60.0]));
+    drawn(0.0, "main", all([20.0, 30.2, 50.2, 60.0, 60.0]));
+    drawn(0.0, "outer", all([30.2, 30.2, 47.8, 72.2, 90.2]));
+    drawn(
+        0.6,
+        "middle",
+        [None, None, Some(20.0), Some(52.2), Some(60.0)],
+    );
+    drawn(
+        0.6,
+        "outer",
+        [None, None, Some(30.2), Some(45.1), Some(69.0)],
+    );
 }
 
 #[test]

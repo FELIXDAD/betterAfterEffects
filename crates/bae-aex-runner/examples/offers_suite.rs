@@ -64,6 +64,11 @@ pub unsafe extern "C" fn GeneralMain(
         );
         err |=
             hooks.AEGP_RegisterCommandHook.expect("there")(id, 0, command, Some(hook), none.cast());
+        // Some (Stardust) register a kind of file too, or a text for the About box, and offer
+        // nothing when that is refused.
+        let (info, functions): (ae::AEIO_ModuleInfo, ae::AEIO_FunctionBlock4) = std::mem::zeroed();
+        err |= hooks.AEGP_RegisterIO.expect("there")(id, none.cast(), &info, &functions);
+        err |= hooks.AEGP_RegisterAboutStringHook.expect("there")(id, Some(about), none.cast());
         if err != 0 {
             return err;
         }
@@ -84,6 +89,14 @@ pub unsafe extern "C" fn GeneralMain(
             &mut suite,
         ) as ae::A_Err
     }
+}
+
+unsafe extern "C" fn about(
+    _: ae::AEGP_GlobalRefcon,
+    _: ae::AEGP_AboutStringRefcon,
+    _: *mut ae::A_char,
+) -> ae::A_Err {
+    0
 }
 
 unsafe extern "C" fn hook(

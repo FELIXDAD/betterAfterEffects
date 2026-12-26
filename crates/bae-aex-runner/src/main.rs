@@ -177,6 +177,11 @@ fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
     let file = read_plugin(path).map_err(|e| e.to_string())?;
     Ok((0..file.effects.len())
         .map(|i| {
+            // A general plug-in in the same file is not called as an effect.
+            let what = &file.effects[i];
+            if what.kind != PluginKind::Effect {
+                return Err(format!("{} is no effect", what.name));
+            }
             let module =
                 std::mem::ManuallyDrop::new(Module::load(path, i).map_err(|e| e.to_string())?);
             Ok(info(&module))
@@ -347,6 +352,9 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
+        let (mut comp, context) =
+            one_layer(&when, module.descriptor.match_name.as_str(), trial.size);
+        bae_aex_runner::host::receive_effects(&mut comp);
         let mut instance = match module.render_instance(
             0,
             &when,
@@ -361,7 +369,6 @@ fn try_cli(path: &Path, trial: &Trial) -> u8 {
             }
         };
         let values = vec![ParamValue::None; module.params().len()];
-        let (comp, context) = one_layer(&when, module.descriptor.match_name.as_str(), trial.size);
         let mut depths = vec![Depth::Eight];
         if caps.deep_color {
             depths.push(Depth::Sixteen);
@@ -604,6 +611,7 @@ fn one_layer(
         keys: None,
     };
     let comp = CompInfo {
+        project: None,
         id: 3,
         name: "comp".into(),
         width,

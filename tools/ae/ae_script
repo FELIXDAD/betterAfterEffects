@@ -10,6 +10,7 @@ which prints a line here. Exit code 0 when the script came to its end, else 1.
 
 What differs from a script in the window:
 - There are no menus: `app.executeCommand` does nothing (a layer style cannot be added).
+- `app.newProject()` ends it (AE 26.2.1); the project it starts with is empty.
 - An effect that opens a window when it is added (Path Text, Basic Text, Apply Color LUT) waits there until the time is up.
   `--keys` sends the script's After Effects key codes from 2 seconds after its first `say`, half a second apart: 76
   (Enter) and 36 (Return) answer Path Text and Basic Text. The panel of Apply Color LUT hears no keys.

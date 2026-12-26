@@ -29,6 +29,7 @@ impl Fx {
     fn new() -> Fx {
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
+        bae_motion::effect::register_effect_commands(&mut reg, Default::default());
         let mut fx = Fx {
             stage: Stage::new(),
             reg,
@@ -520,4 +521,106 @@ fn taking_over_the_background_keeps_it_last_until_an_explicit_reorder() {
     fx.stage.undo(&fx.user).unwrap();
     assert!(fx.proposes(&layers[0], "name"));
     assert_eq!(query::comp_layers(&fx.stage, &comp), before);
+}
+
+/// Footage an agent imported is in its sublayer alone: a person's Reload and
+/// Replace Footage read it all the same, and what the new file does not say
+/// is gone, as the agent's opinion too.
+#[test]
+fn footage_the_agent_imported_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("picture.png");
+    std::fs::write(&picture, b"a picture").unwrap();
+    let file = |width: i64, length: Option<Value>| {
+        let mut attrs = json!({"width": Value::Int(width), "height": Value::Int(10)});
+        if let Some(length) = length {
+            attrs["duration"] = json!(length);
+        }
+        json!({"path": picture, "attrs": attrs})
+    };
+    let length = Value::Time(Time::from_seconds(5.0));
+    for replace in [false, true] {
+        let mut fx = Fx::new();
+        let files = json!({"files": [file(10, Some(length.clone()))]});
+        let item = path(&fx.agent("item.import", files)["items"][0]);
+        assert_eq!(fx.source(&item, "width").as_deref(), Some("agent/claude"));
+        let new = file(20, None);
+        match replace {
+            false => {
+                let items = json!({"items": [{"item": item, "file": new}]});
+                fx.user("item.reload_files", items)
+            }
+            true => fx.user("item.replace_file", json!({"item": item, "file": new})),
+        };
+        assert_eq!(fx.value(&item, "width"), Some(Value::Int(20)));
+        assert_eq!(fx.value(&item, "duration"), None);
+        fx.stage.undo(&fx.user).unwrap();
+        assert_eq!(fx.value(&item, "width"), Some(Value::Int(10)));
+        assert_eq!(fx.value(&item, "duration"), Some(length.clone()));
+    }
+}
+
+/// The same for the layers of a Photoshop file, those it no longer has among
+/// them; and a person makes the layer styles of such a layer its own.
+#[test]
+fn photoshop_layers_the_agent_imported_are_read_again() {
+    let art = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bae-interop-psd/tests/fixtures/art.psd"
+    );
+    let parsed = bae_interop_psd::format::PsdFile::from_bytes(&std::fs::read(art).unwrap());
+    let mut doc = bae_interop_psd::import::describe(&parsed.unwrap()).unwrap();
+    let mut fx = Fx::new();
+    let made = fx.agent(
+        "item.import_photoshop",
+        json!({"file": art, "document": doc, "kind": "retain_size", "editable": false,
+            "ignore_styles": false, "fps": 30.0}),
+    );
+    let styled = |fx: &Fx, comp: &PrimPath| -> Vec<PrimPath> {
+        let has = |l: &PrimPath| bae_model::layer_styles::source_styles(&fx.stage, l).is_some();
+        let comps = query::with_nested_comps(&fx.stage, comp);
+        let layers = comps.iter().flat_map(|c| query::comp_layers(&fx.stage, c));
+        layers.filter(has).collect()
+    };
+    let layer = styled(&fx, &path(&made))[0].clone();
+    let source = fx.stage.prim(&layer).unwrap().value("source").cloned();
+    let item = source.unwrap().as_prim_ref().unwrap().clone();
+    assert_eq!(
+        fx.source(&item, "psd:layer").as_deref(),
+        Some("agent/claude")
+    );
+    fx.user(
+        "layer.styles",
+        json!({"layers": [layer], "operation": "convert"}),
+    );
+    let own = layer.child(bae_model::layer_styles::PRIM).unwrap();
+    assert!(fx.stage.has_prim(&own));
+
+    let reload = |doc: &bae_interop_psd::import::Document| json!({"file": art, "document": doc, "items": [item]});
+    fx.user("item.reload_photoshop", reload(&doc));
+    assert!(bae_model::asset::file_revision(&fx.stage.prim(&item).unwrap()) > 0);
+    doc.layers.clear();
+    let known = fx.value(&item, "psd:layer_name");
+    fx.user("item.reload_photoshop", reload(&doc));
+    assert_eq!(fx.value(&item, "psd:layer_name"), known);
+    assert_eq!(fx.source(&item, "file:size").as_deref(), Some("root"));
+}
+
+/// An animation preset with nothing but keys or an expression, on a layer the
+/// agent made.
+#[test]
+fn a_preset_goes_on_a_layer_the_agent_made() {
+    let key = bae_model::Keyframe::linear(Value::Float(25.0));
+    for property in [
+        json!({"attr": "transform:opacity", "keys": [[Time::ZERO, key]]}),
+        json!({"attr": "transform:opacity", "expression": "25"}),
+    ] {
+        let mut fx = Fx::new();
+        let new = json!({"comp": fx.comp, "kind": "solid"});
+        let layer = path(&fx.agent("layer.create", new)["path"]);
+        let preset = json!({"layers": [layer], "properties": [property]});
+        fx.user("effect.apply_preset", preset);
+        let comp = bae_anim::evaluate_comp(&fx.stage, &fx.comp, Time::ZERO).unwrap();
+        assert_eq!(comp.layers[0].opacity, 0.25);
+    }
 }

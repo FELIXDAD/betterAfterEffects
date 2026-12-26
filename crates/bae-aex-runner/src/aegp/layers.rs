@@ -1512,6 +1512,7 @@ mod tests {
 
     fn comp() -> CompInfo {
         CompInfo {
+            project: None,
             id: 9,
             name: "Main".into(),
             width: 1920,

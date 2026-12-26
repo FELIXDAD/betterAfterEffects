@@ -1,8 +1,7 @@
 //! Illustrator and PDF files as footage (feature `render`): the first
 //! artboard's artwork drawn by bae-vector's renderer for
 //! [`bae_render::VECTOR_FOOTAGE_PROVIDER`] content, sharp at any scale (AE
-//! rasterizes vector footage; BAE keeps it vector). Text and clipping are not
-//! drawn yet (the reader keeps text as placeholders).
+//! rasterizes vector footage; BAE keeps it vector).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -94,12 +93,8 @@ impl VectorFootageProvider {
         {
             return scene.clone();
         }
-        let scene = Arc::new(match crate::read_document(file) {
-            Ok(doc) => doc
-                .artboards
-                .first()
-                .map(|a| VectorScene::from_group(&a.to_shape_group()))
-                .unwrap_or_default(),
+        let scene = Arc::new(match crate::draw_page(file) {
+            Ok(page) => page.scene,
             Err(e) => {
                 tracing::warn!("{}: {e}", file.display());
                 VectorScene::default()
