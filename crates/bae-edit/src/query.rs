@@ -316,10 +316,11 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
         });
     }
     // What lasts as long as it is asked to, without a sound.
-    let still = if is(&PrimType::PANEL) {
-        Some(SourceKind::Panel)
-    } else {
-        bae_draw::query::shown(stage, path, None).map(|_| SourceKind::Drawing)
+    // (By their types: `bae-draw` is above what evaluates a sequence.)
+    let drawn = [PrimType::DRAWING, PrimType::ARTBOARD, PrimType::ART_LAYER];
+    let still = match is(&PrimType::PANEL) {
+        true => Some(SourceKind::Panel),
+        false => drawn.iter().any(is).then_some(SourceKind::Drawing),
     };
     if let Some(kind) = still {
         return Some(Source {

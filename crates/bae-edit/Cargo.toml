@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 bae-app.workspace = true
-bae-draw.workspace = true
 bae-model.workspace = true
 serde.workspace = true
 schemars.workspace = true
