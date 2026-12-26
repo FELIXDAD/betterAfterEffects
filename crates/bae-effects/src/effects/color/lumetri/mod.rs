@@ -18,7 +18,9 @@ use crate::gpu::{self, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
+use bae_render::{
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError, Store,
+};
 use std::sync::{Arc, LazyLock};
 
 static LUTS: LazyLock<LutCache> = LazyLock::new(LutCache::default);
@@ -607,7 +609,12 @@ impl TargetEffect for Lumetri {
             }
             if basic {
                 let mut u = UniformWriter::with_size(BASIC_BYTES);
-                u.u32(40, how(look.is_none() && !graded) as u32)
+                // (What Basic takes above white is there for the next section, at 8 bpc too.)
+                let how = match look.is_none() && !graded {
+                    true => p.store(),
+                    false => Store::All,
+                };
+                u.u32(40, how as u32)
                     .f32s(64, &white_balance(v.f(7), v.f(8)))
                     .f32(92, white(63))
                     .f32(
