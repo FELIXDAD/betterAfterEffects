@@ -22,6 +22,7 @@ pub mod agent;
 pub mod basics;
 pub mod clicks;
 pub mod color_picker;
+pub mod craft;
 pub mod dialog;
 pub mod dock;
 pub mod files;
@@ -52,6 +53,7 @@ use bae_app::{AppBuilder, AppModule};
 
 pub use a11y::Accessible;
 pub use action::{ActionHandler, ActionInfo, Actions, CommandVariant, Invocation};
+pub use craft::{Craft, Part, Playback, Selection};
 pub use dialog::DialogHost;
 pub use dock::{Dock, DropZone, Frame, FrameId, Layout, Node, PanelHost, PanelId, TabInfo};
 pub use i18n::{Lang, tr};
