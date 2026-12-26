@@ -19,6 +19,7 @@
 //!    single normal draw gets the opacity multiplied in instead.
 
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Rect, Shape};
 use rustc_hash::FxHasher;
@@ -30,6 +31,7 @@ use crate::paint::{
     BlendMode, Brush, Composite, FillRule, Paint, PaintKind, StrokeStyle, hash_f64,
 };
 use crate::path::{append_bezier, from_bez_path, point};
+use crate::picture::Picture;
 use crate::variable_stroke;
 
 /// A filled compound path.
@@ -61,13 +63,89 @@ pub struct StrokeDraw {
     pub outline: Option<BezPath>,
 }
 
+/// A picture.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImageDraw {
+    pub picture: Arc<Picture>,
+    /// Its pixels → layer space.
+    pub transform: Affine,
+    pub opacity: f32,
+}
+
+impl ImageDraw {
+    fn bounds(&self) -> Rect {
+        let [w, h] = self.picture.size().map(f64::from);
+        (self.transform).transform_rect_bbox(Rect::new(0.0, 0.0, w, h))
+    }
+}
+
 /// Items drawn into an isolated transparent layer that is then composited with
 /// `blend` at `opacity`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerDraw {
     pub opacity: f32,
     pub blend: BlendMode,
+    /// Only what is in here shows.
+    pub clip: Option<Box<ClipDraw>>,
+    /// They show as much as this says.
+    pub mask: Option<Box<MaskDraw>>,
     pub items: Vec<DrawItem>,
+}
+
+/// An outline that cuts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClipDraw {
+    pub path: BezPath,
+    pub transform: Affine,
+    pub rule: FillRule,
+}
+
+impl ClipDraw {
+    fn bounds(&self) -> Rect {
+        (self.transform * &self.path).bounding_box()
+    }
+}
+
+/// A drawing that says how much of another shows: nothing where nothing is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskDraw {
+    pub items: Vec<DrawItem>,
+    pub by: MaskBy,
+    /// The other way round.
+    pub inverted: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MaskBy {
+    /// How light it is: its red, green and blue are to be equal
+    /// ([`MaskDraw::light`]).
+    Light,
+    Alpha,
+}
+
+impl MaskDraw {
+    /// By how light `items` are, as PDF has it.
+    pub fn light(items: Vec<DrawItem>, inverted: bool) -> Self {
+        let grey = |[r, g, b]: [f32; 3]| [0.3 * r + 0.59 * g + 0.11 * b; 3];
+        let items = VectorScene { items }.in_colors(&grey).items;
+        Self {
+            items,
+            by: MaskBy::Light,
+            inverted,
+        }
+    }
+}
+
+impl LayerDraw {
+    pub fn new(opacity: f32, blend: BlendMode, items: Vec<DrawItem>) -> Self {
+        Self {
+            opacity,
+            blend,
+            clip: None,
+            mask: None,
+            items,
+        }
+    }
 }
 
 /// One entry of a display list.
@@ -75,6 +153,7 @@ pub struct LayerDraw {
 pub enum DrawItem {
     Fill(FillDraw),
     Stroke(StrokeDraw),
+    Image(ImageDraw),
     Layer(LayerDraw),
 }
 
@@ -83,6 +162,7 @@ impl DrawItem {
         match self {
             DrawItem::Fill(f) => f.opacity *= k,
             DrawItem::Stroke(s) => s.opacity *= k,
+            DrawItem::Image(i) => i.opacity *= k,
             DrawItem::Layer(l) => l.opacity *= k,
         }
     }
@@ -109,7 +189,14 @@ impl DrawItem {
                     Some(r)
                 }
             }
-            DrawItem::Layer(l) => union_bounds(l.items.iter(), with_stroke),
+            DrawItem::Image(i) => non_empty(i.bounds()),
+            DrawItem::Layer(l) => {
+                let all = union_bounds(l.items.iter(), with_stroke)?;
+                match &l.clip {
+                    None => Some(all),
+                    Some(clip) => non_empty(all.intersect(clip.bounds())),
+                }
+            }
         }
     }
 
@@ -117,7 +204,7 @@ impl DrawItem {
     /// by [`crate::StrokeStyle::ae_extent`], then transformed.
     fn extents(&self) -> Option<Rect> {
         match self {
-            DrawItem::Fill(_) => self.bounds(false),
+            DrawItem::Fill(_) | DrawItem::Image(_) => self.bounds(false),
             DrawItem::Stroke(s) => {
                 if s.path.is_empty() {
                     return None;
@@ -156,13 +243,32 @@ impl DrawItem {
                 2u8.hash(h);
                 l.opacity.to_bits().hash(h);
                 l.blend.hash(h);
-                l.items.len().hash(h);
-                for i in &l.items {
-                    i.hash_into(h);
+                hash_items(&l.items, h);
+                if let Some(clip) = &l.clip {
+                    3u8.hash(h);
+                    hash_path(&clip.path, h);
+                    hash_affine(&clip.transform, h);
+                    clip.rule.hash(h);
                 }
+                if let Some(mask) = &l.mask {
+                    4u8.hash(h);
+                    (mask.by, mask.inverted).hash(h);
+                    hash_items(&mask.items, h);
+                }
+            }
+            DrawItem::Image(i) => {
+                5u8.hash(h);
+                i.picture.hash().hash(h);
+                hash_affine(&i.transform, h);
+                i.opacity.to_bits().hash(h);
             }
         }
     }
+}
+
+fn hash_items(items: &[DrawItem], h: &mut impl Hasher) {
+    items.len().hash(h);
+    items.iter().for_each(|i| i.hash_into(h));
 }
 
 fn non_empty(r: Rect) -> Option<Rect> {
@@ -233,7 +339,11 @@ impl VectorScene {
             let one = |item: &DrawItem| match item {
                 DrawItem::Fill(f) => path(&f.path),
                 DrawItem::Stroke(s) => path(&s.path) + s.outline.as_ref().map_or(0, path),
-                DrawItem::Layer(l) => of(&l.items),
+                DrawItem::Image(i) => i.picture.bytes(),
+                DrawItem::Layer(l) => {
+                    let clip = l.clip.as_ref().map_or(0, |c| path(&c.path));
+                    of(&l.items) + clip + l.mask.as_ref().map_or(0, |m| of(&m.items))
+                }
             };
             std::mem::size_of_val(items) + items.iter().map(one).sum::<usize>()
         }
@@ -265,7 +375,8 @@ impl VectorScene {
     }
 
     /// The same drawing with every color (straight red, green and blue) as `to`
-    /// has it. A gradient keeps its stops: between them it runs in the new colors.
+    /// has it, but for what masks. A gradient keeps its stops: between them it runs
+    /// in the new colors.
     pub fn in_colors(&self, to: &dyn Fn([f32; 3]) -> [f32; 3]) -> Self {
         fn all(items: &mut [DrawItem], to: &dyn Fn([f32; 3]) -> [f32; 3]) {
             let color = |[r, g, b, _]: &mut [f32; 4]| [*r, *g, *b] = to([*r, *g, *b]);
@@ -273,6 +384,10 @@ impl VectorScene {
                 let brush = match item {
                     DrawItem::Fill(f) => &mut f.brush,
                     DrawItem::Stroke(s) => &mut s.brush,
+                    DrawItem::Image(i) => {
+                        i.picture = Arc::new(i.picture.in_colors(to));
+                        continue;
+                    }
                     DrawItem::Layer(l) => {
                         all(&mut l.items, to);
                         continue;
@@ -341,8 +456,13 @@ fn transform_item(item: &mut DrawItem, t: Affine) {
     match item {
         DrawItem::Fill(f) => f.transform = t * f.transform,
         DrawItem::Stroke(s) => s.transform = t * s.transform,
+        DrawItem::Image(i) => i.transform = t * i.transform,
         DrawItem::Layer(l) => {
-            for i in &mut l.items {
+            if let Some(clip) = &mut l.clip {
+                clip.transform = t * clip.transform;
+            }
+            let mask = l.mask.iter_mut().flat_map(|m| &mut m.items);
+            for i in l.items.iter_mut().chain(mask) {
                 transform_item(i, t);
             }
         }
@@ -352,7 +472,10 @@ fn transform_item(item: &mut DrawItem, t: Affine) {
 /// Whether `items` blend in a mode drawn in passes of its own, at any depth.
 pub fn needs_passes(items: &[DrawItem]) -> bool {
     items.iter().any(|i| match i {
-        DrawItem::Layer(l) => l.blend.needs_passes() || needs_passes(&l.items),
+        DrawItem::Layer(l) => {
+            let mask = l.mask.as_ref().is_some_and(|m| needs_passes(&m.items));
+            l.blend.needs_passes() || needs_passes(&l.items) || mask
+        }
         _ => false,
     })
 }
@@ -372,11 +495,7 @@ fn wrap_group(mut items: Vec<DrawItem>, opacity_percent: f64, blend: BlendMode) 
             return items;
         }
     }
-    vec![DrawItem::Layer(LayerDraw {
-        opacity,
-        blend,
-        items,
-    })]
+    vec![DrawItem::Layer(LayerDraw::new(opacity, blend, items))]
 }
 
 /// Geometry of one path item while operators run, in its own group's space.
@@ -665,11 +784,11 @@ impl Builder {
         if paint.blend == BlendMode::Normal {
             vec![item]
         } else {
-            vec![DrawItem::Layer(LayerDraw {
-                opacity: 1.0,
-                blend: paint.blend,
-                items: vec![item],
-            })]
+            vec![DrawItem::Layer(LayerDraw::new(
+                1.0,
+                paint.blend,
+                vec![item],
+            ))]
         }
     }
 }
