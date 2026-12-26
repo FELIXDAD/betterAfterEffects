@@ -131,10 +131,11 @@ impl Layers {
         }
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let over = pointer.is_some_and(|p| at.contains(p));
-        if over && let Some((sweeping, to)) = self.sweeping.filter(|s| s.0 == attr) {
-            if to != on {
-                cx.invoke_with("art.update", json!({"objects": [row.path], sweeping: to}));
-            }
+        let sweeping = self
+            .sweeping
+            .filter(|(of, to)| *of == attr && *to != on && over);
+        if let Some((attr, to)) = sweeping {
+            cx.invoke_with("art.update", json!({"objects": [row.path], attr: to}));
         }
     }
 
@@ -205,7 +206,7 @@ impl Layers {
             FontId::proportional(12.0),
             color,
         );
-        if response.double_clicked() {
+        if bae_ui::clicks::double_clicked(&response) {
             let name = if row.named {
                 row.name.clone()
             } else {
@@ -241,7 +242,7 @@ impl Layers {
         }
     }
 
-    fn foot(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, drawing: &PrimPath, at: Rect) {
+    fn foot(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, drawing: &PrimPath, at: Rect) {
         let p = ui.painter().clone();
         p.hline(at.x_range(), at.min.y, Stroke::new(1.0, color::SEPARATOR));
         let count = query::layers(cx.stage, drawing).len();

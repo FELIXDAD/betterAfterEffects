@@ -150,7 +150,7 @@ fn keymap() -> Keymap {
             .params(serde_json::json!({ "page": "startup_repair" })),
         Binding::new("Cmd+Alt+Shift+K", ids::KEYBOARD_SHORTCUTS),
     ]);
-    keys.extend(VIEWS.iter().map(|(id, _, key)| Binding::new(key, *id)));
+    keys.extend(VIEWS.iter().map(|(id, _, key)| Binding::new(key, id)));
     Keymap::new("Illustrator", keys)
 }
 

@@ -254,6 +254,7 @@ impl Tiles {
     }
 
     /// Whether all that is seen is there as it is now.
+    #[cfg(test)]
     pub fn is_done(&self) -> bool {
         let shown = self.shared.shown.lock();
         let [first, last] = self.view.tiles();
@@ -691,7 +692,9 @@ impl Worker {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: VELLO_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let id = self.registry.create("draw.canvas");
