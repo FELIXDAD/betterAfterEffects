@@ -638,6 +638,51 @@ fn work_area_and_trim_comp() {
     );
 }
 
+/// Trim Comp to Work Area and Extract Work Area as After Effects 26.2.1 leaves the layers
+/// of a comp of 10 s, work area 1 to 8 s (in frames: in, out, start).
+#[test]
+fn layers_end_where_the_trimmed_comp_does() {
+    let frame = FrameRate::FPS_30.frame_duration().0;
+    let build = || {
+        let mut fx = Fx::new();
+        let comp = fx.comp();
+        // Never trimmed: it ends with the comp.
+        let mut layers = vec![fx.layer(&comp, "solid", json!({}))];
+        for (from, to) in [(75, 195), (10, 60), (10, 290), (0, 30), (260, 290)] {
+            let layer = fx.layer(&comp, "solid", json!({}));
+            let span =
+                json!({"layers": [layer], "in_point": from * frame, "out_point": to * frame});
+            fx.run("layer.trim", span);
+            layers.push(layer);
+        }
+        let area = json!({"comp": comp, "start": 30 * frame, "end": 240 * frame});
+        fx.run("comp.set_work_area", area);
+        (fx, comp, layers)
+    };
+    let at = |fx: &Fx, l: &PrimPath| {
+        let t = query::layer_timing(&fx.stage, l);
+        [t.in_point, t.out_point, t.start_time].map(|t| t.0 / frame)
+    };
+    let (mut fx, comp, layers) = build();
+    let lock = json!({"path": layers[0], "attr": "locked", "value": Value::Bool(true)});
+    fx.run("attr.set", lock);
+    fx.run("comp.trim_to_work_area", json!({"comp": comp}));
+    let info = query::comp_info(&fx.stage, &comp).unwrap();
+    assert_eq!(info.duration.0 / frame, 210);
+    let now: Vec<_> = layers.iter().map(|l| at(&fx, l)).collect();
+    let ae = [[0, 210, -30], [45, 165, -30], [0, 30, -30], [0, 210, -30]];
+    assert_eq!(now[..4], ae);
+    // Outside the comp: gone from it, as long as they were (AE: a length of 0).
+    assert_eq!(now[4..], [[-30, 0, -30], [230, 260, -30]]);
+
+    let (mut fx, comp, layers) = build();
+    let extract = json!({"comp": comp, "layers": [layers[0]], "extract": true});
+    let later = &fx.run("comp.lift_work_area", extract)["paths"][0];
+    let later: PrimPath = serde_json::from_value(later.clone()).unwrap();
+    assert_eq!(at(&fx, &layers[0]), [0, 30, 0]);
+    assert_eq!(at(&fx, &later), [30, 90, -210]);
+}
+
 #[test]
 fn module_publishes_commands() {
     let mut b = bae_app::AppBuilder::new();
