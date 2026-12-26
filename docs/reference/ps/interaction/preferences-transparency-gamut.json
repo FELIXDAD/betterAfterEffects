@@ -1,0 +1,336 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESTRANSPARENCYGAMUT-001",
+      "covers": [
+        "ps:menu/edit-2313"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 透明度与色域",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。透明网格的色样为 #FFFFFF 与 #CCCCCC，右侧有棋盘格预览。下方色域警告为 #999999，不透明度 100%。",
+      "screenshot": "preferences-transparency-gamut.png"
+    },
+    {
+      "id": "PS-PREFERENCESTRANSPARENCYGAMUT-002",
+      "covers": [
+        "ps:menu/edit-2313"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "网格大小",
+          "rect": [
+            204.0,
+            70.67,
+            88.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "中",
+          "rect": [
+            296.67,
+            68.0,
+            116.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "网格颜色",
+          "rect": [
+            204.67,
+            98.0,
+            88.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "淡",
+          "rect": [
+            296.67,
+            96.0,
+            116.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            204.0,
+            228.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度",
+          "rect": [
+            722.0,
+            228.0,
+            81.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度 100",
+          "rect": [
+            814.67,
+            227.33,
+            26.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            870.0,
+            228.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#CCCCCC",
+        "#FFFFFF",
+        "#262626",
+        "#4A4A4A",
+        "#999999"
+      ],
+      "ink": [
+        {
+          "label": "白色",
+          "rect": [
+            297.33,
+            124.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "灰色",
+          "rect": [
+            348.0,
+            124.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "网格预览",
+          "rect": [
+            791.33,
+            68.0,
+            96.0,
+            96.0
+          ]
+        },
+        {
+          "label": "色域警告颜色",
+          "rect": [
+            249.33,
+            214.0,
+            42.67,
+            42.67
+          ]
+        }
+      ],
+      "screenshot": "preferences-transparency-gamut.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        },
+        {
+          "label": "不透明度",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1268771
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 10930
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 10924
+        },
+        {
+          "color": "#292929",
+          "pixels": 10038
+        },
+        {
+          "color": "#262626",
+          "pixels": 6552
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6239
+        },
+        {
+          "color": "#999999",
+          "pixels": 3845
+        },
+        {
+          "color": "#D4D4D4",
+          "pixels": 2468
+        }
+      ]
+    }
+  ]
+}
