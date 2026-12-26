@@ -341,6 +341,8 @@ try {
             $writes = $step -and $step.step -match '^(movie|sound)_'
             Tend $ours $windows $(if ($step) { $step.step } else { 'start' }) $(if ($writes) { 240 } else { $WindowSeconds })
             if ($ours.HasExited) {
+                # (The step it was in when it ended: another one may have begun since the look above.)
+                $step = Read-Json $now
                 if (-not $step) { Finish 2 "停了：Premiere 打开后自己退出了（退出码 $($ours.ExitCode)），一步都没开始。" }
                 Say "Premiere 在「$($step.step)」这一步自己退出了。"
                 Write-Step $step.step 'Premiere 自己退出了' $windows
