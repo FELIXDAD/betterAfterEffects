@@ -1,0 +1,126 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "逐行",
+  "english": "De-Interlace",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "打开",
+      "screenshot": "de-interlace.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "NSimSun-18030"
+      ],
+      "size": [284.67, 169.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#4D4D4D",
+        "#616161",
+        "#A8A8A8"
+      ],
+      "edges": [],
+      "textHeights": [
+        12.0
+      ],
+      "editBoxes": [],
+      "visibleGroups": [
+        [23.33, 38.67, 70.67, 30.0],
+        [150.67, 42.67, 110.0, 25.33],
+        [23.33, 76.0, 83.33, 32.0],
+        [150.67, 76.67, 110.0, 25.33],
+        [23.33, 114.0, 12.67, 12.67],
+        [42.67, 114.0, 39.33, 11.33],
+        [23.33, 134.0, 12.67, 12.67],
+        [42.0, 134.0, 40.0, 11.33]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "消除",
+      "rect": [15.33, 44.0, 118.0, 52.0],
+      "value": "分组"
+    },
+    {
+      "label": "奇数行",
+      "rect": [21.33, 54.0, 81.33, 16.0],
+      "value": "选中"
+    },
+    {
+      "label": "偶数行",
+      "rect": [21.33, 74.0, 81.33, 16.0],
+      "value": "未选"
+    },
+    {
+      "label": "创建新场方式",
+      "rect": [15.33, 102.0, 118.0, 52.0],
+      "value": "分组"
+    },
+    {
+      "label": "复制",
+      "rect": [21.33, 112.0, 69.33, 16.0],
+      "value": "未选"
+    },
+    {
+      "label": "插值",
+      "rect": [21.33, 132.0, 69.33, 16.0],
+      "value": "选中"
+    },
+    {
+      "label": "确定",
+      "rect": [145.33, 42.0, 120.0, 26.0],
+      "value": "右侧"
+    },
+    {
+      "label": "取消",
+      "rect": [145.33, 76.0, 120.0, 26.0],
+      "value": "右侧"
+    },
+    {
+      "label": "标题栏关闭叉",
+      "rect": [256.0, 10.0, 10.0, 10.0],
+      "value": "右上"
+    }
+  ],
+  "layout": [
+    "标题区高 30，底色 #F3F3F3，主体 #323232。中文可见字高约 12。",
+    "两组内行距均为 20。每个单选按钮按原生窗口含文字范围记。 确定和取消按原生控件范围量取，纵向间隙 8。"
+  ],
+  "hasResizeStyle": false,
+  "cases": [
+    {
+      "id": "AI-FXDEINT-001",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Dntr",
+        "ai:effect/Live PSAdapter_plugin_Dntr"
+      ],
+      "before": "1200 × 720 pt RGB，画布 47.06%，选中红色矩形路径 A（160 × 100 pt）",
+      "action": "点效果 ▸ 视频 ▸ 逐行",
+      "result": "逐行，外框 284.67 × 169.33。消除奇数行，创建新场选择插值。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-FXDEINT-002",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Dntr",
+        "ai:effect/Live PSAdapter_plugin_Dntr"
+      ],
+      "before": "对话框打开",
+      "action": "按 Esc",
+      "result": "对话框关闭，回到同一文档。",
+      "status": "实测"
+    }
+  ]
+}
