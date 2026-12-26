@@ -10,8 +10,9 @@ mod waves;
 use std::sync::Arc;
 
 use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{Edge, Timeline, Trim, nearest_frame};
+use bae_edit::{Edge, Guest, Timeline, Trim, nearest_frame};
 use bae_model::{PrimPath, PrimType, Time};
+use bae_ui::drag::ItemDrag;
 use bae_ui::icons::Icon;
 use bae_ui::theme::color as colors;
 use bae_ui::{Panel, PanelContext, icons, tr};
@@ -37,6 +38,8 @@ pub(crate) struct TimelinePanel {
     grip: Option<Grip>,
     settling: Option<Settling>,
     waves: waves::Waves,
+    /// What comes from another panel, and the items it is.
+    guests: Option<(Vec<PrimPath>, Grip)>,
 }
 
 /// What was let go: shown until the command for it has run, so that nothing jumps back in
@@ -55,6 +58,7 @@ impl TimelinePanel {
             grip: None,
             settling: None,
             waves: waves::Waves::default(),
+            guests: None,
         }
     }
 
@@ -193,6 +197,11 @@ impl TimelinePanel {
                 self.grip = Some(grip);
             }
         }
+        let mut comes = None;
+        if self.grip.is_none() {
+            (comes, sticks_at) = self.visit(ui, cx, session, &t, &scale, (&rows, view.down));
+            held = comes.clone();
+        }
         let settling = self.settling.as_ref().map(|s| &s.shown);
         let shown = held.as_ref().or(settling).unwrap_or(&t);
 
@@ -227,9 +236,15 @@ impl TimelinePanel {
         look.playhead(ui, ruler, tracks, view.playhead);
 
         self.pointer(ui, session, &t, &scale, (ruler, tracks), (&rows, view.down));
-        if ui.input(|i| i.pointer.any_released())
-            && let Some(grip) = self.grip.take()
-        {
+        let up = ui.input(|i| i.pointer.any_released());
+        let grip = match self.guests.take_if(|_| up && comes.is_some()) {
+            Some((_, grip)) => {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+                Some(grip)
+            }
+            None => self.grip.take_if(|_| up),
+        };
+        if let Some(grip) = grip {
             if let Some((shown, id, params)) = held.and_then(|_| grip.done(&t)) {
                 cx.invoke_with(id, params);
                 self.settling = Some(Settling {
@@ -240,6 +255,58 @@ impl TimelinePanel {
             }
             ui.ctx().request_repaint();
         }
+    }
+
+    /// Items of the project held over the tracks: how it would be with them, the first where
+    /// the pointer is, and the edge they stick to.
+    fn visit(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        session: &EditSession,
+        t: &Timeline,
+        scale: &Scale,
+        (rows, down): (&[(usize, f32)], f32),
+    ) -> (Option<Arc<Timeline>>, Option<Time>) {
+        let items = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx());
+        let at = ui.input(|i| i.pointer.interact_pos());
+        let over = |at: &Pos2| scale.area.contains(*at) && ui.rect_contains_pointer(scale.area);
+        let (Some(items), Some(at)) = (items, at.filter(over)) else {
+            self.guests = None;
+            return (None, None);
+        };
+        let known = |(known, _): &(Vec<PrimPath>, Grip)| *known == items.0;
+        if !self.guests.as_ref().is_some_and(known) {
+            let sequence = &t.sequence.path;
+            let guest = |item| Guest::of(cx.stage, sequence, item, (None, None));
+            let all = items.0.iter().filter_map(guest).collect();
+            let grip = Grip::new(Drag::Guests(all), at, t);
+            self.guests = Some((items.0.clone(), grip));
+        }
+        let Some((_, grip)) = &mut self.guests else {
+            return (None, None);
+        };
+        // (Past the last row it is the last row.)
+        let y = at.y - scale.area.top() + down;
+        let far = |(_, top): &&(usize, f32)| (*top + ROW / 2.0 - y).abs();
+        let row = rows.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
+        let onto = row.map_or([None; 2], |(track, _)| pair(t, *track));
+        let mut by = scale.time(at.x).max(Time::ZERO);
+        let mut edge = None;
+        if session.snap {
+            (by, edge) = grip.snapped(session.playhead(), by, scale.long(STICKS));
+        }
+        let held = Held {
+            by,
+            onto,
+            insert: ui.input(|i| i.modifiers.command),
+            ..Held::default()
+        };
+        let shown = grip.shown(cx.stage, t, held);
+        if shown.is_some() {
+            bae_ui::drag::accept(ui.ctx());
+        }
+        (shown, edge)
     }
 
     /// What the drag comes to with the pointer at `now`, and the edge it sticks to.
@@ -307,6 +374,7 @@ impl TimelinePanel {
             insert: keys.command,
             copy: keys.alt,
             linked: session.linked,
+            ..Held::default()
         };
         ui.ctx().set_cursor_icon(match &grip.drag {
             Drag::Move { .. } => CursorIcon::Grabbing,
@@ -568,6 +636,26 @@ fn hit(t: &Timeline, scale: &Scale, rows: &[(usize, f32)], down: f32, at: Pos2) 
         clip: clip.path.clone(),
         end,
     })
+}
+
+/// The track for the picture and the one for the sound of what is held over `track`: the
+/// other has the same number, or is the last there is.
+fn pair(t: &Timeline, track: usize) -> [Option<usize>; 2] {
+    let own = &t.tracks[track].info;
+    let of = |kind: TrackKind| {
+        if own.kind == kind {
+            return Some(track);
+        }
+        let number = if own.kind == TrackKind::Caption {
+            1
+        } else {
+            own.number
+        };
+        let all = t.tracks.iter().enumerate();
+        let all = all.filter(|(_, t)| t.info.kind == kind && t.info.number <= number);
+        all.max_by_key(|(_, t)| t.info.number).map(|(i, _)| i)
+    };
+    [of(TrackKind::Video), of(TrackKind::Audio)]
 }
 
 /// How many tracks up the pointer went: among those of the same kind.

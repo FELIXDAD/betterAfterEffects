@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use bae_model::{PrimPath, Time};
+use bae_model::{PrimPath, Stage, Time};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -52,7 +52,68 @@ pub struct Put<'a> {
 /// Of what has no length of its own (a still), when nobody says: Premiere's.
 pub(crate) const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
+/// Something that comes into a sequence: a part of a source, and what there is of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guest {
+    pub source: PrimPath,
+    pub source_in: Time,
+    pub duration: Time,
+    pub picture: bool,
+    pub sound: bool,
+}
+
+impl Guest {
+    /// `item` from its in point to its out point, all of it without them. `None`: it cannot
+    /// be a clip of `sequence`.
+    pub fn of(
+        stage: &Stage,
+        sequence: &PrimPath,
+        item: &PrimPath,
+        (from, to): (Option<Time>, Option<Time>),
+    ) -> Option<Self> {
+        let source = query::source(stage, item)?;
+        if query::shows(stage, item, sequence) {
+            return None;
+        }
+        let (source_in, duration) = part_of(&source, from, to, STILL).ok()?;
+        Some(Guest {
+            source: item.clone(),
+            source_in,
+            duration,
+            picture: source.picture,
+            sound: source.sound,
+        })
+    }
+}
+
 impl Draft<'_> {
+    /// Puts sources one behind the other from `at` on: their pictures on the first of
+    /// `onto`, their sounds on the second. The paths of the new clips.
+    pub fn put_in_turn(
+        &mut self,
+        guests: &[Guest],
+        at: Time,
+        [video, audio]: [Option<&PrimPath>; 2],
+        way: Way,
+        sync_lock: bool,
+    ) -> Result<Vec<PrimPath>, Refused> {
+        let mut out = Vec::new();
+        let mut at = self.snap(at).max(Time::ZERO);
+        for g in guests {
+            let put = Put {
+                source: &g.source,
+                at,
+                source_in: g.source_in,
+                duration: g.duration,
+                video: video.filter(|_| g.picture),
+                audio: audio.filter(|_| g.sound),
+            };
+            out.extend(self.put_source(&put, way, sync_lock)?);
+            at = self.snap(at + g.duration);
+        }
+        Ok(out)
+    }
+
     /// Puts a part of a source on the tracks, its picture and its sound linked.
     /// The paths of the new clips.
     pub fn put_source(

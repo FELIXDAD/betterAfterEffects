@@ -1,6 +1,8 @@
 //! What the composed stage says of sequences, tracks, clips and their sources.
 //! Nothing here writes.
 
+use std::collections::BTreeSet;
+
 use bae_model::schema::attr_def;
 use bae_model::{FrameRate, PrimPath, PrimType, PrimView, Stage, Time, Value};
 
@@ -403,4 +405,37 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
         picture: flag(&view, "has_video"),
         sound: flag(&view, "has_audio"),
     })
+}
+
+/// Whether `source` shows `sequence`, through comps and other sequences too.
+pub fn shows(stage: &Stage, source: &PrimPath, sequence: &PrimPath) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut open = vec![source.clone()];
+    while let Some(at) = open.pop() {
+        if at == *sequence {
+            return true;
+        }
+        if !seen.insert(at.clone()) {
+            continue;
+        }
+        let Some(view) = stage.prim(&at) else {
+            continue;
+        };
+        let holds = if view.is_a(&PrimType::SEQUENCE) {
+            let tracks = tracks(stage, &at).into_iter();
+            tracks.flat_map(|t| stage.children(&t.path)).collect()
+        } else if view.is_a(&PrimType::COMP) {
+            at.child("layers")
+                .map(|l| stage.children(&l))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let sources = holds.iter().filter_map(|p| {
+            let value = stage.prim(p)?.value("source")?;
+            value.as_prim_ref().cloned()
+        });
+        open.extend(sources);
+    }
+    false
 }
