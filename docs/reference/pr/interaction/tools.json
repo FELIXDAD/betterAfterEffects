@@ -69,26 +69,14 @@
         "pr:menu/window.tools",
         "pr:tool/selection",
         "pr:tool/track-select-forward",
-        "pr:tool/track-select-backward",
         "pr:tool/ripple-edit",
-        "pr:tool/rolling-edit",
-        "pr:tool/rate-stretch",
-        "pr:tool/remix",
         "pr:tool/razor",
         "pr:tool/slip",
-        "pr:tool/slide",
         "pr:tool/pen",
         "pr:tool/rectangle",
-        "pr:tool/ellipse",
-        "pr:tool/polygon",
         "pr:tool/object-mask",
-        "pr:tool/ellipse-mask",
-        "pr:tool/rectangle-mask",
-        "pr:tool/pen-mask",
         "pr:tool/hand",
-        "pr:tool/zoom",
         "pr:tool/type",
-        "pr:tool/vertical-type",
         "pr:tool/generative-extend"
       ],
       "start": "选择工具处于活动状态。工具列停靠在项目与时间轴之间。",
@@ -316,5 +304,6 @@
         ]
       }
     }
-  ]
+  ],
+  "specComparison": "旧规格中的范围选择和对象选择在本机工具栏及默认命令表中都没见到。键位表也没有 Ctrl+Alt+G、Ctrl+Alt+O 两个默认绑定。对象蒙版工具在第 8 行，快捷键窗口把它列在未绑定项内。没有测其他系统和其他版本。"
 }
