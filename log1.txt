@@ -1,0 +1,47 @@
+    Updating crates.io index
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling wgpu-hal v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-hal)
+   Compiling wgpu-core v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-core)
+   Compiling bae-app v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-app)
+   Compiling bae-anim v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-anim)
+   Compiling loro-kv-store v1.18.0
+   Compiling bae-platform v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-platform)
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling vello_shaders v0.12.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_shaders)
+   Compiling wgpu v30.0.2
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling bae-gpu v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-gpu)
+   Compiling bae-render v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+   Compiling vello_common v0.1.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_common)
+   Compiling bae-interop-psd v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-psd)
+   Compiling bae-media v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-media)
+   Compiling bae-package v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-package)
+   Compiling bae-color v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-color)
+   Compiling bae-interop-ae v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ae)
+   Compiling vello v0.12.0
+   Compiling vello_cpu v0.1.0
+   Compiling bae-vector v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vector)
+   Compiling bae-text v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-text)
+   Compiling bae-edit v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-edit)
+   Compiling bae-interop-ai v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ai)
+   Compiling bae-interop-edit v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-edit)
+   Compiling bae-vision v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vision)
+   Compiling bae-script v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-script)
+   Compiling bae-motion v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-motion)
+   Compiling bae-extendscript v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-extendscript)
+   Compiling bae-ipc v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ipc)
+   Compiling bae-effects v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+   Compiling bae-plugin-sdk v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin-sdk)
+   Compiling bae-plugin v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin)
+    Finished `test` profile [unoptimized] target(s) in 3m 41s
+     Running tests\premiere.rs (target\debug\build\bae-effects/7bdfbf12dc16d164\out\premiere-7bdfbf12dc16d164.exe)
+
+running 3 tests
+test the_panel_lists_them_with_premieres_names ... ok
+test alpha_is_adjusted ... ok
+test they_are_what_premiere_draws ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.48s
+
