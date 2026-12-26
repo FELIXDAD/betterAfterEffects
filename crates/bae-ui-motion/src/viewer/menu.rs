@@ -7,6 +7,7 @@ use bae_motion::query;
 use bae_ui::{PanelContext, tr};
 use egui::Response;
 
+use crate::artwork::follow;
 use crate::common;
 use crate::context_menu::{self, VIEWER_BLANK, VIEWER_LAYER, VIEWER_TEXT, VIEWER_TEXT_BOX};
 use crate::render::View;
@@ -110,7 +111,13 @@ pub(super) fn frame(
         if crate::essential_graphics::media_to_add(cx.stage, session).is_empty() {
             off.push(context_menu::ADD_MEDIA);
         }
-        let chosen = context_menu::show_with(ui, cx, VIEWER_LAYER, &off);
+        let linked = follow::is_selected(cx, session);
+        off.extend(follow::off(cx, session));
+        let entries = match linked {
+            true => context_menu::VIEWER_LAYER_LINKED,
+            false => VIEWER_LAYER,
+        };
+        let chosen = context_menu::show_with(ui, cx, entries, &off);
         common::submenu(ui, tr("Select"), &mut |ui| {
             for l in under.iter() {
                 if ui.button(query::display_name_of(cx.stage, l)).clicked() {
@@ -125,7 +132,8 @@ pub(super) fn frame(
             Some("Invert Selection") => invert_layer_selection(cx.stage, session, &top),
             Some("Select Children") => select_children(cx.stage, session),
             Some(context_menu::ADD_MEDIA) => crate::essential_graphics::add_media(cx, session),
-            _ => {}
+            Some(title) => _ = follow::chosen(cx, session, title),
+            None => {}
         }
     });
 }

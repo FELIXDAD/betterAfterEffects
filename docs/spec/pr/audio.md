@@ -155,7 +155,7 @@
 - **行为要点：** 在两个音频剪辑之间加交叉淡化（默认恒定功率，Shift+Cmd+D）；在剪辑开头/结尾加单侧过渡就是淡入/淡出；在剪辑头尾拖音量关键帧也能淡入淡出。J/L 剪切（音频比画面早进或晚出）配合交叉淡化是对白剪辑的基本手法（PR-TL-018）。
 - **优先级：** M4
 - **BAE 模块：** bae-edit (+ bae-media)
-- **数据模型：** 音频剪辑的 `transition_in` / `transition_out`（edit-model.md 第 6 节），种类 `bae.constant_power`、`bae.constant_gain`、`bae.exponential_fade`。
+- **数据模型：** 音频剪辑的 `transition_in` / `transition_out`（edit-model.md 第 6 节），种类 `Constant Power`、`Constant Gain`、`Exponential Fade`。
 - **备注：** 音频过渡的曲线见 effects-transitions.md 附录 C。
 
 ### PR-AUD-020 · 音频时间单位（Show Audio Time Units）

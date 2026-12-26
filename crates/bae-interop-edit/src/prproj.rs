@@ -22,7 +22,8 @@ mod write;
 pub use write::write;
 
 /// Premiere counts 254016000000 ticks a second, 360 to a flick.
-const TICKS_PER_FLICK: i64 = 360;
+pub(crate) const TICKS_PER_FLICK: i64 = 360;
+const TICKS_PER_SECOND: f64 = 254_016_000_000.0;
 
 /// The most a project may unpack to. (A feature film's is a few hundred MB.)
 const LARGEST: u64 = 1 << 31;
@@ -68,6 +69,7 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
     }
     let mut reader = Reader::new(root);
     reader.project(root);
+    reader.out.turn_backwards();
     Ok(reader.out)
 }
 
@@ -272,8 +274,11 @@ impl<'a, 'x> Reader<'a, 'x> {
         let mut s = Sequence {
             name: text(n, "Name").unwrap_or_default().to_owned(),
             start_timecode: property("MZ.ZeroPoint").unwrap_or(Time::ZERO),
-            mark_in: property("MZ.InPoint"),
-            mark_out: property("MZ.OutPoint"),
+            // (Without one it is far before the beginning.)
+            mark_in: property("MZ.InPoint").filter(|t| *t >= Time::ZERO),
+            mark_out: property("MZ.OutPoint").filter(|t| *t >= Time::ZERO),
+            work_in: property("MZ.WorkInPoint"),
+            work_out: property("MZ.WorkOutPoint"),
             ..Sequence::default()
         };
         self.links.clear();
@@ -313,6 +318,11 @@ impl<'a, 'x> Reader<'a, 'x> {
                     s.video = tracks.into_iter().map(|t| self.track(t, false)).collect();
                 }
                 "AudioTrackGroup" => {
+                    // The ticks a sample lasts.
+                    let sample = child(group, "TrackGroup").and_then(|g| number(g, "FrameRate"));
+                    s.audio_rate = sample
+                        .filter(|t| *t > 0.0)
+                        .map(|t| (TICKS_PER_SECOND / t).round() as u32);
                     s.audio = tracks.into_iter().map(|t| self.track(t, true)).collect();
                 }
                 // Captions.
@@ -340,6 +350,7 @@ impl<'a, 'x> Reader<'a, 'x> {
                 .to_owned(),
             enabled: !own.is_some_and(|t| flag(t, "IsMuted")),
             locked: own.is_some_and(|t| flag(t, "IsLocked")),
+            sync_lock: own.and_then(|t| text(t, "IsSyncLocked")) != Some("false"),
             ..Track::default()
         };
         if audio {
@@ -410,18 +421,17 @@ impl<'a, 'x> Reader<'a, 'x> {
             | "AE.ADBE Film Dissolve"
             | "ADBE Non-Additive Dissolve"
             | "AE.ADBE MorphCut" => TransitionKind::OtherDissolve,
-            "ADBE Dip To Black" => TransitionKind::DipToBlack,
-            "ADBE Dip To White" => TransitionKind::DipToWhite,
+            "ADBE Dip To Black" | "AE.AE_Impact_Dip_To_Black" => TransitionKind::DipToBlack,
+            "ADBE Dip To White" | "AE.AE_Impact_Dip_To_White" => TransitionKind::DipToWhite,
             "Constant Gain" => TransitionKind::ConstantGain,
             "Constant Power" => TransitionKind::ConstantPower,
             "Exponential Fade" => TransitionKind::ExponentialFade,
             _ => TransitionKind::Other,
         };
+        let filter = self.to(n, &["VideoFilterComponent"]);
+        let params = filter.map_or_else(Vec::new, |f| self.params(f));
         let mut ease = (0.0, 0.0);
-        if match_name == "AE.AE_Impact_Dissolve"
-            && let Some(filter) = self.to(n, &["VideoFilterComponent"])
-        {
-            let params = self.params(filter);
+        if match_name == "AE.AE_Impact_Dissolve" {
             let of = |id: u32| {
                 let p = params.iter().find(|p| p.id == Some(id))?;
                 Some(p.param.number()? / 100.0)
@@ -436,6 +446,8 @@ impl<'a, 'x> Reader<'a, 'x> {
             outgoing: flag(t, "HasOutgoingClip"),
             incoming: flag(t, "HasIncomingClip"),
             ease,
+            match_name: match_name.to_owned(),
+            params,
         })
     }
 
@@ -508,19 +520,19 @@ impl<'a, 'x> Reader<'a, 'x> {
                 self.picture(chain, &mut out);
             }
         }
-        if let Some(gain) = shown.and_then(|s| number(s, "Gain"))
-            && audio
-            && (gain - 1.0).abs() > 1e-6
-        {
-            let gain = to_decibels(gain);
-            let level = std::mem::take(&mut out.level);
-            out.level = if level.is_default() {
-                Param::of(Value::Number(gain))
-            } else {
-                level.map(1.0, |v| Value::Number(v.number().unwrap_or(0.0) + gain))
-            };
+        if let Some(shown) = shown.filter(|_| audio) {
+            out.gain = number(shown, "Gain").map_or(0.0, to_decibels);
+            out.channels = self.channels(shown);
         }
         Some(out)
+    }
+
+    /// Which channels of its source a sound clip plays.
+    fn channels(&self, n: Node<'a, 'x>) -> Vec<u32> {
+        let items = self.list(child(n, "SecondaryContents"));
+        // (One that is not there has the largest number there is.)
+        let number = |n| text(n, "ChannelIndex")?.parse().ok();
+        items.into_iter().filter_map(number).collect()
     }
 
     /// The clip shows an adjustment layer: its source is one.
@@ -952,6 +964,7 @@ fn eased<'t>(time: Time, value: Value, fields: &mut impl Iterator<Item = &'t str
         ease_out: ease(),
         spatial_in: [0.0; 2],
         spatial_out: [0.0; 2],
+        added: false,
     }
 }
 

@@ -53,6 +53,8 @@ pub(crate) fn reveal_project_title() -> &'static str {
 
 use Entry::*;
 
+use crate::artwork::follow;
+
 /// The catalog node at a menu-bar path (`"Layer/Switches/Shy"`).
 pub(crate) fn find(path: &str) -> Option<&'static Node> {
     let mut parts = path.split('/');
@@ -544,58 +546,83 @@ pub(crate) const VIEWER_TEXT_BOX: &[Entry] = viewer_text!("Convert to Point Text
 /// Publishes the selected layers' media (replaceable in pre-comp layers).
 pub(crate) const ADD_MEDIA: &str = "Add to Essential Graphics";
 
+/// The entries of [`VIEWER_LAYER`], after `$first`.
+macro_rules! viewer_layer {
+    ($($first:tt)*) => {
+        &[
+            $($first)*
+            Menu("Layer/Mask"),
+            Menu("Layer/Mask and Shape Path"),
+            Menu("Layer/Quality"),
+            Menu("Layer/Switches"),
+            Menu("Layer/Transform"),
+            Menu("Layer/Time"),
+            Menu("Layer/Frame Blending"),
+            Menu("Layer/3D Layer"),
+            Menu("Layer/Guide Layer"),
+            Menu("Layer/Environment Layer"),
+            Menu("Layer/Markers"),
+            Menu("Layer/Blending Mode"),
+            Menu("Layer/Layer Styles"),
+            Sep,
+            Sub("Effect", &[Items("Effect")]),
+            Menu("Animation/Keyframe Assistant"),
+            Sub(
+                "Track & Stabilize",
+                &[
+                    Menu("Animation/Track Camera"),
+                    Menu("Animation/Warp Stabilizer VFX"),
+                    Menu("Animation/Track Motion"),
+                    Menu("Animation/Track Mask"),
+                ],
+            ),
+            Sep,
+            Sub(
+                "Open",
+                &[
+                    As("Open Effect Controls", "Effect/Effect Controls"),
+                    Menu("Layer/Open Layer"),
+                    Menu("Layer/Open Layer Source"),
+                    Menu("Edit/Edit Original..."),
+                ],
+            ),
+            Menu("Layer/Reveal"),
+            Menu("Layer/Create"),
+            Sep,
+            Menu("Layer/Camera"),
+            Menu("Layer/Pre-compose..."),
+            Sep,
+            Own("Invert Selection"),
+            Own("Select Children"),
+            Own("Rename"),
+            Own(ADD_MEDIA),
+            Menu("Composition/Crop Comp to Selected Layer(s) Bounds"),
+            Menu("Layer/Scene Edit Detection..."),
+        ]
+    };
+}
+
 /// Right-click on a layer, in the Composition panel and the Timeline (AE 26 on
 /// the Mac shows the same menu in both). The Composition panel greys Rename and
 /// adds Select ▸, the layers under the pointer.
-pub(crate) const VIEWER_LAYER: &[Entry] = &[
-    Menu("Layer/Mask"),
-    Menu("Layer/Mask and Shape Path"),
-    Menu("Layer/Quality"),
-    Menu("Layer/Switches"),
-    Menu("Layer/Transform"),
-    Menu("Layer/Time"),
-    Menu("Layer/Frame Blending"),
-    Menu("Layer/3D Layer"),
-    Menu("Layer/Guide Layer"),
-    Menu("Layer/Environment Layer"),
-    Menu("Layer/Markers"),
-    Menu("Layer/Blending Mode"),
-    Menu("Layer/Layer Styles"),
-    Sep,
-    Sub("Effect", &[Items("Effect")]),
-    Menu("Animation/Keyframe Assistant"),
+pub(crate) const VIEWER_LAYER: &[Entry] = viewer_layer!();
+
+/// The same on layers from Illustrator.
+pub(crate) const VIEWER_LAYER_LINKED: &[Entry] = viewer_layer!(
     Sub(
-        "Track & Stabilize",
+        "Illustrator",
         &[
-            Menu("Animation/Track Camera"),
-            Menu("Animation/Warp Stabilizer VFX"),
-            Menu("Animation/Track Motion"),
-            Menu("Animation/Track Mask"),
+            Own(follow::EDIT),
+            Own(follow::UPDATE),
+            Sep,
+            Own(follow::CONNECT),
+            Own(follow::DISCONNECT),
+            Sep,
+            Own(follow::DELETE_GONE),
         ],
     ),
     Sep,
-    Sub(
-        "Open",
-        &[
-            As("Open Effect Controls", "Effect/Effect Controls"),
-            Menu("Layer/Open Layer"),
-            Menu("Layer/Open Layer Source"),
-            Menu("Edit/Edit Original..."),
-        ],
-    ),
-    Menu("Layer/Reveal"),
-    Menu("Layer/Create"),
-    Sep,
-    Menu("Layer/Camera"),
-    Menu("Layer/Pre-compose..."),
-    Sep,
-    Own("Invert Selection"),
-    Own("Select Children"),
-    Own("Rename"),
-    Own(ADD_MEDIA),
-    Menu("Composition/Crop Comp to Selected Layer(s) Bounds"),
-    Menu("Layer/Scene Edit Detection..."),
-];
+);
 
 /// Timeline, right-click on empty space: the Composition panel's comp menu with
 /// Rename enabled (AE 26: it renames the comp, in the Project panel).

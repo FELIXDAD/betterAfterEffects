@@ -17,6 +17,9 @@ const TICKS_PER_FLICK: i64 = 360;
 
 /// The timeline's last sequence, with the ones in it.
 pub fn write(t: &Timeline) -> String {
+    let mut own = t.clone();
+    own.turn_backwards();
+    let t = &own;
     let mut w = Writer {
         t,
         out: String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE xmeml>\n"),
@@ -259,7 +262,8 @@ impl Writer<'_> {
         let from = frame(c.source_in);
         self.put("in", from);
         self.put("out", from + rate.time_to_frame(c.end - c.start).max(1));
-        let ticks = |t: Time| (t.0 as f64 * TICKS_PER_FLICK as f64 / c.speed).round() as i64;
+        // (These are the media's own time, whatever the speed: Premiere 26.)
+        let ticks = |t: Time| t.0 * TICKS_PER_FLICK;
         self.put("pproTicksIn", ticks(c.source_in));
         let long = Time(((c.end - c.start).0 as f64 * c.speed).round() as i64);
         self.put("pproTicksOut", ticks(c.source_in + long));
@@ -286,8 +290,9 @@ impl Writer<'_> {
             self.close("sourcetrack");
         }
         if channel.is_some() {
-            if !c.level.is_default() {
-                let level = amplitudes(&c.level, s.frame_rate.frame_duration());
+            let level = c.loudness();
+            if !level.is_default() {
+                let level = amplitudes(&level, s.frame_rate.frame_duration());
                 self.open("filter");
                 self.effect("Audio Levels", "audiolevels", "audiolevels", "audio");
                 self.param(("level", "Level"), Some((0.0, 3.98107)), &level, &frame);
@@ -301,7 +306,7 @@ impl Writer<'_> {
             self.open("filter");
             let media = if channel.is_some() { "audio" } else { "video" };
             self.effect("Time Remap", "timeremap", "motion", media);
-            let percent = c.speed * if c.reverse { -100.0 } else { 100.0 };
+            let percent = c.speed * 100.0;
             let of = |v: f64| Param::of(Value::Number(v));
             let on = |v: bool| Param::of(Value::Bool(v));
             let whole = Some((0.0, 1.0));

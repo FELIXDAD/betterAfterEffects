@@ -18,6 +18,7 @@ mod decoder;
 mod drawings;
 pub(crate) mod locate;
 mod saved;
+pub(crate) use auto_reload::{asset_files, located};
 mod verify;
 pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
@@ -1096,8 +1097,14 @@ fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Op
 }
 
 /// Edit > Edit Original (Cmd/Ctrl+E): the footage file in the application the
-/// system opens it with.
+/// system opens it with; of layers from Illustrator, the document they are from.
 pub(crate) fn edit_original(cx: &PanelContext<'_>, session: &SharedSession) {
+    if session.lock().selected_items.is_empty() {
+        let files = crate::artwork::follow::originals(cx, session);
+        if !files.is_empty() {
+            return files.iter().for_each(|f| bae_platform::open(f));
+        }
+    }
     if let Some(path) = its_file(cx, session, ids::EDIT_ORIGINAL) {
         bae_platform::open(&path);
     }
@@ -1380,6 +1387,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(crate::artwork::follow::ZH);
+    app.insert_resource(Arc::new(crate::artwork::follow::Followers::default()));
     bae_ui::i18n::register(drawings::ZH);
     let watcher = Arc::new(auto_reload::FocusReload::default());
     app.insert_resource(watcher.clone());

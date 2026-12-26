@@ -179,6 +179,8 @@ impl Reader {
                         end: at + offset("out_offset"),
                         kind: transition_kind(how.unwrap_or_default(), &shown),
                         name: shown,
+                        match_name: String::new(),
+                        params: Vec::new(),
                         outgoing: false,
                         incoming: false,
                         ease: (0.0, 0.0),
