@@ -359,6 +359,15 @@ opt-level = "s"
 # Preferences: schema, validation and storage, read once per change.
 [profile.release.package.bae-prefs]
 opt-level = "s"
+# What was in bae-ui until it became crates of its own.
+[profile.release.package.bae-i18n]
+opt-level = "s"
+[profile.release.package.bae-actions]
+opt-level = "s"
+# AE plug-ins: which there are, their dialogs, what each frame hands them. The pixels are
+# moved by the GPU and drawn by the plug-in, in a process of its own.
+[profile.release.package.bae-aex]
+opt-level = "s"
 # AE project/JSX import and export, packaging, sync: file and network I/O
 # bound, never per frame. (bae-plugin stays at 3: it converts native effects'
 # pixels every frame.)
