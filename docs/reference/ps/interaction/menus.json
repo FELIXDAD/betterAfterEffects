@@ -1,0 +1,716 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MENUS-001",
+      "covers": [
+        "ps:menu/edit-5982"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 菜单",
+      "result": "窗口 1290 × 1057 物理像素，折算 860.0 × 704.67 px。第二个标签为菜单。应用程序菜单，Photoshop 默认值，搜索空，不区分大小写。列表为应用程序菜单命令、可见性和颜色三列。11 项一级菜单均折叠。",
+      "screenshot": "menus.png"
+    },
+    {
+      "id": "PS-MENUS-002",
+      "covers": [
+        "ps:menu/edit-5982"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 1670 × 1277 物理像素，折算 1113.33 × 851.33 px。本机 menus-wide.png。",
+      "screenshot": "menus-wide.png"
+    },
+    {
+      "id": "PS-MENUS-003",
+      "covers": [
+        "ps:menu/edit-5982"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 1289 × 1056 物理像素，折算 859.33 × 704.0 px。本机 menus-min.png。",
+      "screenshot": "menus-min.png"
+    },
+    {
+      "id": "PS-MENUS-004",
+      "covers": [
+        "ps:menu/edit-5982"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1290,
+        1057
+      ],
+      "size": [
+        860.0,
+        704.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "菜单类型",
+          "rect": [
+            35.33,
+            78.0,
+            82.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "应用程序菜单",
+          "rect": [
+            126.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            328.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "Photoshop默认值",
+          "rect": [
+            376.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            107.33,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            106.0,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            726.67,
+            187.33,
+            16.0,
+            326.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            789.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            789.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#2F2F2F",
+        "#ADADAD"
+      ],
+      "ink": [
+        {
+          "label": "两个页签",
+          "rect": [
+            27.33,
+            50.0,
+            129.33,
+            17.33
+          ]
+        },
+        {
+          "label": "组三个按钮",
+          "rect": [
+            486.67,
+            107.33,
+            80.0,
+            17.33
+          ]
+        },
+        {
+          "label": "命令树",
+          "rect": [
+            36.0,
+            185.33,
+            706.67,
+            329.33
+          ]
+        }
+      ],
+      "screenshot": "menus.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1048277
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 80651
+        },
+        {
+          "color": "#292929",
+          "pixels": 36016
+        },
+        {
+          "color": "#262626",
+          "pixels": 29491
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 21282
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 5912
+        },
+        {
+          "color": "#474747",
+          "pixels": 1443
+        },
+        {
+          "color": "#6289AD",
+          "pixels": 1382
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1670,
+        1277
+      ],
+      "size": [
+        1113.33,
+        851.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "菜单类型",
+          "rect": [
+            35.33,
+            78.0,
+            82.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "应用程序菜单",
+          "rect": [
+            126.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            328.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "Photoshop默认值",
+          "rect": [
+            376.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            107.33,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            106.0,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            980.0,
+            187.33,
+            16.0,
+            473.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            1042.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1042.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#2F2F2F",
+        "#121212"
+      ],
+      "ink": [
+        {
+          "label": "两个页签",
+          "rect": [
+            27.33,
+            50.0,
+            129.33,
+            17.33
+          ]
+        },
+        {
+          "label": "组三个按钮",
+          "rect": [
+            486.67,
+            107.33,
+            80.0,
+            17.33
+          ]
+        },
+        {
+          "label": "命令树",
+          "rect": [
+            36.0,
+            185.33,
+            960.0,
+            476.0
+          ]
+        }
+      ],
+      "screenshot": "menus-wide.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1422411
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 421371
+        },
+        {
+          "color": "#292929",
+          "pixels": 41296
+        },
+        {
+          "color": "#262626",
+          "pixels": 40597
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 28882
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 5912
+        },
+        {
+          "color": "#474747",
+          "pixels": 1443
+        },
+        {
+          "color": "#6289AD",
+          "pixels": 1382
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1289,
+        1056
+      ],
+      "size": [
+        859.33,
+        704.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "菜单类型",
+          "rect": [
+            35.33,
+            78.0,
+            82.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "应用程序菜单",
+          "rect": [
+            126.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            328.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "Photoshop默认值",
+          "rect": [
+            376.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            107.33,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            106.0,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            725.33,
+            187.33,
+            16.0,
+            326.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            788.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            788.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#2F2F2F",
+        "#ADADAD"
+      ],
+      "ink": [
+        {
+          "label": "两个页签",
+          "rect": [
+            27.33,
+            50.0,
+            129.33,
+            17.33
+          ]
+        },
+        {
+          "label": "组三个按钮",
+          "rect": [
+            486.67,
+            107.33,
+            80.0,
+            17.33
+          ]
+        },
+        {
+          "label": "命令树",
+          "rect": [
+            36.0,
+            185.33,
+            706.0,
+            328.67
+          ]
+        }
+      ],
+      "screenshot": "menus-min.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1046817
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 79463
+        },
+        {
+          "color": "#292929",
+          "pixels": 36481
+        },
+        {
+          "color": "#262626",
+          "pixels": 29461
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 21242
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 5912
+        },
+        {
+          "color": "#474747",
+          "pixels": 1443
+        },
+        {
+          "color": "#6289AD",
+          "pixels": 1382
+        }
+      ]
+    }
+  ]
+}
