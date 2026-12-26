@@ -48,6 +48,8 @@ half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true
+# The pictures of `bae screens` (already in the app via bae-ui-motion).
+png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
@@ -86,7 +88,6 @@ cc.workspace = true
 bae-cep = { workspace = true, features = ["test-signing"] }
 # Two documents sharing a project through a running hub (document tests).
 bae-hub = { path = "../../services/bae-hub" }
-png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true
 # Glyph coverage test (ui_text.rs) reads font character maps; already linked through
