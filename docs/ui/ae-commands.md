@@ -1,6 +1,6 @@
 # AE 命令目录
 
-> 由 `crates/bae-ui-motion/src/catalog/` 生成，不要手改。改了目录后运行 `BAE_UPDATE_DOCS=1 cargo test -p bae-ui-motion catalog` 重新生成；文档过期时这个测试会失败。
+> 由 `crates/bae-catalog/src/` 生成，不要手改。改了目录后运行 `BAE_UPDATE_DOCS=1 cargo test -p bae-ui-motion catalog` 重新生成；文档过期时这个测试会失败。
 
 这是 AE 一致性工作的总表：After Effects 26 主菜单的每一项（`docs/reference/ae/menus.json`，Windows）和默认快捷键文件的每一条命令（`docs/reference/ae/shortcuts.json`）都对应一个 BAE 动作 id。菜单栏、AE 键位表都从这份目录生成；测试逐项对照 AE 的参考数据，菜单少了、多了、顺序变了都会报错。新加动作的 agent 按下面的规则起名，B（`ui/ae-menus`）在后续 PR 里把它补进目录。
 

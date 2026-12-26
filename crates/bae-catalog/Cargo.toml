@@ -1,0 +1,21 @@
+[package]
+name = "bae-catalog"
+description = "After Effects' menu commands, default shortcuts and effects, each with the BAE action that does it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Decompresses the embedded tables (catalog.bin); already in the app (zip, png).
+flate2.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true
+# build.rs deflates the tables into $OUT_DIR/catalog.bin.
+flate2.workspace = true
+
+[lints]
+workspace = true

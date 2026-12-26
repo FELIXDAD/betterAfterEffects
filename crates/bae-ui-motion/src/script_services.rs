@@ -12,6 +12,7 @@ use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
+use bae_catalog::script::{menu_command, menu_item, script_id};
 use bae_model::{PrimPath, Stage};
 use serde_json::{Value, json};
 
@@ -968,76 +969,6 @@ impl Desktop {
         *settings = updated;
         Ok(Value::Null)
     }
-}
-
-fn script_id(item: &crate::catalog::Item) -> u32 {
-    if item.action == "app.settings" {
-        const PAGES: &[(&str, u32)] = include!(concat!(env!("OUT_DIR"), "/settings_ids.rs"));
-        return PAGES
-            .iter()
-            .find(|(name, _)| *name == item.title)
-            .map_or(0, |(_, id)| *id);
-    }
-    let native = item.ae;
-    const IDS: &[(u32, u32)] = include!(concat!(env!("OUT_DIR"), "/script_ids.rs"));
-    IDS.binary_search_by_key(&native, |&(key, _)| key)
-        .map_or(0, |index| IDS[index].1)
-}
-
-fn menu_command(id: u64) -> Option<crate::catalog::Item> {
-    // AE 26 executes both IDs for Scripting & Expressions. Menu lookup
-    // returns 3216, even when a script invokes the page via 3131.
-    let command = if id == 3131 { 3216 } else { id };
-    menu_item(&|item| u64::from(script_id(item)) == command)
-}
-
-pub(crate) fn menu_item(
-    check: &impl Fn(&crate::catalog::Item) -> bool,
-) -> Option<crate::catalog::Item> {
-    fn visit(
-        nodes: &[crate::catalog::Node],
-        check: &impl Fn(&crate::catalog::Item) -> bool,
-    ) -> Option<crate::catalog::Item> {
-        for node in nodes {
-            match node {
-                crate::catalog::Node::Item(i)
-                    if script_id(i) != 0 && i.platform.current() && check(i) =>
-                {
-                    return Some(*i);
-                }
-                crate::catalog::Node::Submenu(s) if s.platform.current() => {
-                    if let Some(i) = visit(s.children, check) {
-                        return Some(i);
-                    }
-                }
-                _ => {}
-            }
-        }
-        None
-    }
-    crate::catalog::menus()
-        .iter()
-        .find_map(|(_, nodes)| visit(nodes, check))
-        .or_else(|| {
-            cfg!(target_os = "macos")
-                .then(|| visit(crate::catalog::mac_app_menu(), check))
-                .flatten()
-        })
-}
-
-#[test]
-fn script_commands_open_the_named_preference_page() {
-    for id in [3131, 3216] {
-        let item = menu_command(id).unwrap();
-        assert_eq!(item.action, "app.settings");
-        assert_eq!(item.params, r#"{"page":"scripting_expressions"}"#);
-        assert_eq!(script_id(&item), 3216);
-    }
-    assert_eq!(
-        menu_command(3203).unwrap().params,
-        r#"{"page":"composition"}"#
-    );
-    assert!(menu_command(0).is_none());
 }
 
 impl bae_script::ScriptApplication for Desktop {

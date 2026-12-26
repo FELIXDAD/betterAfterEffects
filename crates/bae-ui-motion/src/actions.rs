@@ -54,7 +54,7 @@ pub mod ids {
     /// Composition > Composition Settings (Cmd/Ctrl+K): the active comp, or the
     /// comp selected in the focused Project panel.
     pub const COMP_SETTINGS: &str = "motion.comp.composition_settings";
-    pub const MINI_FLOW: &str = "motion.comp.composition_mini_flowchart";
+    pub const MINI_FLOW: &str = bae_catalog::MINI_FLOW;
     /// Composition ▸ Composition Flowchart (Ctrl+Shift+F11): the Flowchart
     /// panel for the active comp.
     pub const COMP_FLOWCHART: &str = "motion.comp.composition_flowchart";

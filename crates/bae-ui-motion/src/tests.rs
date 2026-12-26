@@ -1158,7 +1158,7 @@ fn menu_lines(tree: &bae_ui::MenuTree) -> Vec<String> {
 /// entries AE sorts by name are in English alphabetical order (the catalog
 /// lists them in the order of AE's Chinese menu).
 fn catalog_lines() -> Vec<String> {
-    use crate::catalog::{EFFECT_CATEGORIES, MAC_APP_MENU, MENUS, Node, Status};
+    use crate::catalog::{Node, Status, effect_categories, mac_app_menu, menus};
     fn walk(prefix: &str, nodes: &[Node], out: &mut Vec<String>) {
         let mut level: Vec<String> = Vec::new();
         // Start of the current run of sorted items in `level`.
@@ -1222,7 +1222,7 @@ fn catalog_lines() -> Vec<String> {
                 }
                 Node::Effects => {
                     // Each category lists AE's effects by name (crate::effects).
-                    for c in EFFECT_CATEGORIES {
+                    for c in effect_categories() {
                         level.push(format!("{prefix} > {c} ▸"));
                         let mut names: Vec<&str> = crate::effects::directory()
                             .iter()
@@ -1260,8 +1260,8 @@ fn catalog_lines() -> Vec<String> {
         out.extend(folded);
     }
     let mut out = Vec::new();
-    let app = cfg!(target_os = "macos").then_some(("App", MAC_APP_MENU));
-    for (top, nodes) in app.into_iter().chain(MENUS.iter().copied()) {
+    let app = cfg!(target_os = "macos").then_some(("App", mac_app_menu()));
+    for (top, nodes) in app.into_iter().chain(menus().iter().copied()) {
         out.push(format!("{top} ▸"));
         walk(top, nodes, &mut out);
     }
@@ -1516,7 +1516,7 @@ impl Panel for NoopPanel {
 #[test]
 fn every_menu_title_has_chinese() {
     bae_ui::i18n::register(&crate::i18n::all());
-    bae_ui::i18n::register(crate::catalog::MENU_ZH);
+    bae_ui::i18n::register(crate::catalog::menu_zh());
     let mut missing = std::collections::BTreeSet::new();
     let mut check = |t: &str| {
         if bae_ui::i18n::translation(t).is_none() {
@@ -1531,10 +1531,10 @@ fn every_menu_title_has_chinese() {
             check(item.title);
         }
     }
-    for (top, _) in crate::catalog::MENUS {
+    for (top, _) in crate::catalog::menus() {
         check(top);
     }
-    for c in crate::catalog::EFFECT_CATEGORIES {
+    for c in crate::catalog::effect_categories() {
         check(c);
     }
     assert!(missing.is_empty(), "missing Chinese for {missing:?}");

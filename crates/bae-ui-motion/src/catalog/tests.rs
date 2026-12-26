@@ -80,13 +80,13 @@ fn compare(ae: &[Value], ours: &[Node], path: &str, errors: &mut Vec<String>) {
                     ("submenu", Node::Effects) => {
                         // The effect categories: every remaining AE submenu.
                         let rest: Vec<&Value> = a.by_ref().collect();
-                        if rest.len() != EFFECT_CATEGORIES.len()
+                        if rest.len() != effect_categories().len()
                             || rest.iter().any(|v| v["type"] != "submenu")
                         {
                             errors.push(format!(
                                 "{path}: {} AE effect categories vs {}",
                                 rest.len(),
-                                EFFECT_CATEGORIES.len()
+                                effect_categories().len()
                             ));
                         }
                         o.next();
@@ -108,9 +108,9 @@ fn compare(ae: &[Value], ours: &[Node], path: &str, errors: &mut Vec<String>) {
 fn menu_tree_matches_ae() {
     let json: Value = serde_json::from_str(MENUS_JSON).unwrap();
     let tops = json["menus"].as_array().unwrap();
-    assert_eq!(tops.len(), MENUS.len());
+    assert_eq!(tops.len(), menus().len());
     let mut errors = Vec::new();
-    for (ae, (title, nodes)) in tops.iter().zip(MENUS) {
+    for (ae, (title, nodes)) in tops.iter().zip(menus()) {
         compare(ae["items"].as_array().unwrap(), nodes, title, &mut errors);
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
@@ -176,7 +176,7 @@ fn every_ae_shortcut_command_is_mapped() {
             ));
         }
     }
-    let ours: Vec<(String, String, String)> = KEYS
+    let ours: Vec<(String, String, String)> = keys()
         .iter()
         .filter(|k| k.context != "Menu" && k.flags & MAC_ONLY == 0)
         .map(|k| {
@@ -197,7 +197,7 @@ fn every_ae_shortcut_command_is_mapped() {
     for (a, o) in ae.iter().zip(&ours) {
         assert_eq!((&a.0, &a.1, sorted(&a.2)), (&o.0, &o.1, sorted(&o.2)));
     }
-    for k in KEYS {
+    for k in keys() {
         params(k.params);
     }
 }
@@ -225,7 +225,7 @@ fn mac_chords_follow_the_mac_file() {
                 "MacSysShortcutsStd" => file,
                 _ => file.into_iter().map(mac_system_key).collect(),
             };
-            let Some(row) = KEYS
+            let Some(row) = super::keys()
                 .iter()
                 .find(|k| k.context == ctx && k.command == command)
             else {
@@ -243,9 +243,11 @@ fn mac_chords_follow_the_mac_file() {
     }
     assert!(errors.is_empty(), "{}", errors.join("\n"));
     assert_eq!(count, json["commandCount"].as_u64().unwrap() as usize);
-    for (ctx, cmd, _) in MAC_KEYS {
+    for (ctx, cmd, _) in mac_keys() {
         assert!(
-            KEYS.iter().any(|k| k.context == *ctx && k.command == *cmd),
+            keys()
+                .iter()
+                .any(|k| k.context == *ctx && k.command == *cmd),
             "{ctx}/{cmd}"
         );
     }
@@ -302,7 +304,7 @@ fn menu_shortcuts_run_the_menu_action() {
             continue;
         };
         let want = normalize(sc);
-        let found = KEYS.iter().any(|k| {
+        let found = keys().iter().any(|k| {
             k.action == it.action
                 && params(k.params) == params(it.params)
                 && k.keys.split('|').any(|c| normalize(c) == want)
@@ -356,7 +358,7 @@ fn action_ids_follow_the_naming_rule() {
         assert!(ok(it.action), "{path:?} {}", it.action);
         params(it.params);
     }
-    for k in KEYS {
+    for k in keys() {
         assert!(ok(k.action), "{}/{} {}", k.context, k.command, k.action);
     }
 }
@@ -435,7 +437,8 @@ fn code(s: &str) -> String {
 
 fn invocation_keys(action: &str, p: &str) -> Vec<&'static Key> {
     let p = params(p);
-    KEYS.iter()
+    keys()
+        .iter()
         .filter(|k| k.action == action && params(k.params) == p)
         .collect()
 }
@@ -446,7 +449,7 @@ fn render_doc() -> String {
     let _ = writeln!(s);
     let _ = writeln!(
         s,
-        "> 由 `crates/bae-ui-motion/src/catalog/` 生成，不要手改。改了目录后运行 \
+        "> 由 `crates/bae-catalog/src/` 生成，不要手改。改了目录后运行 \
          `BAE_UPDATE_DOCS=1 cargo test -p bae-ui-motion catalog` 重新生成；文档过期时这个测试会失败。"
     );
     let _ = writeln!(s);
@@ -538,10 +541,10 @@ fn render_doc() -> String {
     let _ = writeln!(s, "## 主菜单");
     let _ = writeln!(s);
     let mut menu_invocations: HashSet<(String, String)> = HashSet::new();
-    let tops: Vec<(&str, &[Node])> = MENUS
+    let tops: Vec<(&str, &[Node])> = menus()
         .iter()
         .copied()
-        .chain([("BAE", MAC_APP_MENU)])
+        .chain([("BAE", mac_app_menu())])
         .collect();
     for (top, nodes) in tops {
         if top == "BAE" {
@@ -590,7 +593,7 @@ fn render_doc() -> String {
             let _ = writeln!(
                 s,
                 "| 效果分类（{}） ▸ 各效果 | | `motion.effect.apply` | `{{\"match_name\":\"…\"}}` | | | B | ☐ |",
-                EFFECT_CATEGORIES.join("、")
+                effect_categories().join("、")
             );
         }
         let _ = writeln!(s);
@@ -605,7 +608,7 @@ fn render_doc() -> String {
     );
     let _ = writeln!(s);
     let mut by_ctx: BTreeMap<&str, Vec<&Key>> = BTreeMap::new();
-    for k in KEYS {
+    for k in keys() {
         if menu_invocations.contains(&(k.action.to_owned(), params(k.params).to_string())) {
             continue;
         }
@@ -757,7 +760,7 @@ fn catalog_mac_lines() -> Vec<String> {
                 }
                 Node::Effects => {
                     sort_run(&mut level, &mut run);
-                    for c in EFFECT_CATEGORIES {
+                    for c in effect_categories() {
                         level.push(format!("{prefix} > {c} ▸"));
                     }
                 }
@@ -768,9 +771,9 @@ fn catalog_mac_lines() -> Vec<String> {
         out.extend(level);
     }
     let mut out = Vec::new();
-    for (top, nodes) in [("BAE", MAC_APP_MENU)]
+    for (top, nodes) in [("BAE", mac_app_menu())]
         .into_iter()
-        .chain(MENUS.iter().copied())
+        .chain(menus().iter().copied())
     {
         out.push(format!("{top} ▸"));
         walk(top, nodes, &mut out);
@@ -832,7 +835,7 @@ fn ae_mac_lines() -> Vec<String> {
                     let path = format!("{prefix} > {}", label(v));
                     out.push(format!("{path} ▸"));
                     let runtime = MAC_RUNTIME_SUBMENUS.contains(&path.as_str())
-                        || EFFECT_CATEGORIES
+                        || effect_categories()
                             .iter()
                             .any(|c| path == format!("Effect > {c}"));
                     if !runtime {
@@ -951,7 +954,11 @@ fn mac_menu_bar_matches_ae_mac() {
 /// way by code point: a wrong translation of one of them shows up here.
 #[test]
 fn sorted_entries_follow_ae_chinese_order() {
-    let zh: BTreeMap<&str, &str> = MENU_ZH.iter().copied().chain(crate::i18n::all()).collect();
+    let zh: BTreeMap<&str, &str> = menu_zh()
+        .iter()
+        .copied()
+        .chain(crate::i18n::all())
+        .collect();
     let zh_of = |t: &str| {
         zh.get(t)
             .copied()
@@ -973,7 +980,7 @@ fn sorted_entries_follow_ae_chinese_order() {
         out.push(run);
     }
     let mut all = Vec::new();
-    for (_, nodes) in MENUS {
+    for (_, nodes) in menus() {
         runs(nodes, &mut all);
     }
     let mut errors = Vec::new();
@@ -1011,7 +1018,7 @@ fn menu_items_show_the_chord_ae_shows() {
             continue;
         };
         let want = normalize(sc);
-        let first = KEYS
+        let first = keys()
             .iter()
             .filter(|k| k.action == it.action && params(k.params) == params(it.params))
             .flat_map(|k| k.keys.split('|'))
@@ -1039,7 +1046,7 @@ fn menu_items_show_the_chord_ae_shows() {
 /// the system owns (Hide Others, Hide, Minimize); Windows keeps the file's.
 #[test]
 fn mac_system_chords_get_control() {
-    let row = |cmd: &str| KEYS.iter().find(|k| k.command == cmd).unwrap();
+    let row = |cmd: &str| keys().iter().find(|k| k.command == cmd).unwrap();
     let hold = row("ToggleKeyframeHoldInterp");
     assert_eq!(hold.chords(true), ["Ctrl+Cmd+Alt+H"]);
     assert_eq!(hold.chords(false), ["Cmd+Alt+H"]);
@@ -1100,7 +1107,7 @@ fn menu_items_use_ae_chinese_labels() {
     let zh: BTreeMap<&str, &str> = all
         .iter()
         .chain(crate::tools::ZH)
-        .chain(MENU_ZH)
+        .chain(menu_zh())
         .copied()
         .collect();
     let mut errors = Vec::new();

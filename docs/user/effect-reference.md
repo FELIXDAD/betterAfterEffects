@@ -1,6 +1,6 @@
 # 效果参考
 
-按效果菜单分类列出 BAE 效果目录（来源：`crates/bae-ui-motion/src/catalog/effects.tsv`，与效果注册表一致）。中文名取自 AE 26 简体中文界面；带 GPU 标记的效果可在 GPU 上运行。
+按效果菜单分类列出 BAE 效果目录（来源：`crates/bae-catalog/src/effects.tsv`，与效果注册表一致）。中文名取自 AE 26 简体中文界面；带 GPU 标记的效果可在 GPU 上运行。
 
 共 **299** 个效果，**22** 个分类。
 

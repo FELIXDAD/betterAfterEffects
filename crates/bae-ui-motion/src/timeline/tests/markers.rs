@@ -88,7 +88,7 @@ fn numbered_comp_markers_set_move_and_go_to() {
     assert_eq!(markers(&h, &comp).len(), 1);
     // The keys are bound: Shift+0–9 and 0–9 from the catalog.
     let works = |action: &str| {
-        crate::catalog::KEYS
+        crate::catalog::keys()
             .iter()
             .filter(|k| k.action == action)
             .all(|k| k.status.works())
