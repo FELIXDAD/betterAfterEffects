@@ -17,13 +17,15 @@ use bae_vector::render::{ShapeSource, SourceCache};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// A parsed file: its size and modification time when read, and its drawing.
-type Parsed = (u64, Option<u64>, Arc<VectorScene>);
+use crate::footage::Stamp;
+
+/// A parsed file: as it was when read, and its drawing.
+type Parsed = (Option<Stamp>, Arc<VectorScene>);
 
 /// Draws vector footage items (`kind` `vector`).
 #[derive(Default)]
 pub struct VectorFootageProvider {
-    /// Parsed files by path and size / modification time.
+    /// The parsed files.
     scenes: Mutex<FxHashMap<PathBuf, Parsed>>,
     cache: Mutex<SourceCache<ArtboardSource>>,
 }
@@ -77,37 +79,25 @@ impl VectorFootageProvider {
         Self::default()
     }
 
-    /// The first artboard of `file` as a display list (empty when the file
-    /// cannot be read).
+    /// The first artboard of `file` as a display list. When the file cannot be
+    /// read, or is being written, it is as it was before; empty if it never was.
     pub fn scene(&self, file: &std::path::Path) -> Arc<VectorScene> {
-        let stamp = std::fs::metadata(file).ok().map(|m| {
-            let modified = m
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64);
-            (m.len(), modified)
-        });
-        let (size, modified) = stamp.unwrap_or((0, None));
-        if let Some((s, m, scene)) = self.scenes.lock().get(file)
-            && (*s, *m) == (size, modified)
+        let stamp = crate::footage::stamp(file);
+        let before = self.scenes.lock().get(file).cloned();
+        if let Some((read, scene)) = &before
+            && *read == stamp
         {
             return scene.clone();
         }
-        let scene = Arc::new(match crate::read_document(file) {
-            Ok(doc) => doc
-                .artboards
-                .first()
-                .map(|a| VectorScene::from_group(&a.to_shape_group()))
-                .unwrap_or_default(),
+        let scene = match crate::footage::scene(file, stamp) {
+            Ok(scene) => scene,
             Err(e) => {
                 tracing::warn!("{}: {e}", file.display());
-                VectorScene::default()
+                return before.map(|(_, scene)| scene).unwrap_or_default();
             }
-        });
-        self.scenes
-            .lock()
-            .insert(file.to_owned(), (size, modified, scene.clone()));
+        };
+        let read = (stamp, scene.clone());
+        self.scenes.lock().insert(file.to_owned(), read);
         scene
     }
 }
@@ -171,5 +161,31 @@ mod tests {
             "{b:?} in {w}×{h}"
         );
         assert!(Arc::ptr_eq(&scene, &provider.scene(&file)));
+    }
+
+    /// What was read before is not read again, and half a file changes nothing.
+    #[test]
+    fn a_saved_file_is_drawn_from_what_was_read_of_it() {
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/illustrator");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("art.ai");
+        let put = |bytes: &[u8]| std::fs::write(&file, bytes).unwrap();
+        let provider = VectorFootageProvider::new();
+        put(&std::fs::read(data.join("basic.ai")).unwrap());
+        let basic = provider.scene(&file);
+        let paths = std::fs::read(data.join("paths.ai")).unwrap();
+        put(&paths[..paths.len() / 2]);
+        assert!(!crate::footage::is_whole(&file));
+        put(b"");
+        assert!(Arc::ptr_eq(&basic, &provider.scene(&file)));
+        put(&paths);
+        assert!(crate::footage::is_whole(&file));
+        crate::footage::read(&file).unwrap();
+        let stamp = crate::footage::stamp(&file);
+        let read = provider.scene(&file);
+        assert!(!read.items.is_empty() && read != basic);
+        // Nobody else gets it: this reads the file.
+        let again = crate::footage::scene(&file, stamp).unwrap();
+        assert!(again == read && !Arc::ptr_eq(&again, &read));
     }
 }

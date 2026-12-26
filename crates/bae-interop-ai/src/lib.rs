@@ -34,6 +34,7 @@ mod comp;
 mod doc;
 mod error;
 mod flat;
+pub mod footage;
 mod import;
 mod inks;
 mod letters;

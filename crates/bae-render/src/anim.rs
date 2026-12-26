@@ -237,8 +237,13 @@ impl AnimEvaluator {
     }
 
     /// Preview conversion, including nested comps, must never probe the filesystem.
-    pub fn set_preview_files(&mut self, files: Arc<std::collections::HashMap<PrimPath, PathBuf>>) {
-        self.assets.set_preview_files(files);
+    /// `stamps`: how those files were then.
+    pub fn set_preview_files(
+        &mut self,
+        files: Arc<std::collections::HashMap<PrimPath, PathBuf>>,
+        stamps: Arc<crate::FileStamps>,
+    ) {
+        self.assets.set_preview_files(files, stamps);
     }
 
     /// Preview or final (guide layers render only in a top-level preview).
@@ -1209,6 +1214,8 @@ impl AnimEvaluator {
                     let mut h = FxHasher::default();
                     crate::input::VECTOR_FOOTAGE_PROVIDER.hash(&mut h);
                     file.hash(&mut h);
+                    let stamp = file.as_deref().and_then(|f| self.assets.stamp(f));
+                    stamp.hash(&mut h);
                     stage
                         .prim(asset)
                         .map_or(0, |v| bae_model::asset::file_revision(&v))

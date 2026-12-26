@@ -78,7 +78,7 @@ pub mod testing;
 pub mod three_d;
 
 pub use anim::{AnimEvaluator, LayerSwitchUse, ProxyUse, SwitchUse};
-pub use assets::AssetFiles;
+pub use assets::{AssetFiles, FileStamps};
 pub use bars::{
     ColorBars, Label, LabelMetrics, PLACEHOLDER_PROVIDER, PLACEHOLDER_SIZE, PlaceholderRef,
 };
