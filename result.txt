@@ -1,0 +1,6 @@
+== cargo check --locked --workspace --all-targets --keep-going
+    Updating crates.io index
+error: cannot update the lock file D:\a\betterAfterEffects\betterAfterEffects\Cargo.lock because --locked was passed to prevent this
+help: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.
+FAILED: cargo check --locked --workspace --all-targets --keep-going
+run 52019820744 bad=1
