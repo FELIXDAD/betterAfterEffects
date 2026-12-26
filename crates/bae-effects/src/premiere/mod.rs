@@ -8,7 +8,7 @@
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::{GpuContext, wgpu};
-use bae_model::EffectDef;
+use bae_model::{EffectDef, ParamKind, Value};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, ImageAlpha, RenderError};
 
 use crate::catalog::{DefBuilder, EffectInfo};
@@ -31,6 +31,8 @@ pub struct ClipEffect {
     pub info: EffectInfo,
     /// Its parameters: After Effects' own numbers, which are Premiere's too.
     pub def: EffectDef,
+    /// What is set besides, always: where After Effects has a choice and Premiere none.
+    pub always: Vec<(u32, Value)>,
 }
 
 /// Every effect of Premiere's panel BAE has, in the panel's order of categories.
@@ -43,11 +45,17 @@ pub fn list() -> Vec<ClipEffect> {
         info.name_zh = s.3.to_owned();
         info.obsolete = s.1 == "Obsolete";
         let def = of.registered_def();
-        Some(ClipEffect { info, def })
+        let always = match s.0 {
+            // Its older way (Use Legacy) is the only one there.
+            "ADBE Brightness & Contrast 2" => vec![(3, Value::Bool(true))],
+            _ => Vec::new(),
+        };
+        Some(ClipEffect { info, def, always })
     });
     let own = own().iter().map(|of| ClipEffect {
         info: of.info.clone(),
         def: of.def().clone(),
+        always: Vec::new(),
     });
     let mut all: Vec<_> = shared.chain(own).collect();
     all.sort_by(|a, b| (&a.info.category, &a.info.name).cmp(&(&b.info.category, &b.info.name)));
@@ -247,8 +255,8 @@ impl Rule {
                 let mut b = b
                     .slider(1, "Brightness", "亮度", 0.0, light, light, 1, "none")
                     .slider(2, "Contrast", "对比度", 100.0, twice, twice, 1, "none");
-                let still = Some(bae_model::Value::Float(0.0));
-                b.push(3, "Hue", "色相", bae_model::ParamKind::Angle, still);
+                let still = Some(Value::Float(0.0));
+                b.push(3, "Hue", "色相", ParamKind::Angle, still);
                 let b = b
                     .slider(4, "Saturation", "饱和度", 100.0, twice, twice, 1, "none")
                     .checkbox(5, "Split Screen", "拆分屏幕", false);
@@ -369,10 +377,9 @@ impl Rule {
                 told(Kind::Alpha, [how, none, none, none])
             }
             Rule::LumaKey => {
-                // Clear below the cutoff, and there and at the threshold as much as the cutoff
-                // is of all there is more than evenly. With the two the other way round what is
-                // dark stays: all of it up to the cutoff's share from white, none from the
-                // threshold's on.
+                // Clear below the cutoff; at it there is as much as it says, and from there more
+                // evenly. With the two the other way round what is dark stays: all of it as far
+                // from white as the cutoff, nothing nearer to it than the threshold.
                 let (threshold, cutoff) = (part(1), part(2));
                 let how = match threshold - cutoff {
                     d if d >= 0.0 => {
