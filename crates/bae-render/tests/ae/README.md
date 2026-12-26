@@ -50,6 +50,12 @@ cp /private/tmp/bae-04-ae/ae/*.png crates/bae-render/tests/ae/golden/
 
 `grid_` 用例读取 `cases.json` 的 `hsl_pairs`（底色、源色）。每行一对 RGB，每四列依次使用 25/50/75/100% 的底层不透明度，组内四列按同一顺序改变源层不透明度。四种模式共 384 格，8 bpc、每通道满值 255；Metal 上色相、饱和度、颜色、明度最大差为 2、3、1、2。单独的半透明样本中，色相和饱和度的最大差为 0 和 1。[饱和度校准跟踪 #257](https://github.com/FELIXDAD/betterAfterEffects/issues/257)
 
+### 16 位和 32 位（AE 26.2.1，2026-12-26）
+
+`blend_depths.txt` 是 AE 里 36 种模式、223 对颜色、两种位深的结果，每个数都是表达式 `sampleImage` 读出来的浮点数，不经过图片文件。颜色里有大于 1 的、小于 0 的，也有各种不透明度。`tests/blend_depths.rs` 逐个比，相对差不超过 0.001（16 位 0.002：BAE 的 16 位是半精度浮点，AE 的是整数）；AE 自己的结果由最后几位舍入决定的地方不比（两色相加正好是 1 的实色混合，底色或源色是灰色的色相、饱和度、颜色、明度）。
+
+重新量：`cargo run -p bae-render --example ae_compare -- prepare` 写出素材，再用 `tools/ae/ae_script` 运行 `blend_depths.jsx`。
+
 ## 3D 图层与运动模糊（AE 26.2.1，2026-11-24）
 
 `threed_` 和 `mb_` 开头的 17 个用例（`cases.json` 新增的键：`three_d`、三维 `pos`、`rot3`（X/Y/Z 旋转）、`orient`（方向）、摄像机图层 `camera: {type, zoom}` + `poi`、`mb`（图层运动模糊开关）、`keys`（`pos` / `rot` 的线性关键帧，按帧）、合成的 `motion_blur: {angle, phase, samples}`、渲染帧 `frame`）。只重渲这些用例：

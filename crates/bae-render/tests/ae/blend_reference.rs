@@ -4,7 +4,7 @@ use bae_render::BlendMode::{self, *};
 type Rgb = [f32; 3];
 
 fn lum([r, g, b]: Rgb) -> f32 {
-    0.30 * r + 0.59 * g + 0.11 * b
+    0.299 * r + 0.587 * g + 0.114 * b
 }
 fn extrema(c: Rgb) -> (f32, f32) {
     (c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]))
@@ -25,35 +25,36 @@ fn set_sat(mut c: Rgb, s: f32) -> Rgb {
     c[hi] = s;
     c
 }
-fn set_lum(c: Rgb, l: f32) -> Rgb {
-    let c = c.map(|x| x + l - lum(c));
-    let (min, max) = extrema(c);
-    c.map(|mut x| {
-        if min < 0. && min < l {
-            x = l + (x - l) * l / (l - min);
-        }
-        if max > 1. && max > l {
-            x = l + (x - l) * (1. - l) / (max - l);
-        }
-        x.clamp(0., 1.)
-    })
+fn set_lum(c: Rgb, l: f32, bounded: bool) -> Rgb {
+    let mut c = c.map(|x| x + l - lum(c));
+    let (min, _) = extrema(c);
+    if min < 0. && l - min > 1e-5 {
+        c = c.map(|x| l + (x - l) * l / (l - min));
+    }
+    let (_, max) = extrema(c);
+    if max > 1. && max - l > 1e-5 {
+        c = c.map(|x| l + (x - l) * (1. - l) / (max - l));
+    }
+    if bounded {
+        c.map(|x| x.clamp(0., 1.))
+    } else {
+        c
+    }
 }
 fn burn(b: f32, s: f32) -> f32 {
-    if b >= 1. {
-        1.
-    } else if s <= 0. {
+    if s == 0. {
+        f32::from(b == 1.)
+    } else if 1. - b >= s {
         0.
     } else {
-        1. - ((1. - b) / s).min(1.)
+        1. - (1. - b) / s
     }
 }
 fn dodge(b: f32, s: f32) -> f32 {
-    if b <= 0. {
-        0.
-    } else if s >= 1. {
+    if s == 1. || b >= 1. - s {
         1.
     } else {
-        (b / (1. - s)).min(1.)
+        b / (1. - s)
     }
 }
 fn hard(b: f32, s: f32) -> f32 {
@@ -110,10 +111,10 @@ pub fn pixel(
         }
         let d = std::array::from_fn(|i| q((q(back[i] * ab) + front[i] * a * (1. - ab)) / union));
         let transfer = match mode {
-            Hue => set_lum(set_sat(front, sat(d)), lum(d)),
-            Saturation => set_lum(set_sat(d, sat(front)), lum(d)),
-            Color => set_lum(front, lum(d)),
-            _ => set_lum(d, lum(front)),
+            Hue => set_lum(set_sat(front, sat(d)), lum(d), bounded),
+            Saturation => set_lum(set_sat(d, sat(front)), lum(d), bounded),
+            Color => set_lum(front, lum(d), bounded),
+            _ => set_lum(d, lum(front), bounded),
         };
         let mut result = [0.; 4];
         for i in 0..3 {
@@ -135,13 +136,15 @@ pub fn pixel(
             Darken => b.min(s),
             Multiply => b * s,
             ColorBurn => burn(b, s),
-            LinearBurn => b + s - 1.,
+            LinearBurn => (b + s - 1.).max(0.),
             Lighten => b.max(s),
             Screen => 1. - (1. - b) * (1. - s),
+            ColorDodge if b == 0. => 0.,
             ColorDodge => dodge(b, s),
-            LinearDodge => (b + s).min(1.),
+            LinearDodge => b + s,
             Overlay => hard(s, b),
             HardLight => hard(b, s),
+            SoftLight if !(0. ..=1.).contains(&b) => b,
             SoftLight if s <= 0.5 => b - (1. - 2. * s) * b * (1. - b),
             SoftLight => {
                 let d = if b <= 0.25 {
@@ -152,15 +155,19 @@ pub fn pixel(
                 b + (2. * s - 1.) * (d - b)
             }
             LinearLight => b + 2. * s - 1.,
+            VividLight if s == 0. => 0.,
             VividLight if s <= 0.5 => burn(b, 2. * s),
             VividLight => dodge(b, 2. * s - 1.),
             PinLight if s <= 0.5 => b.min(2. * s),
             PinLight => b.max(2. * s - 1.),
-            HardMix => f32::from(b + s >= 1.),
+            HardMix if !bounded => (b + (b + s - 1.) * 1e5).clamp(0., 1.),
+            HardMix if b + s == 1. => f32::from(b >= 0.5),
+            HardMix => f32::from(b + s > 1.),
             Difference => (s - b).abs(),
             Exclusion => b + s - 2. * b * s,
             Subtract => b - s,
-            Divide if !bounded => (b / s.max(1e-6)).clamp(-65504., 65504.),
+            Divide if !bounded && s.abs() < 1.8189895e-6 => b / 1.8189895e-6,
+            Divide if !bounded => b / s,
             Divide if s <= 0. => f32::from(b > 0.),
             Divide => b / s,
             _ => whole[i],
@@ -179,10 +186,10 @@ pub fn pixel(
                 if matches!(mode, StencilLuma | SilhouetteLuma) {
                     m *= 0.299 * r + 0.587 * g + 0.114 * front[2];
                 }
-                m = m.clamp(0., 1.);
-                if matches!(mode, SilhouetteAlpha | SilhouetteLuma) {
-                    m = 1. - m;
-                }
+                m = match mode {
+                    SilhouetteAlpha | SilhouetteLuma => 1. - m.clamp(0., 1.),
+                    _ => m.clamp(0., 1. / ab),
+                };
                 ao = ab * m;
                 bp * m
             }
@@ -194,10 +201,10 @@ pub fn pixel(
             Add => sp + bp,
             ClassicDifference => (bp - sp).abs(),
             ClassicColorBurn | ClassicColorDodge if ab == 0. => sp,
-            ClassicColorBurn if a == 1. && sp <= 0. => 0.,
-            ClassicColorDodge if sp >= 1. => ao,
-            ClassicColorBurn => (ao - (ab - bp) / (1. - a + sp).max(1e-6)).max(0.),
-            ClassicColorDodge => (bp / (1. - sp).max(1e-6)).min(ao),
+            ClassicColorBurn if 1. - a + sp == 0. => 0.,
+            ClassicColorBurn => ao - (ab - bp) / (1. - a + sp),
+            ClassicColorDodge if sp == 1. || bp >= 1. - sp => 1.,
+            ClassicColorDodge => bp / (1. - sp),
             _ => {
                 let mix = if bounded {
                     overlap.clamp(0., 1.)

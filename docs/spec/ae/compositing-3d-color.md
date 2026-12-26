@@ -2,7 +2,7 @@
 
 **Scope.** This file specifies how After Effects turns evaluated layers into pixels: the pixel and alpha model and bit-depth clamping, per-layer and per-comp render order, every blend mode with exact formulas, opacity and Preserve Underlying Transparency, track mattes, masks, adjustment layers, Collapse Transformations / Continuously Rasterize, nested-comp resolution and frame rate, quality / sampling / subpixel positioning, layer bounds, motion-blur and frame-blend rendering, the Classic 3D renderer (depth sort, intersections, 2D/3D grouping), cameras, lights, material options, color management, and preview resolution / region of interest / fast previews / transparency grid / channel views. Sibling files: README.md, project-comp-layers.md, transform-keyframes-expressions.md, compositing-3d-color.md, shapes.md, text.md, effects.md, ui-preview-render-io.md. The item format, ID scheme, priorities and owners are defined in README.md.
 
-**Conventions used in this file.** Colour values are written normalised: 0.0 = black / transparent, 1.0 = white / opaque, whatever the project bit depth. `Cb`, `ab` = backdrop (composite of the layers below) colour and alpha; `Cs`, `as` = source (the layer being composited) colour and alpha; colours are *straight* (unmultiplied) unless the name ends in `p` (`cbp = Cb*ab`, `csp = Cs*as`). `Lum(C) = 0.30*R + 0.59*G + 0.11*B` unless stated otherwise. `clamp01(x) = min(max(x, 0), 1)`.
+**Conventions used in this file.** Colour values are written normalised: 0.0 = black / transparent, 1.0 = white / opaque, whatever the project bit depth. `Cb`, `ab` = backdrop (composite of the layers below) colour and alpha; `Cs`, `as` = source (the layer being composited) colour and alpha; colours are *straight* (unmultiplied) unless the name ends in `p` (`cbp = Cb*ab`, `csp = Cs*as`). `Lum(C) = 0.299*R + 0.587*G + 0.114*B` unless stated otherwise. `clamp01(x) = min(max(x, 0), 1)`.
 
 ## Pixel and alpha model
 
@@ -299,9 +299,9 @@
   ```
   Darken:      B = min(Cb, Cs)
   Multiply:    B = Cb * Cs                 # 8 bpc: (b*s)/255 ; 16 bpc: (b*s)/32768
-  Linear Burn: B = Cb + Cs - 1             # 8/16 bpc: clamped at 0
+  Linear Burn: B = max(0, Cb + Cs - 1)     # at every bit depth
   ```
-  - 32 bpc: Multiply and Darken are unclamped (over-range × over-range grows); Linear Burn may go negative (UNVERIFIED whether AE clamps Linear Burn at 0 in 32 bpc).
+  - 32 bpc (measured, AE 26.2.1, `tests/ae/blend_depths.txt`): Multiply and Darken are unclamped (over-range × over-range grows); Linear Burn never goes below 0.
   - White source is neutral for Multiply and Linear Burn; black source gives black.
 - **Priority:** P0 — Multiply is among the most used modes; Darken and Linear Burn ride along.
 - **Owner:** bae-render
@@ -312,19 +312,19 @@
 - **What it does:** Darkens the backdrop by increasing contrast according to the source.
 - **Exact semantics:**
   ```
-  Color Burn (PDF/W3C):
-    if Cb >= 1:      B = 1
-    elif Cs <= 0:    B = 0
-    else:            B = 1 - min(1, (1 - Cb) / Cs)
-  Classic Color Burn (AE 5.0 and earlier):
-    UNVERIFIED: B = 1 - (1 - Cb) / Cs clamped to [0, 1], computed on premultiplied colour
-    (without the PDF/W3C alpha handling), with Cs == 0 -> 0
+  Color Burn (from 0 to 1 that of PDF/W3C):
+    if Cs == 0:      B = (Cb == 1) ? 1 : 0
+    elif 1-Cb >= Cs: B = 0
+    else:            B = 1 - (1 - Cb) / Cs
+  Classic Color Burn (AE 5.0 and earlier), premultiplied, ao = as + ab*(1-as):
+    q = 1 - as + csp
+    cop = (q == 0) ? 0 : ao - (ab - cbp) / q          # 8/16 bpc: clamped to [0, ao]
   ```
   - Pure white source leaves the backdrop unchanged.
-  - 32 bpc: UNVERIFIED handling of `Cb > 1` or negative values; the formula above yields 1 for `Cb >= 1`.
+  - 32 bpc (measured, AE 26.2.1, `tests/ae/blend_depths.txt`): the formulas are used as they are above 1 and below 0 (`Cb = 3, Cs = 0.4` → 6). Classic Color Burn is not clamped at 0 either: ordinary colours give negative ones (`Cb = 0.6, Cs = 0.3` → -0.333).
 - **Priority:** P1 (Classic variant P2-level importance, kept in the same item because it shares the code path).
 - **Owner:** bae-render
-- **Notes:** Lottie Color Burn `bm: 7`. Adobe help: Classic Color Burn is the AE 5.0-and-earlier Color Burn, kept for compatibility with old projects. BAE decision: until verified against AE renders, Classic variants may map to the modern formula with a golden-image test flagged as known difference.
+- **Notes:** Lottie Color Burn `bm: 7`. Adobe help: Classic Color Burn is the AE 5.0-and-earlier Color Burn, kept for compatibility with old projects.
 
 ### AE-CMP-017 · Darker Color and Lighter Color (深色和浅色)
 
@@ -348,7 +348,7 @@
   Add:          B = Cb + Cs            # 8/16 bpc clamped to 1; 32 bpc unclamped (overbright)
   Linear Dodge: B = Cb + Cs            # Photoshop "Linear Dodge (Add)"
   ```
-  - UNVERIFIED: the AE difference between Add and Linear Dodge. Best understanding: Add is AE's legacy additive mode (added to premultiplied colour so that an edge's partial alpha contributes `Cs*as` light without darkening, i.e. `cop = cbp + csp`, `ao = as + ab*(1-as)`), while Linear Dodge follows the PDF/W3C equation (AE-CMP-012) and clamps at 1 even at 32 bpc. Needs golden tests against AE.
+  - Measured (AE 26.2.1, `tests/ae/blend_depths.txt`): Add adds premultiplied colour (`cop = cbp + csp`, `ao = as + ab*(1-as)`), Linear Dodge follows AE-CMP-012. Neither is clamped at 32 bpc.
   - Black source leaves the backdrop unchanged.
 - **Priority:** P0 — Add is the standard mode for glows, light leaks, particles.
 - **Owner:** bae-render
@@ -372,15 +372,16 @@
 - **What it does:** Brightens the backdrop by decreasing contrast according to the source.
 - **Exact semantics:**
   ```
-  Color Dodge (PDF/W3C):
-    if Cb <= 0:      B = 0
-    elif Cs >= 1:    B = 1
-    else:            B = min(1, Cb / (1 - Cs))
-  Classic Color Dodge (AE 5.0 and earlier):
-    UNVERIFIED: B = Cb / (1 - Cs) clamped to [0, 1], on premultiplied colour, Cs == 1 -> 1
+  Color Dodge (from 0 to 1 that of PDF/W3C):
+    if Cb == 0:                     B = 0
+    elif Cs == 1 or Cb >= 1 - Cs:   B = 1
+    else:                           B = Cb / (1 - Cs)
+  Classic Color Dodge (AE 5.0 and earlier), premultiplied:
+    q = 1 - csp
+    cop = (q == 0 or cbp >= q) ? 1 : cbp / q          # 8/16 bpc: clamped to ao
   ```
   - Black source leaves the backdrop unchanged.
-  - 32 bpc: UNVERIFIED whether the `min(1, ...)` clamp is applied (likely not for over-range `Cb`).
+  - 32 bpc (measured, AE 26.2.1, `tests/ae/blend_depths.txt`): the same; a backdrop above 1 gives 1.
 - **Priority:** P1
 - **Owner:** bae-render
 - **Notes:** Lottie Color Dodge `bm: 6`. Classic variant: see AE-CMP-016 Notes.
@@ -411,7 +412,7 @@
   D(x) = (x <= 0.25) ? ((16*x - 12)*x + 4)*x : sqrt(x)
   ```
   - UNVERIFIED: AE may use the Photoshop variant where `D(x) = sqrt(x)` for all x (differs slightly for dark backdrops); verify with a golden test (backdrop ramp × source ramp).
-  - 32 bpc: `sqrt` of negative backdrop is undefined → treat `Cb < 0` as 0 for `D` (UNVERIFIED AE behaviour).
+  - 32 bpc (measured, AE 26.2.1, `tests/ae/blend_depths.txt`): a backdrop below 0 or above 1 stays as it is, whatever the source.
 - **Priority:** P1
 - **Owner:** bae-render
 - **Notes:** Lottie `bm: 9` (lottie-web uses CSS `soft-light`, which is the W3C formula).
@@ -425,13 +426,13 @@
   VividLight:  B = (Cs <= 0.5) ? ColorBurn(Cb, 2*Cs)           # AE-CMP-016 modern formula
                                : ColorDodge(Cb, 2*Cs - 1)       # AE-CMP-020 modern formula
   PinLight:    B = (Cs <= 0.5) ? min(Cb, 2*Cs) : max(Cb, 2*Cs - 1)
-  HardMix:     B = (Cb + Cs >= 1) ? 1 : 0                       # per channel
+  HardMix:     B = clamp(Cb + (Cb + Cs - 1) * 1e5, 0, 1)        # per channel, 32 bpc
+               B = (Cb + Cs > 1) ? 1 : 0; for Cb + Cs == 1: (Cb >= 0.5) ? 1 : 0   # 8/16 bpc
   ```
-  - Hard Mix threshold equality: in 8 bpc, `b + s >= 255` → 255 (UNVERIFIED tie handling; Photoshop's documented rule is "sum ≥ 255 → 255").
-  - Hard Mix ignores source opacity in Photoshop's "fill" sense; in AE opacity still mixes via AE-CMP-012 (UNVERIFIED).
+  - Measured (AE 26.2.1, `tests/ae/blend_depths.txt`). In 32 bpc the step is a ramp a few 1e-6 wide, which at `Cb + Cs == 1` is `Cb`; in 8 and 16 bpc that is rounded. Opacity mixes via AE-CMP-012.
 - **Priority:** P1
 - **Owner:** bae-render
-- **Notes:** Adobe help describes these as switching on "the underlying color"; Photoshop and the PDF-style definitions switch on the source (blend) colour — BAE uses the source switch above, UNVERIFIED against AE. Lottie: only Hard Mix exists (`bm: 17`, not implemented by lottie-web). Divisions inside Vivid Light: `2*Cs == 0` → 0 (burn), `2*Cs - 1 == 1` → 1 (dodge) with the guards of AE-CMP-016/020.
+- **Notes:** Adobe help describes these as switching on "the underlying color"; Photoshop and the PDF-style definitions switch on the source (blend) colour — BAE uses the source switch above, UNVERIFIED against AE. Lottie: only Hard Mix exists (`bm: 17`, not implemented by lottie-web). Divisions inside Vivid Light (measured at 8, 16 and 32 bpc): `Cs == 0` → 0 also over white, `Cs == 1` → 1 also over black, else as AE-CMP-016/020.
 
 ### AE-CMP-024 · Difference, Classic Difference and Exclusion (差值、经典差值和排除)
 
@@ -457,7 +458,7 @@
   Subtract: B = Cb - Cs                    # 8/16 bpc: clamp at 0; 32 bpc: may be < 0 (Adobe help)
   Divide:   B = (Cs > 0) ? Cb / Cs : (Cb > 0 ? 1 : 0)   # 8/16 bpc: clamp at 1; 32 bpc: may be > 1
   ```
-  - Divide by zero: UNVERIFIED. Photoshop yields white for `Cs = 0` (unless `Cb = 0`); at 32 bpc AE may return a large or infinite value — BAE must not emit Inf/NaN; BAE decision: return `Cb / max(Cs, 1e-6)` capped at 65504 in 32 bpc (UNVERIFIED vs AE) and the Photoshop rule at 8/16 bpc.
+  - Divide by zero (measured, AE 26.2.1, `tests/ae/blend_depths.txt`): the rule above at 8/16 bpc. At 32 bpc a source nearer to 0 than 1.819e-6 counts as that (`Cb = 1, Cs = 0` → 549756); a negative one divides as it is.
   - White source is neutral for Divide; black source is neutral for Subtract.
 - **Priority:** P1
 - **Owner:** bae-render
@@ -468,10 +469,11 @@
 - **What it does:** Non-separable modes that combine the hue, saturation and luminosity of source and backdrop.
 - **Exact semantics:**
   ```
-  Lum(C)     = 0.30*C.r + 0.59*C.g + 0.11*C.b
+  Lum(C)     = 0.299*C.r + 0.587*C.g + 0.114*C.b
   Sat(C)     = max(C.r, C.g, C.b) - min(C.r, C.g, C.b)
   ClipColor(C): l = Lum(C); n = min(C); x = max(C)
                 if n < 0: C = l + (C - l) * l / (l - n)
+                x = max(C)                                # of the new colour
                 if x > 1: C = l + (C - l) * (1 - l) / (x - l)
                 return C
   SetLum(C, l): d = l - Lum(C); return ClipColor(C + d)
@@ -484,9 +486,9 @@
   Color:      B = SetLum(Cs, Lum(Cb))
   Luminosity: B = SetLum(Cb, Lum(Cs))
   ```
-  - Luma weights 0.30 / 0.59 / 0.11 per PDF 1.7 and Photoshop; UNVERIFIED that AE uses exactly these (not Rec.709 0.2126/0.7152/0.0722).
-  - 32 bpc: `ClipColor` forces results into [0, 1] in the PDF model; UNVERIFIED whether AE skips `ClipColor` for 32 bpc (if it does, overbright luminosity survives Color/Luminosity modes).
-- **AE 26.2.1 实测（8 bpc）：** 上述四个函数在半透明像素上的底色取自“底图覆盖源图”的结果。令 `ao = ab + as*(1-ab)`，若 `ao > 0`，则 `D = (cbp + csp*(1-ab))/ao`，最终预乘颜色为 `ao * lerp(D, B(D, Cs), as)`。整数位深在 alpha、预乘底色和直通底色处取整。用 6 对 RGB × 前后景各 4 档不透明度（25/50/75/100%）逐像素对比，色相、饱和度、颜色、明度的最大通道差分别为 2、3、1、2（满值 255）。这些数值只针对该 96 格网格。饱和度的整数取整仍待校准；16/32 bpc 已有 CPU/GPU 对照，尚无对应的 AE 位深实测。[校准记录 #257](https://github.com/FELIXDAD/betterAfterEffects/issues/257)
+  - Luma weights 0.299 / 0.587 / 0.114 (measured to five digits, AE 26.2.1, `tests/ae/blend_depths.txt`), not the 0.30 / 0.59 / 0.11 of PDF 1.7.
+  - 32 bpc (measured): `ClipColor` is used as it is where `l > 1`: the light is kept, the largest channel becomes 1 and the others go above it. (A grey stays.)
+- **AE 26.2.1 实测（8 bpc）：** 上述四个函数在半透明像素上的底色取自“底图覆盖源图”的结果。令 `ao = ab + as*(1-ab)`，若 `ao > 0`，则 `D = (cbp + csp*(1-ab))/ao`，最终预乘颜色为 `ao * lerp(D, B(D, Cs), as)`。整数位深在 alpha、预乘底色和直通底色处取整。用 6 对 RGB × 前后景各 4 档不透明度（25/50/75/100%）逐像素对比，色相、饱和度、颜色、明度的最大通道差分别为 2、3、1、2（满值 255）。这些数值只针对该 96 格网格。当时用的亮度权重是 0.30 / 0.59 / 0.11，差就是它造成的；16、32 bpc 见 `tests/blend_depths.rs`（#1227）。[校准记录 #257](https://github.com/FELIXDAD/betterAfterEffects/issues/257)
 - **Priority:** P1 — Color and Luminosity are commonly used for tinting/grading.
 - **Owner:** bae-render (+ bae-color)
 - **Notes:** Lottie `bm` 12 Hue, 13 Saturation, 14 Color, 15 Luminosity (lottie-web: CSS `hue`/`saturation`/`color`/`luminosity`, which are this W3C definition). Implementation hint: all four share one shader function set; avoid branches by sorting with `min/max`.
@@ -497,7 +499,7 @@
 - **Exact semantics:**
   ```
   Stencil Alpha:  m = as'                       # stencil alpha incl. opacity, masks, effects
-  Stencil Luma:   m = Lum601(Cs) * as'          # UNVERIFIED weights and whether as' multiplies
+  Stencil Luma:   m = Lum(Cs) * as'             # measured
   acc.alpha = acc.alpha * m      # acc straight colour unchanged; premultiplied: acc *= m (all 4 channels)
   # nothing of the stencil layer's colour is added
   ```
@@ -505,7 +507,7 @@
   - To limit the effect to a subset of layers, those layers must be precomposed (Adobe help).
   - Outside the stencil layer's bounds `m = 0` (the composite below becomes transparent there).
   - Preserve Underlying Transparency and track mattes on the stencil layer itself modify `as'` normally (UNVERIFIED).
-  - In 8/16 bpc `m` is in [0, 1]; in 32 bpc a luma > 1 is clamped to 1 (UNVERIFIED).
+  - In 8/16 bpc `m` is in [0, 1]. In 32 bpc (measured, AE 26.2.1, `tests/ae/blend_depths.txt`) `acc.alpha * m` is what is clamped to [0, 1]: a light above 1 makes a half transparent composite more opaque, no more than whole. The silhouette's `1 - m` clamps `m` itself.
 - **Priority:** P1
 - **Owner:** bae-render
 - **Notes:** Luma for "Luma" modes: UNVERIFIED — AE track-matte luma is commonly reported as Rec.601 (0.299, 0.587, 0.114); assume the same here. Not in Lottie. Interaction with 3D: a stencil layer in a 3D group — UNVERIFIED (stencil/silhouette modes on 3D layers act on the composite rendered so far in depth order; see compositing-3d-color.md, Classic 3D renderer). Implementation hint: fixed-function blend `src=Zero, dst=SrcAlpha` (after writing `m` to the shader's alpha) on premultiplied buffers.
