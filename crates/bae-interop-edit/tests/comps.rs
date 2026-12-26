@@ -575,6 +575,7 @@ fn only_the_sequences_asked_for_and_what_they_show() {
         let choice = Choice {
             sequences: Some(vec![index(name)]),
             audio,
+            ..Choice::default()
         };
         import_as(KINDS, "/nowhere/x.prproj", choice)
     };

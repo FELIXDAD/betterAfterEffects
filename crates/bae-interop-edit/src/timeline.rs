@@ -144,6 +144,11 @@ pub struct Sequence {
     pub start_timecode: Time,
     pub mark_in: Option<Time>,
     pub mark_out: Option<Time>,
+    /// The work area of its timeline.
+    pub work_in: Option<Time>,
+    pub work_out: Option<Time>,
+    /// Samples a second.
+    pub audio_rate: Option<u32>,
     /// The bottom one (V1) first.
     pub video: Vec<Track>,
     pub audio: Vec<Track>,
@@ -164,6 +169,9 @@ impl Default for Sequence {
             start_timecode: Time::ZERO,
             mark_in: None,
             mark_out: None,
+            work_in: None,
+            work_out: None,
+            audio_rate: None,
             video: Vec::new(),
             audio: Vec::new(),
             markers: Vec::new(),
@@ -194,6 +202,8 @@ pub struct Track {
     /// Shown or heard: the eye, or not muted.
     pub enabled: bool,
     pub locked: bool,
+    /// It moves along when others ripple.
+    pub sync_lock: bool,
     /// The track's fader, dB (audio).
     pub level: Param,
     /// By start time.
@@ -208,6 +218,7 @@ impl Default for Track {
             name: String::new(),
             enabled: true,
             locked: false,
+            sync_lock: true,
             level: Param::default(),
             clips: Vec::new(),
             transitions: Vec::new(),
@@ -245,6 +256,8 @@ pub struct Clip {
     pub masks: Vec<Mask>,
     /// dB, both channels.
     pub level: Param,
+    /// dB on top of it: Premiere's Audio Gain.
+    pub gain: f64,
     /// Each channel's own level on top of it, dB.
     pub channel_levels: [Param; 2],
     /// In the order they apply.
@@ -253,6 +266,9 @@ pub struct Clip {
     pub camera: Option<usize>,
     pub frame_blending: FrameBlending,
     pub markers: Vec<Marker>,
+    /// The channels of the source a sound clip plays; none: all, or the file
+    /// does not say.
+    pub channels: Vec<u32>,
     /// Clips with the same number are linked (picture and sound).
     pub link: Option<u32>,
     pub notes: Vec<Note>,
@@ -277,14 +293,30 @@ impl Default for Clip {
             blend_mode: "",
             masks: Vec::new(),
             level: Param::default(),
+            gain: 0.0,
             channel_levels: Default::default(),
             effects: Vec::new(),
             camera: None,
             frame_blending: FrameBlending::Off,
             markers: Vec::new(),
+            channels: Vec::new(),
             link: None,
             notes: Vec::new(),
         }
+    }
+}
+
+impl Clip {
+    /// Its level and gain together.
+    pub fn loudness(&self) -> Param {
+        if self.gain == 0.0 {
+            return self.level.clone();
+        }
+        if self.level.is_default() {
+            return Param::of(Value::Number(self.gain));
+        }
+        let more = |v: &Value| Value::Number(v.number().unwrap_or(0.0) + self.gain);
+        self.level.clone().map(1.0, more)
     }
 }
 
@@ -428,6 +460,9 @@ pub struct Key {
     /// Of a point's path, from the point.
     pub spatial_in: [f64; 2],
     pub spatial_out: [f64; 2],
+    /// Not in the file: put between two of a volume, where a straight line of
+    /// dB would leave that of its amplitudes.
+    pub added: bool,
 }
 
 impl Key {
@@ -442,6 +477,7 @@ impl Key {
             ease_out: Ease::default(),
             spatial_in: [0.0; 2],
             spatial_out: [0.0; 2],
+            added: false,
         }
     }
 }
@@ -537,6 +573,8 @@ pub struct EffectParam {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {
+    /// As the application names it inside; empty when the file does not say.
+    pub match_name: String,
     pub start: Time,
     pub end: Time,
     pub kind: TransitionKind,
@@ -547,6 +585,7 @@ pub struct Transition {
     pub incoming: bool,
     /// How slowly it starts and ends, 0–1 (0: evenly).
     pub ease: (f64, f64),
+    pub params: Vec<EffectParam>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

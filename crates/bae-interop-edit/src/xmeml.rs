@@ -746,6 +746,8 @@ fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
         start,
         end,
         kind,
+        match_name: String::new(),
+        params: Vec::new(),
         name: name.to_owned(),
         outgoing: false,
         incoming: false,

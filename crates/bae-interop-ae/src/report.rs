@@ -12,6 +12,9 @@ pub struct ImportReport {
     pub folder: PrimPath,
     /// The imported comps (new paths).
     pub comps: Vec<PrimPath>,
+    /// The imported sequences of an edit (new paths).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sequences: Vec<PrimPath>,
     /// The imported footage, solids and placeholders (new paths).
     pub assets: Vec<PrimPath>,
     pub counts: Counts,
@@ -74,6 +77,7 @@ impl ImportReport {
         ImportReport {
             folder,
             comps: Vec::new(),
+            sequences: Vec::new(),
             assets: Vec::new(),
             counts: Counts::default(),
             entries: Vec::new(),

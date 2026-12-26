@@ -145,6 +145,8 @@ pub fn plan_import(
         ("folders", "folder"),
         ("assets", "asset"),
         ("comps", "comp"),
+        // (Of an edit: Premiere's.)
+        ("sequences", "sequence"),
     ] {
         if let Some(c) = doc.root(container) {
             let base = root.child(container)?;
@@ -250,8 +252,10 @@ pub fn plan_import(
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
         }
-        if *kind == "comp" {
-            ctx.report.comps.push(new.clone());
+        match *kind {
+            "comp" => ctx.report.comps.push(new.clone()),
+            "sequence" => ctx.report.sequences.push(new.clone()),
+            _ => {}
         }
         built.insert(new.clone(), t);
     }

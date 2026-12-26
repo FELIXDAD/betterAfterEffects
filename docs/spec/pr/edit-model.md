@@ -188,6 +188,8 @@
 5. 合成和嵌套序列先落到它们自己的帧，再求值。声音不落帧，按采样连续取。
 6. 帧的边界用有理数算（23.976 是 24000/1001），不用小数。
 
+BAE 动效合成的图层，素材帧率和合成不一样时还没有用这条规则；等 0.3 稳一点再看 AE 是不是也这样。
+
 测试：23.976、25、29.97、60 的素材放进这四种序列（16 种），速度 100%、50%、200%、33.33%、33.333…%、90.5%，正放和倒放，每种从头走到尾，和精确分数比；另外和真的 Premiere 26.0.2 显示的 1024 帧逐帧比（`tests/premiere.rs`）。
 
 ### 5.2 运动、不透明度、音量（Pr 的固有效果）
@@ -279,14 +281,22 @@ Pr 每个视频片段都有"运动""不透明度""时间重映射"，音频片�
 
 | 属性 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `match_name` | string | | 过渡种类，注册在 `EffectRegistry` 里（`EffectDef` 增加"过渡"种类，见 02、07 的请求）。内置：`bae.cross_dissolve`、`bae.dip_to_black`、`bae.dip_to_white`、`bae.film_dissolve`、`bae.additive_dissolve`、`bae.push`、`bae.slide`、`bae.wipe` …（M4） |
+| `match_name` | string | | 过渡种类，注册在 `EffectRegistry` 里。用 Premiere 自己的名字，去掉开头的 `AE.`，和效果一个规矩：`AE_Impact_Dissolve`、`ADBE Cross Dissolve New`、`AE_Impact_Dip_To_Black`、`Constant Power` … |
 | `before` / `after` | time | 各一半，零头给后面 | 切点之前、之后各多长。界面上的“中心切入、起点切入、终点切入、自定义起点”由这两个数算出来 |
 | `sides` | enum `both \| own` | both | `both`：切点两边都参与。`own`：只作用于自己这个片段，另一边照常显示 |
 | `start_percent` / `end_percent` | float | 0 / 100 | 效果控件里的“开始”“结束” |
 | `reverse` | bool | false | 反向 |
-| `param:NNNN` | | | 过渡参数（边框宽度、颜色、方向、缓入缓出……），和效果参数同一套 |
+| `param:NNNN` | | | 过渡参数（边框宽度、颜色、方向、缓入缓出……），和效果参数同一套，编号也是 Premiere 的 |
 | `fade:shape` / `fade:value` | enum / float | | 音频的“自定义淡化”：曲线种类和弯的程度 |
 | `plugin:id` / `plugin:version` / `state` | | | 插件过渡，和 Effect 相同 |
+
+**名字：**
+
+1. 同一个过渡的新旧两版各是各的名字，画面也各照各的：Premiere 26 新版的渐隐为黑（`AE_Impact_Dip_To_Black`）先慢后快，旧版（`ADBE Dip To Black`）匀速。BPR 里新加时用 Premiere 26 默认的那一版。
+2. BAE 自己独有的过渡才用 `bae.` 开头。
+3. 不认识的名字照样存着、照样写回 `.prproj`，画面上按交叉溶解代替，打开时列出来。
+
+**进度：** （t − 起点）÷ 长度。过渡的第一帧是 0，最后一帧不到 1（1 秒、25 帧时是 24/25），曲线归过渡自己。1 秒的交叉溶解，新旧两版，第一帧、中间、最后一帧都和 Premiere 26 的画面对过。
 
 **归属规则：** 两个相邻片段 A（前）和 B（后）之间的过渡只存一份，存在 **B 的 `transition_in`**，`sides = both`。Premiere 也只有一份，A 的结尾和 B 的开头指向同一个。`transition_out` 只用于单侧过渡：后面是空白，或者后面有片段但只要 A 自己淡出（`sides = own`）。B 被移走、前面变成空白时，它的 `transition_in` 自然变成单侧过渡（从透明/静音渐入）。A 的 `transition_out` 和 B 的 `sides = both` 同时在（两个人同时加的），按 B 的画。Pr 在拖走片段后过渡的具体去留待核，但这条规则保证数据不会重复、不会悬空。
 

@@ -11,10 +11,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::timeline::Timeline;
-use crate::{Choice, Error, to_comps};
+use crate::{Choice, Error, Make, to_comps, to_sequences};
 
 /// Registers `timeline.import`; `effects` finds BAE's effect definitions.
 pub fn register_commands(r: &mut CommandRegistry, effects: Effects) -> Result<(), CommandError> {
+    // Covers in part: `pr:PR-XCH-006`: what BAE has nothing for is named, its data is not kept yet; not opened as a project
     r.register(ImportTimeline { effects })
 }
 
@@ -35,6 +36,10 @@ pub struct ImportTimelineParams {
     /// there twice).
     #[serde(default)]
     pub indexes: Option<Vec<usize>>,
+    /// What they become: `comps` (default), as After Effects makes of them, or
+    /// `sequences` with their tracks and clips, for the edit workspace.
+    #[serde(default)]
+    pub make: Make,
     /// Import the sound tracks (default true).
     #[serde(default = "yes")]
     pub audio: bool,
@@ -90,6 +95,7 @@ impl Command for ImportTimeline {
         let choice = Choice {
             sequences: p.indexes.or(chosen),
             audio: p.audio,
+            make: p.make,
         };
         let options = ImportOptions {
             project_dir: p.project_dir,
@@ -136,7 +142,10 @@ fn plan_with(
     effects: EffectLookup<'_>,
     options: &ImportOptions,
 ) -> Result<ImportPlan, Error> {
-    let doc = to_comps(timeline, file, choice, effects);
+    let doc = match choice.make {
+        Make::Comps => to_comps(timeline, file, choice, effects),
+        Make::Sequences => to_sequences(timeline, file, choice, effects),
+    };
     let mut made = bae_interop_ae::plan_import(&doc, file, stage, effects, options)
         .map_err(|e| Error::Format(e.to_string()))?;
     made.report.timeline = true;

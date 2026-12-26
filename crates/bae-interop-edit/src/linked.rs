@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use bae_interop_ae::Interchange;
 use bae_model::{PrimPath, PrimTree, Value};
 
+use crate::items::references;
 use crate::timeline::Source;
-use crate::to_comp::references;
 
 /// The projects read so far, and which of their items are wanted.
 pub(crate) struct Projects {

@@ -290,8 +290,9 @@ impl Writer<'_> {
             self.close("sourcetrack");
         }
         if channel.is_some() {
-            if !c.level.is_default() {
-                let level = amplitudes(&c.level, s.frame_rate.frame_duration());
+            let level = c.loudness();
+            if !level.is_default() {
+                let level = amplitudes(&level, s.frame_rate.frame_duration());
                 self.open("filter");
                 self.effect("Audio Levels", "audiolevels", "audiolevels", "audio");
                 self.param(("level", "Level"), Some((0.0, 3.98107)), &level, &frame);
