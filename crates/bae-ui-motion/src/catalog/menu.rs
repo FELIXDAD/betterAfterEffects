@@ -426,8 +426,8 @@ const EDIT: &[Node] = &[
     sub(
         "Templates",
         &[
-            it(16252929, "Render Settings...", "motion.edit.templates_render_settings", "", E, Later),
-            it(16252930, "Output Module...", "motion.edit.templates_output_module", "", E, Later),
+            it(16252929, "Render Settings...", "motion.edit.templates_render_settings", "", E, Done),
+            it(16252930, "Output Module...", "motion.edit.templates_output_module", "", E, Done),
         ],
     ),
     win_sub(

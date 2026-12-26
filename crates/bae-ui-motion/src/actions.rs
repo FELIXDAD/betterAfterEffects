@@ -342,6 +342,8 @@ pub mod ids {
     pub const EDIT_ORIGINAL: &str = "motion.edit.edit_original";
     /// Edit ▸ Label ▸ Edit Label Colors…: Preferences ▸ Labels.
     pub const EDIT_LABEL_COLORS: &str = "motion.edit.edit_label_colors";
+    pub const RENDER_TEMPLATES: &str = "motion.edit.templates_render_settings";
+    pub const OUTPUT_TEMPLATES: &str = "motion.edit.templates_output_module";
     /// Animation ▸ Separate Dimensions (Position of the selected layers).
     pub const SEPARATE_DIMENSIONS: &str = "motion.anim.separate_dimensions";
     /// Layer ▸ Camera ▸ Camera Settings… (and View ▸): the selected camera, else
@@ -1035,6 +1037,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::ADD_FOOTAGE_TO_COMP, "Add Footage to Comp"),
     (ids::EDIT_ORIGINAL, "Edit Original..."),
     (ids::EDIT_LABEL_COLORS, "Edit Label Colors..."),
+    (ids::RENDER_TEMPLATES, "Render Settings..."),
+    (ids::OUTPUT_TEMPLATES, "Output Module..."),
     (ids::SEPARATE_DIMENSIONS, "Separate Dimensions"),
     (ids::CAMERA_SETTINGS, "Camera Settings..."),
     (
@@ -2876,7 +2880,8 @@ fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shif
     // The range's end is exclusive.
     let end = rate.time_to_frame(range.end - Time(1)).max(start);
     let queue = crate::render_queue::shared(cx.resources);
-    let format = crate::render_queue::DEFAULT_FORMAT;
+    let preview = crate::render_queue::Purpose::Preview;
+    let format = queue.lock().format_for(preview);
     let name = info.name.replace(['/', '\\', ':'], "_");
     let request = bae_ui::files::SaveRequest {
         title: bae_ui::tr("Output Movie To").to_owned(),
@@ -3126,6 +3131,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             } else {
                 why::say(cx, id, why::NO_CAMERA);
             }
+            return true;
+        }
+        ids::RENDER_TEMPLATES | ids::OUTPUT_TEMPLATES => {
+            crate::dialogs::render_templates(cx, id == ids::OUTPUT_TEMPLATES);
             return true;
         }
         ids::ADD_OUTPUT_MODULE => {

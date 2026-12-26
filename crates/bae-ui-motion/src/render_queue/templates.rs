@@ -315,6 +315,104 @@ pub(crate) struct Library {
     pub outputs: BTreeMap<String, Output>,
     pub names: BTreeMap<String, String>,
     pub default_name: Option<String>,
+    /// The Render Settings template new items of each kind begin with (Edit ▸
+    /// Templates ▸ Render Settings), where one was chosen.
+    pub render_defaults: BTreeMap<Purpose, String>,
+    /// The same of Output Module templates.
+    pub output_defaults: BTreeMap<Purpose, String>,
+}
+
+impl Library {
+    /// Its Render Settings templates alone, or its Output Module templates.
+    pub fn only(&self, output: bool) -> Self {
+        let whole = self.clone();
+        match output {
+            true => Self {
+                outputs: whole.outputs,
+                output_defaults: whole.output_defaults,
+                ..Self::default()
+            },
+            false => Self {
+                render: whole.render,
+                render_defaults: whole.render_defaults,
+                ..Self::default()
+            },
+        }
+    }
+
+    /// Adds what `other` has, in place of what has its name.
+    pub fn take_in(&mut self, other: Self) {
+        self.render.extend(other.render);
+        self.outputs.extend(other.outputs);
+        self.render_defaults.extend(other.render_defaults);
+        self.output_defaults.extend(other.output_defaults);
+    }
+
+    /// The user's template `name` is gone, and is nobody's default.
+    pub fn forget(&mut self, output: bool, name: &str) {
+        if output {
+            self.outputs.remove(name);
+            self.output_defaults.retain(|_, n| n != name);
+        } else {
+            self.render.remove(name);
+            self.render_defaults.retain(|_, n| n != name);
+        }
+    }
+
+    /// The user's template `from` is called `to`, as a default, too.
+    pub fn rename(&mut self, output: bool, from: &str, to: &str) {
+        let defaults = match output {
+            true => {
+                if let Some(settings) = self.outputs.remove(from) {
+                    self.outputs.insert(to.to_owned(), settings);
+                }
+                &mut self.output_defaults
+            }
+            false => {
+                if let Some(settings) = self.render.remove(from) {
+                    self.render.insert(to.to_owned(), settings);
+                }
+                &mut self.render_defaults
+            }
+        };
+        for name in defaults.values_mut().filter(|n| *n == from) {
+            to.clone_into(name);
+        }
+    }
+
+    /// Writes them to a file of the user's.
+    pub fn write(&self, file: &Path) -> Result<(), String> {
+        SettingsFile::new(file)
+            .save(self)
+            .map_err(|e| e.to_string())
+    }
+
+    /// Reads a file [`Self::write`] made.
+    pub fn read(file: &Path) -> Result<Self, String> {
+        let text = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let kind = serde_json::from_slice::<serde_json::Value>(&text);
+        // (A file of something else would be moved aside as a broken one.)
+        if !kind.is_ok_and(|v| v["kind"] == Self::KIND) {
+            let name = file.display().to_string();
+            return Err(tr("{file} has no templates.").replace("{file}", &name));
+        }
+        Ok(SettingsFile::<Self>::new(file).load().value)
+    }
+}
+
+/// What a new render item is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Purpose {
+    /// Composition ▸ Add to Render Queue.
+    Movie,
+    /// Composition ▸ Save Frame As ▸ File.
+    Frame,
+    /// Composition ▸ Save Current Preview: its output module only.
+    Preview,
+    PreRender,
+    MovieProxy,
+    StillProxy,
 }
 
 impl VersionedSettings for Library {
@@ -345,7 +443,7 @@ pub(crate) struct Store {
 }
 
 impl Store {
-    fn new(file: Option<PathBuf>) -> Self {
+    pub fn new(file: Option<PathBuf>) -> Self {
         let library = RwLock::new(file.is_none().then(Arc::default));
         Self { file, library }
     }
@@ -383,6 +481,17 @@ impl Store {
 }
 
 impl Store {
+    /// Keeps `library`, as the templates' dialog left it.
+    pub fn replace(&self, library: Library) -> Result<(), String> {
+        if let Some(file) = &self.file {
+            SettingsFile::new(file)
+                .save(&library)
+                .map_err(|e| e.to_string())?;
+        }
+        *self.library.write().unwrap() = Some(Arc::new(library));
+        Ok(())
+    }
+
     /// Reads the saved templates, when nothing did yet.
     pub fn load(&self) {
         if self.snapshot().is_none()
@@ -423,7 +532,7 @@ fn is(name: &str, built_in: &'static str) -> bool {
 }
 
 /// The Render Settings templates [`apply_render`] takes.
-pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
+pub(crate) fn render_names(library: Option<&Library>) -> Vec<&str> {
     let built_in = RS_TEMPLATES.iter().filter(|(_, r, ..)| r.is_some());
     let saved = library.iter().flat_map(|l| l.render.keys());
     built_in
@@ -433,7 +542,7 @@ pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
 }
 
 /// The Output Module templates [`apply_output`] takes.
-pub(super) fn output_names(library: Option<&Library>) -> Vec<&str> {
+pub(crate) fn output_names(library: Option<&Library>) -> Vec<&str> {
     let built_in = OM_TEMPLATES
         .iter()
         .filter(|(_, s)| s.is_some_and(|(f, ..)| ui_format_available(f)));
@@ -485,9 +594,19 @@ pub(super) fn output_name<'a>(
     saved.or_else(|| om_template(module).map(tr))
 }
 
+/// The format the Output Module template `name` writes.
+pub(super) fn output_format(library: Option<&Library>, name: &str) -> Option<ExportFormat> {
+    let user = library.and_then(|l| l.outputs.get(name));
+    let built_in = OM_TEMPLATES.iter().find(|(n, _)| is(name, n));
+    match user {
+        Some(user) => user.settings().map(|s| s.0),
+        None => built_in.and_then(|(_, s)| *s).map(|s| s.0),
+    }
+}
+
 /// Gives `item` the Render Settings of the template `name`; whether there is
 /// one.
-pub(super) fn apply_render(
+pub(crate) fn apply_render(
     item: &mut QueueItem,
     comp: &CompInfo,
     library: Option<&Library>,
@@ -520,7 +639,7 @@ pub(super) fn apply_render(
 }
 
 /// Gives `module` the settings of the template `name`; whether there is one.
-pub(super) fn apply_output(
+pub(crate) fn apply_output(
     module: &mut QueueOutput,
     library: Option<&Library>,
     name: &str,

@@ -30,6 +30,7 @@ mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+mod render_templates;
 pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
 mod slider_value;
@@ -104,6 +105,8 @@ pub enum Dialog {
     RenderSettings(Box<render_output::RenderSettings>),
     /// A Render Queue item's Output Module Settings.
     OutputModule(Box<render_output::OutputModule>),
+    /// Edit ▸ Templates ▸ Render Settings… and Output Module….
+    RenderTemplates(Box<render_templates::RenderTemplates>),
     /// File ▸ New Comp from Selection….
     CompFromSelection(Box<comp_from_selection::CompFromSelection>),
     /// File ▸ Import ▸ AE Project: what came over and what did not.
@@ -603,6 +606,21 @@ pub(crate) fn output_module(cx: &PanelContext<'_>, item: u64, module: usize) {
     }
 }
 
+/// Open Render Settings Templates, or (`output`) Output Module Templates.
+pub(crate) fn render_templates(cx: &PanelContext<'_>, output: bool) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_none()
+        && let Some(store) = cx
+            .resources
+            .get::<std::sync::Arc<crate::render_queue::Store>>()
+    {
+        store.load();
+        let new = render_templates::RenderTemplates::new(store, output);
+        d.open = Some(Dialog::RenderTemplates(Box::new(new)));
+    }
+}
+
 /// Open Camera Settings for a new camera in the active comp.
 pub(crate) fn new_camera(cx: &PanelContext<'_>, session: &SharedSession) {
     let dialogs = shared(cx.resources);
@@ -842,6 +860,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
+            Dialog::RenderTemplates(d) => d.ui(ctx, cx, &session),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
