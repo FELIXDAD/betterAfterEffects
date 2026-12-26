@@ -170,6 +170,18 @@ impl<'d> Walker<'d> {
                                 element: Element::Value,
                                 value,
                             },
+                            // A value of pieces: each write has a key of its own, and takes
+                            // away those of earlier ones. No two are about the same.
+                            (Place::Attr(node, attr), Some(key))
+                                if key.starts_with(bae_model::pieces::KEY) && value.is_some() =>
+                            {
+                                Target::Element {
+                                    node: *node,
+                                    attr,
+                                    element: Element::Value,
+                                    value,
+                                }
+                            }
                             (Place::Attr(node, attr), Some(K_EXPR)) => Target::Element {
                                 node: *node,
                                 attr,

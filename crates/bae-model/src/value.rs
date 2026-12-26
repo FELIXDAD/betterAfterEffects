@@ -6,6 +6,7 @@ use crate::TextDocument;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::outline::Outline;
 use crate::path::PrimPath;
 use crate::time::{FrameRate, Time};
 
@@ -27,6 +28,8 @@ pub enum Value {
     Color([f64; 4]),
     /// A Bezier path (AE shape path / mask path, Ai path). Whoever has the same one shares it.
     Bezier(Arc<BezierPath>),
+    /// The outline of a path of a drawing; several people can edit one at once.
+    Outline(#[schemars(with = "Vec<crate::outline::ContourJson>")] Arc<Outline>),
     /// A token from a fixed set (blend mode, layer kind, popup menu entry …).
     Enum(String),
     /// Reference to an `Asset` prim.
@@ -61,6 +64,7 @@ pub enum ValueType {
     Vec3,
     Color,
     Bezier,
+    Outline,
     Enum,
     AssetRef,
     PrimRef,
@@ -98,6 +102,15 @@ impl Value {
                     scale(y, sy);
                 }
             }
+            Value::Outline(outline) => {
+                let contours = &mut Arc::make_mut(outline).contours;
+                for a in contours.iter_mut().flat_map(|c| &mut c.anchors) {
+                    for [x, y] in [&mut a.at, &mut a.into, &mut a.out] {
+                        scale(x, sx);
+                        scale(y, sy);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -112,6 +125,7 @@ impl Value {
             Value::Vec3(_) => ValueType::Vec3,
             Value::Color(_) => ValueType::Color,
             Value::Bezier(_) => ValueType::Bezier,
+            Value::Outline(_) => ValueType::Outline,
             Value::Enum(_) => ValueType::Enum,
             Value::AssetRef(_) => ValueType::AssetRef,
             Value::PrimRef(_) => ValueType::PrimRef,

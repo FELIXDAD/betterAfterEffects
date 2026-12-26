@@ -39,8 +39,7 @@ const ART: &[AttrDef] = &[
     choice("knockout", "off", &["off", "on", "neutral"]),
     boolean("visible", true),
     boolean("locked", false),
-    boolean("clips", false)
-        .doc("Its outline is the clipping path of the group or layer it is in; it is not drawn."),
+    boolean("clips", false).doc("Its outline is the clipping path of the group or layer it is in."),
     prim_ref("style").doc("The graphic style it was given; it has all of it itself."),
     bytes("ai:raw").doc("An object of an .ai file that BAE does not know, as it is there."),
 ];
@@ -233,6 +232,7 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
     prim_type: PrimType::ART_PATH,
     doc: "A path or compound path. Its outline is `path`, about its own middle, or a live shape.",
     attrs: &[
+        AttrDef::new("path", ValueType::Outline, DefaultValue::None, true),
         choice(
             "shape:kind",
             "none",

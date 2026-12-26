@@ -1215,6 +1215,15 @@ pub fn hash_value(value: &Value, h: &mut impl Hasher) {
         Value::Vec3(v) => v.map(f64::to_bits).hash(h),
         Value::Color(v) => v.map(f64::to_bits).hash(h),
         Value::Bezier(b) => hash_bezier(b, h),
+        Value::Outline(o) => {
+            for contour in &o.contours {
+                contour.closed.hash(h);
+                contour.anchors.len().hash(h);
+                for a in &contour.anchors {
+                    [a.at, a.into, a.out].map(|p| p.map(f64::to_bits)).hash(h);
+                }
+            }
+        }
         Value::AssetRef(p) | Value::PrimRef(p) => p.hash(h),
         Value::Bytes(b) => b.hash(h),
         Value::FloatList(l) => {
