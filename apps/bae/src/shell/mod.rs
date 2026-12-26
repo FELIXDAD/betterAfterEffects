@@ -216,6 +216,8 @@ enum UserEvent {
     Agent,
     /// Illustrator's transfer panel wants something of the document.
     Illustrator(crate::illustrator_link::Ask),
+    /// And BAE's panel in Premiere.
+    Premiere(crate::premiere_link::Ask),
     /// The shared folder's link wants a pump (`collab`).
     Sync,
     /// The default app for After Effects projects was read (Preferences ▸
@@ -632,6 +634,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         emergency: None,
         agents: None,
         illustrator: None,
+        premiere: None,
         pasting: Default::default(),
         turned: None,
         covered: false,
@@ -681,6 +684,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
         shell.start_illustrator_link();
+        shell.start_premiere_link();
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
@@ -878,6 +882,8 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// Where Illustrator's transfer panel connects (not for smoke tests).
     illustrator: Option<crate::illustrator_link::Link>,
+    /// Where BAE's panel in Premiere connects.
+    premiere: Option<crate::premiere_link::Link>,
     /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
     pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
     /// When that was last worked on, since it began.
@@ -2240,6 +2246,37 @@ impl Shell {
         match link {
             Ok(link) => self.illustrator = Some(link),
             Err(error) => tracing::warn!("Illustrator's panel cannot connect: {error}"),
+        }
+    }
+
+    /// BAE's panel in Premiere reaches this BAE from now on.
+    fn start_premiere_link(&mut self) {
+        let Some(dirs) = self.app.resource::<AppDirs>().cloned() else {
+            return;
+        };
+        let proxy = std::sync::Mutex::new(self.proxy.clone());
+        let link = crate::premiere_link::Link::start(&dirs.state, move |ask| {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Premiere(ask));
+        });
+        match link {
+            Ok(link) => self.premiere = Some(link),
+            Err(error) => tracing::warn!("the panel in Premiere cannot connect: {error}"),
+        }
+        let _ = std::thread::Builder::new()
+            .name("premiere panel".into())
+            .spawn(move || crate::premiere_link::renew_panel(&dirs.config));
+    }
+
+    /// The window is behind Premiere's: without a frame.
+    fn answer_premiere(&mut self, ask: crate::premiere_link::Ask) {
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let (Some(link), Some(session)) = (&self.premiere, session.cloned()) else {
+            return;
+        };
+        let changed = ask.changes();
+        link.answer(ask, &mut self.document, &session, self.app.resources());
+        if changed {
+            self.request_redraw();
         }
     }
 
@@ -4736,6 +4773,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Repaint { delay } => self.schedule_repaint(delay),
             UserEvent::Agent => self.run_agent_calls(),
             UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
+            UserEvent::Premiere(ask) => self.answer_premiere(ask),
             // `about_to_wait` is next: once, also after several of these.
             UserEvent::Sync | UserEvent::AexScript => {}
             UserEvent::AepDefault(state) => {
@@ -5059,6 +5097,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             service.shutdown();
         }
         self.illustrator = None;
+        self.premiere = None;
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way
         // out). Links quitting waited for are not waited for again.

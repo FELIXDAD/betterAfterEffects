@@ -54,6 +54,7 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Adobe Dynamic Link", "Adobe Dynamic Link"),
     ("New Premiere Sequence...", "新建 Premiere 序列..."),
     ("Import Premiere Sequence...", "导入 Premiere 序列..."),
+    ("Install Panel in Premiere", "在 Premiere 里安装面板"),
     ("Find", "查找"),
     ("Add Footage to Comp", "将素材添加到合成"),
     ("New Comp from Selection...", "基于所选项新建合成..."),

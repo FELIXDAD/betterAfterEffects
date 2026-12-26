@@ -11,7 +11,7 @@
     idle: 'Connected', none: 'Connected. Nothing of BAE is in this project yet.',
     'no-bae': 'BAE is not open', 'no-baeHint': 'The clips play as they are. Open BAE to change them.',
     'no-sequence': 'Open a sequence first.', sending: 'Sending', waiting: 'Waiting for BAE', waitingHint: 'It renders when nobody edits.',
-    rendering: 'Rendering', placed: 'On the timeline', changed: 'Updated', failed: 'Not done',
+    left: 'Not brought over:', rendering: 'Rendering', placed: 'On the timeline', changed: 'Updated', failed: 'Not done',
     'no clips': 'Select clips on the timeline first.', 'no adobe': 'Open this in Premiere: Window > Extensions > BAE.'
   };
   var chinese = {
@@ -23,7 +23,7 @@
     idle: '已连接', none: '已连接，这个工程里还没有 BAE 的合成',
     'no-bae': 'BAE 没有打开', 'no-baeHint': '片段照常播放，打开 BAE 才能改。',
     'no-sequence': '请先打开一条序列。', sending: '正在传输', waiting: '等 BAE 渲染', waitingHint: '停手半秒后开始。',
-    rendering: '正在渲染', placed: '已放到时间轴', changed: '已更新', failed: '没有完成',
+    left: '没有带过来：', rendering: '正在渲染', placed: '已放到时间轴', changed: '已更新', failed: '没有完成',
     'no clips': '请先在时间轴上选中片段。', 'no adobe': '请在 Premiere 的“窗口 > 扩展 > BAE”里打开。'
   };
   var language = 'en';
@@ -66,7 +66,12 @@
     $('take').disabled = $('place').disabled = $('refresh').disabled = now.state === 'no-bae' || now.state === 'sending';
     if (now.state === 'no-bae' || now.why === 'no-bae') { status('off', words['no-bae'], words['no-baeHint']); return; }
     if (now.state === 'failed') { said = Date.now(); status('error', words.failed, why[now.why] || now.why); return; }
-    if (now.state === 'done') { said = Date.now(); status('', words[now.what], now.name); return; }
+    if (now.state === 'done') { said = Date.now(); 
+      // What of the clips did not come along: the first few.
+      var left = (now.left || []).slice(0, 5);
+      status('', words[now.what], now.name + (left.length ? '\n' + words.left + '\n' + left.join('\n') : ''));
+      return;
+    }
     if (now.state === 'rendering') { status('busy', words.rendering, now.name, now.total ? now.done / now.total : 0); return; }
     if (now.state === 'sending') { status('busy', words.sending); return; }
     if (now.state === 'waiting') { status('busy', words.waiting, words.waitingHint); return; }

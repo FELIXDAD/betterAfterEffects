@@ -130,6 +130,12 @@ impl LiveComps {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Why nothing can be sent now.
+    pub fn why_not(&self) -> Option<String> {
+        let unsaved = self.state().project.is_none();
+        unsaved.then(|| tr(UNSAVED).to_owned())
+    }
+
     /// `comp` is to be in Premiere. Its movie comes with [`Self::work`].
     pub fn send(&self, stage: &Stage, comp: &PrimPath) -> Result<i64, String> {
         let info = query::comp_info(stage, comp);
@@ -139,9 +145,7 @@ impl LiveComps {
         let id = stage.persistent_id(comp);
         let mut s = self.state();
         if s.project.is_none() {
-            return Err(
-                tr("Save the project first: the movies for Premiere go next to it.").into(),
-            );
+            return Err(tr(UNSAVED).to_owned());
         }
         s.failed.retain(|f| f.0 != id);
         if !s.written.comps.iter().any(|p| p.id == id) && !s.new.contains(&id) {
@@ -694,13 +698,33 @@ fn is_opaque(rc: &RenderComp, stage: &Stage) -> bool {
 
 /// English strings (i18n completeness test).
 #[cfg(test)]
-pub(crate) const STRINGS: &[&str] =
-    &["Save the project first: the movies for Premiere go next to it."];
+pub(crate) const STRINGS: &[&str] = &[UNSAVED, INSTALLED];
 
-pub(crate) const ZH: &[(&str, &str)] = &[(
-    "Save the project first: the movies for Premiere go next to it.",
-    "先保存工程：给 Premiere 的视频放在工程旁边。",
-)];
+pub(crate) const ZH: &[(&str, &str)] = &[
+    (UNSAVED, "先保存工程：给 Premiere 的视频放在工程旁边。"),
+    (
+        INSTALLED,
+        "面板装好了。重新打开 Premiere，在“窗口 > 扩展 > BAE”里找到它。",
+    ),
+];
+
+const UNSAVED: &str = "Save the project first: the movies for Premiere go next to it.";
+const INSTALLED: &str =
+    "The panel is installed. Start Premiere again and look in Window > Extensions > BAE.";
+
+/// Puts BAE's panel where Premiere looks for it, and says so.
+pub(crate) fn install_panel(cx: &bae_ui::PanelContext<'_>) {
+    use bae_interop_edit::panel;
+    let dirs = cx.resources.get::<bae_platform::AppDirs>();
+    let Some(data) = dirs.and_then(|d| d.config.parent()) else {
+        return;
+    };
+    let said = match panel::install(&panel::extensions_in(data)) {
+        Ok(()) => tr(INSTALLED).to_owned(),
+        Err(e) => e.to_string(),
+    };
+    crate::dialogs::alert(cx, tr("Install Panel in Premiere"), said);
+}
 
 #[cfg(test)]
 mod tests {

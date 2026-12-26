@@ -38,13 +38,14 @@
     this.take = function () {
       show({state: 'sending'});
       return bae.ask('hello').then(asked).then(function (hello) {
-        return host('take', {file: hello.folder + '/taken.prproj'});
+        if (hello.why_not) { throw new Error(hello.why_not); }
+        return host('take', {file: hello.take_to});
       }).then(function (taken) {
         return bae.ask('take', taken, 60000).then(asked).then(function (reply) {
           var pictures = taken.clips.filter(function (c) { return c.kind === 'video'; });
           var all = pictures.length ? pictures : taken.clips;
           var first = all.reduce(function (a, b) { return Number(b.start) < Number(a.start) ? b : a; });
-          wanted.push({id: reply.id, at: first.start, cover: pictures});
+          wanted.push({id: reply.id, at: first.start, cover: pictures, left: reply.left_out});
           return self.look();
         });
       }).catch(failed);
@@ -56,7 +57,7 @@
       return host('place', {file: comp.file, name: comp.name, at: of.at, duration: String(ticks)}).then(function () {
         given[comp.id] = comp.file;
         return of.cover && of.cover.length ? host('cover', {clips: of.cover}) : null;
-      }).then(function () { show({state: 'done', what: 'placed', name: comp.name}); });
+      }).then(function () { show({state: 'done', what: 'placed', name: comp.name, left: of.left || []}); });
     }
 
     /* The newer movie instead of the ones before; those can go then. */

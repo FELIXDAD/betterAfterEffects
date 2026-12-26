@@ -36,6 +36,7 @@ mod mcp_cli;
 mod model_cli;
 mod pack_cli;
 mod plugin_failures;
+mod premiere_link;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;

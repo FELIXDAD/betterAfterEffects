@@ -110,6 +110,8 @@ pub mod ids {
     /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
     pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
     pub const EXPORT_PREMIERE_PROJECT: &str = "motion.file.export_adobe_premiere_project";
+    /// File > Adobe Dynamic Link > Install Panel in Premiere.
+    pub const INSTALL_PREMIERE_PANEL: &str = "motion.file.install_premiere_panel";
     /// File > Export > Frame as PDF / SVG...: the current frame of the active comp with editable
     /// outlines, for Illustrator. With `path` (and `outlines`) without the dialog.
     pub const EXPORT_FRAME_PDF: &str = "motion.file.export_frame_pdf";
@@ -949,6 +951,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
         ids::EXPORT_PREMIERE_PROJECT,
         "Export Adobe Premiere Project...",
     ),
+    (ids::INSTALL_PREMIERE_PANEL, "Install Panel in Premiere"),
     (ids::EXPORT_FRAME_PDF, "Frame as PDF (.pdf)..."),
     (ids::EXPORT_FRAME_SVG, "Frame as SVG (.svg)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
@@ -3612,6 +3615,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             crate::dialogs::timeline_export::run(cx, session, &inv.params);
             return true;
         }
+        ids::INSTALL_PREMIERE_PANEL => {
+            crate::live::install_panel(cx);
+            return true;
+        }
         ids::EXPORT_FRAME_PDF | ids::EXPORT_FRAME_SVG => {
             let format = match id {
                 ids::EXPORT_FRAME_PDF => crate::artwork::Format::Pdf,
@@ -5703,6 +5710,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "导入 Adobe Premiere 项目...",
     ),
     ("Import Premiere Sequence...", "导入 Premiere 序列..."),
+    ("Install Panel in Premiere", "在 Premiere 里安装面板"),
     (
         "Export Adobe Premiere Project...",
         "导出 Adobe Premiere 项目...",

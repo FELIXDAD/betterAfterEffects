@@ -55,7 +55,7 @@ async function panel() {
         async ask(what, more) {
             asked.push([what, more]);
             if (!live.here) { return null; }
-            return { hello: { app: 'BAE', folder: here }, send: { id: 7 }, take: { id: 8 }, comps: { comps: live.comps }, shown: {} }[what];
+            return { hello: { app: 'BAE', take_to: path.join(here, 'Premiere.prproj'), why_not: live.why_not || null }, send: { id: 7 }, take: { id: 8, left_out: ['Title: not brought over'] }, comps: { comps: live.comps }, shown: {} }[what];
         },
     };
     const host = async (name, arg) => { const r = call(name, arg); if (typeof r === 'string') { throw new Error(r.slice(10)); } return r; };
@@ -106,12 +106,17 @@ async function panel() {
     // Selected clips: a comp, and its movie above them.
     await sync.take();
     same('nothing selected', last(), { state: 'failed', why: 'nothing is selected' });
+    live.why_not = 'save first';
+    await sync.take();
+    same('BAE cannot take it', last(), { state: 'failed', why: 'save first' });
+    live.why_not = null;
     s.video[0].all[1].chosen = true;
     live.comps.push(comp(8, 'Cut', null, [], 'waiting'));
     await sync.take();
     live.comps[1] = comp(8, 'Cut', file('Cut 1.mov'), []);
     await sync.look();
     same('above them', [clips().filter((c) => c[2] === 'Cut 1.mov'), s.video[0].all[1].disabled], [[[1, 5, 'Cut 1.mov']], true]);
+    same('what was left out', said.filter((x) => x.name === 'Cut').pop().left, ['Title: not brought over']);
     live.comps = [comp(9, 'Bad', null, [], { failed: 'disk full' })];
     bae.ask = ((ask) => (what, more) => (what === 'send' ? Promise.resolve({ id: 9 }) : ask(what, more)))(bae.ask);
     await sync.place();

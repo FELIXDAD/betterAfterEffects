@@ -237,6 +237,8 @@ const FILE: &[Node] = &[
         &[
             it(12845057, "New Premiere Sequence...", "motion.file.new_premiere_sequence", "", B, Adobe),
             it(12845058, "Import Premiere Sequence...", "motion.file.import_premiere_sequence", "", B, Done),
+            // BAE: the panel that keeps its comps on Premiere's timeline up to date.
+            it(super::BAE_ONLY, "Install Panel in Premiere", "motion.file.install_premiere_panel", "", B, Done),
         ],
     ),
     SEP,
