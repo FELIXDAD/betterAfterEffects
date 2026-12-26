@@ -109,6 +109,8 @@ pub struct Part {
     pub icon: Option<Picture>,
     /// Its width, if it is not as the others'.
     pub wide: f32,
+    /// How many steps it is further to the right: it belongs to what is above it.
+    pub deep: f32,
     /// What a line of the menu bar does, or a tool.
     pub runs: Runs,
     /// What is in it; the choices of one.

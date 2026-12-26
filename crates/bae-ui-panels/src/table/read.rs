@@ -311,6 +311,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     });
     let icon = icon.transpose().map_err(at)?;
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
+    let deep = line.number("deep").map_err(at)?.unwrap_or(0.0) as f32;
     let runs = match kind {
         Kind::Item | Kind::Tool => Runs {
             opens: line.take("opens"),
@@ -367,6 +368,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         is,
         icon,
         wide,
+        deep,
         runs,
         parts,
     })

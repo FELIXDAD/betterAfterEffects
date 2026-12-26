@@ -16,6 +16,8 @@ const GAP: f32 = 6.0;
 const NUMBER: f32 = 64.0;
 /// The most a menu of choices and a text take.
 const WIDEST: f32 = 220.0;
+/// A step to the right.
+const DEEP: f32 = 20.0;
 /// No name takes more of a narrow panel.
 const NAMES: f32 = 0.45;
 
@@ -177,6 +179,9 @@ impl Draw<'_, '_> {
             Kind::Own(high) => self.own(ui, part, high, can),
             _ => {
                 ui.horizontal(|ui| {
+                    if part.deep > 0.0 {
+                        ui.add_space(part.deep * DEEP);
+                    }
                     if is_named(part) {
                         let text = ui.available_width().min(names);
                         form::label_to(ui, text, part.name.get());
