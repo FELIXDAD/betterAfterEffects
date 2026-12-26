@@ -205,14 +205,13 @@ impl TimelinePanel {
         look.tracks(&ui.painter_at(tracks), shown, &rows);
         let of = (cx.stage, cx.resources);
         let color = |clip: &Clip| look.sound(clip);
-        self.waves.draw(
-            &ui.painter_at(tracks),
-            of,
-            shown,
-            &rows,
-            (scale, view.down),
-            color,
-        );
+        let sounds = waves::Shown {
+            timeline: shown,
+            rows: &rows,
+            scale,
+            down: view.down,
+        };
+        self.waves.draw(&ui.painter_at(tracks), of, &sounds, color);
         look.ruler(&ui.painter_at(ruler), ruler, shown);
         self.heads(ui, cx, &t, &rows, heads, view.down);
         if let Some(grip) = &self.grip
