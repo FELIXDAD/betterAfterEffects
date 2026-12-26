@@ -1,0 +1,10 @@
+   Compiling bae-effects v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+    Finished `test` profile [unoptimized] target(s) in 11.76s
+     Running unittests src\lib.rs (target\debug\build\bae-effects/c8d3ed9abe5a92e5\out\bae_effects-c8d3ed9abe5a92e5.exe)
+
+running 2 tests
+test transitions::mix::tests::the_curve_is_premieres ... ok
+test transitions::mix::tests::the_parts_are_premieres ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 100 filtered out; finished in 0.00s
+
