@@ -1,0 +1,215 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PHOTOFILTER-001",
+      "covers": [
+        "ps:menu/image-3063",
+        "ps:filter/image-3063"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 照片滤镜",
+      "result": "窗口 600 × 340 物理像素，折算 400.0 × 226.67 px。选中滤镜，当前 Warming Filter (85)。另一项是颜色，右侧为橙色色样。浓度 25%，保持明亮度和预览都已勾选。",
+      "screenshot": "photo-filter.png"
+    },
+    {
+      "id": "PS-PHOTOFILTER-002",
+      "covers": [
+        "ps:menu/image-3063",
+        "ps:filter/image-3063"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        600,
+        340
+      ],
+      "size": [
+        400.0,
+        226.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "浓度 25%",
+          "rect": [
+            227.33,
+            125.33,
+            30.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#EC8A00",
+        "#292929",
+        "#E1E1E1",
+        "#B7B7B7",
+        "#464646"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            279.33,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            279.33,
+            86.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "预览",
+          "rect": [
+            279.33,
+            128.0,
+            63.33,
+            13.33
+          ]
+        },
+        {
+          "label": "浓度标签",
+          "rect": [
+            28.0,
+            126.67,
+            43.33,
+            12.67
+          ]
+        },
+        {
+          "label": "浓度输入框",
+          "rect": [
+            218.0,
+            120.0,
+            49.33,
+            24.0
+          ]
+        },
+        {
+          "label": "浓度滑轨与手柄",
+          "rect": [
+            27.33,
+            149.33,
+            240.0,
+            13.33
+          ]
+        },
+        {
+          "label": "滤镜",
+          "rect": [
+            24.67,
+            52.67,
+            65.33,
+            18.67
+          ]
+        },
+        {
+          "label": "滤镜选择",
+          "rect": [
+            104.0,
+            50.0,
+            163.33,
+            24.0
+          ]
+        },
+        {
+          "label": "颜色",
+          "rect": [
+            27.33,
+            89.33,
+            63.33,
+            13.33
+          ]
+        },
+        {
+          "label": "色样",
+          "rect": [
+            105.33,
+            84.0,
+            48.0,
+            24.0
+          ]
+        },
+        {
+          "label": "保持明亮度",
+          "rect": [
+            27.33,
+            180.67,
+            104.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "photo-filter.png",
+      "fields": [
+        {
+          "label": "浓度",
+          "display": "25%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 143330
+        },
+        {
+          "color": "#EC8A00",
+          "pixels": 2162
+        },
+        {
+          "color": "#292929",
+          "pixels": 2033
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 984
+        },
+        {
+          "color": "#464646",
+          "pixels": 677
+        },
+        {
+          "color": "#595959",
+          "pixels": 652
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 521
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 515
+        }
+      ]
+    }
+  ]
+}
