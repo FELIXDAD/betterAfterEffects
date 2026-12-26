@@ -1324,6 +1324,7 @@ dependencies = [
  "bae-script",
  "bae-text",
  "bae-ui",
+ "bae-ui-panels",
  "bae-vector",
  "bae-vision",
  "chrono",
@@ -1341,6 +1342,26 @@ dependencies = [
  "toml",
  "tracing",
  "vello_cpu",
+]
+
+[[package]]
+name = "bae-ui-panels"
+version = "0.2.4"
+dependencies = [
+ "bae-app",
+ "bae-gpu",
+ "bae-media",
+ "bae-model",
+ "bae-motion",
+ "bae-platform",
+ "bae-render",
+ "bae-ui",
+ "chrono",
+ "egui",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]
