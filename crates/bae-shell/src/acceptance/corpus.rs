@@ -3,7 +3,7 @@
 //! Nothing is written next to a project: copies go to a folder of the test.
 //!
 //! ```text
-//! BAE_CORPUS=list.txt cargo test --release -p bae corpus -- --ignored --nocapture
+//! BAE_CORPUS=list.txt cargo test --release -p bae-shell corpus -- --ignored --nocapture
 //! ```
 //!
 //! `list.txt`: a path per line. Prints a line per project; what went wrong is

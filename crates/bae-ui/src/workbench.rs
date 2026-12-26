@@ -1,7 +1,7 @@
 //! The workbench: title bar, toolbar, workspace bar and dock, filled with the
 //! registered panels; keyboard shortcuts; workspace switching, saving and resetting.
 //!
-//! The application shell (`apps/bae`) owns one [`Workbench`] and, every frame:
+//! The application shell (`bae-shell`) owns one [`Workbench`] and, every frame:
 //!
 //! 1. calls [`Workbench::ui`] inside `egui::Context::run_ui`, which draws everything
 //!    and returns the command invocations collected this frame (shortcuts, menus

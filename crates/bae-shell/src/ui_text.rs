@@ -287,7 +287,7 @@ fn ui_source_lines() -> Vec<(String, String)> {
     let dirs = [
         "crates/bae-ui/src",
         "crates/bae-ui-motion/src",
-        "apps/bae/src",
+        "crates/bae-shell/src",
     ];
     let mut out = Vec::new();
     let mut stack: Vec<_> = dirs.iter().map(|d| root.join(d)).collect();

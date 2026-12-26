@@ -10,7 +10,7 @@
 //!
 //! ```text
 //! BAE_RANDOM_SEEDS=1..40 BAE_RANDOM_OUT=<folder> BAE_RANDOM_BAE=target/debug/bae \
-//!     cargo test -p bae --bin bae random_projects -- --ignored --nocapture
+//!     cargo test -p bae-shell --lib random_projects -- --ignored --nocapture
 //! ```
 //!
 //! `BAE_RANDOM_BAE`: the program that exports (`bae render`, another process).

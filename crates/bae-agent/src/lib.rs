@@ -20,7 +20,7 @@
 //!   in the tests to check interoperability with the official SDK.
 //!
 //! This crate has no GPU, window or platform dependencies; the app injects a real
-//! renderer and wires `bae mcp` (see `apps/bae`).
+//! renderer and wires `bae mcp` (see `bae-shell`).
 
 mod attrs;
 pub mod audit;

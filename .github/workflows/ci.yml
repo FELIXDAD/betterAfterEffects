@@ -113,7 +113,7 @@ jobs:
         # machines, and the job `debug-layer` runs with it.
         env:
           BAE_GPU_VALIDATION: ${{ runner.os == 'Windows' && '0' || '' }}
-          # The AE shortcut sweep (apps/bae acceptance::shortcut_sweep) writes its
+          # The AE shortcut sweep (bae-shell acceptance::shortcut_sweep) writes its
           # coverage report here; uploaded with the package.
           BAE_SHORTCUT_REPORT: ${{ github.workspace }}/shortcut-sweep.md
         run: cargo test --workspace --locked --no-fail-fast
@@ -127,7 +127,7 @@ jobs:
         # These are the crates whose tests run egui.
         run: |
           failed=0
-          for crate in bae-ui bae-ui-motion bae; do
+          for crate in bae-ui bae-ui-motion bae-shell bae; do
             cargo test --locked --no-fail-fast -p "$crate" || failed=1
           done
           exit $failed

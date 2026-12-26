@@ -71,4 +71,4 @@ cargo xtask bench                        # 性能基准入口（criterion）
 ## 相关文档
 
 - [依赖版本规范](spec/dependencies.md)：每个依赖为什么是这个版本、开了哪些 feature、怎么升级，以及「只有一个 wgpu」的约束。
-- [应用外壳](spec/app-shell.md)：`apps/bae` 的启动流程、窗口和事件循环、模块注册。
+- [应用外壳](spec/app-shell.md)：`bae-shell` 的启动流程、窗口和事件循环、模块注册。

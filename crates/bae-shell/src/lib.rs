@@ -1,14 +1,13 @@
-//! BAE desktop application entry point: **assembly only**.
+//! What the desktop programs have in common: window, menus, shortcuts, files
+//! (new, open, save, auto-save, recovery), the document and working on it
+//! together, history, exports, MCP, preferences, updates and crash reports. A
+//! program (`apps/bae`) is a `main` that calls [`main`].
 //!
 //! Every feature lives in a crate that contributes an [`bae_app::AppModule`];
 //! adding a feature means adding one `add_module` line below (or, better, adding
 //! it as a dependency of an existing module). The shell itself (window, GPU,
 //! egui, menus) is in [`shell`]; startup (logging, crash reports, command line)
 //! in [`startup`]. See `docs/spec/app-shell.md`.
-
-// Release builds on Windows are GUI-subsystem executables (no console window on
-// double-click); `bae_platform::console` re-attaches to a parent terminal.
-#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 // 0.0.1 acceptance suite (macOS run): see `acceptance/mod.rs`. The harness
 // builds everywhere: the AE shortcut sweep runs on both CI platforms.
@@ -59,7 +58,8 @@ use std::process::ExitCode;
 
 use bae_app::AppBuilder;
 
-fn main() -> ExitCode {
+/// The program: runs until its window closes or its command is done.
+pub fn main() -> ExitCode {
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"

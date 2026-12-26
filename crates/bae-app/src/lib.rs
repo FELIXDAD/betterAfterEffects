@@ -3,7 +3,7 @@
 //! Every feature crate contributes to the application through an [`AppModule`]:
 //! in [`AppModule::build`] it inserts resources and registers commands, panels,
 //! workspaces, CLI subcommands, importers, exporters, effects … into typed
-//! [`Registry`]s. `apps/bae/src/main.rs` only lists modules; adding a feature
+//! [`Registry`]s. `crates/bae-shell/src/lib.rs` only lists modules; adding a feature
 //! never requires editing the shell.
 //!
 //! ```

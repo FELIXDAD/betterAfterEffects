@@ -445,7 +445,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - 离线的人不受影响：他回来时文件夹重新建，文件里有别人后来的修改，他没发出去的照常发。
   - 进程中途没了：文件夹留着，下一个打开的人从日志里读到没写进文件的修改（和 SQLite 的 WAL 一样）。
 - **不会认错工程**：`project-id` 记着这个文件夹属于哪个工程（zip 注释里的 ID，`project-format.md` 第 1 节）。上次没清掉的文件夹旁边已经是另一个工程时，把它改名成 `.<文件名>-team-<ID 前 8 位>` 让开，不合并，并告诉用户；那个工程再回到这个位置（或换个名字打开）时改回来。打开着时文件被换成另一个工程：不读它，保存也不覆盖它。以前版本写的文件没有 ID：谁先保存谁给，其他人跟着用。
-- 验证：`crates/bae-sync/tests/single_file.rs`、`apps/bae/src/document/single_file_tests.rs`。
+- 验证：`crates/bae-sync/tests/single_file.rs`、`crates/bae-shell/src/document/single_file_tests.rs`。
 
 ## 5. 版本（PR C）
 
@@ -539,7 +539,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 ### 5.5 自动快照
 
-不用起名字也能回到过去。和应用的"自动保存"（`apps/bae/src/autosave.rs`，按首选项把工程复制成文件）不同，自动快照只是 `History` 里的检查点（记下每个工程层的版本向量），不复制工程。引擎在 `history/auto.rs`；首选项和版本历史面板由应用接（已在 11 任务书提了请求）。
+不用起名字也能回到过去。和应用的"自动保存"（`crates/bae-shell/src/autosave.rs`，按首选项把工程复制成文件）不同，自动快照只是 `History` 里的检查点（记下每个工程层的版本向量），不复制工程。引擎在 `history/auto.rs`；首选项和版本历史面板由应用接（已在 11 任务书提了请求）。
 
 **种类**
 
@@ -687,7 +687,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - 分支第一次传输带着整段历史：历史超过链路上限的工程层，主线照常同步，分支放不下（`a_branch_goes_out_with_its_whole_history_and_may_not_fit_where_main_does`）。
   - Hub（`services/bae-hub/tests/branches.rs`）：经运行中的 Hub，主线上的协作者收到分支；Hub 重启后新加入的人从 Hub 拿到分支和它的修改。
   - 版本按线：分支上的版本不在根 `checkpoints`；自动快照只在同一条线里清理；删除分支后它的文档不再同步。
-- 应用（`apps/bae/src/document.rs`）：两份 `Document` 共享一个文件夹：A 建分支并改名一个合成，B 留在主线、分支带着修改到了 B 那里，B 切过去看到并新建合成，A 收到；A 合并到主线（之后编辑主线），撤销标签是"合并“Client A”"，B 切回主线收到合并和合并记录；A 撤销，B 那里也撤掉，重做回来。保存打开：分支保存后不脏，切回主线不脏，重新打开主线没有分支的修改、切过去有，删掉正在编辑的分支回到主线、保存后文件夹没了。别的分支上的协作者只显示分支名。
+- 应用（`crates/bae-shell/src/document.rs`）：两份 `Document` 共享一个文件夹：A 建分支并改名一个合成，B 留在主线、分支带着修改到了 B 那里，B 切过去看到并新建合成，A 收到；A 合并到主线（之后编辑主线），撤销标签是"合并“Client A”"，B 切回主线收到合并和合并记录；A 撤销，B 那里也撤掉，重做回来。保存打开：分支保存后不脏，切回主线不脏，重新打开主线没有分支的修改、切过去有，删掉正在编辑的分支回到主线、保存后文件夹没了。别的分支上的协作者只显示分支名。
 - 验收界面测试（`acceptance/version_history.rs`）：文件 ▸ 分支 ▸ 新建分支... 的对话框、标题里的分支名，两线都改了合并的名字，合并... 的预览列出冲突（分支的值），Enter 合并后回到主线用分支的值，Cmd/Ctrl+Z 撤销。
 
 **还没做**（5.7）：分支文件只存基点之后的操作；分支第一次发给 Hub、写进共享目录时只带基点之后的操作（要改协议：对方先从同一工程层的主线 fork 出分支，再收分支自己的操作；现在历史超过链路上限的工程层，它的分支一建就同步不了，见上面"分支第一次传输"）；分支在共享目录和 Hub 里不重复存基点之前的历史（现在每个分支多一份）；脚本（ExtendScript）的分支命令；跨工程引用；预览之后、确认之前 T 又变了时重新预览；Hub 的 wss（TLS）。
@@ -715,7 +715,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 **应用**：面板发 `activity.go_back` / `activity.undo_one`（`{sublayer, peer, counter, what}`：这条第一次修改的操作 ID，peer 是十进制字符串），外壳调用 `Document::take_back`：重新读一遍活动记录，按 ID 找到这条，再执行。只读成员的按钮是灰的，`ensure_writable` 也会拒绝。
 
-**验证**：`activity/tests.rs`：回到 Bob 的修改之前，他的和之后 Alice 的都撤回、更早的留下，是一个撤销单元，作为单独一条列出，撤销后都回来；回到第一条之前项目清空；只撤回一条属性修改，盖掉的后来修改被列出，别人的修改不动；被删的图层带着里面的效果找回来，同名的新图层保留、恢复的那个加后缀；撤回新建会删掉它，并列出之后对它的修改。`bae-ui-collab` 的 `activity/tests.rs`：问句里的条数和其中别人的名字，执行后那一条的说法。应用（`apps/bae/src/document.rs`，两份 `Document` 共享一个文件夹）：`going_back_from_the_activity_reaches_everyone`：Alice 回到 Bob 改名之前，Bob 那边一致，Bob 同时在改的另一个合成两边都保留，撤销后两边都回来，撤销项的文字；`one_edit_taken_back_alone_reaches_everyone`：Bob 只撤回 Alice 对一个合成的改名，另一个合成不动，撤销后两边都回来；Alice 撤回 Bob 删除合成，两边都找回来。
+**验证**：`activity/tests.rs`：回到 Bob 的修改之前，他的和之后 Alice 的都撤回、更早的留下，是一个撤销单元，作为单独一条列出，撤销后都回来；回到第一条之前项目清空；只撤回一条属性修改，盖掉的后来修改被列出，别人的修改不动；被删的图层带着里面的效果找回来，同名的新图层保留、恢复的那个加后缀；撤回新建会删掉它，并列出之后对它的修改。`bae-ui-collab` 的 `activity/tests.rs`：问句里的条数和其中别人的名字，执行后那一条的说法。应用（`crates/bae-shell/src/document.rs`，两份 `Document` 共享一个文件夹）：`going_back_from_the_activity_reaches_everyone`：Alice 回到 Bob 改名之前，Bob 那边一致，Bob 同时在改的另一个合成两边都保留，撤销后两边都回来，撤销项的文字；`one_edit_taken_back_alone_reaches_everyone`：Bob 只撤回 Alice 对一个合成的改名，另一个合成不动，撤销后两边都回来；Alice 撤回 Bob 删除合成，两边都找回来。
 
 **还没做**：按 Prim 或属性筛选；回到某条之前时只回退一个工程层或一个图层；移动的单独撤回。
 

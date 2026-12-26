@@ -37,7 +37,7 @@
 ## 3. 模块关系
 
 ```
-                           apps/bae（桌面应用：只负责组装）
+                     apps/bae（桌面应用）→ bae-shell（外壳：窗口、文件、协作、组装）
      ┌──────────────┬──────────────┼──────────────┬───────────────┬──────────────────┐
  bae-ui-motion  bae-ui-design  bae-ui-edit   bae-agent (MCP)  bae-interop-ae / bae-interop-ai
      │              │              │              │               │
@@ -64,7 +64,7 @@
 
 - 依赖只能向下。界面依赖模型和渲染；渲染不依赖界面；模型不依赖渲染和 GPU。
 - `bae-model`、`bae-anim`、`bae-sync` 以及各领域命令 crate，必须能在没有 GPU、没有窗口的环境（服务器、CI、将来的移动端）下编译运行。
-- `apps/bae` 只做组装。每个功能 crate 是一个应用模块（`AppModule`），在 `build(&mut AppBuilder)` 里注册命令、面板、工作区、导入器等，这样多人开发时不会一直冲突同一个文件。
+- `apps/bae` 只有入口，组装在 `bae-shell` 里。每个功能 crate 是一个应用模块（`AppModule`），在 `build(&mut AppBuilder)` 里注册命令、面板、工作区、导入器等，这样多人开发时不会一直冲突同一个文件。
 - 这些注册表同时也是插件宿主（`bae-plugin`）的注册目标：第三方插件在运行时注册到同一批注册表里，可以加载和卸载。内部的"应用模块"和面向用户的"插件"是两个概念，代码命名不要混用。
 
 ## 4. 工程数据模型（USD 式分层）
@@ -278,7 +278,7 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 - **单个 PR 让可执行文件增加超过 0.3 MiB 时**（任一平台，以 CI 的体积报告为准，和目标分支比），PR 描述里要写明为什么需要这么多，以及已经做过哪些去浪费的措施（去掉重复依赖和没用到的 feature、冷路径 crate 用 `opt-level = "s"`、数据压缩后嵌入、用系统已有的库代替新依赖等）。
 - **2026-11-21 的临时放宽（30 → 32 MB）**：体积清理（#89）、改用系统字体（#149）都已做完，这一轮的 PR 也都用了冷路径 `opt-level = "s"`、压缩嵌入数据、不加依赖。剩下的增长来自真实的新功能：AE 一致性 P0（首选项、工具、图表编辑器、菜单、对话框、蒙版）和效果库接入，预计合完约 30.3–31 MB。当时计划只在 M1 和 0.0.1 期间有效，0.0.1 之后做 `panic = "abort"` 回到 30 MB 以下；这个计划已被下面 2026-11-23 的决定取代。
 - **2026-11-23 的放宽（Windows 32 → 50 MB，macOS 32 → 38 MB）**：用户原话：“可以进一步放宽，放进 50M 先，但是也不代表你们可以浪费体积”。macOS 的可执行文件一直约是 Windows 的 0.75 倍（MSVC 的 unwind 表更大；0.0.1：macOS 23.31 MB，Windows 31.07 MB），按这个比例给 38 MB，免得 macOS 先于 Windows 卡住，同时仍在 macOS 应用包 40 MB 以内。这是上限，不是目标，不浪费的规矩照旧：单个 PR 增加超过 0.3 MiB 要写明理由和去掉了哪些浪费（上一条）；PR 照常报 `cargo xtask size` 的结果；`panic = "abort"`（Windows 约 -7.1 MB，macOS 约 -3.2 MB，前提见 `docs/spec/dependencies.md` 第 9 节）和按 `cargo bloat` 清理大块仍在 0.0.1 之后的队列里，做完后按实测重新评估预算。
-- **2026-12-02 做完 `panic = "abort"`**（加上 bae-interop-ae、bae-package、bae-sync 改用 `opt-level = "s"`）：Windows `bae.exe` 约 52.5 → 35.5 MiB（本机 cargo-xwin 前后对比，期间 dev 还合进了新功能；CI 用 MSVC 链接，通常再小约 1.3 MiB），macOS 约 37.1 → 30.4 MiB。panic hook 在进程结束前先写崩溃报告，再把打开的工程另存一份恢复副本（`apps/bae/src/emergency.rs`，放在自动保存文件夹，名为“<工程名> crash recovery.bae”）；处理外部数据的线程启动、网络长度等改成返回错误；原生插件仍是单独的二进制，用自己的 `panic = "unwind"`。CI 用 `BAE_DEBUG_PANIC` 在两个平台的 release 程序上各验证一次。预算上限（Windows 50 MB、macOS 38 MB）不变。
+- **2026-12-02 做完 `panic = "abort"`**（加上 bae-interop-ae、bae-package、bae-sync 改用 `opt-level = "s"`）：Windows `bae.exe` 约 52.5 → 35.5 MiB（本机 cargo-xwin 前后对比，期间 dev 还合进了新功能；CI 用 MSVC 链接，通常再小约 1.3 MiB），macOS 约 37.1 → 30.4 MiB。panic hook 在进程结束前先写崩溃报告，再把打开的工程另存一份恢复副本（`crates/bae-shell/src/emergency.rs`，放在自动保存文件夹，名为“<工程名> crash recovery.bae”）；处理外部数据的线程启动、网络长度等改成返回错误；原生插件仍是单独的二进制，用自己的 `panic = "unwind"`。CI 用 `BAE_DEBUG_PANIC` 在两个平台的 release 程序上各验证一次。预算上限（Windows 50 MB、macOS 38 MB）不变。
 
 - **2026-12-20 体积清理**（macOS 离 38 MiB 上限只剩约 0.5 MiB；上限不变，分几个 PR，每个一类措施，数字以 CI 的 `packages_only` 运行为准）。第一批，没有取舍的：脚本宿主 JS 和效果着色器共用的 WGSL 文件只嵌一份；bae-cep 改用已经链接的 sha1 / sha2 0.11；冷路径（ExtendScript 引擎、版本历史面板、winit、AccessKit、symphonia）用 `opt-level = "s"`（bae-interop-ai 和 bae-interop-psd 用 `"s"` 反而变大，没加）。同一基线上 macOS 39,389,408 → 38,663,216 字节（37.56 → 36.87 MiB），Windows 46,117,376 → 45,299,200 字节（43.98 → 43.20 MiB）。后面三批（#1153、#1157、#1162）：嵌入的 WGSL 去掉注释和缩进（vello 的着色器一起）；`apps/bae` 本身用 `opt-level = "s"`，覆盖表里另写 `strip = true`（给可执行文件自己的包写覆盖会把 strip 复位）；嵌入的 JS 压缩后存放，`bae_ui::dialog` 的布局只编译一份。四批合入后，dev `92e6b809c` 上 macOS 35,774,816 字节（34.12 MiB），Windows 42,172,416 字节（40.22 MiB）；比清理开始时的 dev `781a4dccb`（macOS 39,174,144 字节 37.36 MiB，Windows 45,888,512 字节 43.76 MiB）分别少 3.24 MiB 和 3.54 MiB，其间 dev 还合入了新功能。量过的取舍写在 `docs/perf.md`：`apps/bae` 用 `"s"` 后界面帧时间多 0–5%，symphonia 用 `"s"` 后整段解码 AAC 慢约 8%。没做的：exr 的两张零表（只能改第三方源码，已提给上游）、release 去掉 debug 日志、命令参数 schema 改成构建时生成。以后每个 PR 的体积仍按上面的规则看：以 CI 的体积报告为准，单个 PR 增加超过 0.3 MiB 要写理由和已经去掉的浪费。
 - **2026-12-22 macOS 38 → 40 MiB**（应用包 40 → 42 MiB，只在报告里提示；Windows 上限不变）：0.2 的功能合完后 macOS 是 37.73 MiB（本机 `cargo xtask size`），离上限 0.27 MiB，发布前的修复可能让打包直接失败。从 12-20 清理完的 34.12 MiB 起多了 3.6 MiB。其间合进来的大功能（没有逐项量过各占多少）：操控、绘画、基本图形、摄像机跟踪和 Roto 重写、自绘插件控件、`.aep` 的 71 种素材格式等；没有加新的运行时。38 MiB 当时是按“macOS 约为 Windows 的 0.75 倍”折算的，现在实际是 0.85 倍（37.73 / 44.45 MiB）；40 MiB 仍在用户给的 50 MB 以内。这仍是上限，不是目标：0.2 之后按 `cargo bloat` 再清一轮（12-20 那轮四批省了 3.24 MiB），新加的冷路径 crate 用 `opt-level = "s"`。
@@ -300,8 +300,9 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 ## 13. 目录结构
 
 ```
-apps/bae/                桌面应用入口（只做组装）
+apps/bae/                桌面应用入口、图标和版本信息
 crates/
+  bae-shell/             桌面程序共用的外壳：窗口、菜单、文件、文档和协作、历史、MCP、首选项；也在这里组装各模块
   bae-platform/          路径、日志、崩溃、单实例、命令行
   bae-gpu/               wgpu 设备、表面、能力检测
   bae-model/             Stage / Sublayer / Prim / 命令 / 撤销 / 工程文件

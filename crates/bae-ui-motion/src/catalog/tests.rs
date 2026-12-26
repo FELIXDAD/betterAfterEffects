@@ -530,7 +530,7 @@ fn render_doc() -> String {
         s,
         "各状态的数量（菜单项、快捷键）不写在这里，免得每个 PR 都改这一段：见 CI 每次运行上传的 \
          `shortcut-sweep.md`（完整 CI 的运行页面 → Artifacts → `bae-<平台>`）。本地生成：\
-         `BAE_SHORTCUT_REPORT=shortcut-sweep.md cargo test -p bae --bin bae shortcut_sweep`。"
+         `BAE_SHORTCUT_REPORT=shortcut-sweep.md cargo test -p bae-shell --lib shortcut_sweep`。"
     );
     let _ = writeln!(s);
 

@@ -4,7 +4,7 @@
 //! reaction". Lists them (a survey, not a check):
 //!
 //! ```text
-//! cargo test -p bae --bin bae -- silent_commands --ignored --nocapture
+//! cargo test -p bae-shell --lib -- silent_commands --ignored --nocapture
 //! ```
 
 use std::collections::BTreeMap;

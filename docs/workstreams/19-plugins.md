@@ -102,7 +102,7 @@
 - **已完成**：`crates/bae-script`（无 GPU / 界面依赖）：AE 脚本 API 常用子集（`app.project`、items、`CompItem`、`layers.addSolid/addText/addNull/addShape/addCamera/addLight/add`、Layer 属性和顺序、`property()` / `setValue` / `setValueAtTime` / 关键帧 / 插值 / 表达式、效果组 `addProperty`、蒙版属性、`TextDocument`、`alert` / `$.writeln`、`bae.commands.invoke`）；命令 `script.run`（自动成为 MCP 工具）；文件 ▸ 脚本（运行脚本文件、安装脚本文件、脚本文件夹列表）；文档 `docs/plugins/scripting.md`；示例 `plugins/examples/scripts/`。`cargo test -p bae-script`（11 个）和 `bae-ui-motion` 的 `scripts` 测试通过，clippy 全工作区通过。
 - **后续**：命令目录可以把“运行脚本文件…”“安装脚本文件…”标为 Done。Recent Script Files、表达式求值、工程选区和文件读写留给后续脚本 API。
 - **关键设计**：一次运行 = 一个 `Stage` 事务 = 一个撤销步骤；所有修改都在同一事务里调用已注册命令（`cmd.run_json(tx, …)`，和 MCP 同一套）；读取走 `tx.stage()`，能看到本次运行自己的修改；出错时保留之前的修改并报告行号（AE 行为）；`script.run` 返回报告（log / alerts / error / result），界面在 `script.run` 后排一个 `motion.file.script_report` 动作，从 `ScriptConsole` 资源取报告弹窗；JS 对象模型写在 prelude 里，Rust 侧只有一个 `__host(method, json)`；每次运行一个独立 QuickJS 运行时（128 MiB、默认 30 s 中断）；经 `script.run` 时撤销名称是命令标题“运行脚本”，直接调 `bae_script::run` 时用第一个 `beginUndoGroup` 的名字。
-- **文件**：`crates/bae-script/src/{lib.rs（ScriptModule、RunScript、ScriptConsole、run/run_in）, engine.rs（运行时、限制、错误行号）, host.rs（__host 方法 → 读取 / 命令）, convert.rs（值 ⇄ AE 单位）, prelude.js（AE 对象模型）}`、`crates/bae-script/tests/scripts.rs`、`crates/bae-ui-motion/src/scripts.rs`（菜单和动作）、`apps/bae/src/main.rs`（加 `ScriptModule`）。
+- **文件**：`crates/bae-script/src/{lib.rs（ScriptModule、RunScript、ScriptConsole、run/run_in）, engine.rs（运行时、限制、错误行号）, host.rs（__host 方法 → 读取 / 命令）, convert.rs（值 ⇄ AE 单位）, prelude.js（AE 对象模型）}`、`crates/bae-script/tests/scripts.rs`、`crates/bae-ui-motion/src/scripts.rs`（菜单和动作）、`crates/bae-shell/src/lib.rs`（加 `ScriptModule`）。
 
 ### betterAfterEffects 脚本插件（2026-11-25，PR #329）
 
@@ -140,7 +140,7 @@
 - `crates/bae-plugin/src/native/`：`mod.rs`（配置、隔离策略、`Notices`、`NativePlugin`、`NativeEffect`、参数转换）、`library.rs`（进程内加载 + 宿主套件）、`runner.rs`（进程外：协议、runner 主循环、客户端、共享内存）、`pixels.rs`（格式转换）
 - `crates/bae-plugin/src/host.rs`（`load_native`）、`module.rs`（CLI、`PluginRuntime::take_notices`）、`src/bin/runner.rs`
 - 测试：`crates/bae-plugin/tests/native.rs`（会编译 C 插件、构建 `plugins/examples/duotone-rs`）、`tests/fixtures/crash/`
-- 应用：`apps/bae/src/shell/mod.rs` 的 `show_plugin_notices`，`apps/bae/src/ui/workspace.rs` 的 `plugin_notice`
+- 应用：`crates/bae-shell/src/shell/mod.rs` 的 `show_plugin_notices`，`crates/bae-shell/src/ui/workspace.rs` 的 `plugin_notice`
 
 ### Windows 声明式效果预热（2026-12-15）
 

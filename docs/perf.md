@@ -615,7 +615,7 @@ M4 16 GB，同样的设置，和上一节的改动前交替 3 轮：
 体积清理把应用本身这一层（`[profile.release.package.bae]`）改成 `opt-level = "s"`。CI 实测 macOS 省 2,196,272 字节（36.65 → 34.56 MiB），Windows 省 2,380,288 字节（42.97 → 40.70 MiB）。界面线程每帧的时间用 `apps/bae` 自带的基准量：
 
 ```
-cargo test --release -p bae --bin bae ui_frame_times_on_a_heavy_project -- --ignored --nocapture
+cargo test --release -p bae-shell --lib ui_frame_times_on_a_heavy_project -- --ignored --nocapture
 ```
 
 工程有 200 个图层，下面两张表量的是同一个测试，条件不同。
@@ -624,7 +624,7 @@ cargo test --release -p bae --bin bae ui_frame_times_on_a_heavy_project -- --ign
 
 测法：
 - 改前是 `5ae17b770`，改后是体积清理分支的头（还带着 WGSL 去注释等提交）。
-- `cargo test --release -p bae --bin bae`，`--test-threads 1`。
+- `cargo test --release -p bae-shell --lib`，`--test-threads 1`。
 - 交替各 20 次，取 p50、p99 各自的中位数，单位毫秒。
 
 | 场景 | p50 改前 | p50 改后 | 差 | p99 改前 | p99 改后 | 差 |

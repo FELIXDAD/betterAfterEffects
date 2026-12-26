@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! BAE_PLAY_PROJECT=/path/project.bae BAE_PLAY_COMP="Main" \
-//!     cargo test -p bae --bin bae project_playback -- --ignored --nocapture
+//!     cargo test -p bae-shell --lib project_playback -- --ignored --nocapture
 //! ```
 //!
 //! The first composition whose name contains `BAE_PLAY_COMP`; its work area,

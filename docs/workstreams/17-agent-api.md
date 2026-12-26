@@ -47,7 +47,7 @@
 - [x] MCP 服务器（stdio，`bae mcp`）：协议层自己实现（同步 JSON-RPC，`bae_agent::protocol`），应用不链接 rmcp / tokio（release 比用 rmcp 时小 1.37 MiB，见 #29 / #30），rmcp 的客户端只在测试里检查互通；一个连接 = 一个 Agent 会话；Agent 名默认取 MCP 客户端名（Claude Code → `claude-code`），`--name` 可指定。
 - [x] 从 CommandRegistry 生成工具：工具名 = 命令 ID 把 `.` 换成 `_`（Claude / OpenAI 的工具名只允许 `[a-zA-Z0-9_-]`）；描述、参数 Schema 都来自命令定义；新命令无需改 17 的代码。
 - [x] 查询工具：`stage_describe`（文字摘要，`root` / `detail` / `max_chars`）、`prim_get`（每个属性的来源层和被覆盖的层、关键帧帧号、所在合成的尺寸和帧速率）、`prim_find`、`sublayer_list`、`sublayer_diff`、`schema_get`。
-- [x] 视觉工具：`render_frame`、`render_contact_sheet`（帧号标在每格左上角）。渲染走 `FrameRenderer` trait；应用和 `bae mcp` 注入真正的合成器（`apps/bae/src/agent_render.rs`，2026-12-02）：宿主任务里只给舞台拍快照，求值、GPU 渲染、回读在调用线程上做（`FrameRenderer::off_thread`），画在合成背景色上；`bae mcp` 第一次渲染时建无头 GPU。没有注入时仍是占位图（结果里标 `placeholder: true`）。
+- [x] 视觉工具：`render_frame`、`render_contact_sheet`（帧号标在每格左上角）。渲染走 `FrameRenderer` trait；应用和 `bae mcp` 注入真正的合成器（`crates/bae-shell/src/agent_render.rs`，2026-12-02）：宿主任务里只给舞台拍快照，求值、GPU 渲染、回读在调用线程上做（`FrameRenderer::off_thread`），画在合成背景色上；`bae mcp` 第一次渲染时建无头 GPU。没有注入时仍是占位图（结果里标 `placeholder: true`）。
 - [x] 修改：`command_batch`（多条命令 = 一个撤销单元，全部成功或全部不生效，代替 `transaction.*`）、`history_undo` / `history_redo`（只撤销自己的）。
 - [x] Agent 会话与提案层：默认写进 `agent/<name>`（第一次写入时创建在最强位置）；`proposal.accept` / `proposal.reject` 命令（整体、单个 Prim 子树或单个属性），`proposal::proposals()` 给 11 的 Agent 面板列出每个提案层的改动。
 - [x] 三级权限：只读（看不到也调不了修改类工具）/ 只写自己的层（默认）/ 可写任意层。用 bae-model 新增的 `Stage::transact_guarded` 在写入之前拦截，被拒的调用不会在别人的层里留下任何记录（连 CRDT 历史都没有）。有测试。

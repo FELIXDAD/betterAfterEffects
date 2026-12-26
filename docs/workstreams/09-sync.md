@@ -256,7 +256,7 @@
 - 共享目录里的项目另存到别处（另存为、递增保存、另存为 `.aep`、覆盖别的项目）以后离开共享：旧链路关闭，之后的修改只进新位置。Hub 上的项目和存回原文件夹不受影响。
 - 另存为不能替换共享过的文件夹（有 `updates/` 的），保存面板或脚本已经确认“替换”也一样。
 - 共享项目在退出、关闭、打开、新建之前先关闭链路，最多等 5 秒（退出时所有链路共用这一个期限）。还有修改可能没送到、或者链路还在写时，问“另存为 / 不保存 / 取消”；取消后链路重新连上。退出时别的项目的链路还在写，问“仍然退出 / 取消”。
-- 新加 `apps/bae/src/sharing_safety.rs`：验收测试和相关的测试。
+- 新加 `crates/bae-shell/src/sharing_safety.rs`：验收测试和相关的测试。
 
 ### 2026-12-19 只读的共享成员不能改项目（`collab/read-only-members`，#737 E，#892 第 4 条）
 
@@ -266,7 +266,7 @@
   - 不做自动快照。
   - MCP agent 也改不了：`bae-agent` 的 `UserSide` 加了 `read_only`（接口改动），编辑、撤销、重做、保存版本都会被拒。
 - 离线工作、重新连接时沿用上一次知道的权限；`Unknown` 按 spec 算可写。
-- 新加 `apps/bae/src/sharing_read_only.rs`，`agent_host` 里加了 agent 的测试。
+- 新加 `crates/bae-shell/src/sharing_read_only.rs`，`agent_host` 里加了 agent 的测试。
 
 ### 2026-12-19 旧 Hub 不发分支时的状态；分支第一次传输（`sync/old-hub-branch-status`）
 

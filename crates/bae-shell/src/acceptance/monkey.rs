@@ -7,7 +7,7 @@
 //! done since the last check. Longer runs, one seed after the other:
 //!
 //! ```text
-//! BAE_MONKEY_SEEDS=100..140 BAE_MONKEY_STEPS=1500 cargo test --release -p bae monkey
+//! BAE_MONKEY_SEEDS=100..140 BAE_MONKEY_STEPS=1500 cargo test --release -p bae-shell monkey
 //! ```
 //!
 //! `BAE_MONKEY_GPU=1`: with the GPU preview. `BAE_MONKEY_PROJECT=<file>`: in a

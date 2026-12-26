@@ -20,7 +20,7 @@ BAE 的验收测试在 Mac 上打开同一份 `project/fixture.aep`，其 SHA-25
 BAE 一次撤销恢复八项原始引用，另存为原生工程后重开所得八项引用与定位后相同。持有上述 Windows 夹具时，设置 `BAE_WINDOWS_LOCATE_FIXTURE` 为包含 `project` 和 `relocated` 的目录，执行下面的定向回归。
 
 ```sh
-cargo test -p bae --bin bae acceptance::import_preferences::locate_footage::locate_in_the_windows_menu_control_project -- --exact --ignored
+cargo test -p bae-shell --lib acceptance::import_preferences::locate_footage::locate_in_the_windows_menu_control_project -- --exact --ignored
 ```
 
 ## 独立复现
@@ -31,7 +31,7 @@ cargo test -p bae --bin bae acceptance::import_preferences::locate_footage::loca
 4. 用 BAE 打开该 AEP，在项目面板选中 `anchor.png`，执行「替换素材 → 文件」，选取 `relocated/anchor.png`。也可设置 `BAE_LOCATE_FIXTURE` 为该目录，运行下面的验收测试。
 
 ```sh
-cargo test -p bae --bin bae acceptance::import_preferences::locate_footage::locate_in_the_ae_control_project -- --exact --ignored
+cargo test -p bae-shell --lib acceptance::import_preferences::locate_footage::locate_in_the_ae_control_project -- --exact --ignored
 ```
 
 | 场景 | BAE 预期与实得 |

@@ -76,7 +76,7 @@
 
 ## 截图
 
-无窗口冒烟测试可以指定皮肤和缩放（`apps/bae/src/headless.rs`）：
+无窗口冒烟测试可以指定皮肤和缩放（`crates/bae-shell/src/headless.rs`）：
 
 ```
 BAE_SMOKE_SKIN=nord BAE_SMOKE_SCALE=2 BAE_SMOKE_DEMO=1 \
