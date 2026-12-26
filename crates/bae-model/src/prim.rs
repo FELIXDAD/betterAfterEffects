@@ -324,7 +324,7 @@ impl PrimTree {
     pub fn of(stage: &crate::Stage, path: &PrimPath) -> Self {
         let view = stage.prim(path);
         let mut attrs = AttrMap::new();
-        for view in &view {
+        if let Some(view) = &view {
             for name in view.attr_names() {
                 if let Some(attr) = view.attr(name) {
                     attrs.insert(name.into(), attr.clone());
