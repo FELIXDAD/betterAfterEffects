@@ -577,6 +577,36 @@ fn in_and_out() {
     assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
 }
 
+/// Three points say where the fourth is.
+#[test]
+fn three_points_are_enough() {
+    let long = Some(s(10.0));
+    let go = |source: [Option<f64>; 2], sequence: [Option<f64>; 2]| {
+        let pair = |[a, b]: [Option<f64>; 2]| (a.map(s), b.map(s));
+        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0)).ok()?;
+        Some([p.at, p.source_in, p.source_out].map(Time::as_seconds))
+    };
+    let none = [None, None];
+    assert_eq!(go(none, none), Some([3.0, 0.0, 10.0]));
+    assert_eq!(go([Some(2.0), Some(5.0)], none), Some([3.0, 2.0, 5.0]));
+    assert_eq!(
+        go([Some(2.0), Some(5.0)], [Some(1.0), None]),
+        Some([1.0, 2.0, 5.0])
+    );
+    // Back from where it is to end.
+    assert_eq!(
+        go([Some(2.0), Some(5.0)], [None, Some(8.0)]),
+        Some([5.0, 2.0, 5.0])
+    );
+    // As long as the sequence says.
+    let marked = [Some(1.0), Some(3.0)];
+    assert_eq!(go([Some(2.0), None], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go([None, Some(5.0)], marked), Some([1.0, 3.0, 5.0]));
+    assert_eq!(go([Some(2.0), Some(9.0)], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go(none, marked), Some([1.0, 0.0, 2.0]));
+    assert_eq!(go([Some(5.0), Some(2.0)], none), None);
+}
+
 #[test]
 fn sliding() {
     let start = [(0.0, 3.0), (3.0, 5.0), (5.0, 8.0)];
