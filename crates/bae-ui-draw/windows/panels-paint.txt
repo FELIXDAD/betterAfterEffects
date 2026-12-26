@@ -545,7 +545,7 @@ panel ai.vectorize "Image Trace" "图像描摹"
     - library "Document Library" "文档库"
   number threshold "Threshold:" "阈值：" 1..255 slider is=128 when=mode:bw
   number colors "Colors:" "颜色：" 2..30 slider is=6 when=mode:color
-  fold "Advanced" "高级"
+  fold "Advanced" "高级" closed
     number paths "Paths:" "路径：" 0..100 in=percent slider is=50
     number corners "Corners:" "边角：" 0..100 in=percent slider is=75
     number noise "Noise:" "杂色：" 1..100 in=px slider is=25
@@ -557,16 +557,21 @@ panel ai.vectorize "Image Trace" "图像描摹"
     number stroke_width "Stroke:" "描边：" 1..100 in=px is=10 when=strokes
     check snap "Snap Curves To Lines" "将曲线与线条对齐" is=on
     check ignore_color "Ignore Color" "忽略颜色"
-    row
-      note "Paths:" "路径："
-      note info_paths
-      note "Anchors:" "锚点："
-      note info_anchors
-      note "Colors:" "颜色："
-      note info_colors
+  line
   row
-    check preview "Preview" "预览" is=on
-    button trace "Trace" "描摹"
+    note "Paths:" "路径："
+    note info_paths "0"
+    note "Colors:" "颜色："
+    note info_colors "0"
+    note "Anchors:" "锚点："
+    note info_anchors "0"
+  row
+    column
+      check auto_group "Auto Grouping" "自动分组"
+      check preview "Preview" "预览"
+    column wide=140
+      button expand "Expand" "扩展" wide=140
+      button trace "Trace" "描摹" wide=140
 
 # Measured: docs/reference/ai/interaction/magic-wand.md.
 panel ai.magic_wand "Magic Wand" "魔棒"

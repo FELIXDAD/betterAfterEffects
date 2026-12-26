@@ -273,7 +273,26 @@ panel ai.asset_export "Asset Export" "资源导出"
   row
     button ios "iOS"
     button android "Android"
-  own scales "Scale, Suffix and Format" "缩放、后缀和格式" high=56
+  row
+    note "Scale" "缩放"
+    space
+    note "Suffix" "后缀"
+    space
+    note "Format" "格式"
+  row
+    text scale "Scale" "缩放" is=2x bare wide=52
+    text suffix "Suffix" "后缀" is=@2x bare wide=90
+    choice format "Format" "格式" bare wide=68
+      - png "PNG"
+      - png8 "PNG 8"
+      - jpg100 "JPG 100"
+      - jpg80 "JPG 80"
+      - jpg50 "JPG 50"
+      - jpg20 "JPG 20"
+      - svg "SVG"
+      - pdf "PDF"
+      - webp "WebP"
+    button remove_scale "Remove" "移除" icon=Close
   row
     button add_scale "+ Add Scale" "+ 添加缩放"
     space
@@ -335,10 +354,22 @@ panel ai.3d "3D and Materials" "3D 和材质"
         icons cap "Cap" "端点" bare
           - on "Turn cap on for solid appearance" "开启端点以建立实心外观" icon=cap_on
           - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观" icon=cap_off
-      check bevel "Bevel" "斜角"
-      number bevel_width "Width:" "宽度：" 0..100 in=percent slider is=50 when=bevel
-      number bevel_height "Height:" "高度：" 0..100 in=percent slider is=50 when=bevel
-      choice preset "Presets:" "预设："
+      line
+      fold "Bevel" "斜角" closed
+        check bevel "Bevel" "斜角"
+        choice bevel_shape "Bevel Shape:" "斜角形状：" when=bevel
+          - classic "Classic" "经典"
+          - angular "Angular" "角形"
+          - round "Round" "圆形"
+          - concave "Concave" "凹面"
+          - step "Step" "阶梯"
+        number bevel_width "Width:" "宽度：" 0..100 in=percent slider is=50 when=bevel
+        number bevel_height "Height:" "高度：" 0..100 in=percent slider is=50 when=bevel
+        number bevel_repeat "Repeat:" "重复：" 1..100 slider is=1 when=bevel
+        check bevel_inside "Bevel inside" "内斜角" when=bevel
+      line
+      note "Rotation" "旋转"
+      choice preset "Presets:" "预设：" is=off_front
         - front "Front" "正面"
         - back "Back" "背面"
         - left "Left" "左侧"
@@ -349,9 +380,9 @@ panel ai.3d "3D and Materials" "3D 和材质"
         - iso_left "Isometric Left" "等角 - 左方"
         - iso_right "Isometric Right" "等角 - 右方"
         - iso_top "Isometric Top" "等角 - 上方"
-      number rotate_x "X:" "X：" -180..180 in=angle slider
-      number rotate_y "Y:" "Y：" -180..180 in=angle slider
-      number rotate_z "Z:" "Z：" -180..180 in=angle slider
+      number rotate_x "X:" "X：" -180..180 in=angle decimals=1 slider is=-18
+      number rotate_y "Y:" "Y：" -180..180 in=angle decimals=1 slider is=-26
+      number rotate_z "Z:" "Z：" -180..180 in=angle decimals=1 slider is=-8.1
       number perspective "Perspective:" "透视：" 0..160 in=angle slider
     tab "Materials" "材质"
       own materials "Materials and Graphics" "材质和图形" high=160
@@ -466,6 +497,56 @@ panel ai.css "CSS Properties" "CSS 属性"
     button export "Export Selected CSS" "导出所选 CSS" icon=collect
     button copy "Copy Selected Style" "复制所选样式" icon=duplicate
     button generate "Generate CSS" "生成 CSS" icon=refresh
+
+# What the Properties panel shows while nothing is selected. Measured:
+# docs/reference/ai/interaction/properties.md.
+panel ai.properties.document "Properties" "属性"
+  note what "No Selection" "未选择对象"
+  line
+  note "Document" "文档"
+  choice units "Units:" "单位：" wide=115
+    - pt "Points" "点"
+    - pc "Picas" "派卡"
+    - in "Inches" "英寸"
+    - ft "Feet" "英尺"
+    - ft_in "Feet and Inches" "英尺和英寸"
+    - yd "Yards" "码"
+    - mm "Millimeters" "毫米"
+    - cm "Centimeters" "厘米"
+    - m "Meters" "米"
+    - px "Pixels" "像素"
+  row "Artboard:" "画板："
+    choice artboard "Artboard" "画板" bare wide=75
+    button previous "Previous Artboard" "上一个画板" icon=TriangleLeft
+    button next "Next Artboard" "下一个画板" icon=TriangleRight
+  button edit_artboards "Edit Artboards" "编辑画板" wide=115
+  line
+  row "Ruler & Grids" "标尺与网格"
+    toggle rulers "Show Rulers" "显示标尺" icon=Measure
+    toggle grid "Show Grid" "显示网格" icon=grid
+    toggle transparency "Show Transparency Grid" "显示透明度网格" icon=TransparencyGrid
+  line
+  row "Guides" "参考线"
+    toggle guides "Show Guides" "显示参考线" icon=Guides
+    toggle lock_guides "Lock Guides" "锁定参考线" icon=Lock
+    toggle smart_guides "Smart Guides" "智能参考线" icon=snap_near
+  line
+  row "Snap Options" "对齐选项"
+    toggle snap_point "Snap to Point" "对齐点" icon=snap_anchor
+    toggle snap_grid "Snap to Grid" "对齐网格" icon=SnapFeatures
+    toggle snap_pixel "Snap to Pixel" "对齐像素" icon=thumbs
+  button guide_preferences "Smart Guide Preferences" "智能参考线首选项" wide=150
+  line
+  note "Preferences" "首选项"
+  number increment "Keyboard Increment:" "键盘增量：" 0..1296 in=length decimals=4 is=1 wide=59
+  check preview_bounds "Use Preview Bounds" "使用预览边界"
+  check scale_corners "Scale Corners" "缩放圆角"
+  check scale_strokes "Scale Strokes & Effects" "缩放描边和效果"
+  line
+  note "Quick Actions" "快速操作"
+  row
+    button document_setup "Document Setup" "文档设置" wide=108
+    button preferences "Preferences" "首选项" wide=108
 
 panel ai.properties "Properties" "属性"
   note what
