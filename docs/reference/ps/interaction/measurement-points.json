@@ -1,0 +1,1013 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MEASUREMENTPOINTS-001",
+      "covers": [
+        "ps:menu/image-2851"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 分析 → 选择数据点 → 自定",
+      "result": "窗口 595 × 695 物理像素，折算 396.67 × 463.33 px。左侧是预设和滚动的数据点清单，右侧为确定、取消、存储预设、删除预设。预设为自定。全选与删除预设变灰，全部取消选择可用。",
+      "screenshot": "measurement-points.png"
+    },
+    {
+      "id": "PS-MEASUREMENTPOINTS-002",
+      "covers": [
+        "ps:menu/image-2851"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 595 × 915 物理像素，折算 396.67 × 610.0 px。本机 measurement-points-wide.png。",
+      "screenshot": "measurement-points-wide.png"
+    },
+    {
+      "id": "PS-MEASUREMENTPOINTS-003",
+      "covers": [
+        "ps:menu/image-2851"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 595 × 695 物理像素，折算 396.67 × 463.33 px。本机 measurement-points-min.png。",
+      "screenshot": "measurement-points-min.png"
+    },
+    {
+      "id": "PS-MEASUREMENTPOINTS-004",
+      "covers": [
+        "ps:menu/image-2851"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        595,
+        695
+      ],
+      "size": [
+        396.67,
+        463.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            42.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "预设",
+          "rect": [
+            57.33,
+            40.0,
+            200.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            231.33,
+            88.0,
+            16.0,
+            300.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "全选",
+          "rect": [
+            30.67,
+            399.33,
+            78.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "全部取消选择",
+          "rect": [
+            117.33,
+            399.33,
+            131.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            288.0,
+            40.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            288.0,
+            78.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            288.0,
+            116.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除预设",
+          "rect": [
+            288.0,
+            155.33,
+            91.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#262626",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "通用分组",
+          "rect": [
+            35.33,
+            94.0,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "标签",
+          "rect": [
+            45.33,
+            118.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "日期和时间",
+          "rect": [
+            45.33,
+            139.33,
+            77.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文档",
+          "rect": [
+            45.33,
+            160.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "源",
+          "rect": [
+            45.33,
+            182.67,
+            30.0,
+            11.33
+          ]
+        },
+        {
+          "label": "比例",
+          "rect": [
+            45.33,
+            203.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例单位",
+          "rect": [
+            45.33,
+            224.67,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例因子",
+          "rect": [
+            45.33,
+            246.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "组间横线",
+          "rect": [
+            33.33,
+            266.67,
+            196.0,
+            1.33
+          ]
+        },
+        {
+          "label": "选区分组",
+          "rect": [
+            35.33,
+            277.33,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "label": "计数",
+          "rect": [
+            45.33,
+            302.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "面积",
+          "rect": [
+            45.33,
+            323.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "周长",
+          "rect": [
+            45.33,
+            344.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "宽度",
+          "rect": [
+            45.33,
+            366.0,
+            42.0,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "measurement-points.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 308521
+        },
+        {
+          "color": "#292929",
+          "pixels": 24174
+        },
+        {
+          "color": "#474747",
+          "pixels": 3790
+        },
+        {
+          "color": "#262626",
+          "pixels": 3408
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 1817
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1254
+        },
+        {
+          "color": "#616161",
+          "pixels": 408
+        },
+        {
+          "color": "#383838",
+          "pixels": 354
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        595,
+        915
+      ],
+      "size": [
+        396.67,
+        610.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            42.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "预设",
+          "rect": [
+            57.33,
+            40.0,
+            200.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            231.33,
+            88.0,
+            16.0,
+            447.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "全选",
+          "rect": [
+            30.67,
+            546.0,
+            78.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "全部取消选择",
+          "rect": [
+            117.33,
+            546.0,
+            131.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            287.33,
+            40.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            287.33,
+            78.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            287.33,
+            116.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除预设",
+          "rect": [
+            287.33,
+            155.33,
+            91.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#262626",
+        "#CCCCCC",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "通用分组",
+          "rect": [
+            35.33,
+            94.0,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "标签",
+          "rect": [
+            45.33,
+            118.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "日期和时间",
+          "rect": [
+            45.33,
+            139.33,
+            77.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文档",
+          "rect": [
+            45.33,
+            160.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "源",
+          "rect": [
+            45.33,
+            182.67,
+            30.0,
+            11.33
+          ]
+        },
+        {
+          "label": "比例",
+          "rect": [
+            45.33,
+            203.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例单位",
+          "rect": [
+            45.33,
+            224.67,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例因子",
+          "rect": [
+            45.33,
+            246.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "组间横线",
+          "rect": [
+            33.33,
+            266.67,
+            196.0,
+            1.33
+          ]
+        },
+        {
+          "label": "选区分组",
+          "rect": [
+            35.33,
+            277.33,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "label": "计数",
+          "rect": [
+            45.33,
+            302.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "面积",
+          "rect": [
+            45.33,
+            323.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "周长",
+          "rect": [
+            45.33,
+            344.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "宽度",
+          "rect": [
+            45.33,
+            366.0,
+            42.0,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "measurement-points-wide.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 419816
+        },
+        {
+          "color": "#292929",
+          "pixels": 25084
+        },
+        {
+          "color": "#474747",
+          "pixels": 8380
+        },
+        {
+          "color": "#262626",
+          "pixels": 4068
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 2952
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2239
+        },
+        {
+          "color": "#3278AF",
+          "pixels": 584
+        },
+        {
+          "color": "#955732",
+          "pixels": 552
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        595,
+        695
+      ],
+      "size": [
+        396.67,
+        463.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            42.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "预设",
+          "rect": [
+            57.33,
+            40.0,
+            200.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            231.33,
+            88.0,
+            16.0,
+            300.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "全选",
+          "rect": [
+            30.67,
+            399.33,
+            78.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "全部取消选择",
+          "rect": [
+            117.33,
+            399.33,
+            131.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            287.33,
+            40.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            287.33,
+            78.0,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            287.33,
+            116.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除预设",
+          "rect": [
+            287.33,
+            155.33,
+            91.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#262626",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "通用分组",
+          "rect": [
+            35.33,
+            94.0,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "标签",
+          "rect": [
+            45.33,
+            118.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "日期和时间",
+          "rect": [
+            45.33,
+            139.33,
+            77.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文档",
+          "rect": [
+            45.33,
+            160.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "源",
+          "rect": [
+            45.33,
+            182.67,
+            30.0,
+            11.33
+          ]
+        },
+        {
+          "label": "比例",
+          "rect": [
+            45.33,
+            203.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例单位",
+          "rect": [
+            45.33,
+            224.67,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "比例因子",
+          "rect": [
+            45.33,
+            246.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "组间横线",
+          "rect": [
+            33.33,
+            266.67,
+            196.0,
+            1.33
+          ]
+        },
+        {
+          "label": "选区分组",
+          "rect": [
+            35.33,
+            277.33,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "label": "计数",
+          "rect": [
+            45.33,
+            302.0,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "面积",
+          "rect": [
+            45.33,
+            323.33,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "周长",
+          "rect": [
+            45.33,
+            344.67,
+            42.0,
+            12.0
+          ]
+        },
+        {
+          "label": "宽度",
+          "rect": [
+            45.33,
+            366.0,
+            42.0,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "measurement-points-min.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 308521
+        },
+        {
+          "color": "#292929",
+          "pixels": 24174
+        },
+        {
+          "color": "#474747",
+          "pixels": 3790
+        },
+        {
+          "color": "#262626",
+          "pixels": 3408
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 1817
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1254
+        },
+        {
+          "color": "#616161",
+          "pixels": 408
+        },
+        {
+          "color": "#383838",
+          "pixels": 354
+        }
+      ]
+    }
+  ]
+}
