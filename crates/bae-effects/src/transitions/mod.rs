@@ -7,6 +7,7 @@
 mod mix;
 mod moves;
 mod newer;
+mod placed;
 
 use std::sync::{Arc, OnceLock};
 
@@ -21,9 +22,10 @@ use crate::gpu;
 use crate::params::Params;
 use crate::target::{EffectTarget, TargetEffect, in_texel_space, on_texels};
 use crate::{Builtin, rust_builtin};
-use mix::{Mix, ease};
-use moves::{Move, Side};
+use mix::{Mix, Tone, ease};
+use moves::{Move, Order, Side};
 use newer::{Along, Newer, Push, Wipe, eased};
+use placed::Placed;
 
 /// A transition as lists and commands know it.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,11 +48,34 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
     all().iter().find(|t| t.info.match_name == match_name)
 }
 
+/// `Direction` of a transition in a project (Premiere's own have it beside their name, a bit for
+/// every side: 1 top, 2 right, 4 bottom, 8 left, 16 top right and on clockwise) as the option of
+/// parameter 8 here; none for those that have only one way, and for what it cannot have.
+pub fn direction(match_name: &str, bits: u32) -> Option<i64> {
+    let of = LIST.iter().find(|l| l.0 == match_name)?;
+    match of.4 {
+        Way::From(some, ..) => {
+            let (side, ..) = Sides::All.list().get(bits.trailing_zeros() as usize)?;
+            let i = some.list().iter().position(|(s, ..)| s == side)?;
+            Some(i as i64 + 1)
+        }
+        // (Two opposite sides.)
+        Way::Along(..) => match (bits & 0b1010 != 0, bits & 0b0101 != 0) {
+            (true, false) => Some(1),
+            (false, true) => Some(2),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Compiles all of them ahead of the first.
 pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     let rt = gpu::runtime(gpu);
     mix::kernel(&rt, format)?;
+    mix::average_kernel(&rt, format)?;
     moves::kernel(&rt, format)?;
+    placed::kernel(&rt, format)?;
     newer::kernel(&rt, format).map(drop)
 }
 
@@ -68,12 +93,20 @@ enum Way {
     Dip(f64),
     /// In light, with `Dissolve Time` (7060).
     SoftDip(f64),
+    /// The same to a colour: one of the picture's (31) or the user's (7).
+    ColorDip,
+    /// Both blurred, more and more until they change.
+    Blurred,
+    /// The lighter one.
+    Lighter,
     /// Always the same way.
     Moves(Move),
     /// From a side the user chooses (8): the first is where a new one comes from.
     From(Sides, usize, fn(Side) -> Move),
     /// From left to right, or from top to bottom (8), as a new one does or not.
     Along(bool, fn(bool) -> Move),
+    /// Stretched, turned or in pieces.
+    Placed(Placed),
     /// Premiere 26's wipes, with parameters each numbers its own way.
     Wipes(&'static WipeIds),
     /// Its push.
@@ -176,7 +209,7 @@ enum Eased {
 struct Listed(&'static str, &'static str, &'static str, &'static str, Way);
 
 #[rustfmt::skip]
-const LIST: [Listed; 33] = [
+const LIST: [Listed; 64] = [
     Listed("AE_Impact_Dissolve", "cross-dissolve", "Cross Dissolve", "交叉溶解", Way::Eased(Eased::Dissolve, 34.0)),
     Listed("ADBE Cross Dissolve New", "cross-dissolve-legacy", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
     Listed("ADBE Cross Dissolve", "cross-dissolve-native", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
@@ -188,6 +221,9 @@ const LIST: [Listed; 33] = [
     Listed("ADBE Dip To Black", "dip-to-black-native", "Dip to Black (Legacy)", "渐隐为黑色（旧版）", Way::Dip(0.0)),
     Listed("AE_Impact_Dip_To_White", "dip-to-white", "Dip to White", "渐隐为白色", Way::SoftDip(1.0)),
     Listed("ADBE Dip To White", "dip-to-white-native", "Dip to White (Legacy)", "渐隐为白色（旧版）", Way::Dip(1.0)),
+    Listed("AE_Impact_Blur_To_Color", "dip-to-color", "Dip to Color", "渐隐为颜色", Way::ColorDip),
+    Listed("AE_Impact_Blur_dissolve", "blur-dissolve", "Blur Dissolve", "模糊溶解", Way::Blurred),
+    Listed("ADBE Non-Additive Dissolve", "non-additive-dissolve", "Non-Additive Dissolve", "非叠加溶解", Way::Lighter),
     Listed("AE_Impact_Push", "push", "Push", "推", Way::Pushes),
     Listed("AE_Impact_Roll", "roll", "Roll", "滚动", Way::Rolls),
     Listed("AE_Impact_Linear_Wipe", "linear-wipe", "Linear Wipe", "线性擦除", Way::Wipes(&LINEAR)),
@@ -210,11 +246,44 @@ const LIST: [Listed; 33] = [
     Listed("ADBE Inset", "inset", "Inset", "插入", Way::From(Sides::Corners, 0, Move::Inset)),
     Listed("ADBE Clock Wipe", "clock-wipe-legacy", "Clock Wipe (Legacy)", "时钟擦除（旧版）", Way::From(Sides::All, 0, Move::Clock)),
     Listed("ADBE Radial Wipe", "radial-wipe-legacy", "Radial Wipe (Legacy)", "径向擦除（旧版）", Way::From(Sides::Corners, 0, Move::Radial)),
+    Listed("ADBE CheckerBoard", "checkerboard-native", "CheckerBoard", "棋盘", Way::Moves(Move::Cells([8, 6], Order::Chess))),
+    Listed("ADBE Checker Wipe", "checker-wipe-native", "Checker Wipe", "棋盘擦除", Way::Moves(Move::Staggered)),
+    Listed("ADBE Spiral Boxes", "spiral-boxes-native", "Spiral Boxes", "螺旋框", Way::Moves(Move::Cells([16, 8], Order::Spiral))),
+    Listed("ADBE Zig-Zag Blocks", "zig-zag-blocks-native", "Zig-Zag Blocks", "水波块", Way::Moves(Move::Cells([16, 8], Order::ZigZag))),
+    Listed("ADBE Random Blocks", "random-blocks-native", "Random Blocks", "随机块", Way::Moves(Move::Cells([20, 15], Order::Random))),
+    Listed("ADBE Random Wipe", "random-wipe-native", "Random Wipe", "随机擦除", Way::Moves(Move::Ragged)),
+    Listed("ADBE Pinwheel", "pinwheel-native", "Pinwheel", "风车", Way::Moves(Move::Pinwheel)),
+    Listed("ADBE Iris Points", "iris-points-native", "Iris Points", "点划像", Way::Moves(Move::Points)),
+    Listed("ADBE Iris Shapes", "iris-shapes-native", "Iris Shapes", "划像形状", Way::Moves(Move::Shapes)),
+    Listed("ADBE Iris Star", "iris-star-native", "Iris Star", "星形划像", Way::Moves(Move::Star)),
+    Listed("ADBE Random Invert", "random-invert-native", "Random Invert", "随机反转", Way::Moves(Move::Inverted)),
+    Listed("ADBE Center Merge", "center-merge-native", "Center Merge", "中心合并", Way::Moves(Move::Together)),
+    Listed("ADBE Zoom Trails", "zoom-trails-native", "Zoom Trails", "缩放轨迹", Way::Moves(Move::Trails)),
+    Listed("ADBE Cross Stretch", "cross-stretch-native", "Cross Stretch", "交叉伸展", Way::Placed(Placed::CrossStretch)),
+    Listed("ADBE Stretch", "stretch-native", "Stretch", "伸展", Way::Placed(Placed::Stretch)),
+    Listed("ADBE Stretch In", "stretch-in-native", "Stretch In", "伸展进入", Way::Placed(Placed::StretchIn)),
+    Listed("ADBE Stretch Over", "stretch-over-native", "Stretch Over", "伸展覆盖", Way::Placed(Placed::StretchOver)),
+    Listed("ADBE Spin", "spin-native", "Spin", "旋转", Way::Placed(Placed::Spin)),
+    Listed("ADBE Spin Away", "spin-away-native", "Spin Away", "旋转离开", Way::Placed(Placed::SpinAway)),
+    Listed("ADBE Tumble Away", "tumble-away-native", "Tumble Away", "筋斗过渡", Way::Placed(Placed::TumbleAway)),
+    Listed("ADBE Swap", "swap-native", "Swap", "互换", Way::Placed(Placed::Swap)),
+    Listed("ADBE Swing In", "swing-in-native", "Swing In", "摆入", Way::Placed(Placed::SwingIn)),
+    Listed("ADBE Swing Out", "swing-out-native", "Swing Out", "摆出", Way::Placed(Placed::SwingOut)),
+    Listed("ADBE Doors", "doors-native", "Doors", "门", Way::Placed(Placed::Doors)),
+    Listed("ADBE Zoom", "zoom-native", "Zoom", "缩放", Way::Placed(Placed::Zoom)),
+    Listed("ADBE Zoom Boxes", "zoom-boxes-native", "Zoom Boxes", "缩放框", Way::Placed(Placed::ZoomBoxes)),
+    Listed("ADBE Multi-Spin", "multi-spin-native", "Multi-Spin", "多旋转", Way::Placed(Placed::MultiSpin)),
+    Listed("ADBE Sliding Boxes", "sliding-boxes-native", "Sliding Boxes", "内滑框", Way::Placed(Placed::SlidingBoxes)),
 ];
 
 const EASE_IN: u32 = 16;
 const EASE_OUT: u32 = 17;
 const DISSOLVE_TIME: u32 = 7060;
+const BLUR_TIME: u32 = 7080;
+const BLUR: [u32; 2] = [5, 6];
+const BOTH_WAYS: u32 = 7;
+const TONE: u32 = 7;
+const AUTO_TONE: u32 = 31;
 /// Those of Premiere's own have no parameters in a project, `Direction` is beside them: a bit for
 /// each side, from the top on, in the order of [`Sides::All`]. Here all have the ones that some
 /// of them have.
@@ -239,6 +308,7 @@ impl Listed {
             Way::Moves(Move::Quarters) | Way::Along(..) if name.contains("Split") => "Slide",
             Way::Pushes | Way::Rolls => "Slide",
             Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Wipes(_) => "Wipe",
+            Way::Placed(_) => "Slide",
             _ => "Dissolve",
         };
         let b = DefBuilder::new(match_name, name, category);
@@ -292,6 +362,49 @@ impl Listed {
                     .slider(ROLLS, "Rolls", "圈数", 2.0, few, few, 0, "none")
                     .slider(PUSH_BLUR, blur, "模糊量", 30.0, whole, whole, 1, "percent")
             }
+            Way::ColorDip => {
+                let tone = Some(Value::Color([1.0, 1.0, 1.0, 1.0]));
+                let mut b = b.checkbox(AUTO_TONE, "Auto Color", "自动颜色", true);
+                b.push(TONE, "Tone", "色调", ParamKind::Color, tone);
+                let (some, name) = ([1.0, 100.0], "Dissolve Time");
+                b.slider(
+                    DISSOLVE_TIME,
+                    name,
+                    "溶解时间",
+                    10.0,
+                    some,
+                    some,
+                    1,
+                    "percent",
+                )
+            }
+            Way::Blurred => {
+                let (some, name) = ([1.0, 100.0], "Dissolve Time");
+                let (along, up) = ("Horizontal Blur", "Vertical Blur");
+                b.slider(BLUR[0], along, "水平模糊", 25.0, whole, whole, 1, "percent")
+                    .slider(BLUR[1], up, "垂直模糊", 25.0, whole, whole, 1, "percent")
+                    .checkbox(BOTH_WAYS, "Uniform Blur", "等量模糊", true)
+                    .slider(
+                        BLUR_TIME,
+                        "Blur Duration",
+                        "模糊时长",
+                        75.0,
+                        whole,
+                        whole,
+                        1,
+                        "percent",
+                    )
+                    .slider(
+                        DISSOLVE_TIME,
+                        name,
+                        "溶解时间",
+                        25.0,
+                        some,
+                        some,
+                        1,
+                        "percent",
+                    )
+            }
             Way::SoftDip(_) => {
                 let some = [1.0, 100.0];
                 let zh = "溶解时间";
@@ -306,7 +419,8 @@ impl Listed {
                     "percent",
                 )
             }
-            Way::Dissolve | Way::Film | Way::Additive | Way::Dip(_) | Way::Moves(_) => b,
+            Way::Dissolve | Way::Film | Way::Additive | Way::Dip(_) => b,
+            Way::Moves(_) | Way::Placed(_) | Way::Lighter => b,
         };
         let (def, names) = b.build();
         let mut builtin = rust_builtin(
@@ -422,6 +536,7 @@ enum Done {
     Mix(Mix),
     Move(Move),
     Newer(Newer),
+    Placed(Placed),
 }
 
 impl Transition {
@@ -436,6 +551,7 @@ impl Transition {
         let part = |id| of.f(id) / 100.0;
         Done::Mix(match self.way {
             Way::Moves(how) => return Done::Move(how),
+            Way::Placed(how) => return Done::Placed(how),
             Way::From(some, _, how) => {
                 let list = some.list();
                 let i = (of.f(DIRECTION).max(1.0) as usize).min(list.len());
@@ -471,7 +587,16 @@ impl Transition {
             Way::Film => Mix::film(p),
             Way::Additive => Mix::add(p),
             Way::Dip(color) => Mix::dip(p, color),
-            Way::SoftDip(color) => Mix::dip_softly(p, color, part(DISSOLVE_TIME), sides),
+            Way::SoftDip(grey) => Mix::dip_softly(p, Tone::Grey(grey), part(DISSOLVE_TIME), sides),
+            Way::ColorDip => {
+                let tone = match (of.b(AUTO_TONE), of.value(TONE)) {
+                    (false, Some(Value::Color([r, g, b, _]))) => Tone::Rgb([*r, *g, *b]),
+                    _ => Tone::OfPicture,
+                };
+                Mix::dip_softly(p, tone, part(DISSOLVE_TIME), sides)
+            }
+            Way::Blurred => Mix::short(p, part(DISSOLVE_TIME)),
+            Way::Lighter => Mix::lighter(),
             Way::Eased(what, _) => {
                 let p = ease(p, part(EASE_IN), part(EASE_OUT));
                 match what {
@@ -481,6 +606,28 @@ impl Transition {
                 }
             }
         })
+    }
+}
+
+impl Transition {
+    /// How blurred the one that goes is at `p`, sideways and up, and the one that comes; in
+    /// pixels. (Followed through Premiere 26.0.2's at 25 %: within 3 %.)
+    fn blur(&self, params: &EffectParams<'_>, p: f64, frame: IRect) -> [[f64; 2]; 2] {
+        let of = Params::new(&self.def, params);
+        let time = (of.f(BLUR_TIME) / 100.0).max(1e-3);
+        let begins = (1.0 - time) / 2.0;
+        let amount = |p: f64| {
+            let x = ((p - begins) / time).max(0.0);
+            4.35 * x + 15.0 * x * x * x
+        };
+        let along = of.f(BLUR[0]) / 25.0;
+        let up = if of.b(BOTH_WAYS) {
+            along
+        } else {
+            of.f(BLUR[1]) / 25.0
+        };
+        let size = f64::from(frame.width()) / 320.0;
+        [p, 1.0 - p].map(|p| [along, up].map(|v| v * size * amount(p)))
     }
 }
 
@@ -518,11 +665,22 @@ impl TargetEffect for Transition {
                 false => image_grid::layer_rect(params),
             };
             match self.done(params, p, at.sides, frame) {
-                Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, roi),
+                Done::Mix(mix) if matches!(self.way, Way::Blurred) => {
+                    let sigma = self.blur(params, p, frame);
+                    let [a, b] = [(goes, sigma[0]), (&comes, sigma[1])];
+                    let a = mix::in_light(target, a.0, a.1, roi)?;
+                    let b = mix::in_light(target, b.0, b.1, roi)?;
+                    mix::draw(target, params, [&a, &b], mix, frame, roi)
+                }
+                Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, frame, roi),
                 Done::Newer(what) => newer::draw(target, params, [goes, &comes], frame, what, roi),
                 Done::Move(how) => {
-                    let how = (how, p, counted(at));
+                    let how = (how, p, counted(at), at.step.abs());
                     moves::draw(target, params, [goes, &comes], frame, how, roi)
+                }
+                Done::Placed(how) => {
+                    let how = (how, p, at.step.abs());
+                    placed::draw(target, params, [goes, &comes], frame, how, roi)
                 }
             }
         })
@@ -546,15 +704,22 @@ impl Effect for Transition {
         }
     }
 
-    /// All of it, for those that move it.
+    /// All of it, for those that move or blur it.
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
-        let moves = matches!(
+        let still = matches!(
             self.way,
-            Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Pushes | Way::Rolls
+            Way::Dissolve
+                | Way::Eased(..)
+                | Way::Film
+                | Way::Additive
+                | Way::Dip(_)
+                | Way::SoftDip(_)
+                | Way::Lighter
+                | Way::Wipes(_)
         );
-        match moves && !params.layer_bounds.is_empty() {
-            true => image_grid::layer_rect(params),
-            false => roi,
+        match still || params.layer_bounds.is_empty() {
+            true => roi,
+            false => image_grid::layer_rect(params),
         }
     }
 

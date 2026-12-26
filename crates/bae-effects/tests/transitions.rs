@@ -173,6 +173,8 @@ fn they_are_premieres_to_a_level() {
 
 const MOVES: &str = include_str!("transitions/moves.txt");
 const NEWER: &str = include_str!("transitions/newer.txt");
+const HALVES: &str = include_str!("transitions/halves.txt");
+const RARE: &str = include_str!("transitions/rare.txt");
 const PLACES: [(i32, i32); 8] = [
     (40, 20),
     (150, 20),
@@ -201,8 +203,17 @@ fn places(blue: f32) -> Given {
 }
 
 /// What a line of `moves.txt` or `newer.txt` says: the transition, its settings, the colours.
-fn compared(file: &str, (off_by, edges): (i32, i32)) {
-    let (a, b) = (places(0.2), places(0.8));
+fn compared(file: &str, [a, b]: [Given; 2], where_: [(i32, i32); 8], off_by: (i32, i32)) {
+    compared_at([6.0, 12.0, 18.0], file, [a, b], where_, off_by);
+}
+
+fn compared_at(
+    frames: [f64; 3],
+    file: &str,
+    [a, b]: [Given; 2],
+    where_: [(i32, i32); 8],
+    (off_by, edges): (i32, i32),
+) {
     let mut wrong = Vec::new();
     for line in file.lines().filter(|l| !l.starts_with('#')) {
         let of: Vec<_> = line.split('|').collect();
@@ -223,13 +234,13 @@ fn compared(file: &str, (off_by, edges): (i32, i32)) {
                 (id.parse().unwrap(), value)
             })
             .collect();
-        for (k, want) in [6.0, 12.0, 18.0].into_iter().zip(&of[2..]) {
+        for (k, want) in frames.into_iter().zip(&of[2..]) {
             let at = (k / 25.0, 0.04);
             let two = [Some(&a), Some(&b)];
             let Some(got) = between_with(name, params.clone(), two, at, F16, LARGE) else {
                 return;
             };
-            for (i, (x, y)) in PLACES.into_iter().enumerate() {
+            for (i, (x, y)) in where_.into_iter().enumerate() {
                 let want: [i32; 3] = std::array::from_fn(|c| {
                     i32::from_str_radix(&want[6 * i + 2 * c..][..2], 16).unwrap()
                 });
@@ -261,20 +272,106 @@ fn compared(file: &str, (off_by, edges): (i32, i32)) {
 
 #[test]
 fn pictures_move_as_in_premiere() {
-    compared(MOVES, (2, 0));
+    compared(MOVES, [places(0.2), places(0.8)], PLACES, (2, 0));
+}
+
+/// Those it only keeps for older projects; an edge may be a pixel off.
+#[test]
+fn rare_ones_are_premieres_too() {
+    let two = [places(0.2), places(0.8)];
+    compared_at([5.0, 12.0, 18.0], RARE, two, PLACES, (4, 1));
+}
+
+/// Which blocks come first is by chance in Premiere too: here it is as many as there.
+#[test]
+fn chance_gives_as_much_as_in_premiere() {
+    let shares = [
+        ("ADBE Random Blocks", [0.2, 0.48, 0.72]),
+        ("ADBE Random Wipe", [0.16, 0.473, 0.743]),
+    ];
+    let (a, b) = (places(0.2), places(0.8));
+    for (name, want) in shares {
+        for (k, want) in [5.0, 12.0, 18.0].into_iter().zip(want) {
+            let at = (k / 25.0, 0.04);
+            let two = [Some(&a), Some(&b)];
+            let Some(got) = between_with(name, Vec::new(), two, at, F16, LARGE) else {
+                return;
+            };
+            let there = (0..180 * 320).filter(|i| got.get(i % 320, i / 320)[2] > 0.5);
+            let share = there.count() as f64 / (180.0 * 320.0);
+            assert!(
+                (share - want).abs() < 0.06,
+                "{name}, {k}: {share}, not {want}"
+            );
+        }
+    }
+}
+
+/// Half way all of the picture that goes is its negative.
+#[test]
+fn a_random_invert_is_all_negative_in_the_middle() {
+    let (a, b) = (places(0.2), places(0.8));
+    let two = [Some(&a), Some(&b)];
+    let at = (0.48, 0.04);
+    let Some(got) = between_with("ADBE Random Invert", Vec::new(), two, at, F16, LARGE) else {
+        return;
+    };
+    for (x, y) in PLACES {
+        let (got, of) = (got.get(x, y), a.picture.get(x, y));
+        for c in 0..3 {
+            assert!((got[c] + of[c] - 1.0).abs() < 0.01, "{x} {y}: {got:?}");
+        }
+    }
 }
 
 /// Its newer ones have soft edges: some of the places are on one, less than a pixel from where
 /// Premiere has it.
 #[test]
 fn newer_ones_are_premieres_too() {
-    compared(NEWER, (6, 1));
+    compared(NEWER, [places(0.2), places(0.8)], PLACES, (6, 1));
+}
+
+/// Two pictures of two colours each: what is blurred, what is lighter, and the colour one dips
+/// to by itself (near it: how Premiere takes that from a picture is not known).
+#[test]
+fn pictures_with_edges_in_premiere() {
+    let level = |v: f32| (v * 255.0).round() / 255.0;
+    let of = |first: fn(i32, i32) -> bool, a: [f32; 3], b: [f32; 3]| {
+        Given::new(Pixels::new(LARGE, |x, y| {
+            let picked = if first(x, y) { a } else { b };
+            let [r, g, b] = picked.map(level);
+            [r, g, b, 1.0]
+        }))
+    };
+    let a = of(|x, _| x < 80, [0.9, 0.1, 0.2], [0.2, 0.5, 0.3]);
+    let b = of(|_, y| y < 45, [0.1, 0.8, 0.3], [0.6, 0.2, 0.7]);
+    let near = [
+        (20, 20),
+        (20, 100),
+        (78, 100),
+        (82, 100),
+        (200, 20),
+        (200, 43),
+        (200, 47),
+        (300, 150),
+    ];
+    compared(HALVES, [a, b], near, (8, 0));
 }
 
 #[test]
 fn every_transition_is_compared() {
     let of = |file: &'static str| file.lines().filter_map(|l| l.split('|').next());
-    let mut seen: Vec<_> = of(MOVES).chain(of(NEWER)).collect();
+    let mut seen: Vec<_> = of(MOVES)
+        .chain(of(NEWER))
+        .chain(of(HALVES))
+        .chain(of(RARE))
+        .collect();
+    // (Those that go by chance.)
+    seen.extend([
+        "ADBE Random Blocks",
+        "ADBE Random Wipe",
+        "ADBE Random Invert",
+    ]);
     seen.extend(PREMIERE.iter().map(|(name, _)| *name));
     for t in transitions::all() {
         let name = t.info.match_name.as_str();
@@ -467,4 +564,20 @@ fn a_transition_is_no_effect() {
             .iter()
             .all(|b| !b.effect().is_transition())
     );
+}
+
+/// What a project says and what the options here are in the order of.
+#[test]
+fn a_direction_is_an_option() {
+    let of = transitions::direction;
+    assert_eq!(of("ADBE Wipe", 8), Some(4));
+    assert_eq!(of("ADBE Wipe", 128), Some(8));
+    assert_eq!(of("ADBE Push", 2), Some(2));
+    assert_eq!(of("ADBE Push", 16), None);
+    assert_eq!(of("ADBE Inset", 128), Some(1));
+    assert_eq!(of("ADBE Inset", 32), Some(3));
+    assert_eq!(of("ADBE Band Wipe", 10), Some(1));
+    assert_eq!(of("ADBE Band Wipe", 5), Some(2));
+    assert_eq!(of("ADBE Iris Round", 8), None);
+    assert_eq!(of("ADBE Wipe", 0), None);
 }
