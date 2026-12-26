@@ -23,7 +23,8 @@ public static class BaeMenus {
             var text = new StringBuilder(400); GetMenuString(menu, (uint)i, text, 400, 0x400);
             uint state = GetMenuState(menu, (uint)i, 0x400);
             IntPtr sub = GetSubMenu(menu, i);
-            if ((state & 0x800) != 0) { all.Append(new string('\t', depth) + "-\n"); continue; }
+            // (Of a submenu that is how many it has.)
+            if (sub == IntPtr.Zero && (state & 0x800) != 0) { all.Append(new string('\t', depth) + "-\n"); continue; }
             all.Append(new string('\t', depth) + (sub == IntPtr.Zero ? GetMenuItemID(menu, i).ToString() : ">") + "|" + text.ToString().Replace("\t", "|") + "\n");
             if (sub != IntPtr.Zero) {
                 IntPtr result; SendMessageTimeout(window, 0x117, sub, new IntPtr(i), 2, 2000, out result);
