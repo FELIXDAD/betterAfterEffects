@@ -1,0 +1,497 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-LAYERCOMPS-001",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开图层复合",
+      "result": "401 × 227 物理像素。折算 267.33 × 151.33 px。只有背景层时，首行表示最后的文档状态，列表下方八个按钮均灰显。",
+      "screenshot": "layer-comps.png"
+    },
+    {
+      "id": "PS-LAYERCOMPS-002",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 401 物理像素",
+      "result": "401 × 227 物理像素。折算 267.33 × 151.33 px。",
+      "screenshot": "layer-comps-min.png"
+    },
+    {
+      "id": "PS-LAYERCOMPS-003",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 227 物理像素。折算 522.0 × 151.33 px。",
+      "screenshot": "layer-comps-wide.png"
+    },
+    {
+      "id": "PS-LAYERCOMPS-004",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "前述文档，图层复合在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 16 项。弹层折算 191.33 × 364.0 px。按 Esc 收起。",
+      "screenshot": "layer-comps-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        401,
+        227
+      ],
+      "size": [
+        267.33,
+        151.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            251.33,
+            135.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            250.0,
+            30.0,
+            16.0,
+            94.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#848484",
+        "#E1E1E1"
+      ],
+      "rules": [
+        {
+          "top": 124.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layer-comps.png",
+      "originPx": [
+        2894,
+        982
+      ],
+      "body": [
+        0.67,
+        30.0,
+        265.33,
+        120.0
+      ],
+      "footerInk": [
+        {
+          "label": "应用",
+          "rect": [
+            23.33,
+            132.67,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "可见性",
+          "rect": [
+            46.0,
+            132.0,
+            18.67,
+            11.33
+          ]
+        },
+        {
+          "label": "位置",
+          "rect": [
+            77.33,
+            131.33,
+            16.67,
+            12.0
+          ]
+        },
+        {
+          "label": "外观",
+          "rect": [
+            108.0,
+            130.67,
+            14.67,
+            12.67
+          ]
+        },
+        {
+          "label": "智能对象",
+          "rect": [
+            136.67,
+            131.33,
+            15.33,
+            12.67
+          ]
+        },
+        {
+          "label": "更新",
+          "rect": [
+            165.33,
+            131.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            198.0,
+            131.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            227.33,
+            131.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        401,
+        227
+      ],
+      "size": [
+        267.33,
+        151.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            251.33,
+            135.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            250.0,
+            30.0,
+            16.0,
+            94.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#848484",
+        "#E1E1E1"
+      ],
+      "rules": [
+        {
+          "top": 124.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layer-comps-min.png",
+      "originPx": [
+        2894,
+        982
+      ],
+      "body": [
+        0.67,
+        30.0,
+        265.33,
+        120.0
+      ],
+      "footerInk": [
+        {
+          "label": "应用",
+          "rect": [
+            23.33,
+            132.67,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "可见性",
+          "rect": [
+            46.0,
+            132.0,
+            18.67,
+            11.33
+          ]
+        },
+        {
+          "label": "位置",
+          "rect": [
+            77.33,
+            131.33,
+            16.67,
+            12.0
+          ]
+        },
+        {
+          "label": "外观",
+          "rect": [
+            108.0,
+            130.67,
+            14.67,
+            12.67
+          ]
+        },
+        {
+          "label": "智能对象",
+          "rect": [
+            136.67,
+            131.33,
+            15.33,
+            12.67
+          ]
+        },
+        {
+          "label": "更新",
+          "rect": [
+            165.33,
+            131.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            198.0,
+            131.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            227.33,
+            131.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        227
+      ],
+      "size": [
+        522.0,
+        151.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            135.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            30.0,
+            16.0,
+            94.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#2A2A2A",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 124.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layer-comps-wide.png",
+      "originPx": [
+        2512,
+        982
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        120.0
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "更新图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "更新图层",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "更新图层可见性",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "更新图层位置",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "更新图层外观",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "更新智能对象的图层复合选区",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "应用图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "下一个图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "上一个图层复合",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "恢复最后的文档状态",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "图层复合选项",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
