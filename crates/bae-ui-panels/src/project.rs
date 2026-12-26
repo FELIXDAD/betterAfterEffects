@@ -596,10 +596,11 @@ impl ProjectPanel {
                     col.width - 9.0,
                 );
             }
-            // Sorted by name (AE's default): the arrow at the column's right.
+            // The arrow at the column's right; where nothing else can be chosen it is the
+            // name's (AE's default).
             let down = match &self.sorted {
                 Some((title, down)) => (title == col.title).then_some(*down),
-                None => (col.title == "Name").then_some(false),
+                None => (col.title == "Name" && !side.sorts()).then_some(false),
             };
             if let Some(down) = down {
                 let a = pos2(r.right() - 11.0, r.center().y);
