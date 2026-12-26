@@ -1315,7 +1315,31 @@ impl Renderer {
             if crate::is_interactive_thread() {
                 return Ok(());
             }
-            if bae_media::memory::moved_away() {
+            // (For the test on the computer it happens on; not for dev.)
+            {
+                static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+                static REPORTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                let mut last = LAST.lock().unwrap();
+                let used = bae_media::memory::gpu_memory().map_or(0, |m| m.used >> 20);
+                let away = bae_media::memory::moved_away();
+                tracing::info!("XFRAME after {:.2} s, used {used} MiB, away {away}, idle {}", last.map_or(0.0, |t| t.elapsed().as_secs_f64()), self.gpu.device().poll(wgpu::PollType::Poll).is_ok_and(|s| s.is_queue_empty()));
+                *last = Some(Instant::now());
+                if away && REPORTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 && let Some(report) = self.gpu.device().generate_allocator_report() {
+                    let mut by = std::collections::BTreeMap::<String, (u64, u32)>::new();
+                    for a in &report.allocations {
+                        let e = by.entry(a.name.clone()).or_default();
+                        e.0 += a.size;
+                        e.1 += 1;
+                    }
+                    let mut by: Vec<_> = by.into_iter().collect();
+                    by.sort_by_key(|(_, (size, _))| std::cmp::Reverse(*size));
+                    tracing::info!("XREPORT allocated {} MiB, reserved {} MiB, {} heaps", report.total_allocated_bytes >> 20, report.total_reserved_bytes >> 20, report.blocks.len());
+                    for (name, (size, count)) in by.iter().take(28) {
+                        tracing::info!("XREPORT {} MiB in {count}: {name}", size >> 20);
+                    }
+                }
+            }
+            if bae_media::memory::moved_away() && std::env::var_os("BAE_X_OLD").is_none() {
                 // (However long that takes: it draws all the while.)
                 self.gpu.wait_idle()?;
                 self.give_all_back();
