@@ -18898,6 +18898,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "contextual-task-bar"
       ]
     },
     {

@@ -1,0 +1,264 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "上下文任务栏 / Contextual Task Bar。此处记录两个文档状态。仅查看按钮和更多菜单，未调用生成式功能、素材、在线服务或教程。浮条没有可见的自由调宽或折叠把手。拖动、固定和不同工具下的变化未测。",
+  "cases": [
+    {
+      "id": "PS-CONTEXTUALTASKBAR-001",
+      "covers": [
+        "ps:panel/contextual-task-bar",
+        "ps:menu/window-9600"
+      ],
+      "start": "基本功能工作区副本，右栏展开",
+      "action": "新建 1280 × 900 px 白底 RGB 8 位文档，视图 100%",
+      "result": "画布下方显示 428 × 32 px 浮条。两个添加入口，生成图像文字变暗，最右是省略号。"
+    },
+    {
+      "id": "PS-CONTEXTUALTASKBAR-002",
+      "covers": [
+        "ps:panel/contextual-task-bar",
+        "ps:menu/window-9600"
+      ],
+      "start": "同尺寸文档已有像素内容，右栏已收起",
+      "action": "选移动工具，保持无选区",
+      "result": "浮条宽 435.33 px，高仍为 32 px。前三个按钮都是 92.67 × 24 px。右边另有四个图标。"
+    },
+    {
+      "id": "PS-CONTEXTUALTASKBAR-003",
+      "covers": [
+        "ps:panel/contextual-task-bar",
+        "ps:menu/window-9600"
+      ],
+      "start": "像素图层栏可见",
+      "action": "单击相对浮条 (418.67, 16) px 处的省略号",
+      "result": "菜单左上角在相对浮条 (407.33, 32) px 处。首项下有一条横线，其余四项连续。Esc 收起。"
+    }
+  ],
+  "dpi": 144,
+  "layout": [
+    {
+      "state": "空白文档",
+      "screenshot": "contextual-task-bar-blank.png",
+      "originPx": [
+        896.0,
+        1043.33
+      ],
+      "sizePx": [
+        428.0,
+        32.0
+      ],
+      "ink": [
+        {
+          "label": "拖动柄",
+          "rectPx": [
+            3.33,
+            4.0,
+            5.33,
+            22.67
+          ]
+        },
+        {
+          "label": "从设备添加",
+          "rectPx": [
+            20.0,
+            4.0,
+            108.0,
+            24.0
+          ]
+        },
+        {
+          "label": "添加免费的素材图像",
+          "rectPx": [
+            134.0,
+            4.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "生成图像（灰）",
+          "rectPx": [
+            308.0,
+            8.0,
+            77.33,
+            15.33
+          ]
+        },
+        {
+          "label": "更多",
+          "rectPx": [
+            404.67,
+            14.0,
+            14.0,
+            3.33
+          ]
+        }
+      ]
+    },
+    {
+      "state": "像素图层",
+      "screenshot": "contextual-task-bar.png",
+      "originPx": [
+        1016.0,
+        1043.33
+      ],
+      "sizePx": [
+        435.33,
+        32.0
+      ],
+      "ink": [
+        {
+          "label": "拖动柄",
+          "rectPx": [
+            3.33,
+            4.0,
+            5.33,
+            22.67
+          ]
+        },
+        {
+          "label": "选择主体",
+          "rectPx": [
+            20.0,
+            4.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "移除背景",
+          "rectPx": [
+            119.33,
+            4.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "调整颜色",
+          "rectPx": [
+            218.0,
+            4.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "灰色节点图标",
+          "rectPx": [
+            321.33,
+            8.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "半黑半白圆",
+          "rectPx": [
+            352.0,
+            9.33,
+            13.33,
+            12.67
+          ]
+        },
+        {
+          "label": "图片加号",
+          "rectPx": [
+            381.33,
+            8.0,
+            16.0,
+            16.0
+          ]
+        },
+        {
+          "label": "更多",
+          "rectPx": [
+            411.33,
+            14.0,
+            14.67,
+            3.33
+          ]
+        }
+      ]
+    },
+    {
+      "state": "更多菜单",
+      "screenshot": "contextual-task-bar-menu.png",
+      "originPx": [
+        1423.33,
+        1075.33
+      ],
+      "sizePx": [
+        124.67,
+        136.0
+      ],
+      "ink": [
+        {
+          "label": "更多属性",
+          "rectPx": [
+            7.33,
+            8.67,
+            76.67,
+            13.33
+          ]
+        },
+        {
+          "label": "分隔线",
+          "rectPx": [
+            8.67,
+            31.33,
+            106.0,
+            1.33
+          ]
+        },
+        {
+          "label": "隐藏栏",
+          "rectPx": [
+            7.33,
+            42.0,
+            62.67,
+            12.67
+          ]
+        },
+        {
+          "label": "重置栏位置",
+          "rectPx": [
+            7.33,
+            66.0,
+            90.67,
+            12.0
+          ]
+        },
+        {
+          "label": "固定栏位置",
+          "rectPx": [
+            7.33,
+            88.0,
+            90.67,
+            15.33
+          ]
+        },
+        {
+          "label": "观看快速视频",
+          "rectPx": [
+            7.33,
+            112.67,
+            103.33,
+            14.67
+          ]
+        }
+      ]
+    }
+  ],
+  "colors": {
+    "background": "#323232",
+    "label": "#E1E1E1",
+    "buttonOutline": "#505050",
+    "separator": "#595959"
+  }
+}

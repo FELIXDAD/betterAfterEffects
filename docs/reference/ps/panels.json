@@ -883,7 +883,10 @@
       "label": "上下文任务栏",
       "menu": "window-9600",
       "shortcuts": [],
-      "visible": null
+      "visible": null,
+      "observations": [
+        "contextual-task-bar"
+      ]
     },
     {
       "id": "canvas-hud",
