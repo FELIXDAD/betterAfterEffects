@@ -21,7 +21,7 @@ use crate::curve::{joined, sample};
 use crate::linked::Projects;
 use crate::timeline::{
     self as edit, Clip, FrameBlending, Interp, Key, Mask, Param, Sequence, Source, SourceKind,
-    Timeline, Track, TransitionKind,
+    Timeline, Track, Transition, TransitionKind,
 };
 
 /// What of a timeline to bring over.
@@ -472,7 +472,18 @@ impl<'t> Maker<'t> {
             .collect();
         let mut dips = Vec::new();
         let mut marks = Marks::new();
+        // (Premiere writes some a hundred-millionth of a second behind the frame.)
+        let on_frame = |at: Time| {
+            let frame = scene.sequence.frame_rate.snap(at);
+            let near = (frame - at).0.abs() < 100;
+            if near { frame } else { at }
+        };
         for t in &track.transitions {
+            let t = &Transition {
+                start: on_frame(t.start),
+                end: on_frame(t.end),
+                ..t.clone()
+            };
             // (A file may not say which sides it has.)
             let sides = t.outgoing || t.incoming;
             let within = |at: Time| at >= t.start && at <= t.end;

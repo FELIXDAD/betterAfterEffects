@@ -22,7 +22,7 @@ mod write;
 pub use write::write;
 
 /// Premiere counts 254016000000 ticks a second, 360 to a flick.
-const TICKS_PER_FLICK: i64 = 360;
+pub(crate) const TICKS_PER_FLICK: i64 = 360;
 
 /// The most a project may unpack to. (A feature film's is a few hundred MB.)
 const LARGEST: u64 = 1 << 31;
@@ -68,6 +68,7 @@ pub fn read(bytes: &[u8]) -> Result<Timeline, Error> {
     }
     let mut reader = Reader::new(root);
     reader.project(root);
+    reader.out.turn_backwards();
     Ok(reader.out)
 }
 
@@ -410,8 +411,8 @@ impl<'a, 'x> Reader<'a, 'x> {
             | "AE.ADBE Film Dissolve"
             | "ADBE Non-Additive Dissolve"
             | "AE.ADBE MorphCut" => TransitionKind::OtherDissolve,
-            "ADBE Dip To Black" => TransitionKind::DipToBlack,
-            "ADBE Dip To White" => TransitionKind::DipToWhite,
+            "ADBE Dip To Black" | "AE.AE_Impact_Dip_To_Black" => TransitionKind::DipToBlack,
+            "ADBE Dip To White" | "AE.AE_Impact_Dip_To_White" => TransitionKind::DipToWhite,
             "Constant Gain" => TransitionKind::ConstantGain,
             "Constant Power" => TransitionKind::ConstantPower,
             "Exponential Fade" => TransitionKind::ExponentialFade,

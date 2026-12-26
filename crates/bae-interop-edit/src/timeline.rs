@@ -36,6 +36,29 @@ impl Timeline {
         (0..self.sequences.len()).filter(|i| !nested(*i)).collect()
     }
 
+    /// Premiere and its files count the in and out point of a clip that runs
+    /// backwards from the end of what it shows; here they are the source's.
+    /// The same step leads there and back.
+    pub(crate) fn turn_backwards(&mut self) {
+        let long = self.sources.iter().map(|s| match s.kind {
+            SourceKind::Sequence(i) => self.sequences.get(i).map(Sequence::duration),
+            SourceKind::Media => s.duration,
+            _ => None,
+        });
+        let long: Vec<Option<Time>> = long.collect();
+        for t in self
+            .sequences
+            .iter_mut()
+            .flat_map(|s| s.video.iter_mut().chain(&mut s.audio))
+        {
+            for c in t.clips.iter_mut().filter(|c| c.reverse) {
+                if let Some(long) = c.source.and_then(|i| *long.get(i)?) {
+                    (c.source_in, c.source_out) = (long - c.source_out, long - c.source_in);
+                }
+            }
+        }
+    }
+
     /// The sequence a clip shows, if it is a nested one.
     pub fn nested_in(&self, clip: &Clip) -> Option<usize> {
         match self.sources.get(clip.source?)?.kind {
