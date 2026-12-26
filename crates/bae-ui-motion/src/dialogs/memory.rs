@@ -22,6 +22,8 @@ pub struct Remembered {
     pub recent_fonts: Vec<String>,
     /// The paint tools' warning: Never Again.
     pub layer_panel_tools_never: bool,
+    /// View ▸ Simulate Output ▸ Custom….
+    pub simulate_output: super::simulate_output::CustomMemory,
 }
 
 impl VersionedSettings for Remembered {
@@ -36,6 +38,7 @@ impl Remembered {
             solid: d.solid.clone(),
             recent_fonts: d.recent_fonts.clone(),
             layer_panel_tools_never: d.layer_panel_tools_never,
+            simulate_output: d.simulate_output.clone(),
         }
     }
 
@@ -44,6 +47,7 @@ impl Remembered {
         d.solid = self.solid;
         d.recent_fonts = self.recent_fonts;
         d.layer_panel_tools_never = self.layer_panel_tools_never;
+        d.simulate_output = self.simulate_output;
     }
 }
 

@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 use bae_anim::LayerQuality;
@@ -38,11 +38,10 @@ mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
 pub(crate) mod scripting;
-mod templates;
+pub(crate) mod templates;
 use item_menu::{ItemAction, LogMode, RenderLog};
-pub(crate) use templates::Span;
-pub(crate) use templates::Store;
 use templates::{Library, NameDialog, Template};
+pub(crate) use templates::{Purpose, Span, Store};
 
 /// Formats offered in the panel and by `bae render --format`.
 /// WAV comes last, as in AE's Format menu.
@@ -209,6 +208,69 @@ const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
     ),
 ];
 
+/// What `item`'s Render Settings are, line by line: a label and its value.
+pub(crate) fn render_summary(item: &QueueItem) -> Vec<(&'static str, String)> {
+    let layers = item.layers;
+    let of = |set: SwitchUse| label_of(&SWITCH_USES, &set);
+    let span = match item.time_span() {
+        Span::WorkArea => tr("Work Area Only").to_owned(),
+        Span::Composition => tr("Length of Comp").to_owned(),
+        Span::Custom(..) => format!("{} – {}", item.start, item.end),
+    };
+    let mut lines = vec![
+        (
+            "Quality:",
+            tr(label_of(&QUALITIES, &layers.quality)).to_owned(),
+        ),
+        ("Resolution:", tr(item.resolution.label()).to_owned()),
+        (
+            "Proxy Use:",
+            tr(label_of(&PROXY_USES, &item.proxy_use)).to_owned(),
+        ),
+        (
+            "Effects:",
+            tr(label_of(&EFFECT_USES, &layers.effects)).to_owned(),
+        ),
+        (
+            "Solo Switches:",
+            tr(label_of(&LAYER_USES, &layers.solo)).to_owned(),
+        ),
+        (
+            "Guide Layers:",
+            tr(label_of(&LAYER_USES, &layers.guides)).to_owned(),
+        ),
+        ("Frame Blending:", tr(of(item.frame_blending)).to_owned()),
+        ("Motion Blur:", tr(of(item.motion_blur)).to_owned()),
+        ("Time Span:", span),
+    ];
+    if let Some(rate) = item.frame_rate {
+        let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
+        lines.push(("Frame Rate:", rate));
+    }
+    lines
+}
+
+/// The same of an output module.
+pub(crate) fn output_summary(module: &QueueOutput) -> Vec<(&'static str, String)> {
+    let mut lines = vec![
+        ("Format:", tr(format_label(module.format)).to_owned()),
+        ("Channels:", channels_label(module.channels).to_owned()),
+    ];
+    if has_bit_rate(module.format) {
+        lines.push(("Target Bitrate:", format!("{} Mbps", module.bit_rate_mbps)));
+    }
+    if module.geometry.resize
+        && let Some([w, h]) = module.geometry.size
+    {
+        lines.push(("Size:", format!("{w} x {h}")));
+    }
+    if !module.format.is_image() {
+        let audio = module.audio;
+        lines.push(("Audio:", format!("{} kHz", f64::from(audio.rate) / 1000.0)));
+    }
+    lines
+}
+
 /// AE's Pre-Render Default output module (Edit ▸ Templates ▸ Output
 /// Module), what Composition ▸ Pre-render… queues: Lossless in AE 26.2.1
 /// (its preferences' "Pre-render OM Index" names 无损, and a Pre-render
@@ -229,7 +291,7 @@ fn pre_render_settings() -> OmSettings {
 /// [`RenderQueue::add_pre_render`]. Cancel queues nothing (AE 26.2.1).
 /// Returns whether it queued.
 pub(crate) fn pre_render(cx: &PanelContext<'_>, comp: &CompInfo) -> bool {
-    let (format, ..) = pre_render_settings();
+    let format = shared(cx.resources).lock().format_for(Purpose::PreRender);
     let request = bae_ui::files::SaveRequest {
         title: tr("Output Movie To").to_owned(),
         filters: vec![(
@@ -996,9 +1058,46 @@ pub struct RenderQueue {
     selected: Vec<u64>,
     /// Why Render did not start.
     error: Option<String>,
+    /// The saved templates, with those new items begin with.
+    templates: Arc<OnceLock<Arc<Store>>>,
 }
 
 impl RenderQueue {
+    /// Gives the item `id` the templates chosen for `purpose` in Edit ▸ Templates, if
+    /// any were; `spans`: its time span stays.
+    fn begin_with(&mut self, id: u64, comp: &CompInfo, purpose: Purpose, spans: bool) {
+        let Some(library) = self.templates.get().and_then(|s| s.snapshot()) else {
+            return;
+        };
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        if let Some(name) = library.render_defaults.get(&purpose) {
+            let span = item.time_span();
+            templates::apply_render(item, comp, Some(&library), name);
+            if spans {
+                item.set_time_span(span, comp);
+            }
+        }
+        if let Some(name) = library.output_defaults.get(&purpose) {
+            templates::apply_output(&mut item.outputs[0], Some(&library), name);
+        }
+    }
+
+    /// The format a new item for `purpose` is written in.
+    pub(crate) fn format_for(&self, purpose: Purpose) -> ExportFormat {
+        let library = self.templates.get().and_then(|s| s.snapshot());
+        let chosen = library.as_ref().and_then(|l| {
+            let name = l.output_defaults.get(&purpose)?;
+            templates::output_format(Some(l), name)
+        });
+        chosen.unwrap_or(match purpose {
+            Purpose::Movie | Purpose::Preview => DEFAULT_FORMAT,
+            Purpose::PreRender => pre_render_settings().0,
+            Purpose::Frame | Purpose::MovieProxy | Purpose::StillProxy => ExportFormat::Png,
+        })
+    }
+
     /// The render items selected in the Render Queue panel.
     pub fn selected(&self) -> &[u64] {
         &self.selected
@@ -1107,7 +1206,9 @@ impl RenderQueue {
     /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        self.add_with_format(comp, output_dir, DEFAULT_FORMAT)
+        let id = self.add_with_format(comp, output_dir, DEFAULT_FORMAT);
+        self.begin_with(id, comp, Purpose::Movie, false);
+        id
     }
 
     fn add_with_format(&mut self, comp: &CompInfo, output_dir: &Path, format: ExportFormat) -> u64 {
@@ -1158,6 +1259,12 @@ impl RenderQueue {
     /// Composition ▸ Save Frame As ▸ File… (Cmd/Ctrl+Alt+S): `comp`'s frame
     /// `frame` as one still, named like AE's ("Comp 1 (0;00;01;00).png").
     pub fn add_frame(&mut self, comp: &CompInfo, output_dir: &Path, frame: i64) -> u64 {
+        let id = self.add_still(comp, output_dir, frame);
+        self.begin_with(id, comp, Purpose::Frame, true);
+        id
+    }
+
+    fn add_still(&mut self, comp: &CompInfo, output_dir: &Path, frame: i64) -> u64 {
         let id = self.add_with_format(comp, output_dir, ExportFormat::Png);
         let base = comp.frame_rate.as_f64().round().max(1.0) as i64;
         let f = frame.max(0);
@@ -1192,7 +1299,7 @@ impl RenderQueue {
     pub(crate) fn add_proxy(&mut self, comp: &CompInfo, output: &Path, still: Option<i64>) -> u64 {
         let dir = output.parent().unwrap_or(Path::new(""));
         let id = match still {
-            Some(frame) => self.add_frame(comp, dir, frame),
+            Some(frame) => self.add_still(comp, dir, frame),
             None => self.add_with_format(comp, dir, ExportFormat::Png),
         };
         let output = match still {
@@ -1219,6 +1326,11 @@ impl RenderQueue {
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
         }
+        let purpose = match still {
+            Some(_) => Purpose::StillProxy,
+            None => Purpose::MovieProxy,
+        };
+        self.begin_with(id, comp, purpose, true);
         id
     }
 
@@ -1237,7 +1349,19 @@ impl RenderQueue {
             module.naming.pattern = None;
             item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
+        self.begin_with(id, comp, Purpose::PreRender, false);
+        self.keep_picked(id, output);
         id
+    }
+
+    /// `output` was picked for the item `id`, whose module may have another format now.
+    fn keep_picked(&mut self, id: u64, output: &Path) {
+        let module = self.item_mut(id).map(|item| &mut item.outputs[0]);
+        if let Some(module) = module
+            && Path::new(&module.output) == output
+        {
+            module.set_picked(output);
+        }
     }
 
     /// Composition ▸ Save Current Preview…: `comp`'s frames `start..=end`
@@ -1251,7 +1375,9 @@ impl RenderQueue {
         (start, end): (i64, i64),
         resolution: QueueResolution,
     ) -> u64 {
-        let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
+        let dir = output.parent().unwrap_or(Path::new(""));
+        let id = self.add_with_format(comp, dir, DEFAULT_FORMAT);
+        self.begin_with(id, comp, Purpose::Preview, true);
         if let Some(item) = self.item_mut(id) {
             let span = Span::frames(comp.frame_rate, (start, end.max(start)));
             item.set_time_span(span, comp);
@@ -1526,10 +1652,23 @@ pub(crate) fn panel_progress(resources: &Resources, stage: &Stage) -> Option<Str
 }
 
 /// The queue as an app resource.
-#[derive(Clone, Debug, Default)]
-pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>);
+#[derive(Clone, Debug)]
+pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>, Arc<OnceLock<Arc<Store>>>);
+
+impl Default for SharedRenderQueue {
+    fn default() -> Self {
+        let queue = RenderQueue::default();
+        let templates = queue.templates.clone();
+        Self(Arc::new(Mutex::new(queue)), templates)
+    }
+}
 
 impl SharedRenderQueue {
+    /// New items begin with the templates chosen in `store`.
+    pub(crate) fn use_templates(&self, store: &Arc<Store>) {
+        self.1.get_or_init(|| store.clone());
+    }
+
     /// Locks the queue.
     pub fn lock(&self) -> MutexGuard<'_, RenderQueue> {
         self.0.lock().unwrap()
@@ -1538,15 +1677,17 @@ impl SharedRenderQueue {
 
 /// The app's queue (a per-thread one where the app has none: tests).
 pub(crate) fn shared(resources: &Resources) -> SharedRenderQueue {
-    resources
-        .get::<SharedRenderQueue>()
-        .cloned()
-        .unwrap_or_else(|| {
-            thread_local! {
-                static LOCAL: SharedRenderQueue = SharedRenderQueue::default();
-            }
-            LOCAL.with(Clone::clone)
-        })
+    let queue = resources.get::<SharedRenderQueue>().cloned();
+    let queue = queue.unwrap_or_else(|| {
+        thread_local! {
+            static LOCAL: SharedRenderQueue = SharedRenderQueue::default();
+        }
+        LOCAL.with(Clone::clone)
+    });
+    if let Some(store) = resources.get::<Arc<Store>>() {
+        queue.use_templates(store);
+    }
+    queue
 }
 
 /// Where new items write: the user's Movies (macOS) / Videos (Windows)
