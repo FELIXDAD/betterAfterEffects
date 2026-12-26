@@ -1,7 +1,8 @@
 //! Marker commands: `marker.add`, `marker.edit`, `marker.move`, `marker.delete`.
 //!
 //! Markers are `Marker` prims in the `markers` folder of a comp (comp markers, comp
-//! time) or of a layer (layer markers, layer time), as in AE.
+//! time) or of a layer (layer markers, layer time), as in AE; also of a sequence (its time)
+//! or of a source (the source's time), as in Premiere.
 
 use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
@@ -22,7 +23,7 @@ pub struct MarkerOutput {
     pub paths: Vec<PrimPath>,
 }
 
-/// The comp or layer a marker belongs to.
+/// What a marker belongs to.
 fn owner_of(path: &PrimPath) -> Option<PrimPath> {
     let folder = path.parent()?;
     (folder.name() == MARKERS)
@@ -32,8 +33,16 @@ fn owner_of(path: &PrimPath) -> Option<PrimPath> {
 
 fn check_owner(tx: &Transaction<'_>, owner: &PrimPath) -> Result<(), CommandError> {
     let ty = tx.stage().require_prim(owner)?.prim_type().cloned();
-    if ty != Some(PrimType::COMP) && ty != Some(PrimType::LAYER) {
-        return Err(fail(format!("{owner} is not a comp or a layer")));
+    let all = [
+        PrimType::COMP,
+        PrimType::LAYER,
+        PrimType::SEQUENCE,
+        PrimType::ASSET,
+    ];
+    if !ty.is_some_and(|ty| all.contains(&ty)) {
+        return Err(fail(format!(
+            "{owner} is not a comp, a layer, a sequence or footage"
+        )));
     }
     Ok(())
 }
@@ -76,6 +85,12 @@ pub struct MarkerFields {
     /// Duration in flicks (0 = a single-time marker).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration: Option<Time>,
+    /// Sequences and sources: they have a name beside the comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Sequences and sources: comment, chapter, segmentation, web_link or flash_cue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Comment shown next to the marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
@@ -118,7 +133,11 @@ impl MarkerFields {
         if let Some(d) = self.duration {
             set(tx, path, "duration", Value::Time(d.max(Time::ZERO)))?;
         }
+        if let Some(kind) = &self.kind {
+            set(tx, path, "marker:type", Value::Enum(kind.clone()))?;
+        }
         for (attr, v) in [
+            ("name", &self.name),
             ("comment", &self.comment),
             ("chapter", &self.chapter),
             ("url", &self.url),
@@ -163,7 +182,7 @@ pub struct AddMarker;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct AddMarkerParams {
-    /// The comp (comp marker) or layer (layer marker).
+    /// The comp (comp marker), layer (layer marker), sequence or footage.
     #[serde(default)]
     pub owner: Option<PrimPath>,
     /// More owners: one marker each, in the same undo step (Add Marker with several
@@ -171,7 +190,7 @@ pub struct AddMarkerParams {
     #[serde(default)]
     pub owners: Vec<PrimPath>,
     /// Marker time in flicks in the owner's time base: comp time for comp markers,
-    /// layer time for layer markers.
+    /// layer time for layer markers, the source's own for footage.
     #[serde(default)]
     pub time: Option<Time>,
     /// Or a comp time, converted to each owner's time base.
@@ -186,7 +205,7 @@ impl Command for AddMarker {
     type Output = MarkerOutput;
     const ID: &'static str = "marker.add";
     const TITLE: &'static str = "Add Marker";
-    const DESCRIPTION: &'static str = "Add a comp marker (owner = comp) or layer markers (owner / owners = layers) at `time` (the owner's time base) or `comp_time`, optionally with a duration, comment, chapter, URL, cue point and label.";
+    const DESCRIPTION: &'static str = "Add a comp marker (owner = comp), layer markers (owner / owners = layers), a sequence marker or a clip marker (owner = the sequence, or the footage the clip shows) at `time` (the owner's time base) or `comp_time`, optionally with a duration, comment, chapter, URL, cue point and label.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<MarkerOutput, CommandError> {
         let owners: Vec<PrimPath> = p.owner.into_iter().chain(p.owners).collect();

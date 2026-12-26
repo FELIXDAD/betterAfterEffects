@@ -42,6 +42,8 @@ pub struct Habits {
     /// How many columns and rows the Button Editor has for each; the last is the space.
     pub editor: ((usize, usize), (usize, usize)),
     pub colors: Colors,
+    /// The colours of markers and what they are called, by their number.
+    pub markers: [(Color32, &'static str); 8],
     pub ends: Ends,
     pub held: Held,
     /// The speeds the shuttle goes through forwards; backwards it is the same.

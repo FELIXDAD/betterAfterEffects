@@ -407,6 +407,55 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
     })
 }
 
+/// A marker: of a sequence in its time, of a source in the source's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Marker {
+    pub path: PrimPath,
+    pub time: Time,
+    /// Nothing: a moment.
+    pub duration: Time,
+    pub name: String,
+    pub comment: String,
+    /// The number of its colour.
+    pub label: usize,
+}
+
+/// Whose markers `item` shows: a part of footage has those of all of it.
+pub fn marked(stage: &Stage, item: &PrimPath) -> PrimPath {
+    let view = stage.prim(item);
+    let part = view.filter(|v| text(v, "kind").as_deref() == Some("subclip"));
+    let whole = part.and_then(|v| v.value("subclip:of")?.as_prim_ref().cloned());
+    whole.unwrap_or_else(|| item.clone())
+}
+
+/// The markers of a sequence or of a source, in the order of their times.
+pub fn markers(stage: &Stage, item: &PrimPath) -> Vec<Marker> {
+    let Ok(folder) = marked(stage, item).child(MARKERS) else {
+        return Vec::new();
+    };
+    let marker = |path: PrimPath| {
+        let view = stage.prim(&path)?;
+        if !view.is_a(&PrimType::MARKER) {
+            return None;
+        }
+        Some(Marker {
+            time: time(&view, "time").unwrap_or_default(),
+            duration: time(&view, "duration").unwrap_or_default(),
+            name: text(&view, "name").unwrap_or_default(),
+            comment: text(&view, "comment").unwrap_or_default(),
+            label: number(&view, "label").max(0.0) as usize,
+            path,
+        })
+    };
+    let mut all: Vec<_> = stage
+        .children(&folder)
+        .into_iter()
+        .filter_map(marker)
+        .collect();
+    all.sort_by(|a, b| (a.time, &a.path).cmp(&(b.time, &b.path)));
+    all
+}
+
 /// Whether `source` shows `sequence`, through comps and other sequences too.
 pub fn shows(stage: &Stage, source: &PrimPath, sequence: &PrimPath) -> bool {
     let mut seen = BTreeSet::new();

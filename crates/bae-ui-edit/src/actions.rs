@@ -12,6 +12,7 @@ use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext
 use serde_json::{Value, json};
 
 use crate::habits::Habits;
+use crate::markers;
 use crate::session::{Deck, EditSession, SharedEdit, Tool};
 use crate::timeline::{fit, zoom};
 
@@ -26,6 +27,7 @@ pub(crate) const MARK: &str = "edit.mark";
 const CLEAR_MARKS: &str = "edit.clear_marks";
 pub(crate) const INSERT: &str = "edit.insert";
 pub(crate) const OVERWRITE: &str = "edit.overwrite";
+pub(crate) const MARKER: &str = "edit.marker";
 const TARGET: &str = "edit.target";
 const PATCH: &str = "edit.patch";
 const HEIGHT: &str = "edit.track_height";
@@ -234,6 +236,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             };
             place(&mut session, mode, cx);
         }
+        MARKER => markers::run(&mut session, word("what").unwrap_or("add"), cx),
         TARGET | PATCH | HEIGHT => {
             let half = match word("of") {
                 Some("video") => Some(0),
@@ -327,7 +330,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
 }
 
 /// Those that move through time and mark it: a source monitor has its own.
-const OWN: [&str; 8] = [
+const OWN: [&str; 9] = [
+    MARKER,
     GO,
     STEP,
     PLAY,

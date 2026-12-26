@@ -100,7 +100,7 @@ impl TimelinePanel {
                 true,
             ),
             (90.0, Icon::Link, "Linked Selection", session.linked, true),
-            (122.0, Icon::Marker, "Add Marker", false, false),
+            (122.0, Icon::Marker, "Add Marker", false, true),
         ];
         for (x, icon, title, on, made) in all {
             if on {
@@ -121,6 +121,7 @@ impl TimelinePanel {
             if switch.ui(ui, cell(x), "", None) {
                 match icon {
                     Icon::SnapEdges => session.snap = !session.snap,
+                    Icon::Marker => marks = true,
                     _ => session.linked = !session.linked,
                 }
             }
@@ -520,7 +521,7 @@ fn settings(ui: &mut Ui, shows: &mut Shows) {
     line(ui, "Show Audio Keyframes", None);
     line(ui, "Show Audio Names", Some(&mut shows.audio_names));
     ui.separator();
-    line(ui, "Show Clip Markers", None);
+    line(ui, "Show Clip Markers", Some(&mut shows.clip_markers));
     line(ui, "Show Duplicate Frame Markers", None);
     line(ui, "Show Through Edits", None);
     line(ui, "Show Effect Badges", None);
