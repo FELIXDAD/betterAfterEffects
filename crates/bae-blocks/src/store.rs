@@ -1,28 +1,36 @@
 //! The blocks of an open project.
+//!
+//! The lock of [`State`] is taken by whoever paints: under it no file is read or written, and
+//! nothing goes through all blocks.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
-use bae_model::project::{BaezAsset, project_zip};
-use bae_model::{BlockName, PrimType, Stage, Value};
-use parking_lot::{Condvar, Mutex};
+use bae_model::project::BaezAsset;
+use bae_model::tiles::{Content, Tile};
+use bae_model::{BlockName, PrimPath, PrimType, Stage, Value};
+use parking_lot::{Condvar, Mutex, MutexGuard};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::pack::{Part, Place, Writer};
 use crate::record::Record;
+use crate::shelf::{self, Amended, Kind, Shelf, Stamp, files_in};
 
 /// Where they are in a project's file, and in its team folder.
 pub const FOLDER: &str = "assets/blocks/";
-const EXT: &str = "blocks";
+pub(crate) const EXT: &str = "blocks";
 /// A file of blocks is not made longer than this; the next one goes on.
 const FULL: u64 = 256 << 20;
 /// So many blocks are packed at a time.
 const BATCH: usize = 64;
+/// So many are looked up before others may have the lock.
+const TURN: usize = 512;
 /// Between looks for blocks that others have not sent yet.
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
 /// What a program left behind that ended without closing its project is kept so long.
@@ -41,6 +49,19 @@ impl std::fmt::Display for NotThere {
 }
 
 impl std::error::Error for NotThere {}
+
+/// What a save takes along.
+#[derive(Clone, Debug, Default)]
+#[must_use]
+pub struct ForSave {
+    /// The files to take into the project's, and those in it that are not needed any more:
+    /// `ProjectContents::also`.
+    pub embed: Vec<BaezAsset>,
+    pub forget: Vec<String>,
+    /// These are nowhere, or damaged: the project is saved without them, and says so where they
+    /// are ([`places_of`]). The user is to be told; the next save looks for them again.
+    pub missing: Vec<BlockName>,
+}
 
 /// The blocks of an open project. Clones are the same ones.
 #[derive(Clone, Debug)]
@@ -63,21 +84,21 @@ struct State {
     bytes: u64,
     limit: u64,
     clock: u64,
-    /// Where those are that are on a disk.
-    places: HashMap<BlockName, (usize, Place)>,
-    sources: Vec<Source>,
-    /// Damaged there.
-    bad: HashSet<(usize, BlockName)>,
-    /// To be written yet.
-    queue: VecDeque<BlockName>,
-    /// The thread that writes them is there.
+    /// Those in memory that may go, the one used longest ago first.
+    old: BTreeMap<u64, BlockName>,
+    /// What is on disks, by [`Kind`].
+    shelves: [Shelf; 4],
+    project: Option<Project>,
+    /// To be written on this computer.
+    queue: Queue,
+    team: Option<Team>,
+    /// The threads that write.
+    threads: Vec<JoinHandle<()>>,
     writing: bool,
     closed: bool,
     trouble: Option<String>,
-    project: Option<Project>,
     /// What was left of earlier programs was looked through.
     searched_left: bool,
-    team: Option<Team>,
     wanted: HashMap<BlockName, Vec<Ready>>,
     looking: bool,
 }
@@ -89,8 +110,7 @@ impl std::fmt::Debug for State {
         f.debug_struct("State")
             .field("memory", &self.memory.len())
             .field("bytes", &self.bytes)
-            .field("places", &self.places.len())
-            .field("queue", &self.queue.len())
+            .field("queue", &self.queue.names.len())
             .field("wanted", &self.wanted.len())
             .finish_non_exhaustive()
     }
@@ -99,54 +119,72 @@ impl std::fmt::Debug for State {
 struct Kept {
     record: Arc<Record>,
     used: u64,
+    /// For being written. Until then it stays.
+    waits: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// Written by this program.
-    Own,
-    /// By one that ended.
-    Left,
-    Project,
-    Team,
+/// Blocks to be written, in the order they came.
+#[derive(Default)]
+struct Queue {
+    names: VecDeque<BlockName>,
+    /// So many came so far, and so many of them are done. (Between the two are also those that
+    /// are being written.)
+    came: u64,
+    done: u64,
 }
 
-/// A file of blocks.
-#[derive(Debug)]
-struct Source {
-    kind: Kind,
-    part: Part,
-    /// How far it was read.
-    listed: u64,
-    /// It is not read any more: the project's file was written anew.
-    gone: bool,
+impl Queue {
+    fn push(&mut self, name: BlockName) {
+        self.names.push_back(name);
+        self.came += 1;
+    }
+
+    fn take(&mut self) -> Vec<BlockName> {
+        let count = self.names.len().min(BATCH);
+        self.names.drain(..count).collect()
+    }
+
+    fn back(&mut self, names: Vec<BlockName>) {
+        for name in names.into_iter().rev() {
+            self.names.push_front(name);
+        }
+    }
 }
 
-#[derive(Debug)]
 struct Project {
     path: PathBuf,
-    stamp: Option<Stamp>,
-    /// The entry of each of its sources.
-    entries: Vec<(String, usize)>,
+    /// The file as its list was read; `None`: it is another by now, or was not read.
+    listed: Option<Stamp>,
+    /// The entries that the files of its shelf are.
+    entries: Arc<[String]>,
 }
 
-type Stamp = (u64, Option<SystemTime>);
-
-fn stamp(path: &Path) -> Option<Stamp> {
-    let meta = fs::metadata(path).ok()?;
-    Some((meta.len(), meta.modified().ok()))
-}
-
-#[derive(Debug)]
 struct Team {
+    /// Another one than before, though the folder may be the same.
+    id: u64,
     folder: PathBuf,
     who: String,
-    /// Taken while it writes.
-    writer: Option<Writer>,
-    /// Those that are for the others, too.
-    queue: VecDeque<BlockName>,
-    /// Some of them are being written.
-    busy: bool,
+    queue: Queue,
+    /// What was, or is to be written for them.
+    sent: HashSet<BlockName>,
+    writing: bool,
+    /// The last try failed: the share went away.
+    failing: bool,
+}
+
+/// Where a block is.
+struct Found {
+    kind: Kind,
+    file: usize,
+    place: Place,
+    part: Part,
+}
+
+/// What is in the project's file.
+#[derive(Default)]
+struct OnFile {
+    shelf: Shelf,
+    entries: Arc<[String]>,
 }
 
 /// A number nobody else has.
@@ -169,7 +207,7 @@ impl Blocks {
             }),
             changed: Condvar::new(),
         }));
-        blocks.set_project(project);
+        blocks.0.state.lock().set_project(project);
         blocks
     }
 
@@ -177,7 +215,10 @@ impl Blocks {
     pub fn set_memory(&self, bytes: u64) {
         let mut state = self.0.state.lock();
         state.limit = bytes;
-        state.make_room(0);
+        let gone = state.make_room(0);
+        self.start(&mut state);
+        drop(state);
+        drop(gone);
     }
 
     pub fn memory(&self) -> u64 {
@@ -195,52 +236,67 @@ impl Blocks {
     pub fn put(&self, record: Record) -> BlockName {
         let name = record.name();
         let mut state = self.0.state.lock();
-        if state.memory.contains_key(&name) || state.places.contains_key(&name) {
-            return name;
-        }
-        state.keep(name, Arc::new(record));
-        state.queue.push_back(name);
-        if let Some(team) = &mut state.team {
-            team.queue.push_back(name);
-        }
-        self.start_writing(&mut state);
+        let gone = match state.memory.get(&name).map(|kept| kept.waits) {
+            None if state.is_safe(name) => Vec::new(),
+            None => state.keep(name, Arc::new(record), true),
+            Some(waits) => {
+                if !waits && !state.is_safe(name) {
+                    state.wait(name);
+                }
+                Vec::new()
+            }
+        };
+        state.for_team(name);
+        self.start(&mut state);
+        drop(state);
+        drop(gone);
         name
     }
 
-    fn start_writing(&self, state: &mut State) {
-        self.0.changed.notify_all();
-        if std::mem::replace(&mut state.writing, true) {
+    /// Starts the threads that write, if there is something for them to do.
+    fn start(&self, state: &mut State) {
+        if state.closed {
             return;
         }
-        let inner = Arc::downgrade(&self.0);
-        let thread = std::thread::Builder::new().name("bae-blocks".into());
-        let spawned = thread.spawn(move || {
-            let mut writer = None;
-            // (It ends with the last who has the blocks.)
-            while let Some(inner) = inner.upgrade() {
-                if !inner.write_some(&mut writer) {
-                    break;
-                }
+        self.0.changed.notify_all();
+        if !state.writing && !state.queue.names.is_empty() {
+            let inner = Arc::downgrade(&self.0);
+            // (They end with the last who has the blocks.)
+            let write = move || {
+                let mut writer = None;
+                while inner.upgrade().is_some_and(|i| i.write_own(&mut writer)) {}
+            };
+            state.writing = state.spawn("bae-blocks", write);
+        }
+        let Some(team) = &mut state.team else { return };
+        if !team.writing && !team.queue.names.is_empty() {
+            let id = team.id;
+            let inner = Arc::downgrade(&self.0);
+            let write = move || {
+                let mut writer = None;
+                while (inner.upgrade()).is_some_and(|i| i.write_for_team(id, &mut writer)) {}
+                writer.map(Writer::finish);
+            };
+            let writing = state.spawn("bae-blocks-team", write);
+            if let Some(team) = &mut state.team {
+                team.writing = writing;
             }
-        });
-        if let Err(e) = spawned {
-            state.writing = false;
-            state.trouble = Some(e.to_string());
         }
     }
 
-    /// Waits until all that was put is on this computer's disk (or cannot be: [`Blocks::trouble`]).
+    /// Waits until all that was put so far is on this computer's disk (or cannot be:
+    /// [`Blocks::trouble`]), and with the others, if they are to be reached.
     pub fn flush(&self) {
-        let mut state = self.0.state.lock();
+        let own = self.0.flush_own();
+        let mut state = own;
+        let team = state.team.as_ref().map(|t| (t.id, t.queue.came));
+        let Some((id, came)) = team else { return };
         let to_do = |s: &State| {
-            let team = s.team.as_ref();
-            let team = team.is_some_and(|t| t.busy || !t.queue.is_empty());
-            (!s.queue.is_empty() || team) && s.trouble.is_none() && s.writing
+            let team = s.team.as_ref().filter(|t| t.id == id && t.writing);
+            team.is_some_and(|t| t.queue.done < came && !t.failing) && !s.closed
         };
         while to_do(&state) {
-            self.0
-                .changed
-                .wait_for(&mut state, Duration::from_millis(100));
+            self.0.wait(&mut state);
         }
     }
 
@@ -253,17 +309,8 @@ impl Blocks {
 
     /// From wherever it is. Reads from the disk: not on the thread of the UI.
     pub fn read(&self, name: BlockName) -> Result<Arc<Record>, NotThere> {
-        if let Some(record) = self.get(name) {
-            return Ok(record);
-        }
-        let inner = &*self.0;
-        if let Some(record) = inner.read_known(name) {
-            return Ok(record);
-        }
-        let found = Inner::LOOKS
-            .iter()
-            .find_map(|look| look(inner).then(|| inner.read_known(name))?);
-        found.ok_or(NotThere(name))
+        let (mut found, _) = self.0.everywhere(&[name], |name| self.0.read_known(name));
+        found.pop().map(|(_, record)| record).ok_or(NotThere(name))
     }
 
     /// Looks for these in the background; `ready` is called when some of them are in memory, more
@@ -274,15 +321,15 @@ impl Blocks {
         let blocks = self.clone();
         let names = names.to_vec();
         rayon::spawn(move || {
-            let found = names.par_iter().filter(|name| match blocks.read(**name) {
-                Ok(_) => true,
-                Err(NotThere(name)) => {
-                    let mut state = blocks.0.state.lock();
+            let known = |name| blocks.0.read_known(name).map(drop);
+            let (found, missing) = blocks.0.everywhere(&names, known);
+            if !missing.is_empty() {
+                let mut state = blocks.0.state.lock();
+                for name in missing {
                     state.wanted.entry(name).or_default().push(ready.clone());
-                    false
                 }
-            });
-            if found.count() > 0 {
+            }
+            if !found.is_empty() {
                 ready();
             }
             blocks.look_again();
@@ -295,6 +342,19 @@ impl Blocks {
         let mut missing: Vec<_> = state.wanted.keys().copied().collect();
         missing.sort_unstable();
         missing
+    }
+
+    /// Those of `needed` that are in no list of what is where: of a project that was just opened,
+    /// what it was saved without. (A damaged one is noticed when it is read.)
+    pub fn absent(&self, needed: impl IntoIterator<Item = BlockName>) -> Vec<BlockName> {
+        let needed: Vec<BlockName> = needed.into_iter().collect();
+        let is_there = |name| {
+            let state = self.0.state.lock();
+            let there = state.memory.contains_key(&name) || state.find(name, [false; 4]).is_some();
+            there.then_some(())
+        };
+        let (_, absent) = self.0.everywhere(&needed, is_there);
+        absent
     }
 
     /// Looks for the missing ones every now and then, as long as there are some.
@@ -313,7 +373,7 @@ impl Blocks {
                 blocks.0.look_in_team();
                 blocks.0.look_in_project();
                 for name in blocks.missing() {
-                    if blocks.read(name).is_ok() {
+                    if blocks.0.read_known(name).is_some() {
                         let ready = blocks.0.state.lock().wanted.remove(&name);
                         ready.into_iter().flatten().for_each(|ready| ready());
                     }
@@ -333,65 +393,57 @@ impl Blocks {
 
     // ---- saving
 
-    /// The files to take into the project's with a save (`ProjectContents::embed`), and those in
-    /// it that are not needed any more (`without_files`), so that the blocks `needed` are in it.
-    /// `tidy`: also without waste, if there is much; not while something else may need it (named
-    /// versions that were not looked at).
+    /// What to take into the project's file with a save so that the blocks `needed` are in it, and
+    /// what of it is not needed any more. `tidy`: also without waste, if there is much; not while
+    /// something else may need it (others, or named versions that were not looked at).
     ///
     /// Then [`Blocks::saved`], also after one that failed.
     pub fn for_save(
         &self,
         needed: impl IntoIterator<Item = BlockName>,
         tidy: bool,
-    ) -> io::Result<(Vec<BaezAsset>, Vec<String>)> {
+    ) -> io::Result<ForSave> {
         let mut needed: Vec<BlockName> = needed.into_iter().collect();
         needed.sort_unstable();
         needed.dedup();
         if needed.is_empty() && self.0.state.lock().project.is_none() {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(ForSave::default());
         }
-        self.flush();
+        // (What is on the disk is packed already.)
+        drop(self.0.flush_own());
         self.0.look_in_project();
-        let (new, forget) = self.0.state.lock().to_save(&needed, tidy);
-        if new.is_empty() {
-            return Ok((Vec::new(), forget));
-        }
-        fs::create_dir_all(&self.0.own)?;
-        let id = new_id();
-        let mut writer = Writer::create(&self.0.own.join(format!("save-{id}.{EXT}")))?;
-        for names in new.chunks(BATCH) {
-            let mut records = Vec::with_capacity(names.len());
-            for name in names {
-                match self.0.packed(*name) {
-                    Some(record) => records.push((*name, record)),
-                    None => tracing::warn!("saved without it: {}", NotThere(*name)),
-                }
+        let on_file = self.0.on_file();
+        let (new, go) = on_file.to_save(&needed, tidy);
+        let mut out = ForSave::default();
+        if !new.is_empty() {
+            let id = new_id();
+            let source = self.0.own.join(format!("save-{id}.{EXT}"));
+            let (written, missing) = self.0.copy(&new, &source)?;
+            out.missing = missing;
+            if let Some(source) = written {
+                let name = format!("{FOLDER}{id}.{EXT}");
+                out.embed.push(BaezAsset { name, source });
             }
-            writer.add(records.iter().map(|(name, record)| (*name, &record[..])))?;
         }
-        let source = writer.finish()?;
-        let name = format!("{FOLDER}{id}.{EXT}");
-        Ok((vec![BaezAsset { name, source }], forget))
+        // (A damaged one may be there, though this version does not get it out.)
+        if out.missing.is_empty() && !go.is_empty() {
+            self.0.keep_rest(&on_file, &go, &needed)?;
+            out.forget = go.iter().map(|at| on_file.entries[*at].clone()).collect();
+        }
+        for name in &out.missing {
+            tracing::warn!("saved without it: {}", NotThere(*name));
+        }
+        Ok(out)
     }
 
     /// The project is at `path` now, written or not: its blocks are read from there.
     pub fn saved(&self, path: Option<&Path>) {
-        self.set_project(path);
+        self.0.state.lock().set_project(path);
         for entry in fs::read_dir(&self.0.own).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().starts_with("save-") {
                 let _ = fs::remove_file(entry.path());
             }
         }
-    }
-
-    fn set_project(&self, path: Option<&Path>) {
-        let mut state = self.0.state.lock();
-        state.forget_project();
-        state.project = path.filter(|p| p.is_file()).map(|path| Project {
-            path: path.to_owned(),
-            stamp: None,
-            entries: Vec::new(),
-        });
     }
 
     // ---- with others
@@ -402,32 +454,50 @@ impl Blocks {
     pub fn share(&self, team: Option<(&Path, &str)>, needed: impl IntoIterator<Item = BlockName>) {
         let Some((folder, who)) = team else {
             self.0.state.lock().team = None;
+            self.0.changed.notify_all();
             return;
         };
-        self.0.look_in_project();
-        let mut state = self.0.state.lock();
         let folder = folder.join(FOLDER);
-        if state.team.as_ref().is_some_and(|t| t.folder == folder) {
-            return;
+        let is_same = |s: &State| s.team.as_ref().is_some_and(|t| t.folder == folder);
+        if is_same(&self.0.state.lock()) {
+            return self.send(needed);
         }
-        let there = |name: &BlockName| {
-            let place = state
-                .places
-                .get(name)
-                .map(|(source, _)| &state.sources[*source]);
-            place.is_some_and(|s| matches!(s.kind, Kind::Project | Kind::Team))
-        };
-        let queue: VecDeque<BlockName> = needed.into_iter().filter(|n| !there(n)).collect();
-        let some = !queue.is_empty();
-        state.team = Some(Team {
-            folder,
-            who: who.to_owned(),
-            writer: None,
-            queue,
-            busy: false,
-        });
-        if some {
-            self.start_writing(&mut state);
+        self.0.look_in_project();
+        // They have been there before.
+        let own = files_of(&folder, who, true).into_iter();
+        let lists = own.filter_map(|path| Part::whole(&path).ok()?.list(0).ok());
+        let sent = lists.flat_map(|(blocks, _)| blocks).map(|(name, _)| name);
+        let sent = sent.collect();
+        {
+            let mut state = self.0.state.lock();
+            state.clock += 1;
+            state.team = Some(Team {
+                id: state.clock,
+                folder,
+                who: who.to_owned(),
+                queue: Queue::default(),
+                sent,
+                writing: false,
+                failing: false,
+            });
+        }
+        self.send(needed);
+    }
+
+    /// Others are told of these: they get them, unless they have them. (All that is [`put`] is
+    /// sent; this is for what comes back with an undo, and was put before somebody was there.)
+    ///
+    /// [`put`]: Blocks::put
+    pub fn send(&self, names: impl IntoIterator<Item = BlockName>) {
+        let names: Vec<BlockName> = names.into_iter().collect();
+        for names in names.chunks(TURN) {
+            let mut state = self.0.state.lock();
+            if state.team.is_none() {
+                return;
+            }
+            names.iter().for_each(|name| state.for_team(*name));
+            self.start(&mut state);
+            MutexGuard::unlock_fair(state);
         }
     }
 
@@ -451,12 +521,18 @@ impl Blocks {
         self.flush();
         let mut state = self.0.state.lock();
         state.closed = true;
-        state.sources.clear();
-        state.places.clear();
-        state.memory.clear();
+        let threads = std::mem::take(&mut state.threads);
+        let shelves = std::mem::take(&mut state.shelves);
+        let memory = std::mem::take(&mut state.memory);
+        state.old.clear();
         state.bytes = 0;
-        self.0.changed.notify_all();
         drop(state);
+        self.0.changed.notify_all();
+        // (Nothing of ours is open when the folders go.)
+        for thread in threads {
+            let _ = thread.join();
+        }
+        drop((shelves, memory));
         if !keep {
             let _ = fs::remove_dir_all(&self.0.own);
         }
@@ -477,152 +553,202 @@ impl Blocks {
     }
 }
 
-/// The files of blocks in a folder, in order.
-fn files_in(folder: &Path) -> Vec<PathBuf> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let mut files: Vec<PathBuf> = entries.map(|e| e.path()).collect();
-    files.retain(|p| p.extension().is_some_and(|e| e == EXT));
-    files.sort();
+/// The files of blocks in a team folder that `who` wrote, or that others did.
+fn files_of(folder: &Path, who: &str, own: bool) -> Vec<PathBuf> {
+    let start = format!("{who}-");
+    let mut files = files_in(folder);
+    files.retain(|path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with(&start) == own
+    });
     files
 }
 
 impl State {
-    fn keep(&mut self, name: BlockName, record: Arc<Record>) {
+    fn set_project(&mut self, path: Option<&Path>) {
+        // (What was where in it is still tried until its list is read.)
+        self.project = path.map(|path| Project {
+            path: path.to_owned(),
+            listed: None,
+            entries: Arc::default(),
+        });
+    }
+
+    /// `false`: there can be no more threads.
+    fn spawn(&mut self, name: &str, run: impl FnOnce() + Send + 'static) -> bool {
+        let thread = std::thread::Builder::new().name(name.into());
+        match thread.spawn(run) {
+            Ok(thread) => self.threads.push(thread),
+            Err(e) => {
+                self.trouble = Some(e.to_string());
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Keeps it in memory. What goes for it is given back, to be dropped without the lock.
+    #[must_use]
+    fn keep(&mut self, name: BlockName, record: Arc<Record>, waits: bool) -> Vec<Arc<Record>> {
+        if self.memory.contains_key(&name) {
+            return Vec::new();
+        }
         let size = record.size() as u64;
-        self.make_room(size);
+        let gone = self.make_room(size);
         self.clock += 1;
         let used = self.clock;
-        if self.memory.insert(name, Kept { record, used }).is_none() {
-            self.bytes += size;
+        self.bytes += size;
+        let kept = Kept {
+            record,
+            used,
+            waits,
+        };
+        self.memory.insert(name, kept);
+        match waits {
+            true => self.queue.push(name),
+            false => drop(self.old.insert(used, name)),
         }
+        gone
     }
 
     fn used(&mut self, name: BlockName) -> Option<Arc<Record>> {
         self.clock += 1;
         let kept = self.memory.get_mut(&name)?;
+        if !kept.waits {
+            self.old.remove(&kept.used);
+            self.old.insert(self.clock, name);
+        }
         kept.used = self.clock;
         Some(kept.record.clone())
     }
 
-    /// The ones used longest ago go until `more` bytes fit, and a few more: looking for them takes
-    /// going through all.
-    fn make_room(&mut self, more: u64) {
-        if self.bytes + more <= self.limit {
-            return;
+    /// It is in memory and on no disk (any more): it is written.
+    fn wait(&mut self, name: BlockName) {
+        if let Some(kept) = self.memory.get_mut(&name) {
+            kept.waits = true;
+            self.old.remove(&kept.used);
+            self.queue.push(name);
         }
-        let places = &self.places;
-        // (What is on no disk yet stays.)
-        let safe = self
-            .memory
-            .iter()
-            .filter(|(name, _)| places.contains_key(name));
-        let mut old: Vec<(u64, BlockName)> = safe.map(|(name, kept)| (kept.used, *name)).collect();
-        old.sort_unstable();
-        for (_, name) in old {
-            if self.bytes + more + self.limit / 8 <= self.limit {
-                return;
-            }
-            if let Some(kept) = self.memory.remove(&name) {
+    }
+
+    fn written(&mut self, name: BlockName) {
+        if let Some(kept) = self.memory.get_mut(&name).filter(|k| k.waits) {
+            kept.waits = false;
+            self.old.insert(kept.used, name);
+        }
+    }
+
+    /// The ones used longest ago go until `more` bytes fit.
+    #[must_use]
+    fn make_room(&mut self, more: u64) -> Vec<Arc<Record>> {
+        let mut gone = Vec::new();
+        while self.bytes + more > self.limit {
+            let Some((_, name)) = self.old.pop_first() else {
+                break;
+            };
+            if !self.is_safe(name) {
+                self.wait(name);
+            } else if let Some(kept) = self.memory.remove(&name) {
                 self.bytes -= kept.record.size() as u64;
+                gone.push(kept.record);
             }
         }
+        gone
     }
 
-    fn add_source(&mut self, kind: Kind, part: Part) -> usize {
-        self.sources.push(Source {
-            kind,
-            part,
-            listed: 0,
-            gone: false,
-        });
-        self.sources.len() - 1
+    fn shelf(&self, kind: Kind) -> &Shelf {
+        &self.shelves[kind as usize]
     }
 
-    /// These are in `source`. One that is known elsewhere stays there, unless that is only of
-    /// somebody else.
-    fn found(&mut self, source: usize, blocks: Vec<(BlockName, Place)>) {
-        let of_others = |kind: Kind| matches!(kind, Kind::Team | Kind::Left);
-        for (name, place) in blocks {
-            if self.bad.contains(&(source, name)) {
-                continue;
-            }
-            let known = self.places.get(&name).map(|(at, _)| self.sources[*at].kind);
-            if known.is_none_or(of_others) {
-                self.places.insert(name, (source, place));
-            }
-        }
+    fn shelf_mut(&mut self, kind: Kind) -> &mut Shelf {
+        &mut self.shelves[kind as usize]
     }
 
-    fn forget_project(&mut self) {
-        let Some(project) = self.project.take() else {
-            return;
-        };
-        for (_, source) in &project.entries {
-            self.sources[*source].gone = true;
-        }
-        let sources = &self.sources;
-        let gone: Vec<BlockName> = (self.places.iter())
-            .filter(|(_, (source, _))| sources[*source].gone)
-            .map(|(name, _)| *name)
-            .collect();
-        for name in &gone {
-            self.places.remove(name);
-        }
-        // Some of them are in others, too.
-        if !gone.is_empty() {
-            for source in &mut self.sources {
-                source.listed = 0;
-            }
-            self.searched_left = false;
-            self.relist();
-        }
+    /// `away`: the kinds that are not to be read right now.
+    fn find(&self, name: BlockName, away: [bool; 4]) -> Option<Found> {
+        let kinds = Kind::ALL.into_iter().filter(|kind| !away[*kind as usize]);
+        kinds.into_iter().find_map(|kind| {
+            let shelf = self.shelf(kind);
+            let (file, place) = shelf.find(name)?;
+            let part = shelf.there.files[file].part.clone();
+            Some(Found {
+                kind,
+                file,
+                place,
+                part,
+            })
+        })
     }
 
-    /// Reads again what is in the files of this program and the team.
-    fn relist(&mut self) {
-        for at in 0..self.sources.len() {
-            let source = &self.sources[at];
-            if source.gone || source.kind == Kind::Project {
-                continue;
-            }
-            if let Ok((blocks, end)) = source.part.list(source.listed) {
-                self.sources[at].listed = end;
-                self.found(at, blocks);
-            }
-        }
+    /// It is on a disk, where it stays. (What a program left that ended is cleaned some day.)
+    fn is_safe(&self, name: BlockName) -> bool {
+        let safe = [Kind::Own, Kind::Project, Kind::Team].iter();
+        safe.into_iter()
+            .any(|k| self.shelf(*k).find(name).is_some())
     }
 
-    /// Which of `needed` are to be written into the project's file, and which files in it go.
-    fn to_save(&self, needed: &[BlockName], tidy: bool) -> (Vec<BlockName>, Vec<String>) {
-        let entries = self.project.as_ref().map_or(&[][..], |p| &p.entries);
-        let mut used: HashMap<usize, u64> = HashMap::default();
+    /// Others need it, if there are others and they have it not.
+    fn for_team(&mut self, name: BlockName) {
+        let listed = self.project.as_ref().is_some_and(|p| p.listed.is_some());
+        let on_file = listed && self.shelf(Kind::Project).find(name).is_some();
+        let have = on_file || self.shelf(Kind::Team).find(name).is_some();
+        if let Some(team) = &mut self.team
+            && !have
+            && team.sent.insert(name)
+        {
+            team.queue.push(name);
+        }
+    }
+}
+
+impl OnFile {
+    /// Which of `needed` are to be written into the file, and which files in it go.
+    fn to_save(&self, needed: &[BlockName], tidy: bool) -> (Vec<BlockName>, Vec<usize>) {
+        let files = &self.shelf.there.files;
+        let mut used = vec![0; files.len()];
         let mut new = Vec::new();
         let mut there = Vec::new();
         for name in needed {
-            match self.places.get(name) {
-                Some((source, place)) if self.sources[*source].kind == Kind::Project => {
-                    *used.entry(*source).or_default() += u64::from(place.len);
-                    there.push((*name, *source));
+            match self.shelf.find(*name) {
+                Some((file, place)) => {
+                    used[file] += u64::from(place.len);
+                    there.push((*name, file));
                 }
-                _ => new.push(*name),
+                None => new.push(*name),
             }
         }
-        let size = |source: usize| self.sources[source].part.len;
-        let of = |source: usize| used.get(&source).copied().unwrap_or(0);
-        let all: u64 = entries.iter().map(|(_, s)| size(*s)).sum();
-        let needed: u64 = entries.iter().map(|(_, s)| of(*s)).sum();
+        // (Those of a later version are nobody's to judge.)
+        let known: Vec<usize> = (0..files.len()).filter(|at| files[*at].to > 0).collect();
+        let all: u64 = known.iter().map(|at| files[*at].part.len).sum();
+        let needed: u64 = used.iter().sum();
         // (The lists of what is where count as waste, and are little.)
         if !tidy || (all - needed.min(all)) * 4 <= all.max(4 << 20) {
             return (new, Vec::new());
         }
-        let waste = |source: usize| of(source) * 4 < size(source) * 3;
-        new.extend((there.iter().filter(|(_, s)| waste(*s))).map(|(name, _)| *name));
-        let go = entries.iter().filter(|(_, s)| waste(*s));
-        (new, go.map(|(name, _)| name.clone()).collect())
+        let waste = |at: usize| used[at] * 4 < files[at].part.len * 3;
+        new.extend((there.iter().filter(|(_, at)| waste(*at))).map(|(name, _)| *name));
+        let go = known.into_iter().filter(|at| waste(*at)).collect();
+        (new, go)
     }
 }
 
 impl Inner {
+    fn wait(&self, state: &mut MutexGuard<'_, State>) {
+        self.changed.wait_for(state, Duration::from_millis(100));
+    }
+
+    /// Waits until what came so far is on this computer's disk, or cannot be.
+    fn flush_own(&self) -> MutexGuard<'_, State> {
+        let mut state = self.state.lock();
+        let came = state.queue.came;
+        while state.queue.done < came && state.writing && state.trouble.is_none() && !state.closed {
+            self.wait(&mut state);
+        }
+        state
+    }
+
+    // ---- reading
+
     /// Reads what was not looked through yet, the cheapest first. Whether there was something new.
     const LOOKS: [fn(&Inner) -> bool; 3] = [
         Inner::look_in_project,
@@ -630,139 +756,189 @@ impl Inner {
         Inner::look_in_left,
     ];
 
-    /// The record of `name` as it is packed.
-    fn packed(&self, name: BlockName) -> Option<Vec<u8>> {
-        let looks =
-            || (Self::LOOKS.iter()).find_map(|look| look(self).then(|| self.packed_known(name))?);
-        self.packed_known(name).or_else(looks)
+    /// What `get` gives for each of `names`, and those it gives nothing for wherever one looks.
+    fn everywhere<T: Send>(
+        &self,
+        names: &[BlockName],
+        get: impl Fn(BlockName) -> Option<T> + Sync,
+    ) -> (Vec<(BlockName, T)>, Vec<BlockName>) {
+        let mut found = Vec::new();
+        let mut missing = names.to_vec();
+        let mut again = |missing: &mut Vec<BlockName>| {
+            let names = std::mem::take(missing);
+            let got: Vec<_> = names.par_iter().map(|name| (*name, get(*name))).collect();
+            for (name, got) in got {
+                match got {
+                    Some(got) => found.push((name, got)),
+                    None => missing.push(name),
+                }
+            }
+        };
+        again(&mut missing);
+        for look in Self::LOOKS {
+            if !missing.is_empty() && look(self) {
+                again(&mut missing);
+            }
+        }
+        (found, missing)
+    }
+
+    /// From a disk, as it is packed there and not.
+    fn from_disk(&self, name: BlockName) -> Option<(Vec<u8>, Record)> {
+        let mut away = [false; 4];
+        loop {
+            let found = self.state.lock().find(name, away)?;
+            match found.part.record(found.place) {
+                Ok(packed) => {
+                    let record = Record::unpack(&packed).filter(|r| r.name() == name);
+                    if let Some(record) = record {
+                        return Some((packed, record));
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
+                // The disk or the share is away: that says nothing about the block.
+                Err(e) => {
+                    tracing::warn!("{}: {e}", found.part.path.display());
+                    away[found.kind as usize] = true;
+                    continue;
+                }
+            }
+            // (Perhaps the project's file was written anew.)
+            if found.kind != Kind::Project || !self.look_in_project() {
+                self.is_bad(&found, name);
+            }
+        }
     }
 
     fn packed_known(&self, name: BlockName) -> Option<Vec<u8>> {
-        loop {
-            let (source, place, part) = {
-                let state = self.state.lock();
-                match state.places.get(&name) {
-                    Some((source, place)) => (*source, *place, state.sources[*source].part.clone()),
-                    None => return state.memory.get(&name).map(|k| k.record.pack()),
-                }
-            };
-            let packed = part.record(place).ok();
-            let good = |p: &Vec<u8>| Record::unpack(p).is_some_and(|r| r.name() == name);
-            match packed.filter(good) {
-                Some(packed) => return Some(packed),
-                None => self.is_bad(source, name),
-            }
+        if let Some((packed, _)) = self.from_disk(name) {
+            return Some(packed);
         }
+        let state = self.state.lock();
+        let record = state.memory.get(&name)?.record.clone();
+        drop(state);
+        Some(record.pack())
     }
 
     fn read_known(&self, name: BlockName) -> Option<Arc<Record>> {
-        loop {
-            let (source, place, part) = {
-                let mut state = self.state.lock();
-                if let Some(record) = state.used(name) {
-                    return Some(record);
-                }
-                let (source, place) = *state.places.get(&name)?;
-                (source, place, state.sources[source].part.clone())
-            };
-            let record = part.record(place).ok().and_then(|p| Record::unpack(&p));
-            match record.filter(|r| r.name() == name) {
-                Some(record) => {
-                    let record = Arc::new(record);
-                    self.state.lock().keep(name, record.clone());
-                    return Some(record);
-                }
-                None => self.is_bad(source, name),
-            }
+        let there = self.state.lock().used(name);
+        if there.is_some() {
+            return there;
         }
+        let record = Arc::new(self.from_disk(name)?.1);
+        let gone = self.state.lock().keep(name, record.clone(), false);
+        drop(gone);
+        Some(record)
     }
 
-    /// What is in `source` under this name is something else: it is looked for elsewhere.
-    fn is_bad(&self, source: usize, name: BlockName) {
-        let mut state = self.state.lock();
-        tracing::warn!(
-            "a damaged block in {}: {name}",
-            state.sources[source].part.path.display()
-        );
-        state.bad.insert((source, name));
-        if state.places.get(&name).is_some_and(|(at, _)| *at == source) {
-            state.places.remove(&name);
-            // (Seldom enough to read all lists again.)
-            for source in &mut state.sources {
-                source.listed = 0;
+    /// What is there under this name is something else: it is looked for elsewhere.
+    fn is_bad(&self, found: &Found, name: BlockName) {
+        tracing::warn!("a damaged block in {}: {name}", found.part.path.display());
+        let at = Some((found.file, found.place));
+        let (there, mut bad) = {
+            let state = self.state.lock();
+            let shelf = state.shelf(found.kind);
+            if shelf.find(name) != at {
+                return;
             }
-            state.relist();
+            let bad = shelf.amended.get(&name).map(|a| a.bad.clone());
+            (shelf.there.files.clone(), bad.unwrap_or_default())
+        };
+        bad.push(found.file);
+        // (Seldom enough to read the lists again.)
+        let now = shelf::elsewhere(&there, &bad, name);
+        let mut state = self.state.lock();
+        let shelf = state.shelf_mut(found.kind);
+        if shelf.find(name) == at {
+            shelf.amended.insert(name, Amended { bad, now });
         }
     }
 
     /// Reads which blocks are in the project's file, if it is not known or another by now. Whether
     /// there is something new.
     fn look_in_project(&self) -> bool {
-        let path = {
+        let (path, listed) = {
             let state = self.state.lock();
             let Some(project) = &state.project else {
                 return false;
             };
-            if project.stamp.is_some() && project.stamp == stamp(&project.path) {
-                return false;
-            }
-            project.path.clone()
+            (project.path.clone(), project.listed)
         };
-        let now = stamp(&path);
-        let parts = match parts_of_project(&path) {
-            Ok(parts) => parts,
-            Err(e) => {
-                tracing::warn!("{}: {e}", path.display());
-                return false;
-            }
-        };
-        let listed = parts.into_iter().map(|(name, part)| {
-            let blocks = part.list(0).map(|(blocks, _)| blocks);
-            (name, part, blocks.unwrap_or_default())
-        });
-        let listed: Vec<_> = listed.collect();
-        let mut state = self.state.lock();
-        if state.project.as_ref().is_none_or(|p| p.path != path) {
+        let now = fs::metadata(&path).ok().map(|m| shelf::stamp(&m));
+        if listed.is_some() && listed == now {
             return false;
         }
-        state.forget_project();
-        let mut entries = Vec::new();
-        for (name, part, blocks) in listed {
-            let source = state.add_source(Kind::Project, part);
-            entries.push((name, source));
-            // In the project's file is where they are to be: the others go.
-            for (name, place) in blocks {
-                state.places.insert(name, (source, place));
+        let read = shelf::in_project(&path);
+        let mut state = self.state.lock();
+        let Some(project) = state.project.as_mut().filter(|p| p.path == path) else {
+            return false;
+        };
+        match read {
+            Ok((there, entries, stamp)) => {
+                project.listed = Some(stamp);
+                project.entries = entries.into();
+                let new = Shelf {
+                    there: Arc::new(there),
+                    amended: HashMap::default(),
+                };
+                let before = std::mem::replace(state.shelf_mut(Kind::Project), new);
+                drop(state);
+                drop(before);
+                true
+            }
+            Err(e) => {
+                project.listed = None;
+                drop(state);
+                // (A new project is not there yet.)
+                if e.kind() != io::ErrorKind::NotFound {
+                    tracing::warn!("{}: {e}", path.display());
+                }
+                false
             }
         }
-        state.project = Some(Project {
-            path,
-            stamp: now,
-            entries,
-        });
-        true
+    }
+
+    /// What is in the project's file, as it is known. Nothing, if it is not.
+    fn on_file(&self) -> OnFile {
+        let state = self.state.lock();
+        let Some(project) = state.project.as_ref().filter(|p| p.listed.is_some()) else {
+            return OnFile::default();
+        };
+        let shelf = state.shelf(Kind::Project);
+        OnFile {
+            shelf: Shelf {
+                there: shelf.there.clone(),
+                amended: shelf.amended.clone(),
+            },
+            entries: project.entries.clone(),
+        }
+    }
+
+    /// These are in `file` of the shelf.
+    fn found(&self, kind: Kind, file: usize, blocks: &[(BlockName, Place)]) {
+        for blocks in blocks.chunks(TURN) {
+            let mut state = self.state.lock();
+            state.shelf_mut(kind).found(file, blocks);
+            MutexGuard::unlock_fair(state);
+        }
     }
 
     /// Reads what others wrote since.
     fn look_in_team(&self) -> bool {
-        let (folder, own) = {
+        let (folder, who) = {
             let state = self.state.lock();
             let Some(team) = &state.team else {
                 return false;
             };
-            (team.folder.clone(), format!("{}-", team.who))
+            (team.folder.clone(), team.who.clone())
         };
         let mut new = false;
-        for path in files_in(&folder) {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if name.starts_with(&own) {
-                continue;
-            }
+        for path in files_of(&folder, &who, false) {
             let known = {
                 let state = self.state.lock();
-                let at = (state.sources.iter())
-                    .position(|s| s.kind == Kind::Team && !s.gone && *s.part.path == path);
-                at.map(|at| (at, state.sources[at].listed, state.sources[at].part.len))
+                let files = &state.shelf(Kind::Team).there.files;
+                let at = files.iter().position(|f| *f.part.path == path);
+                at.map(|at| (at, files[at].to, files[at].part.len))
             };
             let len = fs::metadata(&path).map_or(0, |m| m.len());
             if known.is_some_and(|(_, _, had)| had == len) {
@@ -771,52 +947,56 @@ impl Inner {
             let Ok(part) = Part::whole(&path) else {
                 continue;
             };
-            let Ok((blocks, end)) = part.list(known.map_or(0, |k| k.1)) else {
+            let Ok((blocks, to)) = part.list(known.map_or(0, |k| k.1)) else {
                 continue;
             };
-            let mut state = self.state.lock();
-            let at = match known {
-                Some((at, ..)) => at,
-                None => state.add_source(Kind::Team, part.clone()),
+            let at = {
+                let mut state = self.state.lock();
+                let shelf = state.shelf_mut(Kind::Team);
+                match known {
+                    Some((at, ..)) => {
+                        Arc::make_mut(&mut shelf.there).files[at] = shelf::Listed { part, to };
+                        at
+                    }
+                    None => shelf.add_file(part, to),
+                }
             };
             new |= !blocks.is_empty();
-            state.sources[at].part = part;
-            state.sources[at].listed = end;
-            state.found(at, blocks);
+            self.found(Kind::Team, at, &blocks);
         }
         new
     }
 
     /// Reads what is beside the project, and what programs left that ended without closing theirs.
     fn look_in_left(&self) -> bool {
-        if std::mem::replace(&mut self.state.lock().searched_left, true) {
-            return false;
-        }
-        let mut new = false;
+        let project = {
+            let mut state = self.state.lock();
+            if std::mem::replace(&mut state.searched_left, true) {
+                return false;
+            }
+            state.project.as_ref().map(|p| p.path.clone())
+        };
         // An earlier BAE that unpacks a project puts them beside it.
-        let beside = self
-            .state
-            .lock()
-            .project
-            .as_ref()
-            .and_then(|p| Some(p.path.parent()?.join(FOLDER)));
+        let beside = project.and_then(|p| Some(p.parent()?.join(FOLDER)));
         let left = fs::read_dir(&self.root).into_iter().flatten().flatten();
         let left = left
             .map(|folder| folder.path())
             .filter(|path| *path != self.own);
+        let mut new = false;
         for folder in beside.into_iter().chain(left) {
             for path in files_in(&folder) {
                 let Ok(part) = Part::whole(&path) else {
                     continue;
                 };
-                let Ok((blocks, end)) = part.list(0) else {
+                let Ok((blocks, to)) = part.list(0) else {
                     continue;
                 };
-                let mut state = self.state.lock();
-                let at = state.add_source(Kind::Left, part);
-                state.sources[at].listed = end;
+                let at = {
+                    let mut state = self.state.lock();
+                    state.shelf_mut(Kind::Left).add_file(part, to)
+                };
                 new |= !blocks.is_empty();
-                state.found(at, blocks);
+                self.found(Kind::Left, at, &blocks);
             }
         }
         new
@@ -824,176 +1004,197 @@ impl Inner {
 
     // ---- writing
 
-    /// Writes what is to be written; waits if there is nothing. `false`: it is over.
-    fn write_some(&self, writer: &mut Option<(Writer, usize)>) -> bool {
-        let (records, team) = {
-            let mut state = self.state.lock();
-            let nothing = |s: &State| {
-                s.queue.is_empty() && s.team.as_ref().is_none_or(|t| t.queue.is_empty())
-            };
-            if state.closed {
-                return false;
+    /// Writes `names` into a new file at `to`, from wherever they are: where it is, unless there is
+    /// nothing in it, and those that are nowhere.
+    fn copy(
+        &self,
+        names: &[BlockName],
+        to: &Path,
+    ) -> io::Result<(Option<PathBuf>, Vec<BlockName>)> {
+        let mut writer = None;
+        let mut missing = Vec::new();
+        for names in names.chunks(BATCH) {
+            let (records, not) = self.everywhere(names, |name| self.packed_known(name));
+            missing.extend(not);
+            if records.is_empty() {
+                continue;
             }
-            if nothing(&state) {
+            let writer = match &mut writer {
+                Some(writer) => writer,
+                None => {
+                    fs::create_dir_all(&self.own)?;
+                    writer.insert(Writer::create(to)?)
+                }
+            };
+            writer.add(records.iter().map(|(name, record)| (*name, &record[..])))?;
+        }
+        Ok((writer.map(Writer::finish).transpose()?, missing))
+    }
+
+    /// The files `go` of the project's go with this save. What is in them and not needed stays on
+    /// this computer: an undo brings it back.
+    fn keep_rest(&self, on_file: &OnFile, go: &[usize], needed: &[BlockName]) -> io::Result<()> {
+        let places = on_file.shelf.there.places.iter();
+        let rest = places.filter(|(name, (at, _))| {
+            go.contains(at)
+                && needed.binary_search(name).is_err()
+                && on_file.shelf.find(**name).is_some()
+        });
+        let mut rest: Vec<BlockName> = rest.map(|(name, _)| *name).collect();
+        for names in std::mem::take(&mut rest).chunks(TURN) {
+            let state = self.state.lock();
+            let own = state.shelf(Kind::Own);
+            rest.extend(names.iter().filter(|n| own.find(**n).is_none()));
+            MutexGuard::unlock_fair(state);
+        }
+        let (written, _) = self.copy(&rest, &self.own.join(format!("{}.{EXT}", new_id())))?;
+        if let Some(path) = written {
+            let part = Part::whole(&path)?;
+            let (blocks, to) = part.list(0)?;
+            let at = self.state.lock().shelf_mut(Kind::Own).add_file(part, to);
+            self.found(Kind::Own, at, &blocks);
+        }
+        Ok(())
+    }
+
+    /// Writes some of what is to be written on this computer; waits if there is nothing. `false`:
+    /// it is over.
+    fn write_own(&self, writer: &mut Option<(Writer, usize)>) -> bool {
+        let (names, records) = {
+            let mut state = self.state.lock();
+            if state.queue.names.is_empty() && !state.closed {
                 // (Not for long: whoever has the blocks may have gone.)
                 self.changed.wait_for(&mut state, Duration::from_secs(1));
             }
-            if nothing(&state) {
-                return !state.closed;
+            if state.closed {
+                return false;
             }
-            let names: Vec<BlockName> = state.queue.iter().take(BATCH).copied().collect();
-            let own = names
-                .iter()
-                .filter_map(|n| Some((*n, state.memory.get(n)?.record.clone())));
-            let own: Vec<_> = own.collect();
-            let team = state.team.as_mut().map(|team| {
-                let count = team.queue.len().min(BATCH);
-                let names: Vec<BlockName> = team.queue.drain(..count).collect();
-                team.busy = !names.is_empty();
-                (
-                    names,
-                    team.folder.clone(),
-                    team.who.clone(),
-                    team.writer.take(),
-                )
-            });
-            (own, team)
+            let names = state.queue.take();
+            let of = |name: &BlockName| Some((*name, state.memory.get(name)?.record.clone()));
+            let records: Vec<_> = names.iter().filter_map(of).collect();
+            (names, records)
         };
-        let packed: Vec<(BlockName, Vec<u8>)> = (records.par_iter())
-            .map(|(name, record)| (*name, record.pack()))
-            .collect();
-        let own = self.write_own(writer, &packed);
-        {
-            let mut state = self.state.lock();
-            match own {
-                Ok(()) => {
-                    state.queue.drain(..packed.len());
-                    state.trouble = None;
-                }
-                Err(e) => {
-                    tracing::warn!("blocks stay in memory: {e}");
-                    state.trouble = Some(e.to_string());
-                }
+        if names.is_empty() {
+            return true;
+        }
+        let result = self.write_records(writer, &records);
+        drop(records);
+        let mut state = self.state.lock();
+        let failed = result.is_err();
+        match result {
+            Ok((file, new)) => {
+                state.shelf_mut(Kind::Own).found(file, &new);
+                names.iter().for_each(|name| state.written(*name));
+                state.queue.done += names.len() as u64;
+                state.trouble = None;
             }
-            self.changed.notify_all();
+            // They stay in memory.
+            Err(e) => {
+                if state.trouble.is_none() {
+                    tracing::warn!("{}: {e}", self.own.display());
+                }
+                state.trouble = Some(e.to_string());
+                state.queue.back(names);
+            }
         }
-        if let Some((names, folder, who, team_writer)) = team {
-            self.write_for_team(&packed, names, &folder, &who, team_writer);
-        }
-        if self.state.lock().trouble.is_some() {
+        let gone = state.make_room(0);
+        drop(state);
+        drop(gone);
+        self.changed.notify_all();
+        if failed {
+            // (With its disk away it is no use when that is back.)
+            let _ = writer.take_if(|(w, _)| !w.path().exists());
             std::thread::sleep(Duration::from_secs(1));
         }
         true
     }
 
-    fn write_own(
+    #[allow(clippy::type_complexity)]
+    fn write_records(
         &self,
         writer: &mut Option<(Writer, usize)>,
-        packed: &[(BlockName, Vec<u8>)],
-    ) -> io::Result<()> {
-        if packed.is_empty() {
-            return Ok(());
-        }
+        records: &[(BlockName, Arc<Record>)],
+    ) -> io::Result<(usize, Vec<(BlockName, Place)>)> {
+        let packed: Vec<Vec<u8>> = records.par_iter().map(|(_, r)| r.pack()).collect();
         if let Some((full, _)) = writer.take_if(|(w, _)| w.size() > FULL) {
             full.finish()?;
         }
-        let (writer, source) = match writer {
+        let (writer, file) = match writer {
             Some(writer) => writer,
             None => {
                 fs::create_dir_all(&self.own)?;
                 let new = Writer::create(&self.own.join(format!("{}.{EXT}", new_id())))?;
-                let source = self.state.lock().add_source(Kind::Own, new.part()?);
-                writer.insert((new, source))
+                let part = new.part()?;
+                let file = self.state.lock().shelf_mut(Kind::Own).add_file(part, 0);
+                writer.insert((new, file))
             }
         };
-        let new = writer.add(packed.iter().map(|(name, record)| (*name, &record[..])))?;
+        let new = writer.add((records.iter().zip(&packed)).map(|((n, _), p)| (*n, &p[..])))?;
+        let size = writer.size();
         let mut state = self.state.lock();
-        state.sources[*source].part.len = writer.size();
-        state.sources[*source].listed = writer.size();
-        state.found(*source, new);
-        Ok(())
+        let listed = &mut Arc::make_mut(&mut state.shelf_mut(Kind::Own).there).files[*file];
+        listed.part.len = size;
+        listed.to = size;
+        Ok((*file, new))
     }
 
-    fn write_for_team(
-        &self,
-        packed: &[(BlockName, Vec<u8>)],
-        names: Vec<BlockName>,
-        folder: &Path,
-        who: &str,
-        writer: Option<Writer>,
-    ) {
-        let mut writer = writer;
-        let mut write = || -> io::Result<()> {
-            if names.is_empty() {
-                return Ok(());
+    /// As [`Inner::write_own`], what is for the others.
+    fn write_for_team(&self, id: u64, writer: &mut Option<Writer>) -> bool {
+        let (names, folder, who) = {
+            let mut state = self.state.lock();
+            let closed = state.closed;
+            let Some(team) = state.team.as_mut().filter(|t| t.id == id && !closed) else {
+                return false;
+            };
+            if team.queue.names.is_empty() {
+                self.changed.wait_for(&mut state, Duration::from_secs(1));
+                return true;
             }
+            (team.queue.take(), team.folder.clone(), team.who.clone())
+        };
+        let mut write = || -> io::Result<()> {
+            let of = |name: &BlockName| Some((*name, self.packed_known(*name)?));
+            let records: Vec<_> = names.par_iter().filter_map(of).collect();
             if let Some(full) = writer.take_if(|w| w.size() > FULL) {
                 full.finish()?;
             }
-            let writer = match &mut writer {
+            let writer = match writer {
                 Some(writer) => writer,
                 None => {
-                    fs::create_dir_all(folder)?;
+                    fs::create_dir_all(&folder)?;
                     let path = folder.join(format!("{who}-{}.{EXT}", new_id()));
                     writer.insert(Writer::create(&path)?)
                 }
             };
-            let of = |name: &BlockName| match packed.iter().find(|(n, _)| n == name) {
-                Some((_, record)) => Some(record.clone()),
-                None => self.packed(*name),
-            };
-            let records: Vec<_> = names.iter().filter_map(|n| Some((*n, of(n)?))).collect();
             writer.add(records.iter().map(|(name, record)| (*name, &record[..])))?;
             Ok(())
         };
         let result = write();
-        let mut state = self.state.lock();
-        let Some(team) = state.team.as_mut().filter(|t| t.folder == folder) else {
-            return;
-        };
-        team.writer = writer;
-        team.busy = false;
-        if let Err(e) = result {
+        let failed = result.is_err();
+        {
+            let mut state = self.state.lock();
+            let Some(team) = state.team.as_mut().filter(|t| t.id == id) else {
+                return false;
+            };
+            match result {
+                Ok(()) => team.queue.done += names.len() as u64,
+                Err(e) => {
+                    if !team.failing {
+                        tracing::warn!("blocks for the others: {e}");
+                    }
+                    team.queue.back(names);
+                }
+            }
+            team.failing = failed;
+        }
+        self.changed.notify_all();
+        if failed {
             // The share went away: again when it is back.
-            tracing::warn!("blocks for the others: {e}");
-            team.writer = None;
-            names
-                .into_iter()
-                .rev()
-                .for_each(|n| team.queue.push_front(n));
-            drop(state);
+            *writer = None;
             std::thread::sleep(Duration::from_secs(1));
-        } else {
-            self.changed.notify_all();
         }
+        true
     }
-}
-
-/// The files of blocks in the project's file at `path`.
-fn parts_of_project(path: &Path) -> io::Result<Vec<(String, Part)>> {
-    let whole = Part::whole(path)?;
-    let file = fs::File::open(path)?;
-    let mut zip = project_zip(&file, path).map_err(io::Error::other)?;
-    let mut out = Vec::new();
-    for i in 0..zip.len() {
-        let entry = zip.by_index_raw(i).map_err(io::Error::other)?;
-        let Ok(name) = entry.name() else { continue };
-        let name = name.into_owned();
-        // (Packed ones are nobody's of ours.)
-        if !name.starts_with(FOLDER) || entry.size() != entry.compressed_size() {
-            continue;
-        }
-        let Some(from) = entry.data_start() else {
-            continue;
-        };
-        let part = Part {
-            from,
-            len: entry.size(),
-            ..whole.clone()
-        };
-        out.push((name, part));
-    }
-    Ok(out)
 }
 
 /// The blocks that `stage` needs: those of every sublayer, also of what was painted on pictures
@@ -1025,5 +1226,35 @@ pub fn needed(stage: &Stage) -> Vec<BlockName> {
     }
     out.sort_unstable();
     out.dedup();
+    out
+}
+
+/// Where in `stage` the blocks `names` are: the layer, which of its values, and the column and row
+/// of the tile. Those that a save was without, for telling the user where.
+pub fn places_of(stage: &Stage, names: &[BlockName]) -> Vec<(PrimPath, String, [i32; 2])> {
+    let names: HashSet<BlockName> = names.iter().copied().collect();
+    let mut out = Vec::new();
+    if names.is_empty() {
+        return out;
+    }
+    for layer in stage.sublayers() {
+        for path in layer.paths() {
+            let attrs = layer.spec(path).into_iter().flat_map(|spec| &spec.attrs);
+            for (attr, value) in attrs {
+                let Some(Value::Tiles(tiles)) = &value.value else {
+                    continue;
+                };
+                for place in tiles.places() {
+                    let is = |tile: &Tile| match tile.content {
+                        Content::Block(name) => names.contains(&name),
+                        _ => false,
+                    };
+                    if let Some(tile) = place.iter().find(|tile| is(tile)) {
+                        out.push((path.clone(), attr.to_string(), tile.at));
+                    }
+                }
+            }
+        }
+    }
     out
 }

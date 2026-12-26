@@ -2,10 +2,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use bae_blocks::{Blocks, FOLDER, NotThere, Record};
+use bae_blocks::{Blocks, FOLDER, ForSave, NotThere, Record};
 use bae_model::{BlockName, Project, TileFormat, WriteJob};
 
 fn record(n: u32) -> Record {
@@ -41,8 +41,13 @@ impl Desk {
 
 /// Saves a project whose blocks these are, as the app does.
 fn save(project: &mut Project, blocks: &Blocks, needed: &[BlockName], file: &Path, tidy: bool) {
-    let (embed, forget) = blocks.for_save(needed.iter().copied(), tidy).unwrap();
-    let contents = project.contents().also(embed, forget);
+    let save = blocks.for_save(needed.iter().copied(), tidy).unwrap();
+    assert_eq!(save.missing, []);
+    write(project, blocks, save, file);
+}
+
+fn write(project: &mut Project, blocks: &Blocks, save: ForSave, file: &Path) {
+    let contents = project.contents().also(save.embed, save.forget);
     let saved = contents.write(file, WriteJob::default()).unwrap();
     project.saved(&saved);
     blocks.saved(Some(file));
@@ -59,6 +64,23 @@ fn check(blocks: &Blocks, names: &[BlockName], records: &[Record]) {
     for (name, record) in names.iter().zip(records) {
         assert!(*blocks.read(*name).unwrap() == *record);
     }
+}
+
+/// It does not pack: 256 KB.
+fn noise(n: u32) -> Record {
+    let mut x = n.wrapping_mul(2_654_435_761) | 1;
+    let format = TileFormat {
+        side: 256,
+        channels: 4,
+        bytes: 1,
+    };
+    let next = |_| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x as u8
+    };
+    Record::new(format, (0..256 * 256 * 4).map(next).collect()).unwrap()
 }
 
 fn some(range: std::ops::Range<u32>) -> Vec<Record> {
@@ -83,7 +105,7 @@ fn a_project_without_blocks_makes_nothing() {
     let blocks = Blocks::new(&desk.cache("one"), None);
     let mut project = Project::new();
     save(&mut project, &blocks, &[], &desk.file(), true);
-    assert_eq!(blocks.for_save([], true).unwrap().1, [""; 0]);
+    assert_eq!(blocks.for_save([], true).unwrap().forget, [""; 0]);
     assert!(packs(&desk.file()).is_empty());
     blocks.close(false);
     assert!(!desk.cache("one").exists());
@@ -129,21 +151,6 @@ fn what_nobody_needs_any_more_goes_with_a_save() {
     let blocks = Blocks::new(&desk.cache("one"), None);
     let mut project = Project::new();
     // (Below a few megabytes nobody tidies: so with noise, which does not pack.)
-    let noise = |n: u32| {
-        let mut x = n.wrapping_mul(2_654_435_761) | 1;
-        let format = TileFormat {
-            side: 256,
-            channels: 4,
-            bytes: 1,
-        };
-        let next = |_| {
-            x ^= x << 13;
-            x ^= x >> 17;
-            x ^= x << 5;
-            x as u8
-        };
-        Record::new(format, (0..256 * 256 * 4).map(next).collect()).unwrap()
-    };
     let records: Vec<Record> = (1..=24).map(noise).collect();
     let names = put(&blocks, &records);
     save(&mut project, &blocks, &names, &desk.file(), true);
@@ -161,6 +168,37 @@ fn what_nobody_needs_any_more_goes_with_a_save() {
     let other = Blocks::new(&desk.cache("two"), Some(&desk.file()));
     check(&other, &names[..9], &records[..9]);
     assert!(other.read(names[9]).is_err());
+    // Also there: it came with the file, is painted over, saved, and undone.
+    save(&mut project, &other, &names[..2], &desk.file(), true);
+    assert!(std::fs::metadata(desk.file()).unwrap().len() < now / 2);
+    check(&other, &names[..9], &records[..9]);
+    save(&mut project, &other, &names[..4], &desk.file(), true);
+    let last = Blocks::new(&desk.cache("three"), Some(&desk.file()));
+    check(&last, &names[..4], &records[..4]);
+}
+
+/// Blocks of a later version are not waste, though nobody here can tell what they are.
+#[test]
+fn what_a_later_version_wrote_stays() {
+    let desk = Desk::new();
+    let blocks = Blocks::new(&desk.cache("one"), None);
+    let mut project = Project::new();
+    let records: Vec<Record> = (1..=20).map(noise).collect();
+    let names = put(&blocks, &records);
+    let mut first = blocks.for_save(names.iter().copied(), true).unwrap();
+    let later = desk.0.path().join("later");
+    let mut bytes = b"BAEBLOCK\x02\0\0\0\0\0\0\0".to_vec();
+    bytes.resize(6 << 20, 9);
+    std::fs::write(&later, bytes).unwrap();
+    first.embed.push(bae_model::BaezAsset {
+        name: format!("{FOLDER}later.blocks"),
+        source: later,
+    });
+    write(&mut project, &blocks, first, &desk.file());
+    save(&mut project, &blocks, &names[..2], &desk.file(), true);
+    let left = packs(&desk.file());
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(left.contains(&format!("{FOLDER}later.blocks")));
 }
 
 #[test]
@@ -173,10 +211,114 @@ fn memory_is_given_back_and_read_again() {
     let names = put(&blocks, &records);
     blocks.flush();
     assert_eq!(blocks.trouble(), None);
-    blocks.set_memory(size * 10);
     assert!(blocks.memory() <= size * 10, "{}", blocks.memory());
     check(&blocks, &names, &records);
     assert!(blocks.memory() <= size * 10);
+}
+
+/// What waits to be written is on a disk already, as others wrote it: nobody waits for ever.
+#[test]
+fn what_others_have_too_holds_nobody_up() {
+    let desk = Desk::new();
+    let one = Blocks::new(&desk.cache("one"), None);
+    let two = Blocks::new(&desk.cache("two"), None);
+    one.share(Some((&desk.team(), "a")), []);
+    two.share(Some((&desk.team(), "b")), []);
+    two.set_memory(1);
+    for round in 0..20 {
+        let records = some(round * 100..round * 100 + 100);
+        put(&one, &records);
+        one.flush();
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| put(&two, &records));
+            // (It looks in the team folder.)
+            scope.spawn(|| two.read(BlockName([7; 16])).unwrap_err());
+        });
+        two.flush();
+        assert!(start.elapsed() < Duration::from_secs(1), "{round}");
+        assert_eq!(two.memory(), 0);
+        let names: Vec<BlockName> = records.iter().map(Record::name).collect();
+        check(&two, &names, &records);
+    }
+}
+
+/// A save waits for what was painted before it, not for what goes on.
+#[test]
+fn whoever_goes_on_painting_does_not_hold_up_a_save() {
+    let desk = Desk::new();
+    let blocks = Blocks::new(&desk.cache("one"), None);
+    let names = put(&blocks, &some(0..100));
+    let (done, stopped) = (AtomicBool::new(false), AtomicBool::new(false));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut n = 100;
+            while !done.load(Ordering::Relaxed) && n < 100_000 {
+                blocks.put(record(n));
+                n += 1;
+            }
+            stopped.store(!done.load(Ordering::Relaxed), Ordering::Relaxed);
+        });
+        for _ in 0..5 {
+            blocks.flush();
+            let save = blocks.for_save(names.iter().copied(), true).unwrap();
+            assert_eq!(save.missing, []);
+        }
+        done.store(true, Ordering::Relaxed);
+    });
+    assert!(!stopped.load(Ordering::Relaxed));
+}
+
+/// The project is saved all the same, and it is said what is not in it.
+#[test]
+fn a_save_says_which_blocks_are_nowhere() {
+    let desk = Desk::new();
+    let blocks = Blocks::new(&desk.cache("one"), None);
+    let mut project = Project::new();
+    let records = some(0..6);
+    let names = put(&blocks, &records[..4]);
+    let all: Vec<BlockName> = records.iter().map(Record::name).collect();
+    let first = blocks.for_save(all.iter().copied(), true).unwrap();
+    let mut missing = all[4..].to_vec();
+    missing.sort_unstable();
+    assert_eq!(first.missing, missing);
+    write(&mut project, &blocks, first, &desk.file());
+    let other = Blocks::new(&desk.cache("two"), Some(&desk.file()));
+    check(&other, &names, &records);
+    let mut absent = other.absent(all.iter().copied());
+    absent.sort_unstable();
+    assert_eq!(absent, missing);
+    // Nothing but missing ones: no empty file goes in.
+    let again = blocks.for_save(all.iter().copied(), true).unwrap();
+    assert_eq!((again.embed.len(), again.missing), (0, missing));
+    // They came after all: the next save has them.
+    put(&blocks, &records[4..]);
+    save(&mut project, &blocks, &all, &desk.file(), true);
+    let other = Blocks::new(&desk.cache("three"), Some(&desk.file()));
+    assert_eq!(other.absent(all.iter().copied()), []);
+    check(&other, &all, &records);
+}
+
+/// The share is away: painting and saving go on, and the others get it when it is back.
+#[test]
+fn a_team_folder_that_is_away_holds_nobody_up() {
+    let desk = Desk::new();
+    let one = Blocks::new(&desk.cache("one"), None);
+    // (Nothing can be made in it.)
+    std::fs::write(desk.team(), "").unwrap();
+    let records = some(0..80);
+    let names = put(&one, &records);
+    one.share(Some((&desk.team(), "a")), names.iter().copied());
+    let start = Instant::now();
+    one.flush();
+    let mut project = Project::new();
+    save(&mut project, &one, &names, &desk.file(), false);
+    assert!(start.elapsed() < Duration::from_secs(5));
+    std::fs::remove_file(desk.team()).unwrap();
+    let two = Blocks::new(&desk.cache("two"), None);
+    two.share(Some((&desk.team(), "b")), []);
+    soon("there", || two.absent(names.iter().copied()).is_empty());
+    check(&two, &names, &records);
 }
 
 /// A crash: a copy of the project knows of blocks that are in no file of it.
@@ -250,6 +392,33 @@ fn others_get_what_is_painted_also_if_it_comes_late() {
         two.missing().is_empty() && told.load(Ordering::Relaxed) > 0
     });
     check(&two, &late, &records[4..]);
+    // One was painted and undone before anybody was there: the undo of that puts nothing.
+    let lone = Blocks::new(&desk.cache("one"), None);
+    let undone = lone.put(record(77));
+    lone.share(Some((&desk.team(), "c")), []);
+    lone.flush();
+    assert!(two.read(undone).is_err());
+    lone.send([undone, undone]);
+    lone.flush();
+    assert!(*two.read(undone).unwrap() == record(77));
+    // Nobody is there for a while, and then again: what they have is not written once more.
+    let size = || {
+        let files = std::fs::read_dir(desk.team().join(FOLDER)).unwrap();
+        files
+            .map(|f| f.unwrap().metadata().unwrap().len())
+            .sum::<u64>()
+    };
+    lone.share(None, []);
+    soon("finished", || {
+        let before = size();
+        std::thread::sleep(Duration::from_millis(50));
+        size() == before
+    });
+    let before = size();
+    lone.share(Some((&desk.team(), "c")), [undone]);
+    lone.flush();
+    assert_eq!(size(), before);
+    lone.close(false);
     // Whoever is the last takes them into the project.
     one.close(false);
     two.close(false);
@@ -278,7 +447,7 @@ fn a_file_that_was_written_anew_is_read_as_it_is_now() {
     // Another place for everything.
     let filler = desk.0.path().join("filler");
     std::fs::write(&filler, vec![5; 100_000]).unwrap();
-    let (mut embed, _) = one.for_save(names.iter().copied(), false).unwrap();
+    let mut embed = (one.for_save(names.iter().copied(), false).unwrap()).embed;
     embed.push(bae_model::BaezAsset {
         name: "assets/filler".into(),
         source: filler,
@@ -302,10 +471,9 @@ fn blocks_beside_an_unpacked_project_are_found() {
     std::fs::create_dir_all(folder.join(FOLDER)).unwrap();
     let file = folder.join("a.bae");
     Project::new().save_as(&file).unwrap();
-    let (embed, _) = Blocks::new(&desk.cache("one"), None)
-        .for_save(names.iter().copied(), true)
-        .unwrap();
-    std::fs::copy(&embed[0].source, folder.join(&embed[0].name)).unwrap();
+    let one = Blocks::new(&desk.cache("one"), None);
+    let pack = &one.for_save(names.iter().copied(), true).unwrap().embed[0];
+    std::fs::copy(&pack.source, folder.join(&pack.name)).unwrap();
     let other = Blocks::new(&desk.cache("two"), Some(&file));
     check(&other, &names, &records);
 }

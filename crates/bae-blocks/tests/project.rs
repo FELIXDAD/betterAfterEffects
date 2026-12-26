@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bae_blocks::{Blocks, Record, needed};
+use bae_blocks::{Blocks, Record, needed, places_of};
 use bae_model::project::Saved;
 use bae_model::tiles::Content;
 use bae_model::{
@@ -81,8 +81,9 @@ fn write(contents: ProjectContents, blocks: &Blocks, file: &Path) -> Saved {
         names = needed(stage);
         Ok::<_, ProjectError>(())
     });
-    let (embed, forget) = blocks.for_save(names, true).unwrap();
-    let contents = contents.unwrap().also(embed, forget);
+    let save = blocks.for_save(names, true).unwrap();
+    assert_eq!(save.missing, []);
+    let contents = contents.unwrap().also(save.embed, save.forget);
     contents.write(file, WriteJob::default()).unwrap()
 }
 
@@ -164,6 +165,35 @@ fn a_package_has_its_blocks() {
     for name in needed(&Project::open(&moved).unwrap().stage) {
         last.read(name).unwrap();
     }
+}
+
+/// A tile whose block was not to be had is not taken for good, or for empty.
+#[test]
+fn where_a_missing_block_is_can_be_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocks = Blocks::new(&dir.path().join("cache"), None);
+    let mut project = start();
+    paint(
+        &mut project.stage,
+        &blocks,
+        (0..4).map(|n| ([n as i32, 7], n)),
+    );
+    // Somebody else's, which did not come.
+    let elsewhere = Blocks::new(&dir.path().join("elsewhere"), None);
+    paint(&mut project.stage, &elsewhere, [([9, 8], 50)].into_iter());
+    let save = blocks.for_save(needed(&project.stage), true).unwrap();
+    assert_eq!(save.missing, [record(50).name()]);
+    let at = places_of(&project.stage, &save.missing);
+    assert_eq!(at, [(layer(), "pixels".into(), [9, 8])]);
+    assert_eq!(places_of(&project.stage, &[]), []);
+    let file = dir.path().join("a.bae");
+    let contents = project.contents().also(save.embed, save.forget);
+    contents.write(&file, WriteJob::default()).unwrap();
+    // Opened: it is known that it is missing, and where.
+    let there = Project::open(&file).unwrap();
+    let other = Blocks::new(&dir.path().join("other"), Some(&file));
+    let absent = other.absent(needed(&there.stage));
+    assert_eq!(places_of(&there.stage, &absent), at);
 }
 
 #[test]

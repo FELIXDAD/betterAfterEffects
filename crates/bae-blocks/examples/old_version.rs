@@ -75,8 +75,8 @@ fn make(file: &Path, cache: &Path) -> Result<(), Box<dyn std::error::Error>> {
             .try_for_each(|op| tx.apply(op).map(|_| ()))?;
         Ok::<_, ModelError>(())
     })?;
-    let (embed, forget) = blocks.for_save(needed(&project.stage), true)?;
-    let contents = project.contents().also(embed, forget);
+    let save = blocks.for_save(needed(&project.stage), true)?;
+    let contents = project.contents().also(save.embed, save.forget);
     contents.write(file, WriteJob::default())?;
     blocks.close(false);
     println!("{COUNT} blocks in {}", file.display());
