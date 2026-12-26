@@ -381,7 +381,6 @@ pub(crate) const STRINGS: &[&str] = &[
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     (TITLE, "导出 Adobe Premiere 项目"),
-    ("Open a composition first.", "先打开一个合成。"),
     (
         "The composition has nothing to export.",
         "这个合成没有可以导出的内容。",
