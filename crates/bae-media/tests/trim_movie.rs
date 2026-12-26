@@ -11,7 +11,9 @@ use bae_media::{
     FrameRate, FrameRequest, MediaFormats, MediaSource, OpenOptions, Time, TimeRange, TrimMode,
     TrimRequest,
 };
-use common::movie::{Codec, Content, frame_of, write_movie, write_movie_with};
+use common::movie::{
+    Codec, Content, OPAQUE, descriptions, frame_of, write_movie, write_movie_with,
+};
 
 const RATE: FrameRate = FrameRate::FPS_25;
 
@@ -144,6 +146,30 @@ fn intra_codecs_trim_exactly_without_reencoding() {
     assert!(result.passthrough);
     assert_eq!((result.first_frame, result.frame_count), (5, 4));
     check_offset(&output, 5, 4);
+}
+
+/// A ProRes 4444 movie as Apple's encoder leaves it, opaque at first and then
+/// not: two descriptions of its pictures. The part has one.
+#[test]
+fn a_part_of_a_movie_with_two_descriptions_has_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("two.mov");
+    let changing = Content::Changing;
+    write_movie_with(&source, Codec::ProRes4444, 64, 16, RATE, 12, changing);
+    assert_eq!(descriptions(&source), 2);
+    let output = dir.path().join("part.mov");
+    let first = i64::from(OPAQUE) - 2;
+    let mode = TrimMode::PreferPassthrough;
+    let result =
+        bae_media::apple::AvTrimmer.trim(&request(&source, &output, first..first + 6, mode));
+    assert!(result.unwrap().passthrough);
+    assert_eq!(descriptions(&output), 1);
+    let (mut whole, mut part) = (open(&source), open(&output));
+    for i in 0..6 {
+        let own = part.decode_cpu(&FrameRequest::new(i)).unwrap();
+        let there = whole.decode_cpu(&FrameRequest::new(first + i)).unwrap();
+        assert!(own.data == there.data, "frame {i}");
+    }
 }
 
 /// How far the decoded pixels of `a` are from `b`: mean and largest

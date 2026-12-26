@@ -1,0 +1,12 @@
+[package]
+name = "bae-i18n"
+description = "BAE's messages in the user's language (English / Simplified Chinese), for crates with and without an interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

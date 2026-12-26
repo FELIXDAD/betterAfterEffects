@@ -670,6 +670,10 @@ fn run(
     let setup = entered.elapsed();
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
     let mut print_frame = |f: &ExportedFrame| {
+        #[cfg(feature = "media")]
+        if let Some(crowded) = bae_media::memory::take_crowded() {
+            eprintln!("warning: {crowded}");
+        }
         if !json {
             println!(
                 "{}  t={:.3}s  {}×{}  eval {:.2} ms  render {:.2} ms",

@@ -286,6 +286,9 @@ impl AvSource {
                 return Err(writer_failure(&writer));
             }
         }
+        // A source that an encoder gave several descriptions passes them on.
+        // (Where they really differ the copy is what the source is.)
+        crate::mp4::one_description(output).map_err(|e| MediaError::write(output, e))?;
         Ok(())
     }
 }
