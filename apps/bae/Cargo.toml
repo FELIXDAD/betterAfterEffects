@@ -15,9 +15,17 @@ default-run = "bae"
 name = "bae"
 path = "main.rs"
 
+# Each pack built into BAE (docs/packs.md): what its size is measured by
+# (tools/packs/size.py), not how a user gets it.
+[features]
+bai = ["dep:bae-ui-draw"]
+bpr = ["dep:bae-ui-edit"]
+
 [dependencies]
 bae-platform.workspace = true
 bae-shell.workspace = true
+bae-ui-draw = { workspace = true, optional = true }
+bae-ui-edit = { workspace = true, optional = true }
 bae-ui-motion.workspace = true
 
 # The tests run the program and read what it wrote.
