@@ -337,6 +337,15 @@ impl Effect for Transition {
         }
     }
 
+    /// All of it, for those that move it.
+    fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
+        let moves = matches!(self.way, Way::Moves(_) | Way::From(..) | Way::Along(..));
+        match moves && !params.layer_bounds.is_empty() {
+            true => image_grid::layer_rect(params),
+            false => roi,
+        }
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
