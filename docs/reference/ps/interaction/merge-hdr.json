@@ -1,0 +1,194 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MERGEHDR-001",
+      "covers": [
+        "ps:menu/file-d731"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 自动 → 合并到 HDR Pro",
+      "result": "窗口 846 × 581 物理像素，折算 564.0 × 387.33 px。源为文件。列表为空，确定与移去变灰。浏览与添加打开的文件可用。尝试自动对齐源图像勾选但变灰。仅记录选择源文件这一步。",
+      "screenshot": "merge-hdr.png"
+    },
+    {
+      "id": "PS-MERGEHDR-002",
+      "covers": [
+        "ps:menu/file-d731"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        846,
+        581
+      ],
+      "size": [
+        564.0,
+        387.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            86.67,
+            309.33,
+            196.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            282.67,
+            175.33,
+            16.0,
+            134.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "尝试自动对齐源图像",
+          "rect": [
+            39.33,
+            336.67,
+            151.33,
+            16.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#2C2C2C",
+        "#282828",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "源类型",
+          "rect": [
+            86.0,
+            143.33,
+            213.33,
+            21.33
+          ]
+        },
+        {
+          "label": "空列表",
+          "rect": [
+            85.33,
+            174.67,
+            214.0,
+            152.0
+          ]
+        },
+        {
+          "label": "浏览",
+          "rect": [
+            309.33,
+            174.67,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "移去",
+          "rect": [
+            309.33,
+            209.33,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "添加打开文件",
+          "rect": [
+            309.33,
+            244.67,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            482.0,
+            50.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            482.0,
+            86.0,
+            55.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "merge-hdr.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 307735
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 59097
+        },
+        {
+          "color": "#292929",
+          "pixels": 23415
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 11880
+        },
+        {
+          "color": "#282828",
+          "pixels": 4753
+        },
+        {
+          "color": "#262626",
+          "pixels": 3277
+        },
+        {
+          "color": "#474747",
+          "pixels": 1403
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 882
+        }
+      ]
+    }
+  ]
+}
