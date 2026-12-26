@@ -428,6 +428,26 @@ impl Names<'_> {
     }
 }
 
+/// Where a layer's name is from.
+#[derive(Clone, Copy)]
+enum Named {
+    /// Somebody gave it in Illustrator.
+    There,
+    /// It is what the text says.
+    Text,
+    /// It was made up here.
+    Here,
+}
+
+impl Named {
+    fn of(name: Option<&String>) -> Self {
+        match name {
+            Some(_) => Named::There,
+            None => Named::Here,
+        }
+    }
+}
+
 /// AE-style display-name counters within one parent ("Group 1", "Path 2" …).
 #[derive(Default)]
 struct Counters {
@@ -484,6 +504,8 @@ pub(crate) struct Planner<'s, 'o> {
     /// The layers made so far, each with how many of its effects' pixels a point is, and how many
     /// of its layer styles': those come after the layer is moved, turned and scaled.
     made: Vec<(PrimPath, [f64; 2])>,
+    /// The layers note which object each is ([`crate::follow`]).
+    pub(crate) follow: bool,
 }
 
 /// What goes into a comp of its own.
@@ -554,6 +576,7 @@ impl<'s, 'o> Planner<'s, 'o> {
             nested: Vec::new(),
             unlike: Vec::new(),
             made: Vec::new(),
+            follow: false,
         }
     }
 
@@ -796,12 +819,14 @@ impl<'s, 'o> Planner<'s, 'o> {
                             }
                             _ => None,
                         };
+                        let named = Named::of(name.as_ref());
                         let name = name.unwrap_or_else(|| numbered(&layer.name, shape_units));
                         let all = items.iter().filter_map(|i| item_bounds(i));
                         let bounds = all.reduce(|a, b| a.union(b));
                         let center = self.middle(bounds, center);
                         let (lpath, contents) =
                             self.shape_layer(layers, &name, layer, center, bounds)?;
+                        self.origin(&lpath, layer, named);
                         let mut counters = Counters::default();
                         // What a layer has alone blends with the layers below: the layer does.
                         if let [item] = items
@@ -826,6 +851,7 @@ impl<'s, 'o> Planner<'s, 'o> {
                     let center = self.middle(bounds, center);
                     let (lpath, contents) =
                         self.shape_layer(layers, &display, layer, center, bounds)?;
+                    self.origin(&lpath, layer, Named::of(g.name.as_ref()));
                     let clips = g.clip.iter().chain(&g.clips).map(Vec::as_slice);
                     let to_layer = kurbo::Affine::translate((-center[0], -center[1]));
                     self.masks(&lpath, clips, to_layer)?;
@@ -1152,6 +1178,22 @@ impl<'s, 'o> Planner<'s, 'o> {
             let c = r.center();
             [c.x, c.y]
         })
+    }
+
+    /// Notes which object of the file a layer is ([`crate::follow`]). `name`: whose.
+    fn origin(&mut self, path: &PrimPath, layer: &AiLayer, name: Named) {
+        if !self.follow {
+            return;
+        }
+        let object = crate::follow::Object {
+            within: layer.name.clone(),
+            named: matches!(name, Named::There),
+            numbered: matches!(name, Named::Here),
+            ..Default::default()
+        };
+        if let Ok(object) = serde_json::to_string(&object) {
+            self.set(path, crate::follow::OBJECT, Value::String(object));
+        }
     }
 
     fn layer_look(&mut self, layer: &PrimPath, opacity: f64, blend: BlendMode) {
@@ -1499,6 +1541,7 @@ impl<'s, 'o> Planner<'s, 'o> {
         let display = group.name.clone().unwrap_or_else(|| "Group".to_owned());
         let path = self.names.unique_child(layers, &display)?;
         self.create(&path, PrimType::LAYER);
+        self.origin(&path, layer, Named::of(group.name.as_ref()));
         self.set(&path, "kind", Value::Enum("pre_comp".into()));
         self.set(&path, "name", Value::String(display.clone()));
         if !layer.visible {
@@ -1554,6 +1597,7 @@ impl<'s, 'o> Planner<'s, 'o> {
         let display = image.name.clone().unwrap_or_else(|| "Image".to_owned());
         let path = self.names.unique_child(layers, &display)?;
         self.create(&path, PrimType::LAYER);
+        self.origin(&path, layer, Named::of(image.name.as_ref()));
         self.set(&path, "kind", Value::Enum("footage".into()));
         self.set(&path, "name", Value::String(display));
         if !layer.visible || image.hidden {
@@ -1621,11 +1665,17 @@ impl<'s, 'o> Planner<'s, 'o> {
                 if first_line.trim().is_empty() {
                     "Text".to_owned()
                 } else {
-                    first_line
+                    first_line.clone()
                 }
             });
         let path = self.names.unique_child(layers, &display)?;
         self.create(&path, PrimType::LAYER);
+        // (A file written here has the words as the name of a text nobody named.)
+        let words = [first_line.trim(), t.text.trim()];
+        let named = t.name.as_deref().map(str::trim);
+        let named = named.is_some_and(|n| !n.is_empty() && !words.contains(&n));
+        let named = if named { Named::There } else { Named::Text };
+        self.origin(&path, layer, named);
         self.set(&path, "kind", Value::Enum("text".into()));
         self.set(&path, "name", Value::String(display));
         self.set(&path, "label", Value::Int(1));
