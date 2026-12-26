@@ -208,7 +208,7 @@ impl Fx {
 
     fn names(&self) -> Vec<String> {
         let shown = self.panel.shown(&self.stage, &|_| None);
-        let name = |p: &PrimPath| query::display_name_of(&self.stage, p);
+        let name = |p: &PrimPath| name_of(&self.stage, p);
         shown.iter().map(name).collect()
     }
 }

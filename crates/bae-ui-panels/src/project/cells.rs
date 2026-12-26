@@ -1,7 +1,6 @@
 //! What the columns and the search say of an item.
 
 use bae_model::{AssetFile, PrimPath, Stage, Time, Value, asset};
-use bae_motion::query;
 use bae_ui::{tr, widgets};
 
 use super::side::{Facts, Kind, Kinds};
@@ -41,7 +40,7 @@ pub fn footage_type(stage: &Stage, path: &PrimPath, kind: &Kind) -> &'static str
         Kind::Subclip => "Subclip",
         _ => {
             let kind = stage.prim(path);
-            let kind = kind.and_then(|v| query::static_value(&v, "kind"));
+            let kind = kind.and_then(|v| v.static_value("kind"));
             match kind {
                 Some(Value::Enum(k)) if k == "placeholder" => "Placeholder",
                 _ => "Footage",
@@ -60,7 +59,7 @@ pub(super) fn facts(stage: &Stage, path: &PrimPath, kind: &Kind, kinds: &Kinds) 
     let Some(v) = stage.prim(path).filter(|_| *kind != Kind::Folder) else {
         return Facts::default();
     };
-    let value = |key: &str| query::static_value(&v, key);
+    let value = |key: &str| v.static_value(key);
     let time = |key: &str| match value(key) {
         Some(Value::Time(t)) => Some(t),
         _ => None,
@@ -123,7 +122,7 @@ impl Cells<'_> {
         let start = self.facts.start.unwrap_or(Time::ZERO);
         let own = |key: &str| {
             let v = self.stage.prim(self.path)?;
-            match query::static_value(&v, key) {
+            match v.static_value(key) {
                 Some(Value::Time(t)) => Some(t),
                 _ => None,
             }
@@ -147,7 +146,7 @@ impl Cells<'_> {
     pub fn text(&self, title: &str) -> String {
         let text = |key: &str| {
             (self.stage.prim(self.path))
-                .and_then(|v| query::static_value(&v, key))
+                .and_then(|v| v.static_value(key))
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default()
         };
@@ -199,7 +198,7 @@ impl Cells<'_> {
         let number = match title {
             "Label" => {
                 let v = self.stage.prim(self.path);
-                v.and_then(|v| query::static_value(&v, "label")?.as_f64())
+                v.and_then(|v| v.static_value("label")?.as_f64())
             }
             "Size" => self.bytes().map(|n| n as f64),
             "Frame Rate" => self.facts.rate.map(|r| r.as_f64()),
@@ -207,7 +206,7 @@ impl Cells<'_> {
             title => self.time(title).map(|t| t.as_seconds()),
         };
         let words = match title {
-            "Name" => query::display_name_of(self.stage, self.path).to_lowercase(),
+            "Name" => super::name_of(self.stage, self.path).to_lowercase(),
             _ if number.is_some() => String::new(),
             title => self.text(title).to_lowercase(),
         };

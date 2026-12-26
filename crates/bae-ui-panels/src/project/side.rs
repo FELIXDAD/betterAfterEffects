@@ -307,7 +307,7 @@ pub fn kind_of(
     if *t == PrimType::FOLDER {
         Some(Kind::Folder)
     } else if *t == PrimType::ASSET {
-        let kind = bae_motion::query::static_value(&v, "kind");
+        let kind = v.static_value("kind");
         Some(match &kind {
             Some(bae_model::Value::Enum(k)) if k == "solid" => Kind::Solid,
             Some(bae_model::Value::Enum(k)) if k == "subclip" => Kind::Subclip,

@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use bae_app::Registry;
 use bae_model::{Change, PrimPath, PrimType, Stage, asset};
-use bae_motion::query;
 use bae_ui::drag::{self, ItemDrag};
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
@@ -98,6 +97,12 @@ struct Done {
     rename_finished: bool,
     /// Folder rows, for what is dropped on them.
     folders: Vec<(Rect, PrimPath)>,
+}
+
+/// What the user calls `item`.
+fn name_of(stage: &Stage, item: &PrimPath) -> String {
+    let view = stage.prim(item);
+    view.map_or_else(|| item.name().to_owned(), |v| v.display_name())
 }
 
 /// The search `needle` is (in English or as shown).
@@ -272,7 +277,7 @@ impl ProjectPanel {
     /// The name of the first selected item is changed in its row.
     pub fn rename_selected(&mut self, cx: &PanelContext<'_>) {
         if let Some(item) = self.side.selected(cx).into_iter().next() {
-            let name = query::display_name_of(cx.stage, &item);
+            let name = name_of(cx.stage, &item);
             self.start_rename(item, &name);
         }
     }
@@ -432,7 +437,7 @@ impl Walk<'_> {
             self.sort(&mut inside, title, *down);
         }
         for (path, kind) in inside {
-            let name = query::display_name_of(self.stage, &path).to_lowercase();
+            let name = name_of(self.stage, &path).to_lowercase();
             if kind != Kind::Folder {
                 if (self.matches)(&path, &kind, &name) {
                     out.push(Row { path, depth, kind });
@@ -541,7 +546,7 @@ impl ProjectPanel {
         };
         let (rect, resp) =
             ui.allocate_exact_size(vec2(ui.available_width(), PATH_H), Sense::click());
-        let name = query::display_name_of(stage, &folder);
+        let name = name_of(stage, &folder);
         let resp = resp.labeled_value(egui::WidgetType::Button, tr("Up One Folder"), &name);
         let ink = if resp.hovered() {
             color::TEXT_STRONG
@@ -654,7 +659,7 @@ impl ProjectPanel {
         if row.kind == Kind::Folder {
             done.folders.push((rect, row.path.clone()));
         }
-        let name = query::display_name_of(stage, &row.path);
+        let name = name_of(stage, &row.path);
         let is_selected = selected.contains(&row.path);
         let resp = resp.labeled_toggle(egui::WidgetType::SelectableLabel, &name, is_selected);
         let p = ui.painter();
@@ -892,10 +897,7 @@ impl ProjectPanel {
             rename |= side.menu(ui, cx, on) == Some(Chosen::Rename);
         });
         if rename {
-            self.start_rename(
-                row.path.clone(),
-                &query::display_name_of(cx.stage, &row.path),
-            );
+            self.start_rename(row.path.clone(), &name_of(cx.stage, &row.path));
         }
     }
 
@@ -981,7 +983,7 @@ impl ProjectPanel {
         if row.kind == Kind::Folder {
             done.folders.push((rect, row.path.clone()));
         }
-        let name = query::display_name_of(stage, &row.path);
+        let name = name_of(stage, &row.path);
         let is_selected = selected.contains(&row.path);
         let resp = resp.labeled_toggle(egui::WidgetType::SelectableLabel, &name, is_selected);
         let picture = Rect::from_min_size(rect.min + vec2(5.0, 5.0), PICTURE);
@@ -1121,7 +1123,7 @@ struct List<'a> {
 }
 
 fn label_of(stage: &Stage, item: &PrimPath) -> usize {
-    let label = (stage.prim(item)).and_then(|v| query::static_value(&v, "label")?.as_f64());
+    let label = (stage.prim(item)).and_then(|v| v.static_value("label")?.as_f64());
     label.map_or(0, |v| v as usize)
 }
 
@@ -1160,7 +1162,7 @@ impl Panel for ProjectPanel {
         self.unavailable = status.items(stage, cx.resources, ui.ctx());
         let asked = side.asked(cx);
         if let Some(p) = asked.rename.filter(|p| stage.has_prim(p)) {
-            let name = query::display_name_of(stage, &p);
+            let name = name_of(stage, &p);
             self.start_rename(p, &name);
         }
         if let Some(text) = asked.search {
@@ -1313,7 +1315,7 @@ impl Panel for ProjectPanel {
         {
             match side.enter_opens() {
                 true => self.open_selected(cx),
-                false => self.start_rename(p.clone(), &query::display_name_of(stage, p)),
+                false => self.start_rename(p.clone(), &name_of(stage, p)),
             }
         }
     }
