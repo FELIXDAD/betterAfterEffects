@@ -14,12 +14,11 @@ use super::loudness::{Fade, Loudness, Shape};
 use super::nested::Nested;
 use super::{AudioMix, Footage, Input, Place, Track, comp_item, duration_of};
 use crate::audio::{footage_with_sound, imported_from};
-use crate::conform::ConformedAudio;
 
 /// How long before it is heard a clip's file is opened, and how long after
 /// that it is closed.
-const BEFORE: Time = Time(2 * Time::FLICKS_PER_SECOND);
-const AFTER: Time = Time(5 * Time::FLICKS_PER_SECOND);
+pub(super) const BEFORE: Time = Time(2 * Time::FLICKS_PER_SECOND);
+pub(super) const AFTER: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
 /// A clip as long as it is heard without a break.
 struct Heard<'t> {
@@ -205,22 +204,4 @@ fn input(
     let mix = AudioMix::nested(stage, &inner, &[], (place, solo), outer);
     let long = duration_of(stage, &inner);
     (!mix.is_empty()).then(|| Input::Comp(Nested::new(mix, long)))
-}
-
-impl Track {
-    /// Opens its file when it is soon heard at the sample `start`, and closes it
-    /// when it was. (What cannot be opened is said when it should be heard.)
-    pub(super) fn come_and_go(&mut self, start: i64, rate: u32, cache: Option<&ConformedAudio>) {
-        let now = crate::audio::sample_to_time(start, rate);
-        let (from, to) = (self.timing.in_point, self.timing.out_point);
-        if now < to && now >= from - BEFORE {
-            let _ = self.input.open(cache);
-        } else if let Input::File(footage) = &mut self.input
-            && (now > to + AFTER || now < from - BEFORE - AFTER)
-        {
-            footage.file = None;
-            footage.joined = Vec::new();
-            footage.picked = Vec::new();
-        }
-    }
 }

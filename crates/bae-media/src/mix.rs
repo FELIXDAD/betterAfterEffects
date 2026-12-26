@@ -1,11 +1,13 @@
 //! Stereo composition mix, shared by the preview device and file encoders.
 //! A pre-comp layer's sound is its composition's mix; Time Remap and Time
 //! Stretch change a layer's speed and pitch together, as in AE.
+mod aside;
 mod clips;
 mod loudness;
 mod nested;
 mod remap;
 mod sinc;
+use clips::{AFTER, BEFORE};
 use loudness::Loudness;
 use nested::Nested;
 use remap::Remap;
@@ -53,19 +55,37 @@ struct Footage {
     /// Only these of its channels, left and right, and them read last.
     pick: Option<[usize; 2]>,
     picked: Vec<f32>,
+    /// It plays, and is opened on another thread.
+    aside: Option<aside::Aside>,
 }
 
 impl Footage {
     /// The sound of the item `asset`, whose file is at `path`.
     fn new(path: PathBuf, asset: &PrimView<'_>) -> Self {
         Footage {
+            sound: ItemSound::of(asset),
+            ..Self::at(path)
+        }
+    }
+
+    /// All of the file at `path`.
+    fn at(path: PathBuf) -> Self {
+        Footage {
             path,
             file: None,
-            sound: ItemSound::of(asset),
+            sound: ItemSound::default(),
             joined: Vec::new(),
             pick: None,
             picked: Vec::new(),
+            aside: None,
         }
+    }
+
+    /// It is opened again when it is needed.
+    fn close(&mut self) {
+        self.file = None;
+        self.joined = Vec::new();
+        self.picked = Vec::new();
     }
 }
 
@@ -315,14 +335,7 @@ impl AudioMix {
     /// The sound of the file at `path`, as a layer of it has it.
     #[cfg(any(windows, target_vendor = "apple"))]
     pub(crate) fn of_file(path: PathBuf) -> Self {
-        Self::of_footage(Footage {
-            path,
-            file: None,
-            sound: ItemSound::default(),
-            joined: Vec::new(),
-            pick: None,
-            picked: Vec::new(),
-        })
+        Self::of_footage(Footage::at(path))
     }
 
     fn of_footage(file: Footage) -> Self {
@@ -361,7 +374,13 @@ impl AudioMix {
             if let Input::Comp(nested) = &mut track.input {
                 nested.mix.prepare_sources(rate);
             }
-            if track.late || track.input.open(self.cache.as_deref()).is_err() {
+            if track.late {
+                if let Input::File(footage) = &mut track.input {
+                    footage.aside = Some(aside::Aside::default());
+                }
+                continue;
+            }
+            if track.input.open(self.cache.as_deref()).is_err() {
                 continue;
             }
             let source_rate = track.input.rate(rate);
@@ -414,7 +433,7 @@ impl AudioMix {
         out.fill([0.0; 2]);
         for track in &mut self.tracks {
             if track.late {
-                track.come_and_go(start, rate, self.cache.as_deref());
+                track.come_and_go(start, rate, self.cache.as_ref());
             }
             track.add(start, rate, out, self.cache.as_deref())?;
         }
@@ -438,6 +457,11 @@ impl Track {
         let a = offset(self.timing.in_point.min(self.timing.out_point));
         let b = offset(self.timing.out_point.max(self.timing.in_point));
         if a >= b {
+            return Ok(());
+        }
+        if let Input::File(footage) = &mut self.input
+            && footage.is_missing()
+        {
             return Ok(());
         }
         self.input.open(cache)?;
