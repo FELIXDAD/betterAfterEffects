@@ -9,7 +9,7 @@ use bae_media::MediaLibrary;
 use bae_model::PrimPath;
 use bae_ui::action::ids::NOTICE;
 use bae_ui::{Actions, Invocation, PanelContext, tr};
-use serde_json::{Value, json};
+use serde_json::json;
 
 /// Imports `files` (and folders) into the folder `into`, else where the project keeps footage.
 /// Images with numbers come as sequences, folders with what is in them. Photoshop files are one
@@ -101,6 +101,8 @@ pub fn register_text() {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     /// Files and a folder come with one command, into the folder; what is no footage is said.

@@ -1,7 +1,7 @@
 //! What the XMP of a file says of it: descriptive fields and markers.
 
 use bae_model::ColdSort as _;
-use bae_model::{Time, Value};
+use bae_model::Value;
 
 pub const DC: &str = "http://purl.org/dc/elements/1.1/";
 pub const DM: &str = "http://ns.adobe.com/xmp/1.0/DynamicMedia/";
