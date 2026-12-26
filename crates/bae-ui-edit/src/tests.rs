@@ -172,7 +172,8 @@ impl Bench {
     fn apply(&mut self, requests: PanelRequests) {
         for Invocation { id, params } in requests.invocations {
             self.said.push(id.clone());
-            if !self.refuses && (id.starts_with("clip.") || id.starts_with("track.")) {
+            let own = ["clip.", "track.", "sequence.", "marker."];
+            if !self.refuses && own.iter().any(|of| id.starts_with(of)) {
                 self.run(&id, params);
             }
         }
@@ -645,4 +646,98 @@ fn halves_go_with_their_own_sound() {
         assert!(b.stage.undo(&b.author).is_some());
         assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
     }
+}
+
+/// J, K and L: faster with each press, a frame at a time while K is held (PR-TIMELINE-005).
+#[test]
+fn the_shuttle() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    let press = |b: &mut Bench, by: i64| b.action("edit.shuttle", json!({"by": by}));
+    let speed = |b: &Bench| b.session.lock().plays();
+    let mut seen = Vec::new();
+    for _ in 0..7 {
+        press(&mut b, 1);
+        seen.push(speed(&b).unwrap());
+    }
+    assert_eq!(seen, [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 32.0]);
+    press(&mut b, 0);
+    assert_eq!(speed(&b), None);
+    press(&mut b, -1);
+    press(&mut b, -1);
+    assert_eq!(speed(&b), Some(-2.0));
+    // It is held: no faster.
+    b.session.lock().held = [true, false, false];
+    press(&mut b, -1);
+    assert_eq!(speed(&b), Some(-2.0));
+    b.session.lock().held = [false; 3];
+    press(&mut b, 0);
+
+    let mut back = Vec::new();
+    for _ in 0..7 {
+        press(&mut b, -1);
+        back.push(speed(&b).unwrap());
+    }
+    assert_eq!(back, [-1.0, -2.0, -4.0, -8.0, -25.0, -100.0, -100.0]);
+    press(&mut b, 0);
+
+    // With K held a frame at once, and slowly on until the other key is up.
+    let key = |key: egui::Key, pressed: bool| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    b.session.lock().go_to(s(2.0));
+    b.frame(vec![key(egui::Key::K, true)]);
+    for (letter, by, to) in [(egui::Key::L, 1, 2.04), (egui::Key::J, -1, 2.0)] {
+        press(&mut b, by);
+        b.frame(vec![key(letter, true)]);
+        assert_eq!(b.session.lock().playhead(), s(to));
+        assert_eq!(speed(&b), Some(0.25 * by as f64));
+        // (The key comes again while it is held.)
+        press(&mut b, by);
+        assert_eq!(b.session.lock().playhead(), s(to));
+        b.frame(vec![key(letter, false)]);
+        assert_eq!(speed(&b), None);
+        assert_eq!(b.session.lock().playhead(), s(to));
+    }
+    // It goes on by itself.
+    press(&mut b, 1);
+    b.frame(vec![key(egui::Key::L, true)]);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    b.frame(Vec::new());
+    let now = b.session.lock().playhead();
+    assert!(now > s(2.04) && now < s(2.5), "{now:?}");
+    b.frame(vec![key(egui::Key::K, false)]);
+    assert_eq!(speed(&b), None);
+}
+
+/// At the end it stands behind the last frame, where there is no picture, and begins again
+/// from there (PR-TIMELINE-005).
+#[test]
+fn it_stops_behind_the_last_frame() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    b.session.lock().go_to(s(3.96));
+    b.action("edit.shuttle", json!({"by": 1}));
+    for _ in 0..5 {
+        b.action("edit.shuttle", json!({"by": 1}));
+    }
+    for _ in 0..200 {
+        b.frame(Vec::new());
+        if b.session.lock().plays().is_none() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(b.session.lock().playhead(), s(4.0));
+    assert!(b.timeline().frame_at(s(4.0)).video.is_empty());
+    assert!(!b.timeline().frame_at(s(3.96)).video.is_empty());
+    b.action("edit.play", Value::Null);
+    assert_eq!(b.session.lock().playhead(), Time::ZERO);
+    assert_eq!(b.session.lock().plays(), Some(1.0));
 }

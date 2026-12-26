@@ -154,6 +154,10 @@ pub struct EditSession {
     pub linked: bool,
     /// Playing begins again at the end (Loop Playback).
     pub repeat: bool,
+    /// Which of the shuttle's keys were down when a panel was drawn last.
+    pub(crate) held: [bool; 3],
+    /// It plays slowly until this one of them, or that in the middle, is let go.
+    creeps: Option<usize>,
     pub(crate) transport: Transport,
     views: HashMap<PrimPath, View>,
     timelines: HashMap<PrimPath, Arc<Timeline>>,
@@ -176,6 +180,8 @@ impl Default for EditSession {
             snap: true,
             linked: true,
             repeat: false,
+            held: [false; 3],
+            creeps: None,
             transport: Transport::default(),
             views: HashMap::new(),
             timelines: HashMap::new(),
@@ -279,7 +285,16 @@ impl EditSession {
     }
 
     pub fn stop(&mut self) {
+        self.creeps = None;
         self.transport.stop();
+    }
+
+    /// One frame on, or back, and slowly further while the keys are held.
+    pub(crate) fn creep(&mut self, on: bool) {
+        let way = if on { 1 } else { -1 };
+        self.step(way);
+        self.play(self.habits.creep * way as f64);
+        self.creeps = Some(if on { 2 } else { 0 });
     }
 
     /// Plays from the playhead to the end of the sequence, from its end on all of it again.
@@ -294,6 +309,7 @@ impl EditSession {
             _ => now,
         };
         let range = TimeRange::new(Time::ZERO, end);
+        self.creeps = None;
         self.transport.play(from, range, speed, self.repeat);
         self.put_playhead(from);
     }
@@ -341,6 +357,13 @@ impl EditSession {
     /// first.
     pub(crate) fn tick(&mut self, stage: &Stage, resources: &Resources, ctx: &egui::Context) {
         self.sync(stage);
+        self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
+        if self
+            .creeps
+            .is_some_and(|key| !(self.held[1] && self.held[key]))
+        {
+            self.stop();
+        }
         let Some(active) = self.active.clone() else {
             self.transport.stop();
             return;

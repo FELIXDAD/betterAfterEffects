@@ -10,7 +10,7 @@ pub use premiere::PREMIERE;
 use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
-use egui::{Color32, Modifiers};
+use egui::{Color32, Key, Modifiers};
 use serde_json::Value;
 
 use crate::session::Tool;
@@ -42,8 +42,12 @@ pub struct Habits {
     pub colors: Colors,
     pub ends: Ends,
     pub held: Held,
-    /// The speeds the shuttle goes through forwards; backwards it is the same.
-    pub shuttle: &'static [f64],
+    /// The speeds the shuttle goes through, forwards and backwards.
+    pub shuttle: (&'static [f64], &'static [f64]),
+    /// The keys of it: backwards, stop, forwards. While that in the middle is held the others
+    /// go one frame, and on as slowly as `creep` until they are let go.
+    pub shuttle_keys: [Key; 3],
+    pub creep: f64,
     /// Dragged up or down the picture alone changes its track, not its sound (and the other way
     /// round).
     pub tracks_apart: bool,

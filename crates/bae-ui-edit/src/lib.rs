@@ -70,7 +70,7 @@ impl AppModule for EditUiModule {
                 }),
                 // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
-                // Covers in part: `pr:PR-MON-005`: no sound but at once, no slow ones
+                // Covers in part: `pr:PR-MON-005`: no sound but at once
                 // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved

@@ -2,7 +2,7 @@
 //! (`docs/reference/pr`).
 
 use bae_ui::action::ids;
-use egui::Color32;
+use egui::{Color32, Key};
 
 use bae_ui::icons::Icon;
 
@@ -515,7 +515,14 @@ pub static PREMIERE: Habits = Habits {
         alone: Hold::Alt,
         zoom: Hold::Alt,
     },
-    shuttle: &[1.0, 2.0, 4.0, 8.0],
+    // Measured (PR-TIMELINE-005, 007 and 008). The last two backwards and the slow one are as
+    // near as that computer let them be.
+    shuttle: (
+        &[1.0, 2.0, 4.0, 8.0, 16.0, 32.0],
+        &[1.0, 2.0, 4.0, 8.0, 25.0, 100.0],
+    ),
+    shuttle_keys: [Key::J, Key::K, Key::L],
+    creep: 0.25,
     tracks_apart: true,
     zh: ZH,
 };

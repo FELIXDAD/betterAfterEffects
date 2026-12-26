@@ -145,10 +145,14 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             Some(_) => session.stop(),
             None => session.play(1.0),
         },
+        // (A key that is held comes again and again: only the first time counts.)
+        SHUTTLE if session.held[(number("by").signum() + 1) as usize] => {}
+        SHUTTLE if session.held[1] => session.creep(number("by") > 0),
         SHUTTLE => {
             // Each press one step further that way; back through once against it.
-            let back = habits.shuttle.iter().rev().map(|s| -s);
-            let speeds: Vec<f64> = back.chain(habits.shuttle.iter().copied()).collect();
+            let (forwards, back) = habits.shuttle;
+            let back = back.iter().rev().map(|s| -s);
+            let speeds: Vec<f64> = back.chain(forwards.iter().copied()).collect();
             let known = |s| speeds.iter().position(|x| *x == s);
             let (by, now) = (number("by"), session.plays().and_then(known));
             let to = match (by, now) {
