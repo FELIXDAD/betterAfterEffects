@@ -2306,6 +2306,37 @@ fn markers_add_edit_move_delete() {
     );
 }
 
+/// Sequences and footage have markers too, with a name and a type.
+#[test]
+fn markers_of_a_sequence_and_of_footage() {
+    let mut fx = Fx::new();
+    for (path, kind) in [("/cut", "Sequence"), ("/film", "Asset"), ("/bin", "Folder")] {
+        fx.run("prim.create", json!({"path": path, "prim_type": kind}));
+    }
+    let made = fx.run(
+        "marker.add",
+        json!({"owner": "/cut", "time": SEC, "name": "Beat", "kind": "chapter", "label": 7}),
+    );
+    let marker = p(made["path"].as_str().unwrap());
+    assert_eq!(
+        fx.value(&marker, "name"),
+        Some(Value::String("Beat".into()))
+    );
+    let kind = Some(Value::Enum("chapter".into()));
+    assert_eq!(fx.value(&marker, "marker:type"), kind);
+    fx.run("marker.add", json!({"owner": "/film", "time": 2 * SEC}));
+    fx.run("marker.delete", json!({"markers": [marker]}));
+    let left = |of: &str| bae_motion::markers::markers_of(&fx.stage, &p(of)).len();
+    assert_eq!((left("/cut"), left("/film")), (0, 1));
+    let no = [
+        json!({"owner": "/bin", "time": 0}),
+        json!({"owner": "/cut", "time": 0, "kind": "no such"}),
+    ];
+    for no in no {
+        assert!(fx.try_run("marker.add", no).is_err());
+    }
+}
+
 /// Layer > Markers > Update Markers From Source (AE 26.2): the layer's own
 /// markers are replaced by copies of the pre-comp's comp markers, at the same
 /// source time (layer time), comment, duration, chapter, URL and label kept.

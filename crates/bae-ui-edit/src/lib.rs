@@ -8,6 +8,7 @@
 mod actions;
 mod face;
 pub mod habits;
+mod markers;
 mod meters;
 mod monitor;
 mod play;
@@ -107,6 +108,10 @@ impl AppModule for EditUiModule {
                         kit,
                         spawn.state,
                     ))
+                }),
+                // Covers in part: `pr:PR-MRK-007`: no pictures
+                "edit_markers" => PanelKind::new(*title, move |_| {
+                    Box::new(markers::MarkersPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no valleys
                 "edit_meters" => PanelKind::new(*title, move |_| {

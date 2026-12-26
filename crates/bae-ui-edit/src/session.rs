@@ -1,6 +1,7 @@
 //! What the panels of the workspace share and no project has: which sequences are open,
 //! where the playhead is, what is selected, the tool.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -170,6 +171,7 @@ pub struct Points {
 /// What of a clip is drawn in the timeline (Timeline Display Settings).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shows {
+    pub clip_markers: bool,
     pub video_names: bool,
     pub audio_names: bool,
     pub waves: bool,
@@ -178,10 +180,32 @@ pub struct Shows {
 impl Default for Shows {
     fn default() -> Self {
         Shows {
+            clip_markers: true,
             video_names: true,
             audio_names: true,
             waves: true,
         }
+    }
+}
+
+/// The markers of the sequences and sources that were asked for, as of a version of the project.
+#[derive(Debug, Default)]
+pub struct Markers(RefCell<(u64, MarkersOf)>);
+
+type MarkersOf = HashMap<PrimPath, Arc<[query::Marker]>>;
+
+impl Markers {
+    pub fn of(&self, stage: &Stage, item: &PrimPath) -> Arc<[query::Marker]> {
+        let mut own = self.0.borrow_mut();
+        if own.0 != stage.revision() {
+            *own = (stage.revision(), HashMap::new());
+        }
+        if let Some(known) = own.1.get(item) {
+            return known.clone();
+        }
+        let new: Arc<[_]> = query::markers(stage, item).into();
+        own.1.insert(item.clone(), new.clone());
+        new
     }
 }
 
@@ -213,6 +237,9 @@ pub struct EditSession {
     pub selected: HashSet<PrimPath>,
     /// Items that are selected in the Project panel.
     pub items: Vec<PrimPath>,
+    /// Markers that are selected, and all there are.
+    pub marked: HashSet<PrimPath>,
+    pub markers: Markers,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
     pub tool: Tool,
@@ -241,6 +268,8 @@ impl Default for EditSession {
             active: None,
             selected: HashSet::new(),
             items: Vec::new(),
+            marked: HashSet::new(),
+            markers: Markers::default(),
             points: None,
             tool: Tool::default(),
             snap: true,
@@ -292,6 +321,7 @@ impl EditSession {
             }
             if let Some(t) = self.timelines.get(&active) {
                 self.selected.retain(|c| t.clip(c).is_some());
+                self.marked.retain(|m| stage.prim(m).is_some());
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
                 self.points = self.points.take().filter(there);
             }

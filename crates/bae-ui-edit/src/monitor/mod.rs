@@ -81,7 +81,7 @@ impl Panel for MonitorPanel {
         let late = self.screen.as_ref().map_or(0, Screen::late);
         let pressed = self
             .below
-            .ui(ui, &mut session, shown.as_deref(), below, late);
+            .ui(ui, cx, &mut session, shown.as_deref(), (below, late));
         drop(session);
         if let Some(action) = pressed {
             self.run(&action, cx);

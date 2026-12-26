@@ -22,6 +22,7 @@ use serde_json::json;
 
 use crate::actions;
 use crate::habits::Hold;
+use crate::markers;
 use crate::monitor::PartDrag;
 use crate::rail::{Seen, rail};
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
@@ -53,6 +54,7 @@ pub(crate) struct TimelinePanel {
     guests: Option<(Coming, Grip)>,
     /// A track whose name is written, that name, and whether it has not begun yet.
     naming: Option<(PrimPath, String, bool)>,
+    marks: Option<markers::Dragged>,
 }
 
 /// What was let go: shown until the command for it has run, so that nothing jumps back in
@@ -73,6 +75,7 @@ impl TimelinePanel {
             waves: waves::Waves::default(),
             guests: None,
             naming: None,
+            marks: None,
         }
     }
 
@@ -99,7 +102,9 @@ impl Panel for TimelinePanel {
             return;
         };
         let (left, right) = whole.split_left_right_at_x(whole.left() + HEADS);
-        self.tools(ui, &mut session, &t, left.with_max_y(whole.top() + TOP));
+        if self.tools(ui, &mut session, &t, left.with_max_y(whole.top() + TOP)) {
+            markers::run(&mut session, "add", cx);
+        }
         let open = right.with_max_y(whole.top() + RULER);
         self.sequences(ui, cx, &mut session, open);
         self.body(ui, cx, &mut session, t, whole);
@@ -186,6 +191,7 @@ impl TimelinePanel {
             scale,
             colors: &session.habits.colors,
             shows,
+            session,
         };
         look.tracks(&ui.painter_at(tracks), shown, &rows);
         if shows.waves {
@@ -215,6 +221,13 @@ impl TimelinePanel {
         look.playhead(ui, ruler, tracks, playhead);
 
         self.pointer(ui, session, &t, &scale, (ruler, tracks), &rows);
+        let own = markers::Ruler {
+            area: ruler,
+            bottom: ruler.bottom() - 10.0,
+            x: &|t| scale.x(t),
+            long: &|points| scale.long(points),
+        };
+        markers::on_ruler(ui, cx, session, &own, &mut self.marks);
         self.heads(ui, cx, session, &t, (&rows, heads));
         middle(ui, session, &rows, tracks.union(heads));
         let up = ui.input(|i| i.pointer.any_released());
