@@ -1,0 +1,187 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-MEZZOTINT-001",
+      "covers": [
+        "ps:menu/filter-d576",
+        "ps:filter/filter-d576"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 像素化 → 铜版雕刻",
+      "result": "窗口 631 × 548 物理像素，折算 420.67 × 365.33 px。预览框下只有类型下拉框，当前为精细点。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "mezzotint.png"
+    },
+    {
+      "id": "PS-MEZZOTINT-002",
+      "covers": [
+        "ps:menu/filter-d576",
+        "ps:filter/filter-d576"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        631,
+        548
+      ],
+      "size": [
+        420.67,
+        365.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "精细点",
+          "rect": [
+            59.33,
+            320.0,
+            200.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            301.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            301.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#000000",
+        "#F3F3F3",
+        "#262626",
+        "#292929",
+        "#0000FF"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        },
+        {
+          "label": "精细点标签",
+          "rect": [
+            24.0,
+            324.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "mezzotint.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 116005
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 109786
+        },
+        {
+          "color": "#000000",
+          "pixels": 28326
+        },
+        {
+          "color": "#262626",
+          "pixels": 10684
+        },
+        {
+          "color": "#292929",
+          "pixels": 7340
+        },
+        {
+          "color": "#0000FF",
+          "pixels": 6062
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 5436
+        },
+        {
+          "color": "#00FFFF",
+          "pixels": 3282
+        }
+      ]
+    }
+  ]
+}
