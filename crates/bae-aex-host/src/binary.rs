@@ -471,7 +471,7 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
 /// The code of plug-in `path`: the executable a macOS bundle's Info.plist names
 /// (else one named like the bundle), or the `.aex` itself. Its PiPLs are in the
 /// bundle's resource files, or in the `.aex`.
-fn library(path: &Path) -> Option<PathBuf> {
+pub(crate) fn library(path: &Path) -> Option<PathBuf> {
     if !path.is_dir() {
         return Some(path.to_owned());
     }

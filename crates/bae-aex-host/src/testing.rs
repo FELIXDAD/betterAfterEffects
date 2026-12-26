@@ -19,6 +19,27 @@ pub fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     b
 }
 
+/// The same as Windows stores it, in a `PiPL` resource of the `.aex`.
+pub fn pipl_props_windows(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+    let reversed = |code: &[u8; 4]| {
+        let mut code = *code;
+        code.reverse();
+        code
+    };
+    let mut b = vec![1, 0];
+    b.extend(0u32.to_le_bytes());
+    b.extend((props.len() as u32).to_le_bytes());
+    for (key, data) in props {
+        b.extend(reversed(b"8BIM"));
+        b.extend(reversed(key));
+        b.extend(0u32.to_le_bytes());
+        b.extend((data.len() as u32).to_le_bytes());
+        b.extend(data);
+        b.extend(std::iter::repeat_n(0, (4 - data.len() % 4) % 4));
+    }
+    b
+}
+
 /// `s` as a Pascal string (its length, then its bytes).
 pub fn pascal_bytes(s: &str) -> Vec<u8> {
     let mut v = vec![s.len() as u8];
