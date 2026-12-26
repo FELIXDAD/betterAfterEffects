@@ -10,9 +10,13 @@ publish.workspace = true
 
 [dependencies]
 bae-app.workspace = true
+bae-draw.workspace = true
 bae-ui.workspace = true
 egui.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+bae-model.workspace = true
 
 [lints]
 workspace = true

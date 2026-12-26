@@ -12,4 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-app.workspace = true
 bae-model.workspace = true
+# Geometry only: no GPU without its `render` feature.
+bae-vector.workspace = true
+schemars.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
