@@ -35,6 +35,7 @@ use crate::Error;
 use crate::format::{Generator, Interchange, ReportItem, Source};
 
 mod write;
+pub use write::illustrator_text_data;
 /// The number of the animation a layer of a 3D model plays (1 is the first),
 /// in the interchange.
 pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
@@ -46,6 +47,7 @@ pub use write::{
 };
 pub(crate) mod arbitrary_map;
 mod color;
+pub use color::{base64, made as color_profile};
 mod ffx;
 mod font_records;
 mod footage_colors;
@@ -455,9 +457,18 @@ struct FootageFile {
     /// A sequence in alphabetical order; `path` is its first frame.
     alphabetical: bool,
     /// The file as AE last read it: when it was modified (seconds since 1970)
-    /// and its length. AE reads one that differs again.
+    /// and its length. AE reads one that differs again. Of a Photoshop or a TIFF
+    /// file AE has no length ([`unpacked_size`]).
     modified: Option<i64>,
     length: Option<i64>,
+}
+
+/// Whether `sspc` 204 is not the file's length but the size of the picture
+/// unpacked, width × height × channels: one layer's own for each layer of a
+/// Photoshop file (0 for an empty one). AE's importers of Photoshop and TIFF
+/// files say that, all others the length (AE 26.2.1, tests/aep/formats, t29).
+fn unpacked_size(kind: &[u8]) -> bool {
+    matches!(kind, b"8BPS" | b"TIF ")
 }
 
 /// The seconds from AE's epoch (1904) to 1970.
@@ -582,7 +593,12 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             settings: Vec::new(),
         });
     }
-    let file = footage_file(pin, &sspc);
+    let mut file = footage_file(pin, &sspc);
+    if unpacked_size(kind)
+        && let Some(file) = &mut file
+    {
+        file.length = None;
+    }
     // A PSD's importer options name the layer (AE 26.2.1, tests/aep/t29):
     // its index at 14 (-1: the whole file, merged) and name at 344; the
     // canvas's size or the layer's at `sspc` 199. AE finds the layer by the

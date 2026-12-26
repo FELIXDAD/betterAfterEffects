@@ -1008,6 +1008,7 @@ fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>, 
 pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     let mut reloads = Vec::new();
+    let mut layered = Vec::new();
     let footage = selected_footage(cx, session);
     if footage.is_empty() {
         why::say(cx, ids::RELOAD_FOOTAGE, why::NO_FOOTAGE);
@@ -1016,7 +1017,8 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         let Some(path) = footage_file(cx.stage, &item) else {
             continue;
         };
-        if queue_psd_replace(cx, &path, &item, &defaults, true) {
+        if is_photoshop(&path) {
+            layered.push(item);
             continue;
         }
         let Some(view) = cx.stage.prim(&item) else {
@@ -1035,6 +1037,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         verify::report(cx, tr("Reload Footage"), probed);
     }
     apply_reloads(cx, reloads, false);
+    auto_reload::read_again(cx.resources, layered);
 }
 
 /// Project panel ▸ a 3D model ▸ Find Missing Pictures…: the folder chosen is
@@ -1239,7 +1242,7 @@ fn replace_individual(
     group: Option<bae_model::UndoGroup>,
 ) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    if queue_psd_replace(cx, &path, &item, &defaults, false) {
+    if queue_psd_replace(cx, &path, &item, &defaults) {
         return;
     }
     let mut probed = probe(&[path], &defaults);
@@ -1262,7 +1265,6 @@ fn queue_psd_replace(
     path: &Path,
     item: &PrimPath,
     defaults: &ImportDefaults,
-    reload: bool,
 ) -> bool {
     if !is_photoshop(path) {
         return false;
@@ -1278,7 +1280,7 @@ fn queue_psd_replace(
         defaults.clone(),
         Default::default(),
     );
-    job.replace(item.clone(), &view, reload);
+    job.replace(item.clone(), &view);
     crate::dialogs::shared(cx.resources)
         .lock()
         .photoshop_queue
@@ -1357,6 +1359,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Import", "导入"),
     ("Replace Footage File", "替换素材文件"),
     ("Reload Footage", "重新加载素材"),
+    (
+        auto_reload::GONE,
+        "Photoshop 文件里已经没有下面这些图层。用到它们的素材显示为缺失，文件里重新有了这些图层就会恢复。",
+    ),
     ("Scan for Changed Footage", "扫描更改的素材"),
     (
         "Show Frame File Name in Info Panel",

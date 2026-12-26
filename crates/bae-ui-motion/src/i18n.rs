@@ -15,6 +15,55 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "What was copied could not be read as artwork",
         "复制的内容不能作为矢量图读取",
     ),
+    // What is said after File ▸ Export ▸ Frame as PDF / SVG.
+    ("PDF", "PDF"),
+    ("SVG", "SVG"),
+    ("Adobe Illustrator", "Adobe Illustrator"),
+    ("Open a composition first.", "请先打开一个合成。"),
+    ("Exported {file}", "已导出 {file}"),
+    (
+        "Exported {file}. These layers are not in it as they are here:",
+        "已导出 {file}。这些图层和 BAE 里的不一样：",
+    ),
+    ("a picture, for its effects", "变成了图片，因为有效果"),
+    (
+        "a picture, for its layer styles",
+        "变成了图片，因为有图层样式",
+    ),
+    (
+        "a picture, for the angle it is seen at",
+        "变成了图片，因为是带角度的三维图层",
+    ),
+    (
+        "a picture, as its footage is",
+        "变成了图片，因为素材本来就是像素",
+    ),
+    (
+        "a picture, for its feathered masks",
+        "变成了图片，因为蒙版有羽化",
+    ),
+    (
+        "a picture, for its track matte",
+        "变成了图片，因为轨道遮罩没有矢量的写法",
+    ),
+    (
+        "outlines, for the text animators",
+        "文字变成了轮廓，因为有文字动画",
+    ),
+    (
+        "outlines: in an SVG text does not run down the page or along a path",
+        "文字变成了轮廓，SVG 里没有竖排和沿路径的文字",
+    ),
+    (
+        "without faux bold and italic: Illustrator has none",
+        "文字的仿粗体、仿斜体没有带过去，Illustrator 没有这种字",
+    ),
+    (
+        "in normal mode: Illustrator does not have its blending mode",
+        "混合模式改成了正常，Illustrator 没有原来那种",
+    ),
+    ("left out: an adjustment layer", "没有导出：调整图层"),
+    ("missing: it could not be drawn", "没有导出：没能画出来"),
     // Why artwork was not pasted (Illustrator's transfer panel shows them).
     ("there is no artwork to paste", "剪贴板里没有矢量图"),
     (

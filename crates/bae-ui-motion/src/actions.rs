@@ -110,6 +110,12 @@ pub mod ids {
     /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
     pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
     pub const EXPORT_PREMIERE_PROJECT: &str = "motion.file.export_adobe_premiere_project";
+    /// File > Export > Frame as PDF / SVG...: the current frame of the active comp with editable
+    /// outlines, for Illustrator. With `path` (and `outlines`) without the dialog.
+    pub const EXPORT_FRAME_PDF: &str = "motion.file.export_frame_pdf";
+    pub const EXPORT_FRAME_SVG: &str = "motion.file.export_frame_svg";
+    /// One of these is done, and there is something to say about it.
+    pub const FRAME_EXPORTED: &str = "motion.file.frame_exported";
     pub const SET_PROXY_NONE: &str = "motion.file.set_proxy_none";
     pub const CREATE_PROXY_STILL: &str = "motion.file.create_proxy_still";
     pub const CREATE_PROXY_MOVIE: &str = "motion.file.create_proxy_movie";
@@ -943,6 +949,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
         ids::EXPORT_PREMIERE_PROJECT,
         "Export Adobe Premiere Project...",
     ),
+    (ids::EXPORT_FRAME_PDF, "Frame as PDF (.pdf)..."),
+    (ids::EXPORT_FRAME_SVG, "Frame as SVG (.svg)..."),
     (ids::CREATE_PROXY_STILL, "Create Proxy: Still..."),
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
@@ -2975,9 +2983,14 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             ids::COPY | ids::COPY_WITH_LINKS | ids::COPY_WITH_RELATIVE_LINKS
         )
     {
-        let mut s = session.lock();
-        s.artwork.copied_here();
-        s.item_clipboard.clear();
+        {
+            let mut s = session.lock();
+            s.artwork.copied_here();
+            s.item_clipboard.clear();
+        }
+        if id == ids::COPY {
+            crate::artwork::copied(cx, session);
+        }
     }
     done
 }
@@ -3597,6 +3610,21 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::EXPORT_PREMIERE_PROJECT => {
             crate::dialogs::timeline_export::run(cx, session, &inv.params);
+            return true;
+        }
+        ids::EXPORT_FRAME_PDF | ids::EXPORT_FRAME_SVG => {
+            let format = match id {
+                ids::EXPORT_FRAME_PDF => crate::artwork::Format::Pdf,
+                _ => crate::artwork::Format::Svg,
+            };
+            match inv.params["path"].is_string() {
+                true => crate::artwork::export(cx, session, format, &inv.params),
+                false => crate::dialogs::frame_export(cx, format),
+            }
+            return true;
+        }
+        ids::FRAME_EXPORTED => {
+            crate::artwork::exported(cx, &inv.params);
             return true;
         }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
@@ -5955,6 +5983,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("AE Script", "AE 脚本"),
     ("Lottie (.json)...", "Lottie 动画 (.json)..."),
     ("Export Lottie", "导出 Lottie"),
+    ("Frame as PDF (.pdf)...", "当前帧为 PDF (.pdf)..."),
+    ("Frame as SVG (.svg)...", "当前帧为 SVG (.svg)..."),
     ("Lottie", "Lottie"),
     ("The project has no composition.", "项目中没有合成。"),
     (

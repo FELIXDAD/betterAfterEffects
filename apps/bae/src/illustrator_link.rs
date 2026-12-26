@@ -22,15 +22,13 @@
 
 use bae_model::ColdSort as _;
 use std::collections::BTreeMap;
-use std::io::{self, BufReader, Write as _};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use bae_agent::http::{self, Response};
 use bae_interop_ai::{Fit, Pictures, Placing};
 use bae_model::{PrimPath, Stage, UNDO_GROUP, UndoGroup};
 use bae_motion::query;
@@ -43,14 +41,12 @@ use bae_ui_motion::artwork::{
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
-use crate::agent_host::{EndpointFile, write_private};
 use crate::document::{Document, Outcome};
+use crate::local_link::{LocalLink, Panel};
 
 const FILE: &str = "illustrator-link.json";
 /// What was on the clipboard before a transfer, while one is under way.
 const BEFORE: &str = "clipboard-before-transfer";
-/// How long an idle panel keeps its connection.
-const IDLE: Duration = Duration::from_secs(600);
 /// Without a word from the panel for this long, Illustrator's copy is not waited for any more. (On
 /// a busy computer it takes Illustrator half a minute to copy a thousand objects.)
 const SILENCE: Duration = Duration::from_secs(120);
@@ -77,7 +73,6 @@ pub enum Ask {
 
 #[derive(Deserialize)]
 struct Request {
-    token: String,
     #[serde(rename = "do")]
     what: String,
     #[serde(default)]
@@ -104,9 +99,6 @@ struct Request {
 }
 
 struct Shared {
-    port: u16,
-    token: String,
-    stop: AtomicBool,
     ask: Box<dyn Fn(Ask) + Send + Sync>,
     draw: Draw,
     dir: PathBuf,
@@ -156,7 +148,7 @@ impl Word {
 pub type Draw = Box<dyn Fn(&Stage, &PrimPath) -> Result<Drawn, String> + Send + Sync>;
 
 /// The running link; ends when dropped.
-pub struct Link(Arc<Shared>);
+pub struct Link(Arc<Shared>, LocalLink);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -170,11 +162,7 @@ impl Link {
         ask: impl Fn(Ask) + Send + Sync + 'static,
     ) -> io::Result<Link> {
         restore_after_crash(dir);
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let shared = Arc::new(Shared {
-            port: listener.local_addr()?.port(),
-            token: http::new_token(),
-            stop: AtomicBool::new(false),
             ask: Box::new(ask),
             draw,
             dir: dir.to_owned(),
@@ -186,87 +174,23 @@ impl Link {
             #[cfg(test)]
             looked: AtomicBool::new(false),
         });
-        let info = EndpointFile {
-            url: format!("http://127.0.0.1:{}/link", shared.port),
-            port: shared.port,
-            token: shared.token.clone(),
-            pid: std::process::id(),
+        let panel = Panel {
+            program: "Illustrator",
+            file: FILE,
+            stack: artwork::STACK,
         };
-        let accept = shared.clone();
-        let thread = std::thread::Builder::new().name("illustrator link".into());
-        thread.spawn(move || {
-            for stream in listener.incoming() {
-                if accept.stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                let (Ok(stream), shared) = (stream, accept.clone()) else {
-                    continue;
-                };
-                let thread = std::thread::Builder::new()
-                    .name("illustrator panel".into())
-                    .stack_size(artwork::STACK);
-                let _ = thread.spawn(move || {
-                    if let Err(error) = serve(&shared, stream) {
-                        tracing::debug!("the Illustrator panel's connection: {error}");
-                    }
-                });
-            }
-        })?;
-        write_private(&dir.join(FILE), &info)?;
-        Ok(Link(shared))
+        let own = shared.clone();
+        let link = LocalLink::start(dir, panel, move |asked: &Request| act(&own, asked))?;
+        Ok(Link(shared, link))
     }
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        self.0.stop.store(true, Ordering::Relaxed);
+        self.1.stop();
         // (What is in the file is put back when BAE starts again.)
         put_back(&self.0, Duration::from_secs(1));
-        let _ = std::fs::remove_file(self.0.dir.join(FILE));
-        // Wakes the accepting thread.
-        let to = SocketAddr::from((Ipv4Addr::LOCALHOST, self.0.port));
-        let _ = TcpStream::connect_timeout(&to, Duration::from_millis(100));
     }
-}
-
-fn serve(shared: &Arc<Shared>, stream: TcpStream) -> io::Result<()> {
-    stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(http::FIRST_REQUEST))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut writer = stream;
-    while let Some(request) = http::read_request(&mut reader)? {
-        let answer = answer(shared, &request);
-        if answer.status == 200 {
-            writer.set_read_timeout(Some(IDLE))?;
-        }
-        let close = answer.status != 200;
-        http::write_response(&mut writer, &answer, close)?;
-        if close || shared.stop.load(Ordering::Relaxed) {
-            break;
-        }
-    }
-    Ok(())
-}
-
-fn answer(shared: &Arc<Shared>, request: &http::Request) -> Response {
-    let local = (request.header("host")).is_some_and(|h| http::loopback(h, shared.port));
-    // A CEP page is a file; a page of the web is not to ask.
-    let origin = request.header("origin").unwrap_or("null");
-    if !local || !(origin == "null" || origin.starts_with("file:")) {
-        return Response::text(403, "only for Illustrator's panel on this computer");
-    }
-    if request.method != "POST" || request.path != "/link" {
-        return Response::text(404, "POST /link");
-    }
-    let Ok(asked) = bae_model::read_json::<Request>(&request.body) else {
-        return Response::text(400, "one JSON object");
-    };
-    if !http::same(&asked.token, &shared.token) {
-        return Response::text(401, "the token is in illustrator-link.json");
-    }
-    let mut answer = Response::json(&act(shared, &asked));
-    (answer.headers).push(("Access-Control-Allow-Origin", "*".into()));
-    answer
 }
 
 fn act(shared: &Arc<Shared>, asked: &Request) -> Json {
@@ -645,8 +569,10 @@ pub fn work(
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
+    use std::net::{Ipv4Addr, TcpStream};
 
     use super::*;
+    use crate::agent_host::EndpointFile;
 
     fn post(port: u16, headers: &str, body: &str) -> String {
         let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
@@ -758,8 +684,8 @@ mod tests {
         });
         let link = link.unwrap();
         let ask = |what: &str| {
-            let body = json!({"token": link.0.token, "do": what}).to_string();
-            post(link.0.port, "", &body)
+            let body = json!({"token": link.1.token(), "do": what}).to_string();
+            post(link.1.port(), "", &body)
         };
         let user_copies = |text: &str| match cfg!(windows) {
             true => {

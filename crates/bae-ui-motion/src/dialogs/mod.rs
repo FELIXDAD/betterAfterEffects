@@ -13,6 +13,7 @@ mod comp_from_selection;
 mod comp_settings;
 pub(crate) mod delete_items;
 pub(crate) mod fields;
+mod frame_export;
 pub(crate) mod go_to_time;
 pub(crate) mod gradient_editor;
 pub(crate) mod interpret_footage;
@@ -92,6 +93,8 @@ pub enum Dialog {
     ProjectSettings(Box<project_settings::ProjectSettings>),
     /// File ▸ Import ▸ Placeholder….
     NewPlaceholder(Box<placeholder::NewPlaceholder>),
+    /// File ▸ Export ▸ Frame as PDF… / SVG….
+    FrameExport(frame_export::FrameExport),
     EffectManager(Box<crate::effects::manager::EffectManager>),
     /// Layer ▸ Transform ▸ Position… and the other value dialogs, and a
     /// keyframe's Edit Value….
@@ -308,6 +311,16 @@ pub(crate) fn import_placeholder(cx: &PanelContext<'_>) {
     let mut d = dialogs.lock();
     if d.open.is_none() {
         d.open = Some(Dialog::NewPlaceholder(Box::default()));
+    }
+}
+
+/// File ▸ Export ▸ Frame as PDF… / SVG….
+pub(crate) fn frame_export(cx: &PanelContext<'_>, format: crate::artwork::Format) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_none() {
+        let new = frame_export::FrameExport::new(format);
+        d.open = Some(Dialog::FrameExport(new));
     }
 }
 
@@ -744,6 +757,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         light_settings::STRINGS,
         precompose::STRINGS,
         placeholder::STRINGS,
+        frame_export::STRINGS,
         interpret_footage::STRINGS,
         unlabeled_alpha::STRINGS,
         layer_time::STRINGS,
@@ -845,6 +859,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::LightSettings(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::Precompose(d) => d.ui(ctx, cx, &session, &dialogs),
             Dialog::NewPlaceholder(d) => d.ui(ctx, cx),
+            Dialog::FrameExport(d) => d.ui(ctx, cx, &session),
             Dialog::InterpretFootage(d) => d.ui(ctx, cx),
             Dialog::UnlabeledAlpha(d) => d.ui(ctx, cx),
             Dialog::TimeStretch(d) => d.ui(ctx, cx),

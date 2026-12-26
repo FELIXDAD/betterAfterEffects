@@ -118,7 +118,7 @@ fn load_error(e: impl fmt::Display) -> Error {
 ///
 /// # Safety
 /// Runs the library's initialisers.
-unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
+pub(crate) unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
     #[cfg(windows)]
     // SAFETY: as the caller accepts.
     let opened = unsafe {
@@ -683,6 +683,7 @@ pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
     }
     let found: Option<*const c_void> = match name {
         n if n == ae::kSPBasicSuite => Some((&raw const BASIC_SUITE).cast()),
+        b"SP Suites Suite\0" => Some((&raw const crate::general::SUITES_SUITE).cast()),
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -787,11 +788,20 @@ unsafe extern "C" fn acquire_suite(
     suite: *mut *const c_void,
 ) -> ae::SPErr {
     // SAFETY: suite names are NUL-terminated strings.
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
-    match given(name, version) {
+    let plain = unsafe { CStr::from_ptr(name) };
+    let name = plain.to_bytes_with_nul();
+    if let Some(p) = given(name, version) {
+        // SAFETY: `suite` is the plug-in's out pointer.
+        unsafe { *suite = crate::spy::suite(name, version, p) };
+        return ae::kSPNoError as ae::SPErr;
+    }
+    // One of another plug-in's: that is started first.
+    let offered = crate::general::offered(plain, version)
+        .or_else(|| crate::general::offered_by_another(plain, version));
+    match offered {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
-            unsafe { *suite = crate::spy::suite(name, version, p) };
+            unsafe { *suite = p };
             ae::kSPNoError as ae::SPErr
         }
         None => {
@@ -811,8 +821,13 @@ unsafe extern "C" fn acquire_suite(
     }
 }
 
-unsafe extern "C" fn release_suite(_: *const c_char, _: i32) -> ae::SPErr {
-    ae::kSPNoError as ae::SPErr
+unsafe extern "C" fn release_suite(name: *const c_char, version: i32) -> ae::SPErr {
+    if name.is_null() {
+        return ae::kSPNoError as ae::SPErr;
+    }
+    // SAFETY: suite names are NUL-terminated strings.
+    let name = unsafe { CStr::from_ptr(name) };
+    crate::general::released(name, version).unwrap_or(ae::kSPNoError as ae::SPErr)
 }
 
 unsafe extern "C" fn is_equal(a: *const c_char, b: *const c_char) -> ae::SPBoolean {
@@ -853,6 +868,11 @@ unsafe extern "C" {
     fn libc_free(p: *mut c_void);
     #[link_name = "realloc"]
     fn libc_realloc(p: *mut c_void, size: usize) -> *mut c_void;
+}
+
+/// The basic suite, as plug-ins are handed it.
+pub(crate) fn suites() -> *mut ae::SPBasicSuite {
+    (&raw const BASIC_SUITE).cast_mut()
 }
 
 static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
@@ -4796,6 +4816,22 @@ static SEQUENCE_DATA_SUITE: ae::PF_EffectSequenceDataSuite1 = ae::PF_EffectSeque
 /// `get_platform_data` says its code and resources are.
 static PLUGIN_PATHS: std::sync::Mutex<Option<(PathBuf, PathBuf)>> = std::sync::Mutex::new(None);
 
+/// The plug-in file served here, as it is loaded.
+pub(crate) fn plugin_file() -> Option<PathBuf> {
+    let paths = PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner());
+    paths.as_ref().map(|(exe, _)| exe.clone())
+}
+
+/// The module loaded from `path`, the full path used to load it; null if there is none.
+#[cfg(windows)]
+pub(crate) fn module_of(path: &Path) -> *mut c_void {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let name: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: name is a NUL-terminated UTF-16 path.
+    unsafe { GetModuleHandleW(name.as_ptr()) }
+}
+
 /// Some effects (e.g. Mocha Pro) cancel a render without a valid host HWND.
 /// Commands run on the runner thread. Give it a message-only window on first
 /// use, independent of the editor and valid until the thread exits.
@@ -4847,13 +4883,9 @@ unsafe extern "C" fn get_platform_data(
     let (path, wide) = match which as u32 {
         #[cfg(windows)]
         x if x == ae::PF_PlatData_RES_DLLINSTANCE as u32 => {
-            use std::os::windows::ffi::OsStrExt;
-            use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
             // The AEX contains its own resources. Borrow its handle while
-            // Module owns the library, using the full path used to load it.
-            let name: Vec<_> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-            // SAFETY: name is a NUL-terminated UTF-16 path.
-            let instance = unsafe { GetModuleHandleW(name.as_ptr()) };
+            // Module owns the library.
+            let instance = module_of(exe);
             if instance.is_null() {
                 return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             }
@@ -5199,6 +5231,7 @@ impl Module {
     /// setup.
     pub fn load(path: &Path, effect: usize) -> Result<Module, Error> {
         let file = read_plugin(path)?;
+        crate::aegp::installed_here(&file.effects);
         let descriptor = file
             .effects
             .get(effect)
@@ -7519,8 +7552,8 @@ pub(crate) mod tests {
         // pointer.
         let got = unsafe {
             (*(*in_data).pica_basicP).AcquireSuite.unwrap()(
-                c"SP Suites Suite".as_ptr(),
-                2,
+                c"Combustion Basic Suite".as_ptr(),
+                1,
                 &mut suite,
             )
         };
@@ -7559,7 +7592,7 @@ pub(crate) mod tests {
         assert_eq!(told(), [setup]);
         assert_eq!(
             why,
-            format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2")
+            format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}Combustion Basic Suite v1")
         );
         std::fs::remove_dir_all(dir).unwrap();
     }

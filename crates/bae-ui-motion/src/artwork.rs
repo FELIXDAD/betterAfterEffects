@@ -5,6 +5,7 @@
 //! only when asked for it, and takes half a second for that when it is busy.
 
 mod ahead;
+mod out;
 mod pictures;
 mod placement;
 
@@ -23,6 +24,7 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use parking_lot::{Condvar, Mutex};
 use serde_json::json;
 
+pub(crate) use out::{Format, copied, export, exported};
 pub use pictures::{Draw, Drawn};
 pub use placement::{COMPS, Paster, Placement, Run, Target};
 
@@ -54,6 +56,11 @@ pub trait Source: Send + Sync {
     /// Whether a window of BAE is in front, as the system has it.
     fn is_in_front(&self) -> bool {
         true
+    }
+    /// Puts artwork there, Illustrator's own data and a PDF, if its number still is `at`: nobody
+    /// copied anything since. Its new number.
+    fn offer(&self, _data: [Vec<u8>; 2], _at: Option<u64>) -> Option<u64> {
+        None
     }
     /// [`Self::native`] and the number of the copy they are of, for a paste that may come. Does not
     /// wait where another program has the clipboard open.
@@ -92,12 +99,16 @@ impl Source for System {
     fn is_in_front(&self) -> bool {
         bae_platform::clipboard::is_in_front()
     }
+    fn offer(&self, [native, pdf]: [Vec<u8>; 2], at: Option<u64>) -> Option<u64> {
+        bae_platform::clipboard::put_artwork(native, pdf, at)
+    }
     fn native_ahead(&self) -> Option<(u64, Vec<u8>)> {
         bae_platform::clipboard::illustrator_ahead()
     }
 }
 
-/// Which copy is the last one: BAE's own are not on the system clipboard.
+/// Which copy is the last one. BAE's own are kept in BAE; what Illustrator can have of them is on
+/// the system clipboard, too.
 #[derive(Default)]
 pub struct Clipboard {
     /// Only in the app's window: `None` without one (exports, scripts, tests).
@@ -158,6 +169,19 @@ impl Clipboard {
         if let Some(source) = &self.source {
             self.ahead.window(front, source);
         }
+    }
+
+    /// The number of the last copy in BAE.
+    #[cfg(test)]
+    pub(crate) fn turn_to_offer(&self) -> u64 {
+        self.ahead.turn_to_offer()
+    }
+
+    /// Puts something on the system clipboard as made of the copy `turn`.
+    #[cfg(test)]
+    pub(crate) fn offer(&self, turn: u64) -> bool {
+        let source = self.source.clone().expect("a clipboard");
+        self.ahead.offer(turn, &*source, [vec![1], vec![2]])
     }
 
     /// Whether what Illustrator copied was read before it is pasted.
