@@ -1,0 +1,190 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DEINTERLACE-001",
+      "covers": [
+        "ps:menu/filter-d546",
+        "ps:filter/filter-d546"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 视频 → 逐行",
+      "result": "窗口 427 × 254 物理像素，折算 284.67 × 169.33 px。消除选奇数行，创建新场方式选插值。另有偶数行和复制。",
+      "screenshot": "de-interlace.png"
+    },
+    {
+      "id": "PS-DEINTERLACE-002",
+      "covers": [
+        "ps:menu/filter-d546",
+        "ps:filter/filter-d546"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        427,
+        254
+      ],
+      "size": [
+        284.67,
+        169.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "奇数行",
+          "rect": [
+            21.33,
+            54.0,
+            81.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "偶数行",
+          "rect": [
+            21.33,
+            74.0,
+            81.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "复制",
+          "rect": [
+            21.33,
+            112.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "插值",
+          "rect": [
+            21.33,
+            132.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            145.33,
+            42.0,
+            120.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            145.33,
+            76.0,
+            120.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#3C3C3C",
+        "#171717",
+        "#616161",
+        "#A8A8A8"
+      ],
+      "ink": [],
+      "screenshot": "de-interlace.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 69329
+        },
+        {
+          "color": "#262626",
+          "pixels": 808
+        },
+        {
+          "color": "#616161",
+          "pixels": 520
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 512
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 360
+        },
+        {
+          "color": "#727272",
+          "pixels": 323
+        },
+        {
+          "color": "#323272",
+          "pixels": 198
+        },
+        {
+          "color": "#723232",
+          "pixels": 185
+        }
+      ]
+    }
+  ]
+}
