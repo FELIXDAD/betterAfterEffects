@@ -1,0 +1,75 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  try:
+    name: ${{ matrix.os }} / ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, what: programs }
+          - { os: windows-latest, what: shell }
+          - { os: macos-latest, what: programs }
+          - { os: macos-latest, what: clippy }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}-build
+          save-if: false
+      - if: matrix.what == 'clippy'
+        run: cargo clippy --locked -p bae -p bai -p bpr -p bae-shell -p bae-ui -p bae-ui-draw -p bae-ui-edit -p bae-ui-motion -p bae-platform --all-targets -- -D warnings
+      - if: matrix.what == 'shell'
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: |
+          cargo test --locked --no-fail-fast -p bae-platform -p bae-ui -p bae-ui-draw -p bae-ui-edit
+          cargo test --locked --no-fail-fast -p bae-shell --lib
+      - if: matrix.what == 'acceptance'
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: |
+          cargo test --locked --no-fail-fast -p bae-shell --lib acceptance::
+      - if: matrix.what == 'programs'
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: |
+          cargo build --locked -p bae -p bai -p bpr -p bae-aex-runner
+          mkdir -p shots
+          for p in bae bai bpr; do
+            for lang in en zh; do
+              BAE_HOME=$PWD/home BAE_LANG=$lang BAE_SMOKE_SIZE=1440x900 BAE_SMOKE_SCREENSHOT=$PWD/shots/$p-$lang.bmp target/debug/$p${{ matrix.os == 'windows-latest' && '.exe' || '' }} --headless --smoke-test 10 || true
+            done
+          done
+          cargo test --locked --no-fail-fast -p bai -p bpr
+          cargo test --locked --no-fail-fast -p bae
+      - if: always() && matrix.what == 'programs' && matrix.os == 'macos-latest'
+        run: mkdir -p bin && cp target/debug/bai target/debug/bpr bin/ && strip -Sx bin/* && ls -la bin
+      - if: always() && matrix.what == 'programs' && matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bin-mac
+          path: bin
+      - if: always() && matrix.what == 'programs'
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
