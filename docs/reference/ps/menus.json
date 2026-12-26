@@ -18994,7 +18994,8 @@
         "on"
       ],
       "observations": [
-        "properties"
+        "properties",
+        "properties-pixel"
       ]
     },
     {
