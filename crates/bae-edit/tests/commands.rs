@@ -4,7 +4,7 @@
 mod common;
 
 use bae_edit::{Draft, Edge, Timeline, Trim, Way};
-use bae_model::{AuthorId, Stage, Time, Value};
+use bae_model::{AuthorId, PrimType, Stage, Time, Value};
 use common::{
     SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
 };
@@ -129,12 +129,35 @@ fn a_source_on_the_tracks() {
     let t = read(&stage);
     assert!(picture(&t)[0].ends_with(" 20-30@0 40-45@0"));
     assert!(picture(&t)[1].ends_with(" 20-30@0"));
+    // So does a drawing, an artboard and a layer of it; they have no sound.
+    let parts = ["", "/artboards/front", "/layers/top"].map(|part| format!("/poster{part}"));
+    edit(&mut stage, |tx| {
+        common::create(tx, &parts[0], PrimType::DRAWING, &[]);
+        for (path, t) in [
+            (&parts[1], PrimType::ARTBOARD),
+            (&parts[2], PrimType::ART_LAYER),
+        ] {
+            let folder = p(path).parent().unwrap();
+            common::create(tx, folder.as_str(), PrimType::FOLDER, &[]);
+            common::create(tx, path, t, &[]);
+        }
+    });
+    for (i, part) in parts.iter().enumerate() {
+        put(
+            &mut stage,
+            json!({"source": part, "at": s(50.0 + 5.0 * i as f64)}),
+        )
+        .unwrap();
+    }
+    let t = read(&stage);
+    assert!(picture(&t)[0].ends_with(" 40-45@0 50-55@0 55-60@0 60-65@0"));
+    assert!(picture(&t)[1].ends_with(" 20-30@0"));
     // Not into itself, not on a locked track, not where there is none.
     let sequence = json!({"source": SEQUENCE, "at": 0});
     assert!(put(&mut stage, sequence).unwrap_err().contains("itself"));
     edit(&mut stage, |tx| {
         let layer = "/comp/layers/l";
-        common::create(tx, layer, bae_model::PrimType::LAYER, &[]);
+        common::create(tx, layer, PrimType::LAYER, &[]);
         set(tx, layer, "source", Value::PrimRef(p(SEQUENCE)));
     });
     let comp = json!({"source": "/comp", "at": 0});

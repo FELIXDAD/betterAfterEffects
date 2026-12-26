@@ -126,6 +126,8 @@ pub enum SourceKind {
     Comp,
     Sequence,
     Panel,
+    /// A drawing of BAI, one of its artboards or of its layers.
+    Drawing,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -313,9 +315,15 @@ pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
             sound: has(TrackKind::Audio),
         });
     }
-    if is(&PrimType::PANEL) {
+    // What lasts as long as it is asked to, without a sound.
+    let still = if is(&PrimType::PANEL) {
+        Some(SourceKind::Panel)
+    } else {
+        bae_draw::query::shown(stage, path, None).map(|_| SourceKind::Drawing)
+    };
+    if let Some(kind) = still {
         return Some(Source {
-            kind: SourceKind::Panel,
+            kind,
             duration: None,
             frame_rate: None,
             picture: true,

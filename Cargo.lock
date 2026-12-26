@@ -716,6 +716,7 @@ name = "bae-edit"
 version = "0.2.4"
 dependencies = [
  "bae-app",
+ "bae-draw",
  "bae-model",
  "schemars",
  "serde",
