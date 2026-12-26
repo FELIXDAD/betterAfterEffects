@@ -896,7 +896,8 @@
       "shortcuts": [],
       "visible": null,
       "observations": [
-        "contextual-task-bar"
+        "contextual-task-bar",
+        "transform-options"
       ]
     },
     {
