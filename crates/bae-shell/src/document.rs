@@ -1089,6 +1089,10 @@ impl Document {
                 label(stage.redo_label(&self.author));
                 stage.redo(&self.author).is_some()
             }
+            ids::TAKE_BACK => {
+                let group = bae_model::take_undo_group(&mut inv.params.clone());
+                group.is_some_and(|group| stage.take_back(&self.author, group).is_some())
+            }
             ids::REVERT_PREVIEW => stage.end_preview().is_some(),
             id => {
                 let Some(cmd) = command else {
@@ -3533,7 +3537,7 @@ const PREPARED_VERSIONS: usize = 3;
 pub type LineReader = Box<dyn FnOnce() -> Result<Stage, bae_sync::SyncError> + Send>;
 
 fn is_undo(id: &str) -> bool {
-    id == ids::UNDO || id == ids::REDO
+    [ids::UNDO, ids::REDO, ids::TAKE_BACK].contains(&id)
 }
 
 /// A copy of the project's data ([`Document::copy_job`]), to be written on

@@ -963,6 +963,60 @@ fn performance_budget() {
     }
 }
 
+/// Work of many parts that fails is gone, also what came before and after something the
+/// user did meanwhile; that stays, and there is no step of the work to undo or redo.
+#[test]
+fn a_group_is_taken_back_and_nothing_else() {
+    use bae_model::UndoGroup;
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let (a, b) = (author("user:a"), author("user:b"));
+    let title = "/comps/main/layers/title";
+    let new = |stage: &mut Stage, by: &AuthorId, group: Option<UndoGroup>, name: &str| {
+        let path = p("/comps/main/layers").child(name).unwrap();
+        let made = stage.transact(by, "Paste", |tx| {
+            if let Some(g) = group {
+                tx.join_undo_group(g);
+            }
+            tx.apply(Op::CreatePrim {
+                path: path.clone(),
+                specifier: Default::default(),
+                prim_type: Some(PrimType::LAYER),
+                index: None,
+            })
+        });
+        made.unwrap();
+        path
+    };
+    let label = stage.undo_label(&a).map(str::to_owned);
+    let (group, others) = (UndoGroup::new(), UndoGroup::new());
+    assert!(stage.take_back(&a, group).is_none());
+    let one = new(&mut stage, &a, Some(group), "one");
+    let two = new(&mut stage, &a, Some(group), "two");
+    stage
+        .transact(&a, "Opacity", |tx| {
+            tx.apply(Op::SetValue {
+                path: p(title),
+                attr: "opacity".into(),
+                value: Some(Value::Float(40.0)),
+            })
+        })
+        .unwrap();
+    let three = new(&mut stage, &a, Some(group), "three");
+    let theirs = new(&mut stage, &b, Some(others), "theirs");
+    let event = stage.take_back(&a, group).unwrap();
+    assert!(!event.changes.is_empty());
+    for gone in [one, two, three] {
+        assert!(!stage.has_prim(&gone), "{gone}");
+    }
+    assert!(stage.has_prim(&theirs));
+    assert_eq!(float(&stage, title, "opacity"), Some(40.0));
+    assert!(!stage.can_redo(&a));
+    assert_eq!(stage.undo_label(&a), Some("Opacity"));
+    stage.undo(&a).unwrap();
+    assert_eq!(stage.undo_label(&a).map(str::to_owned), label);
+}
+
 /// Transactions of one undo group are one step while nothing else happens in
 /// between (a script run that waited for a dialog); the group can name it.
 #[test]
