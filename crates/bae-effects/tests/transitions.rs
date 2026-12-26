@@ -4,7 +4,7 @@ mod common;
 
 use bae_effects::{Standalone, transitions};
 use bae_gpu::wgpu;
-use bae_model::EffectRegistry;
+use bae_model::{EffectRegistry, Value};
 use bae_render::effect::{LayerDependency, TransitionAt, TransitionSides};
 use bae_render::{EffectLibrary, EffectParams, IRect, ImageAlpha};
 use common::*;
@@ -37,19 +37,30 @@ impl Given {
 /// `name` at `progress` between two pictures of a sequence of `SIZE`.
 fn between(
     name: &str,
-    [goes, comes]: [Option<&Given>; 2],
+    pictures: [Option<&Given>; 2],
     progress: f64,
     format: wgpu::TextureFormat,
 ) -> Option<Pixels> {
+    between_with(name, Vec::new(), pictures, (progress, 0.04), format, SIZE)
+}
+
+fn between_with(
+    name: &str,
+    params: Vec<(u32, Value)>,
+    [goes, comes]: [Option<&Given>; 2],
+    (progress, step): (f64, f64),
+    format: wgpu::TextureFormat,
+    frame: IRect,
+) -> Option<Pixels> {
     let gpu = context()?;
     let fx = transitions::get(name).unwrap();
-    let inst = instance(name, Vec::new());
+    let inst = instance(name, params);
     let p = EffectParams {
         float: format == F32,
-        layer_bounds: SIZE,
+        layer_bounds: frame,
         transition: Some(TransitionAt {
             progress,
-            step: 0.04,
+            step,
             sides: match (goes, comes) {
                 (Some(_), None) => TransitionSides::Goes,
                 (None, Some(_)) => TransitionSides::Comes,
@@ -59,7 +70,7 @@ fn between(
         ..EffectParams::new(&inst)
     };
     let mut target = Standalone::new(gpu.clone(), format);
-    let nothing = Given::new(Pixels::new(SIZE, |_, _| [0.0; 4]));
+    let nothing = Given::new(Pixels::new(frame, |_, _| [0.0; 4]));
     let given = |g: &Given| {
         let mut image = g.picture.upload(&gpu, format);
         image.alpha = g.alpha;
@@ -77,7 +88,7 @@ fn between(
     if let Some(comes) = comes {
         target.set_effect_inputs(vec![(LayerDependency::comes(), given(comes))], Vec::new());
     }
-    let out = fx.render(&mut target, &p, &input, SIZE).unwrap();
+    let out = fx.render(&mut target, &p, &input, frame).unwrap();
     target.finish().unwrap();
     Some(Pixels::download(&gpu, &out))
 }
@@ -138,14 +149,6 @@ fn they_are_premieres_to_a_level() {
         }))
     };
     let (a, b) = (grey(GOES), grey(COMES));
-    let every: Vec<_> = PREMIERE.iter().map(|(name, _)| *name).collect();
-    let all = transitions::all()
-        .iter()
-        .map(|t| t.info.match_name.as_str());
-    assert!(
-        all.clone().all(|name| every.contains(&name)),
-        "one is not here"
-    );
     for (name, frames) in PREMIERE {
         for (i, want) in frames.into_iter().enumerate() {
             let k = 6 * (i + 1);
@@ -166,6 +169,102 @@ fn they_are_premieres_to_a_level() {
             }
         }
     }
+}
+
+/// The option of the side a transition comes from.
+const SIDE: u32 = 8;
+const MOVES: &str = include_str!("transitions/moves.txt");
+const PLACES: [(i32, i32); 8] = [
+    (40, 20),
+    (150, 20),
+    (280, 30),
+    (90, 88),
+    (230, 95),
+    (30, 150),
+    (170, 140),
+    (300, 165),
+];
+/// The size those pictures have.
+const LARGE: IRect = IRect {
+    x0: 0,
+    y0: 0,
+    x1: 320,
+    y1: 180,
+};
+
+/// Red and green say where a pixel is, blue of which picture.
+fn places(blue: f32) -> Given {
+    let level = |v: f32| (v * 255.0).round() / 255.0;
+    Given::new(Pixels::new(LARGE, |x, y| {
+        let at = |i: i32, n: f32| level(0.2 + 0.6 * i as f32 / n);
+        [at(x, 319.0), at(y, 179.0), blue, 1.0]
+    }))
+}
+
+#[test]
+fn pictures_move_as_in_premiere() {
+    let (a, b) = (places(0.2), places(0.8));
+    let (mut wrong, mut seen) = (Vec::new(), Vec::new());
+    for line in MOVES.lines().filter(|l| !l.starts_with('#')) {
+        let of: Vec<_> = line.split('|').collect();
+        let name = of[0];
+        let option: i64 = of[1].parse().unwrap();
+        seen.push(name);
+        let params = match option {
+            0 => Vec::new(),
+            i => vec![(SIDE, Value::Int(i))],
+        };
+        for (k, want) in [6.0, 12.0, 18.0].into_iter().zip(&of[2..]) {
+            let at = (k / 25.0, 0.04);
+            let two = [Some(&a), Some(&b)];
+            let Some(got) = between_with(name, params.clone(), two, at, F16, LARGE) else {
+                return;
+            };
+            for (i, (x, y)) in PLACES.into_iter().enumerate() {
+                let want: [i32; 3] = std::array::from_fn(|c| {
+                    i32::from_str_radix(&want[6 * i + 2 * c..][..2], 16).unwrap()
+                });
+                let got = got.get(x, y);
+                let got: [i32; 3] = std::array::from_fn(|c| (got[c] * 255.0).round() as i32);
+                if (0..3).any(|c| (got[c] - want[c]).abs() > 2) {
+                    let place = format!("{name} {option}, frame {k}, {x} {y}");
+                    wrong.push(format!("{place}: {got:?}, not {want:?}"));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} places:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    // Every transition is measured, here or above.
+    seen.extend(PREMIERE.iter().map(|(name, _)| *name));
+    for t in transitions::all() {
+        let name = t.info.match_name.as_str();
+        assert!(seen.contains(&name), "{name} is not compared with Premiere");
+    }
+}
+
+/// Backwards the two change places and time runs the other way: Premiere's Wipe reversed has
+/// its edge as far from the other side.
+#[test]
+fn a_wipe_counts_its_frames_backwards_too() {
+    let (a, b) = (places(0.2), places(0.8));
+    let edge = |at, two| {
+        let got = between_with("ADBE Wipe", Vec::new(), two, at, F16, LARGE)?;
+        let blue: f32 = (0..320).map(|x| got.get(x, 90)[2]).sum();
+        // How much of the row is of the picture with more of it.
+        Some((blue - 0.2 * 320.0) / 0.6)
+    };
+    let want = 320.0 * 7.0 / 26.0;
+    let Some(there) = edge((6.0 / 25.0, 0.04), [Some(&a), Some(&b)]) else {
+        return;
+    };
+    assert!((there - want).abs() < 0.2, "{there}");
+    let back = edge((19.0 / 25.0, -0.04), [Some(&b), Some(&a)]).unwrap();
+    assert!((back - want).abs() < 0.2, "{back}");
 }
 
 /// One picture alone, (128, 129, 51) and whole: what Premiere has of it at frames 6, 12, 18 and
