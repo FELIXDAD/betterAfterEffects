@@ -627,18 +627,18 @@ fn the_heads_of_the_tracks() {
         }),
     );
     b.session.lock().go_to(s(1.0));
-    b.act("edit.add_edit", Value::Null);
+    b.action("edit.add_edit", Value::Null);
     assert_eq!(b.picture()[..2], ["V1 0-1@4 1-2@5 2-4@4", "V2 0-1.5@0"]);
     assert!(b.stage.undo(&b.author).is_some());
     b.click(head("V1", 74.0));
     b.click(head("V2", 74.0));
-    b.act("edit.add_edit", Value::Null);
+    b.action("edit.add_edit", Value::Null);
     assert_eq!(b.picture()[..2], ["V1 0-2@4 2-4@4", "V2 0-1@0 1-1.5@1"]);
     // The next cut is looked for on them too, or on any.
-    b.act("edit.target", json!({"of": "audio"}));
-    b.act("edit.go", json!({"to": "next"}));
+    b.action("edit.target", json!({"of": "audio"}));
+    b.action("edit.go", json!({"to": "next"}));
     assert_eq!(b.session.lock().playhead(), s(1.5));
-    b.act("edit.go", json!({"to": "next", "all": true}));
+    b.action("edit.go", json!({"to": "next", "all": true}));
     assert_eq!(b.session.lock().playhead(), s(2.0));
 }
 
@@ -656,7 +656,7 @@ fn the_room_of_the_tracks() {
     let zoom = b.session.lock().view().unwrap().zoom;
     assert!((zoom[0] - 2.0).abs() < 0.05 && zoom[1] == 1.0, "{zoom:?}");
     // The edge of one track alone.
-    b.act("edit.track_height", json!({"of": "video", "by": -1}));
+    b.action("edit.track_height", json!({"of": "video", "by": -1}));
     let before = b.session.lock().view().unwrap().high.len();
     b.drag(pos2(100.0, 260.0), pos2(100.0, 280.0));
     let high = b.session.lock().view().unwrap().high.clone();
