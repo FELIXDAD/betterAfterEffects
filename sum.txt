@@ -1,0 +1,6 @@
+0  cargo clippy --keep-going --no-deps -p bae-aex-host -p bae-aex-runner -p bae-render -p bae-aex --all-targets -- -D warnings
+0  cargo test -p bae-aex-runner
+0  cargo test -p bae-aex-host --lib
+0  cargo test -p bae-aex --lib
+0  cargo test -p bae-effects --lib
+0  cargo test -p bae-render --test layer_cache --lib

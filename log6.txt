@@ -1,0 +1,250 @@
+   Compiling bytemuck_derive v1.12.1
+   Compiling smallvec v1.16.6
+   Compiling naga-types v30.0.2
+   Compiling windows v0.62.2
+   Compiling parking_lot_core v0.9.12
+   Compiling loro-rle v1.6.0
+   Compiling parking_lot v0.12.5
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling quick_cache v0.6.24
+   Compiling loro-kv-store v1.18.0
+   Compiling loro_fractional_index v1.18.0
+   Compiling zip v9.8.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling bytemuck v1.25.2
+   Compiling half v2.7.1
+   Compiling symphonia-core v0.6.1
+   Compiling safe_arch v0.7.4
+   Compiling wide v0.7.33
+   Compiling symphonia-metadata v0.6.1
+   Compiling imbl v7.0.2
+   Compiling naga v30.0.2
+   Compiling wgpu-types v30.0.2
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling wgpu-naga-bridge v30.0.2
+   Compiling symphonia-common v0.6.1
+   Compiling bae-app v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-app)
+   Compiling rust-motion-color v1.1.0
+   Compiling symphonia-format-riff v0.6.1
+   Compiling gpu-allocator v0.28.0
+   Compiling wgpu-hal v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-hal)
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling wgpu-core v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-core)
+   Compiling bae-platform v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-platform)
+   Compiling rust-motion-psd v1.1.0
+   Compiling wgpu v30.0.2
+   Compiling bae-anim v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-anim)
+   Compiling symphonia-format-isomp4 v0.6.1
+   Compiling symphonia-codec-aac v0.6.1
+   Compiling symphonia-bundle-flac v0.6.1
+   Compiling symphonia-bundle-mp3 v0.6.1
+   Compiling symphonia-codec-pcm v0.6.1
+   Compiling cpal v0.18.2
+   Compiling exr v1.74.3
+   Compiling tempfile v3.27.0
+   Compiling bae-gpu v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-gpu)
+   Compiling tiff v0.11.3
+   Compiling bae-interop-psd v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-psd)
+   Compiling symphonia v0.6.1
+   Compiling image v0.25.10
+   Compiling bae-render v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+   Compiling polycool v0.4.0
+   Compiling kurbo v0.13.1
+   Compiling bae-media v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-media)
+   Compiling bae-package v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-package)
+   Compiling bae-color v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-color)
+    Finished `test` profile [unoptimized] target(s) in 4m 20s
+     Running unittests src\lib.rs (target\debug\build\bae-render/6dd129b9850fdb0b\out\bae_render-6dd129b9850fdb0b.exe)
+
+running 163 tests
+test assets::tests::comp_sound_cost ... ignored, a measurement
+test bars::tests::the_bars_are_aes ... ok
+test bars::tests::the_label_is_drawn_over_the_top_left ... ok
+test bars::tests::the_label_scales_down_with_short_bars_only ... ok
+test blend::tests::tokens_round_trip ... ok
+test cache::tests::a_project_setting_is_in_every_frame ... ok
+test cache::tests::asset_relink_and_resync ... ok
+test cache::tests::caches_of_all_viewers_share_one_budget ... ok
+test cache::tests::comp_attr_change_uses_comp_time_and_unrelated_changes_keep_frames ... ok
+test assets::tests::a_comp_knows_the_projects_file ... ok
+test cache::tests::concurrent_viewers_cannot_spend_the_same_bytes ... ok
+test cache::tests::finding_the_frames_an_edit_changes ... ignored, timing
+test cache::tests::layer_attr_change_uses_layer_time ... ok
+test cache::tests::inert_layers_depend_only_on_their_switches ... ok
+test cache::tests::lru_budget ... ok
+test cache::tests::making_room_drops_the_oldest_frames_until_it_fits ... ok
+test cache::tests::new_and_removed_layers_drop_only_their_frames ... ok
+test camera::tests::camera_rotation_signs ... ok
+test camera::tests::default_camera_is_identity_at_z0 ... ok
+test camera::tests::depth_scales_about_the_comp_centre ... ok
+test camera::tests::matches_bae_anim_look_along ... ok
+test camera::tests::orthographic_views ... ok
+test camera::tests::two_node_camera_aims_at_its_point_of_interest ... ok
+test assets::tests::sound_in_a_package_is_heard ... ok
+test assets::tests::a_replaced_entry_is_taken_out_again ... ok
+test color_pass::tests::the_brightest_pixels_of_a_file_stay_finite ... ok
+test effect::tests::a_frame_tells_whether_it_is_still_wanted_while_it_renders ... ok
+test effect::tests::effect_failures_are_taken_once_each ... ok
+test effect::tests::registry_ids_have_no_whitespace ... ok
+test exec::backdrop_tests::a_final_render_waits_for_the_pipelines_of_its_modes ... ok
+test exec::backdrop_tests::a_frame_in_parts_keeps_to_the_pipelines_it_began_with ... ok
+test exec::backdrop_tests::a_pipeline_of_one_mode_draws_the_same ... ok
+test compute_pass_tests::colour_conversion_and_frame_blend_after_dispatches_follow_them ... ok
+test cache::tests::looked_up_as_compared ... ok
+test exec::backdrop_tests::later_layers_over_a_read_backdrop ... ok
+test color_pass::tests::an_exr_is_in_the_first_frame_of_a_project ... ok
+test exec::backdrop_tests::track_mattes_and_adjustment_layers_between_them ... ok
+test exec::backdrop_tests::layers_reading_the_backdrop_share_passes_in_any_order ... ok
+test exec::dof_tests::batched_depth_of_field_matches_render_passes ... ok
+test exec::masks::tests::a_card_with_room_has_few_pages ... ok
+test exec::masks::tests::packing_keeps_gutters_and_spills_into_pages ... ok
+test exec::dof_tests::batched_depth_of_field_among_other_layers ... ok
+test exec::pass_through_tests::partial_adjustment_layers_and_layers_above_are_still_drawn ... ok
+test exec::steps::tests::a_card_with_its_own_memory_draws_more_in_one_go ... ok
+test exec::steps::tests::an_export_keeps_less_the_more_it_uses_of_a_shared_memory ... ok
+test exec::steps::tests::the_environment_sets_or_lifts_it ... ok
+test exec::studio::tests::the_texture_is_the_lights ... ok
+test exec::pass_through_tests::stacked_adjustment_layers_skip_their_copies ... ok
+test exec::submitter::tests::a_lost_completion_does_not_stop_the_renderer ... ok
+test exec::submitter::tests::parts_keep_their_order ... ok
+test exec::submitter::tests::slices_settle_at_a_few_milliseconds ... ok
+test export::ahead_tests::an_export_says_all_of_the_layers ... ok
+test exec::submitter::tests::parts_carry_their_writes ... ok
+test export::audio_blocks::tests::fractional_frames_share_blocks_and_stop_at_a_cut ... ok
+test export::replaced::tests::a_sequence_covers_its_numbered_files_only ... ok
+test export::replaced::tests::existing_files_of_movies_stills_and_sequences ... ok
+test frame_blend::tests::aligned_frames_still_mix_their_neighbours ... ok
+test frame_blend::tests::fast_playback_widens_the_mix_and_clamps_at_the_start ... ok
+test frame_blend::tests::footage_that_loops_mixes_over_its_seams ... ok
+test frame_blend::tests::half_way_mixes_two_frames_evenly ... ok
+test geom::tests::rect_ops ... ok
+test geom::tests::transformed_bounds_round_out ... ok
+test export::ahead_tests::drawing_does_not_count_as_waiting ... ok
+test gpu::tests::draw_record_matches_wgsl_layout ... ok
+test gpu::tests::geometry_margins_follow_scale ... ok
+test gpu::tests::shaders_ship_without_comments ... ok
+test graph::cover::tests::a_hidden_film_is_kept_ready_before_it_shows ... ok
+test graph::cover::tests::a_hidden_film_is_read_where_it_is_needed ... ok
+test graph::cover::tests::a_layer_covers_only_what_it_fills_to_the_edge ... ok
+test graph::cover::tests::a_layer_that_may_show_what_is_below_covers_nothing ... ok
+test graph::cover::tests::a_precomp_covers_when_its_top_layer_does ... ok
+test graph::cover::tests::effects_of_a_film_without_alpha_are_told_so ... ok
+test graph::cover::tests::nothing_is_drawn_under_a_layer_that_fills_the_frame ... ok
+test graph::cover::tests::nothing_is_drawn_under_opaque_pixels_that_hide_it_all ... ok
+test gpu::part_tests::the_ui_thread_compiles_nothing ... ok
+test graph::tests::culls_layers_outside_the_roi_and_orders_bottom_first ... ok
+test graph::tests::half_resolution_scales_rects ... ok
+test graph::tests::hard_mix_reaches_compositor ... ok
+test graph::tests::keys_are_stable_and_parameter_sensitive ... ok
+test graph::tests::nested_comp_gets_inverse_mapped_roi ... ok
+test graph::tests::source_density_follows_magnification ... ok
+test graph::tests::track_matte_plans_and_culls ... ok
+test input::tests::dependencies_cover_nested_comps_and_footage ... ok
+test input::tests::footage_takes_the_items_alpha_interpretation ... ok
+test input::tests::hashes_track_relevant_changes ... ok
+test light::tests::ambient_and_lambert_match_ae ... ok
+test light::tests::falloff_shapes ... ok
+test light::tests::spot_feather_is_smooth_in_cosine ... ok
+test light::tests::the_hidden_light_is_one_factor_for_plain_layers ... ok
+test mask::tests::a_feather_of_any_size_has_a_raster ... ok
+test mask::tests::a_path_to_nowhere_is_cut_into_few_lines ... ok
+test mask::tests::expansion_adds_a_round_joined_outline ... ok
+test mask::tests::feather_points_make_nested_contours_out_to_their_radius ... ok
+test mask::tests::kernel_weights_sum_to_one ... ok
+test mask::tests::only_closed_masks_with_a_mode_count ... ok
+test mask::tests::outline_tiles_cover_what_lies_within_the_distance ... ok
+test mask::tests::raster_edges_are_in_texels_and_reduced_for_large_feathers ... ok
+test mask::tests::start_value_and_single_mask_value ... ok
+test mask::tests::support_bounds_follow_the_modes ... ok
+test model::extrude::tests::bevels_cut_the_edges ... ok
+test model::extrude::tests::concave_polygons_triangulate_to_their_area ... ok
+test model::extrude::tests::extruded_solids_have_faces_and_sides ... ok
+test model::extrude::tests::holes_are_left_open ... ok
+test model::gltf::tests::base64_decodes_data_uris ... ok
+test model::gltf::tests::compression_requires_a_readable_fallback ... ok
+test model::gltf::tests::reads_a_triangle_through_its_node ... ok
+test model::gltf::tests::strided_attributes_must_fit_before_allocation ... ok
+test model::obj::tests::reads_faces_with_materials ... ok
+test model::shapes::tests::bevels_and_slice_caps ... ok
+test model::shapes::tests::default_shapes_have_ae_sizes ... ok
+test model::shapes::tests::every_face_looks_outwards ... ok
+test model::shapes::tests::material_assignment ... ok
+test model::shapes::tests::slices_smoothing_and_corners ... ok
+test model::tests::purging_the_3d_cache_reads_models_again ... ok
+test module::tests::a_project_without_compositions_says_so_in_the_ui_language ... ok
+test module::tests::ambiguous_composition_name_is_explained_in_the_ui_language ... ok
+test module::tests::animation_movie_uses_the_builtin_writer ... ok
+test module::tests::bitrate_is_mbps ... ok
+test module::tests::export_frames_reports_progress_and_cancels ... ok
+test exec::backdrop_tests::images_blend_in_place_as_over_a_copy ... ok
+test module::tests::frame_file_matches_media_sequence_naming ... ok
+test module::tests::frame_file_patterns ... ok
+test module::tests::missing_composition_is_explained_in_the_ui_language ... ok
+test module::tests::mp4_output_is_rgb ... ok
+test module::tests::footage_that_cannot_be_read_exits_with_2 ... ok
+test module::tests::renders_a_saved_project_to_png ... ok
+test module::tests::pipelined_export_matches_serial_render ... ok
+test module::tests::sequence_files_are_contiguous_and_named ... ok
+test graph::cover::tests::what_is_left_out_changes_no_pixel ... ok
+test module::tests::renders_packaged_footage_from_baez ... ok
+test motion::tests::dense_samples_stay ... ok
+test motion::tests::extra_samples_follow_the_shutter ... ok
+test motion::tests::rotation_counts_corner_travel ... ok
+test motion::tests::sample_counts_match_after_effects ... ok
+test motion::tests::static_detection ... ok
+test paint::tests::dabs_go_where_ae_puts_them ... ok
+test paint::tests::dabs_have_an_end ... ok
+test paint::tests::pressure_changes_the_dabs ... ok
+test paint::tests::strokes_pack ... ok
+test parameter_track::tests::editing_a_rate_preserves_only_the_unaffected_expression_samples ... ok
+test parameter_track::tests::retiming_integrates_signed_speed_across_a_reversal_and_a_hold ... ok
+test pool::tests::a_larger_free_texture_is_reused ... ok
+test pool::tests::buckets ... ok
+test pool::tests::sizes_that_come_again_are_not_made_again ... ok
+test pool::tests::textures_of_one_pass_are_as_large_as_each_other ... ok
+test pool::tests::working_set_stays_for_the_next_frame ... ok
+test puppet::tests::pins_round_trip ... ok
+test request::tests::fingerprint_changes_with_output_parameters ... ok
+test request::tests::resolution_sizes ... ok
+test sample::tests::alpha_weighted_area_average ... ok
+test sample::tests::block_sums_average_like_texels ... ok
+test exec::dof_tests::survey_frame_with_a_point_light_and_a_moving_camera has been running for over 60 seconds
+test testing::tests::renders_sources_and_round_trips_pixels ... ok
+test three_d::tests::axis_scales_halve_at_double_distance ... ok
+test three_d::tests::clip_budget_limits_fragments ... ok
+test three_d::tests::coplanar_layers_keep_stacking_order ... ok
+test three_d::tests::intersecting_layers_are_split ... ok
+test three_d::tests::parallel_layers_sort_by_depth_not_stack ... ok
+test three_d::tests::segments_group_contiguous_3d_layers ... ok
+test three_d::tests::segments_sort_3d_precomps_with_other_layers ... ok
+test three_d::tests::visible_part_clips_near_plane_and_canvas ... ok
+test module::tests::write_failure_stops_cleanly ... ok
+test module::tests::tiff_and_exr_sequences ... ok
+survey frame, 8-bit premultiplied: 0 of 8294400 pixels (0.0000 %) differ, by up to 0/255
+survey frame, 8-bit straight: 0 of 8294400 pixels (0.0000 %) differ, by up to 0/255
+survey frame: 0 of 8294400 pixels differ, by up to 0
+test exec::dof_tests::survey_frame_with_a_point_light_and_a_moving_camera ... ok
+
+test result: ok. 161 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 75.63s
+
+     Running tests\layer_cache.rs (target\debug\build\bae-render/8b2d7eba49182ac0\out\layer_cache-8b2d7eba49182ac0.exe)
+
+running 13 tests
+test a_changed_matte_reaches_the_layer_it_mattes ... ok
+test a_batch_render_keeps_only_what_stays_the_same ... ok
+test a_continuous_preview_keeps_only_what_stays_the_same ... ok
+test a_target_showing_the_same_picture_is_kept ... ok
+test an_edit_draws_again_only_the_layer_it_changed ... ok
+test an_expression_reading_the_time_draws_every_frame ... ok
+test a_probe_reads_the_histogram_of_an_effects_input ... ok
+test edits_that_draw_nothing_new_keep_the_frame ... ok
+test a_histogram_is_of_the_frame_drawn_last ... ok
+test effects_varying_with_time_draw_at_every_time ... ok
+test effects_that_tell_their_frames_apart_draw_when_they_say_so ... ok
+test still_layer_styles_are_drawn_once ... ok
+test a_shapes_effects_are_kept_while_their_input_is_the_same ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.07s
+
