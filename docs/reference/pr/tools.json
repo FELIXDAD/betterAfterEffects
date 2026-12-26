@@ -1,0 +1,315 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "display": "3840 × 2160，150%，物理像素",
+    "english": "英文为功能对照名，未切换界面语言。",
+    "method": "空项目的工具栏和键盘快捷键窗口。自上而下编号，长按 650 ms 展开七组，组内按弹出次序。",
+    "layout": "所有面板布局的副本。左列宽 75 px，11 行中心距 48 px。工具组图标右下有三角。"
+  },
+  "total": 23,
+  "tools": [
+    {
+      "id": "selection",
+      "label": "选择工具",
+      "english": "Selection Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 1,
+      "position": 1,
+      "shortcut": "V",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "track-select-forward",
+      "label": "向前选择轨道工具",
+      "english": "Track Select Forward Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 2,
+      "position": 1,
+      "shortcut": "A",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "track-select-backward",
+      "label": "向后选择轨道工具",
+      "english": "Track Select Backward Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 2,
+      "position": 2,
+      "shortcut": "Shift+A",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "ripple-edit",
+      "label": "波纹编辑工具",
+      "english": "Ripple Edit Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 3,
+      "position": 1,
+      "shortcut": "B",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "rolling-edit",
+      "label": "滚动编辑工具",
+      "english": "Rolling Edit Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 3,
+      "position": 2,
+      "shortcut": "N",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "rate-stretch",
+      "label": "比率拉伸工具",
+      "english": "Rate Stretch Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 3,
+      "position": 3,
+      "shortcut": "R",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "remix",
+      "label": "重新混合工具",
+      "english": "Remix Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 3,
+      "position": 4,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "razor",
+      "label": "剃刀工具",
+      "english": "Razor Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 4,
+      "position": 1,
+      "shortcut": "C",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "slip",
+      "label": "外滑工具",
+      "english": "Slip Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 5,
+      "position": 1,
+      "shortcut": "Y",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "slide",
+      "label": "内滑工具",
+      "english": "Slide Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 5,
+      "position": 2,
+      "shortcut": "U",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "pen",
+      "label": "钢笔工具",
+      "english": "Pen Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 6,
+      "position": 1,
+      "shortcut": "P",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "rectangle",
+      "label": "矩形工具",
+      "english": "Rectangle Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 7,
+      "position": 1,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "ellipse",
+      "label": "椭圆工具",
+      "english": "Ellipse Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 7,
+      "position": 2,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "polygon",
+      "label": "多边形工具",
+      "english": "Polygon Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 7,
+      "position": 3,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "object-mask",
+      "label": "对象蒙版工具",
+      "english": "Object Mask Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 8,
+      "position": 1,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "ellipse-mask",
+      "label": "椭圆蒙版工具",
+      "english": "Ellipse Mask Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 8,
+      "position": 2,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "rectangle-mask",
+      "label": "矩形蒙版工具",
+      "english": "Rectangle Mask Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 8,
+      "position": 3,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "pen-mask",
+      "label": "钢笔蒙版工具",
+      "english": "Pen Mask Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 8,
+      "position": 4,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "hand",
+      "label": "手形工具",
+      "english": "Hand Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 9,
+      "position": 1,
+      "shortcut": "H",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "zoom",
+      "label": "缩放工具",
+      "english": "Zoom Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 9,
+      "position": 2,
+      "shortcut": "Z",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "type",
+      "label": "文字工具",
+      "english": "Type Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 10,
+      "position": 1,
+      "shortcut": "T",
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "vertical-type",
+      "label": "垂直文字工具",
+      "english": "Vertical Type Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 10,
+      "position": 2,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。空项目可见，长按可展开本组。具体目标的可用性未逐项测。"
+    },
+    {
+      "id": "generative-extend",
+      "label": "生成式扩展工具",
+      "english": "Generative Extend Tool",
+      "menu": [
+        "窗口",
+        "工具"
+      ],
+      "row": 11,
+      "position": 1,
+      "shortcut": null,
+      "disabled": "未打开项目时工具栏不显示。其他状态未试。",
+      "excluded": "生成式 AI，未点击"
+    }
+  ]
+}

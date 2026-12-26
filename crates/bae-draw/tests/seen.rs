@@ -1,0 +1,460 @@
+//! What a drawing looks like, and what of the canvas a change is about.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use bae_draw::scene::{NoSources, Painter, Sources};
+use bae_draw::units::{Changed, Units};
+use bae_draw::{NewArt, NewArtboard, NewKind, NewMask, build, query};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument, Value};
+use bae_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
+use bae_vector::scene::{DrawItem, MaskBy, VectorScene};
+use bae_vector::{BlendMode, Brush, GradientKind, Picture};
+use serde_json::{Value as Json, json};
+
+struct Me {
+    stage: Stage,
+    drawing: PrimPath,
+    layer: PrimPath,
+    units: Units,
+    revision: u64,
+}
+
+fn me() -> AuthorId {
+    AuthorId::new("user:me").unwrap()
+}
+
+fn color(red: f64) -> Value {
+    Value::Color([red, 0.0, 0.0, 1.0])
+}
+
+fn enumerated(v: &str) -> Value {
+    Value::Enum(v.into())
+}
+
+fn shape(name: &str, at: [f64; 2], size: [f64; 2]) -> NewArt {
+    let set = [
+        ("fill:kind", enumerated("color")),
+        ("fill:color", color(1.0)),
+    ];
+    NewArt {
+        kind: NewKind::Shape {
+            shape: "rectangle".into(),
+            at,
+            size,
+        },
+        name: Some(name.into()),
+        set: set.map(|(k, v)| (k.to_owned(), v)).into(),
+        mask: None,
+    }
+}
+
+fn group(name: &str, objects: Vec<NewArt>) -> NewArt {
+    NewArt {
+        kind: NewKind::Group { objects },
+        name: Some(name.into()),
+        set: BTreeMap::new(),
+        mask: None,
+    }
+}
+
+fn with(mut art: NewArt, set: &[(&str, Value)]) -> NewArt {
+    art.set
+        .extend(set.iter().map(|(k, v)| ((*k).to_owned(), v.clone())));
+    art
+}
+
+impl Me {
+    fn new(objects: Vec<NewArt>) -> Self {
+        let mut stage = Stage::new();
+        let new = build::NewDrawing {
+            artboards: vec![NewArtboard {
+                origin: Some([10.0, 20.0]),
+                ..NewArtboard::default()
+            }],
+            ..build::NewDrawing::default()
+        };
+        let make = |tx: &mut bae_model::Transaction<'_>| {
+            let made = build::drawing(tx, new)?;
+            build::artwork(tx, &made.layer, objects)?;
+            Ok::<_, bae_model::CommandError>(made)
+        };
+        let (made, _) = stage.transact(&me(), "New", make).unwrap();
+        let mut units = Units::default();
+        let all = units.follow(&stage, &made.path, &NoSources, None);
+        assert_eq!(all, Changed::Everything);
+        // (What changes is written down from the first time on that somebody asks.)
+        let revision = stage.revision();
+        assert!(stage.changes_since(revision).is_some());
+        Me {
+            revision,
+            stage,
+            drawing: made.path,
+            layer: made.layer,
+            units,
+        }
+    }
+
+    fn named(&self, name: &str) -> PrimPath {
+        let mut open = vec![self.layer.clone()];
+        while let Some(path) = open.pop() {
+            let view = self.stage.prim(&path).unwrap();
+            if view.value("name") == Some(&Value::String(name.into())) {
+                return path;
+            }
+            open.extend(self.stage.children(&path));
+        }
+        panic!("no {name}")
+    }
+
+    /// Runs a command; what it changes on the canvas.
+    fn run(&mut self, id: &str, params: Json) -> Changed {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_draw::register_commands(&mut commands).unwrap();
+        commands
+            .execute(&mut self.stage, &me(), id, params)
+            .unwrap();
+        self.follow()
+    }
+
+    fn follow(&mut self) -> Changed {
+        let events = self.stage.changes_since(self.revision).unwrap();
+        let changes: Vec<_> = events.flat_map(|e| e.changes.clone()).collect();
+        self.revision = self.stage.revision();
+        let changed = (self.units).follow(&self.stage, &self.drawing, &NoSources, Some(&changes));
+        // It is what it would be if all of it was read again.
+        let mut fresh = Units::default();
+        fresh.follow(&self.stage, &self.drawing, &NoSources, None);
+        let of = |units: &Units| -> Vec<_> {
+            let seen = units.list().iter().filter(|u| u.bounds.area() > 0.0);
+            seen.map(|u| (u.path.clone(), u.scene.clone(), u.bounds))
+                .collect()
+        };
+        assert_eq!(of(&self.units), of(&fresh));
+        changed
+    }
+
+    fn items(&self, name: &str) -> Vec<DrawItem> {
+        Painter::new(&self.stage, &self.drawing, &NoSources)
+            .art(&self.named(name), Affine::IDENTITY)
+    }
+}
+
+fn bounds(items: &[DrawItem]) -> [f64; 4] {
+    let items = items.to_vec();
+    let is = VectorScene { items }.bounds(true).unwrap();
+    [is.x0, is.y0, is.x1, is.y1]
+}
+
+/// Whether what changed is all in `area`, and something of it did.
+fn within(changed: &Changed, area: [f64; 4]) -> bool {
+    let [x0, y0, x1, y1] = area;
+    let area = Rect::new(x0, y0, x1, y1).inflate(1.0, 1.0);
+    match changed {
+        Changed::Areas(all) => !all.is_empty() && all.iter().all(|a| area.union(*a) == area),
+        _ => false,
+    }
+}
+
+#[test]
+fn strokes_stay_as_wide_and_gradients_go_with_the_object() {
+    let gradient = [
+        ("fill:kind", enumerated("gradient")),
+        ("fill:start_point", Value::Vec2([-10.0, 0.0])),
+        ("fill:end_point", Value::Vec2([10.0, 0.0])),
+        (
+            "fill:colors",
+            Value::FloatList(vec![0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]),
+        ),
+        ("fill:color_stops", Value::Int(2)),
+        ("stroke:kind", enumerated("color")),
+        ("stroke:width", Value::Float(4.0)),
+        ("transform:scale", Value::Vec2([200.0, 100.0])),
+        ("transform:rotation", Value::Float(90.0)),
+    ];
+    let me = Me::new(vec![with(
+        shape("a", [100.0, 50.0], [20.0, 10.0]),
+        &gradient,
+    )]);
+    let items = me.items("a");
+    // The fill below, the stroke above; twice as wide, then turned.
+    let [DrawItem::Fill(fill), DrawItem::Stroke(stroke)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    assert_eq!(
+        (stroke.style.width, stroke.transform),
+        (4.0, Affine::translate((100.0, 50.0)))
+    );
+    let is = (fill.transform * &fill.path).bounding_box();
+    assert_eq!(
+        [is.x0, is.y0, is.x1, is.y1].map(f64::round),
+        [95.0, 30.0, 105.0, 70.0]
+    );
+    let Brush::Gradient(g) = &fill.brush else {
+        panic!("{fill:?}")
+    };
+    let ends = [g.start, g.end].map(|p| fill.transform * g.transform * p);
+    let ends = ends.map(|p| [p.x.round(), p.y.round()]);
+    assert_eq!(
+        (g.kind, ends),
+        (GradientKind::Linear, [[100.0, 30.0], [100.0, 70.0]])
+    );
+}
+
+#[test]
+fn groups_clips_and_masks_are_seen_as_a_whole() {
+    let clip = with(
+        shape("clip", [0.0, 0.0], [10.0, 10.0]),
+        &[
+            ("clips", Value::Bool(true)),
+            ("stroke:kind", enumerated("color")),
+        ],
+    );
+    let light = shape("light", [0.0, 0.0], [5.0, 5.0]);
+    let mut dim = with(
+        shape("dim", [0.0, 0.0], [30.0, 30.0]),
+        &[("transform:opacity", Value::Float(50.0))],
+    );
+    dim.mask = Some(Box::new(NewMask {
+        objects: vec![light],
+        set: [("clip".to_owned(), Value::Bool(false))].into(),
+    }));
+    let half = [
+        ("transform:opacity", Value::Float(50.0)),
+        ("blend_mode", enumerated("multiply")),
+    ];
+    let me = Me::new(vec![
+        group("cut", vec![clip, shape("inside", [0.0, 0.0], [40.0, 40.0])]),
+        with(
+            group(
+                "half",
+                vec![
+                    shape("x", [0.0, 0.0], [4.0, 4.0]),
+                    shape("y", [9.0, 0.0], [4.0, 4.0]),
+                ],
+            ),
+            &half,
+        ),
+        with(
+            shape("one", [0.0, 0.0], [4.0, 4.0]),
+            &[("transform:opacity", Value::Float(50.0))],
+        ),
+        dim,
+        with(
+            shape("hidden", [0.0, 0.0], [4.0, 4.0]),
+            &[("visible", Value::Bool(false))],
+        ),
+        with(
+            shape("guide", [0.0, 0.0], [4.0, 4.0]),
+            &[("guide", Value::Bool(true))],
+        ),
+    ]);
+    // Its own fill below what it cuts, its stroke above.
+    let items = me.items("cut");
+    let [DrawItem::Fill(_), DrawItem::Layer(cut), DrawItem::Stroke(_)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    assert!(cut.clip.is_some() && cut.items.len() == 1);
+    let items = me.items("half");
+    let [DrawItem::Layer(half)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    assert_eq!(
+        (half.opacity, half.blend, half.items.len()),
+        (0.5, BlendMode::Multiply, 2)
+    );
+    // One thing alone needs no picture of its own.
+    assert!(matches!(me.items("one").as_slice(), [DrawItem::Fill(f)] if f.opacity == 0.5));
+    let items = me.items("dim");
+    let [DrawItem::Layer(dim)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    let mask = dim.mask.as_ref().unwrap();
+    // (Light around what is in the mask: it does not clip.)
+    assert_eq!(
+        (dim.opacity, mask.by, mask.items.len()),
+        (0.5, MaskBy::Light, 2)
+    );
+    assert!(me.items("hidden").is_empty() && me.items("guide").is_empty());
+}
+
+#[test]
+fn a_layer_of_a_comp_sees_it_from_its_artboard_on() {
+    let me = Me::new(vec![shape("a", [100.0, 50.0], [20.0, 10.0])]);
+    let shown = query::shown(&me.stage, &me.drawing, None).unwrap();
+    let painter = Painter::new(&me.stage, &me.drawing, &NoSources);
+    let all = painter.shown(&shown);
+    assert_eq!(bounds(&all.items), [80.0, 25.0, 100.0, 35.0]);
+    let layer = query::shown(&me.stage, &me.layer, None).unwrap();
+    assert_eq!(painter.shown(&layer), all);
+}
+
+#[test]
+fn letters_and_pictures_come_from_outside() {
+    struct Letters;
+    impl Sources for Letters {
+        fn text(
+            &self,
+            _: &PrimPath,
+            text: &TextDocument,
+            along: Option<&BezPath>,
+        ) -> Option<Vec<DrawItem>> {
+            assert!(along.is_none());
+            let width = text.text.len() as f64 * 10.0;
+            Some(vec![DrawItem::Fill(bae_vector::scene::FillDraw {
+                path: Rect::new(0.0, -10.0, width, 0.0).to_path(0.1),
+                transform: Affine::IDENTITY,
+                rule: bae_vector::FillRule::NonZero,
+                brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
+                opacity: 1.0,
+            })])
+        }
+
+        fn picture(&self, _: &PrimPath) -> Option<Arc<Picture>> {
+            None
+        }
+
+        fn ink(&self, _: &PrimPath, inks: [f64; 4]) -> Option<[f64; 3]> {
+            Some([1.0 - inks[0], 0.5, 0.5])
+        }
+    }
+    let source = TextDocument::new("Hello", "Helvetica", 12.0);
+    let text = NewArt {
+        kind: NewKind::Text {
+            at: [100.0, 50.0],
+            source: Box::new(source),
+            along: None,
+        },
+        name: Some("text".into()),
+        set: [("transform:rotation".to_owned(), Value::Float(90.0))].into(),
+        mask: None,
+    };
+    let inks = Value::FloatList(vec![1.0, 0.0, 0.0, 0.0]);
+    let me = Me::new(vec![
+        text,
+        with(shape("ink", [0.0; 2], [4.0, 4.0]), &[("fill:ink", inks)]),
+    ]);
+    let painter = Painter::new(&me.stage, &me.drawing, &Letters);
+    let items = painter.art(&me.named("text"), Affine::IDENTITY);
+    assert_eq!(bounds(&items).map(f64::round), [100.0, 50.0, 110.0, 100.0]);
+    let items = painter.art(&me.named("ink"), Affine::IDENTITY);
+    assert!(
+        matches!(items.as_slice(), [DrawItem::Fill(f)] if f.brush == Brush::Solid([0.0, 0.5, 0.5, 1.0]))
+    );
+    assert!(me.items("text").is_empty());
+}
+
+#[test]
+fn a_change_is_about_what_it_changes() {
+    let far = |name: &str, x: f64| shape(name, [x, 0.0], [10.0, 10.0]);
+    let mut me = Me::new(vec![
+        far("a", 0.0),
+        group("g", vec![far("b", 100.0), far("c", 200.0)]),
+        far("d", 300.0),
+    ]);
+    let names = |me: &Me| me.units.list().len();
+    assert_eq!(names(&me), 4);
+    assert_eq!(me.follow(), Changed::Nothing);
+    let [a, b, c, g, d] = ["a", "b", "c", "g", "d"].map(|n| me.named(n));
+    let changed = me.run(
+        "art.transform",
+        json!({"objects": [a], "move": [0.0, 50.0]}),
+    );
+    assert!(within(&changed, [-5.0, -5.0, 5.0, 55.0]), "{changed:?}");
+    // A group's objects are pieces of their own: all of them move.
+    let changed = me.run(
+        "art.transform",
+        json!({"objects": [g], "move": [0.0, 50.0]}),
+    );
+    assert!(within(&changed, [95.0, -5.0, 205.0, 55.0]), "{changed:?}");
+    // From then on it is one piece.
+    let half = json!({"transform:opacity": {"type": "float", "value": 50.0}});
+    let changed = me.run("art.set_look", json!({"objects": [g], "set": half}));
+    assert!(within(&changed, [95.0, 45.0, 205.0, 55.0]), "{changed:?}");
+    assert_eq!(names(&me), 3);
+    let red = json!({"fill:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]}});
+    let changed = me.run("art.set_look", json!({"objects": [b], "set": red}));
+    assert!(within(&changed, [95.0, 45.0, 205.0, 55.0]), "{changed:?}");
+    let back = json!(["transform:opacity"]);
+    me.run("art.set_look", json!({"objects": [g], "clear": back}));
+    assert_eq!(names(&me), 4);
+    // What is not seen is no change.
+    let changed = me.run(
+        "art.update",
+        json!({"objects": [c], "name": "other", "locked": true}),
+    );
+    assert_eq!(changed, Changed::Nothing);
+    me.run(
+        "art.update",
+        json!({"objects": [c], "name": "c", "locked": false}),
+    );
+    let changed = me.run("art.update", json!({"objects": [d], "visible": false}));
+    assert!(within(&changed, [295.0, -5.0, 305.0, 5.0]), "{changed:?}");
+    let changed = me.run("art.update", json!({"objects": [d], "visible": true}));
+    assert!(within(&changed, [295.0, -5.0, 305.0, 5.0]), "{changed:?}");
+    // One goes, one comes, one goes to the front.
+    let changed = me.run("art.reorder", json!({"objects": [d], "to": "front"}));
+    assert!(within(&changed, [295.0, -5.0, 305.0, 5.0]), "{changed:?}");
+    let changed = me.run("art.delete", json!({"objects": [a]}));
+    assert!(within(&changed, [-5.0, 45.0, 5.0, 55.0]), "{changed:?}");
+    me.stage.undo(&self::me()).unwrap();
+    assert!(within(&me.follow(), [-5.0, 45.0, 5.0, 55.0]));
+    me.run("art.group", json!({"objects": [a, d]}));
+    let boards = json!({"drawing": me.drawing, "size": [10.0, 10.0]});
+    assert_eq!(me.run("artboard.create", boards), Changed::Nothing);
+    // What is where.
+    let seen = me.units.within(Rect::new(99.0, 49.0, 101.0, 51.0));
+    let seen: Vec<_> = seen
+        .iter()
+        .map(|i| &me.units.list()[*i as usize].path)
+        .collect();
+    assert_eq!(seen, [&b]);
+}
+
+/// `cargo test --release -p bae-draw --test seen -- --ignored --nocapture how_long`
+#[test]
+#[ignore = "measures"]
+fn how_long_ten_thousand_objects_take() {
+    let one = |i: usize| {
+        let (x, y) = ((i % 100) as f64 * 19.0, (i / 100) as f64 * 10.0);
+        with(
+            shape("s", [x, y], [15.0, 8.0]),
+            &[("stroke:kind", enumerated("color"))],
+        )
+    };
+    let mut me = Me::new((0..10_000).map(one).collect());
+    let timed = |what: &str, run: &mut dyn FnMut()| {
+        let started = std::time::Instant::now();
+        run();
+        println!("{what}: {:.2?}", started.elapsed());
+    };
+    let all = query::artwork(&me.stage, &me.layer);
+    let mut units = Units::default();
+    timed("all of it read", &mut || {
+        units.follow(&me.stage, &me.drawing, &NoSources, None);
+    });
+    timed("a copy for another thread", &mut || {
+        drop(me.stage.reading_copy())
+    });
+    timed("a thousand places looked at", &mut || {
+        for i in 0..1000 {
+            let (x, y) = (f64::from(i) * 1.8, f64::from(i));
+            assert!(units.within(Rect::new(x, y, x + 1.0, y + 1.0)).len() < 5);
+        }
+    });
+    for (what, objects) in [("one", &all[..1]), ("a thousand", &all[..1000])] {
+        let before = me.revision;
+        let mut commands = CommandRegistry::with_builtins();
+        bae_draw::register_commands(&mut commands).unwrap();
+        let moved = json!({"objects": objects, "move": [3.0, 0.0]});
+        commands
+            .execute(&mut me.stage, &self::me(), "art.transform", moved)
+            .unwrap();
+        let events = me.stage.changes_since(before).unwrap();
+        let changes: Vec<_> = events.flat_map(|e| e.changes.clone()).collect();
+        me.revision = me.stage.revision();
+        timed(&format!("{what} moved"), &mut || {
+            units.follow(&me.stage, &me.drawing, &NoSources, Some(&changes));
+        });
+    }
+}

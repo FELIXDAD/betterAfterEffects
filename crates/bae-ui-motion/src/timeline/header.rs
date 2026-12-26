@@ -573,25 +573,7 @@ impl TimelinePanel {
             )
         };
         let wa = work_area(info.work_area.start, info.work_area.end);
-        let (mut ws, mut we) = (info.work_area.start, info.work_area.end);
-        if let Some(Drag::WorkArea { origin, start, end }) = &self.drag
-            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
-        {
-            let d = Time(((pos.x - origin) as f64 * axis.per_point()) as i64);
-            let frame = info.frame_duration();
-            let snap = |t: Time| info.frame_rate.snap(t + Time(frame.0 / 2));
-            // One end stops a frame before the other; the whole area keeps its
-            // length and stays in the comp.
-            (ws, we) = match (*start, *end) {
-                (true, false) => (snap(ws + d).min(we - frame).max(Time::ZERO), we),
-                (false, true) => (ws, snap(we + d).max(ws + frame).min(info.duration)),
-                _ => {
-                    let from = snap(ws + d).min(info.duration - (we - ws));
-                    let from = from.max(Time::ZERO);
-                    (from, from + (we - ws))
-                }
-            };
-        }
+        let (ws, we) = self.plan_work_area(ui, cx.stage, info, axis, now);
         p.rect_filled(
             Rect::from_min_max(
                 pos2(ruler.left(), wa.top()),
@@ -682,90 +664,22 @@ impl TimelinePanel {
             Stroke::new(1.0, color::PLAYHEAD),
         );
 
-        // Interaction: work area handles, then the ruler (CTI).
-        let handle_w = 6.0;
-        let wa_resp = ui
-            .interact(
-                wa.expand2(vec2(handle_w, 2.0)),
-                ui.id().with("work_area"),
-                Sense::click_and_drag(),
-            )
-            .labeled(egui::WidgetType::Slider, tr("Work Area"));
+        // Interaction: the ruler (CTI), beside the work area bar too, then the bar over it.
         let ruler_resp = ui
             .interact(
                 Rect::from_min_max(
                     pos2(ruler.left(), nav.bottom() + 1.0),
-                    pos2(ruler.right(), head.bottom()),
+                    pos2(ruler.right(), wa.bottom()),
                 ),
                 ui.id().with("ruler"),
                 Sense::click_and_drag(),
             )
             .labeled(egui::WidgetType::Slider, tr("Time Ruler"));
-        if wa_resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        // What was pressed, not where the pointer is once it moved far enough to
-        // drag: off the end by then, which moved both.
-        if wa_resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = ui
-                .input(|i| i.pointer.press_origin())
-                .or(wa_resp.interact_pointer_pos())
-        {
-            let near_start = (pos.x - wa.left()).abs() <= handle_w;
-            let near_end = (pos.x - wa.right()).abs() <= handle_w;
-            // Both, on a short one: the nearer.
-            let to_start = (pos.x - wa.left()).abs() < (pos.x - wa.right()).abs();
-            let (near_start, near_end) = match (near_start, near_end) {
-                (true, true) => (to_start, !to_start),
-                near => near,
-            };
-            self.drag = Some(Drag::WorkArea {
-                origin: pos.x,
-                start: near_start || !near_end,
-                end: near_end || !near_start,
-            });
-        }
         #[cfg(test)]
         {
             self.last_work_area = Some(wa);
         }
-        // AE: a click on the work area shows it in the Info panel.
-        if wa_resp.clicked() {
-            let (start, end) = (info.work_area.start, info.work_area.end);
-            let note = format!(
-                "{}\n{}",
-                tr("Start: {start}, End: {end}")
-                    .replace("{start}", &common::timecode(info, start))
-                    .replace(
-                        "{end}",
-                        &common::timecode(info, (end - info.frame_duration()).max(start)),
-                    ),
-                tr("Work Area Duration: {d}")
-                    .replace("{d}", &common::duration_code(info, end - start)),
-            );
-            let mut s = session.lock();
-            s.info.note = Some((s.selected_layers.clone(), note));
-        }
-        // AE: double-click the work area: the whole comp.
-        if bae_ui::clicks::double_clicked(&wa_resp)
-            && (info.work_area.start, info.work_area.end) != (Time::ZERO, info.duration)
-        {
-            cx.invoke_with(
-                "comp.set_work_area",
-                json!({"comp": info.path, "start": Time::ZERO, "end": info.duration}),
-            );
-        }
-        if wa_resp.drag_stopped_by(egui::PointerButton::Primary)
-            && matches!(self.drag, Some(Drag::WorkArea { .. }))
-        {
-            self.drag = None;
-            if (ws, we) != (info.work_area.start, info.work_area.end) {
-                cx.invoke_with(
-                    "comp.set_work_area",
-                    json!({"comp": info.path, "start": ws, "end": we}),
-                );
-            }
-        }
+        self.work_area_ui(ui, cx, session, info, wa, (ws, we));
         if (ruler_resp.clicked() || ruler_resp.dragged_by(egui::PointerButton::Primary))
             && let Some(pos) = ruler_resp.interact_pointer_pos()
         {

@@ -1,0 +1,360 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "图表类型（Graph Type）",
+  "coverage": {
+    "total": 9,
+    "observed": 9,
+    "remaining": "已测九个入口及其首屏。已单测柱形图两项数值边界。其他八种的输入边界、二级下拉和数据表未测。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-075",
+      "covers": [
+        "ai:tool/Adobe Column Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "柱形图",
+      "slot": "24",
+      "before": "未选对象",
+      "action": "在高级工具栏双击柱形图工具 (25.33, 366.67)",
+      "result": "图表类型，第 1 格高亮。数值轴在左侧。列宽 90%，簇宽度 80%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-076",
+      "covers": [
+        "ai:tool/Adobe Stacked Column Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "堆积柱形图",
+      "slot": "24.1",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 2 项。在高级工具栏双击堆积柱形图工具 (25.33, 366.67)",
+      "result": "图表类型，第 2 格高亮。数值轴在左侧。列宽 90%，簇宽度 80%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-077",
+      "covers": [
+        "ai:tool/Adobe Bar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "条形图",
+      "slot": "24.2",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 3 项。在高级工具栏双击条形图工具 (25.33, 366.67)",
+      "result": "图表类型，第 3 格高亮。数值轴在下侧。条形宽度 90%，簇宽度 80%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-078",
+      "covers": [
+        "ai:tool/Adobe Stacked Bar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "堆积条形图",
+      "slot": "24.3",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 4 项。在高级工具栏双击堆积条形图工具 (25.33, 366.67)",
+      "result": "图表类型，第 4 格高亮。数值轴在下侧。条形宽度 90%，簇宽度 80%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-079",
+      "covers": [
+        "ai:tool/Adobe Line Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "折线图",
+      "slot": "24.4",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 5 项。在高级工具栏双击折线图工具 (25.33, 366.67)",
+      "result": "图表类型，第 5 格高亮。数值轴在左侧。标记数据点、连接数据点已勾选。线段边到边跨 X 轴、绘制填充线未勾选。线宽 3 pt 灰显。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-080",
+      "covers": [
+        "ai:tool/Adobe Area Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "面积图",
+      "slot": "24.5",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 6 项。在高级工具栏双击面积图工具 (25.33, 366.67)",
+      "result": "图表类型，第 6 格高亮。数值轴在左侧。选项区只有提示。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-081",
+      "covers": [
+        "ai:tool/Adobe Scatter Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "散点图",
+      "slot": "24.6",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 7 项。在高级工具栏双击散点图工具 (25.33, 366.67)",
+      "result": "图表类型，第 7 格高亮。数值轴在左侧。标记数据点、连接数据点已勾选。没有跨 X 轴开关。绘制填充线未勾选，线宽 3 pt 灰显。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-082",
+      "covers": [
+        "ai:tool/Adobe Pie Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "饼图",
+      "slot": "24.7",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 8 项。在高级工具栏双击饼图工具 (25.33, 366.67)",
+      "result": "图表类型，第 8 格高亮。图表选项下拉框灰显，数值轴和两项前后顺序开关消失。图例为标准图例，排序为无，位置为比例。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-083",
+      "covers": [
+        "ai:tool/Adobe Radar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "雷达图",
+      "slot": "24.8",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 9 项。在高级工具栏双击雷达图工具 (25.33, 366.67)",
+      "result": "图表类型，第 9 格高亮。数值轴一栏改为每侧都有轴的说明。选项区与折线图相同。",
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "柱形图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-column-graph.png",
+      "nativeEditBoxes": [
+        [
+          130.67,
+          326.0,
+          58.67,
+          16.0
+        ],
+        [
+          130.67,
+          357.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "堆积柱形图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-stacked-column-graph.png",
+      "nativeEditBoxes": [
+        [
+          130.67,
+          326.0,
+          58.67,
+          16.0
+        ],
+        [
+          130.67,
+          357.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "条形图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-bar-graph.png",
+      "nativeEditBoxes": [
+        [
+          130.67,
+          326.0,
+          58.67,
+          16.0
+        ],
+        [
+          130.67,
+          357.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "堆积条形图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-stacked-bar-graph.png",
+      "nativeEditBoxes": [
+        [
+          130.67,
+          326.0,
+          58.67,
+          16.0
+        ],
+        [
+          130.67,
+          357.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "折线图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-line-graph.png",
+      "nativeEditBoxes": [
+        [
+          266.67,
+          367.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "面积图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-area-graph.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": []
+    },
+    {
+      "tool": "散点图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-scatter-graph.png",
+      "nativeEditBoxes": [
+        [
+          266.67,
+          367.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "饼图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-pie-graph.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": []
+    },
+    {
+      "tool": "雷达图",
+      "dialog": "图表类型",
+      "size": [
+        528.67,
+        501.33
+      ],
+      "screenshot": "tool-radar-graph.png",
+      "nativeEditBoxes": [
+        [
+          266.67,
+          367.33,
+          58.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    }
+  ],
+  "columnInputProbes": {
+    "0": [
+      [
+        "90%",
+        "99999",
+        "1000%",
+        []
+      ],
+      [
+        "1000%",
+        "-99",
+        "1%",
+        []
+      ]
+    ],
+    "1": [
+      [
+        "80%",
+        "99999",
+        "1000%",
+        []
+      ],
+      [
+        "1000%",
+        "-99",
+        "1%",
+        []
+      ]
+    ]
+  }
+}

@@ -620,16 +620,17 @@ impl Command for SetWorkArea {
         let mut end = p.end.map_or(info.work_area.end, snap);
         start = start.clamp(Time::ZERO, info.duration);
         end = end.clamp(Time::ZERO, info.duration);
-        // AE: moving the start past the end drags the end along (and vice versa).
+        // AE 26.2.1 (B, N): a start at the end or after it takes everything up to the
+        // comp's end, an end at the start or before it everything from 0.
         if end <= start {
             if p.start.is_some() && p.end.is_none() {
-                end = (start + frame).min(info.duration);
-                start = start.min(end - frame);
+                end = info.duration;
             } else {
-                start = (end - frame).max(Time::ZERO);
-                end = end.max(start + frame);
+                start = Time::ZERO;
             }
         }
+        start = start.min(info.duration - frame).max(Time::ZERO);
+        end = end.max(start + frame);
         set(tx, &p.comp, "work_area_start", Value::Time(start))?;
         set(tx, &p.comp, "work_area_duration", Value::Time(end - start))?;
         Ok(())
@@ -723,36 +724,26 @@ impl Command for TrimCompToWorkArea {
             .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
         let shift = info.work_area.start;
         let duration = info.work_area.duration();
-        // AE shifts every layer, locked ones too: the comp's range moves,
-        // not what the layers show.
-        if shift != Time::ZERO {
-            tx.allow_locked(|tx| -> Result<(), CommandError> {
-                for layer in query::comp_layers(tx.stage(), &p.comp) {
-                    let timing = query::layer_timing(tx.stage(), &layer);
-                    set(
-                        tx,
-                        &layer,
-                        "start_time",
-                        Value::Time(timing.start_time - shift),
-                    )?;
-                    set(tx, &layer, "in_point", Value::Time(timing.in_point - shift))?;
-                    let has_out = tx
-                        .stage()
-                        .prim(&layer)
-                        .is_some_and(|v| v.value("out_point").is_some());
-                    if has_out {
-                        set(
-                            tx,
-                            &layer,
-                            "out_point",
-                            Value::Time(timing.out_point - shift),
-                        )?;
-                    }
-                }
-                Ok(())
-            })?;
-        }
+        let layers = query::comp_layers(tx.stage(), &p.comp).into_iter();
+        let layers: Vec<_> = layers
+            .map(|l| (l.clone(), query::layer_timing(tx.stage(), &l)))
+            .collect();
         set(tx, &p.comp, "duration", Value::Time(duration))?;
+        // AE shifts every layer, locked ones too: the comp's range moves, not what the
+        // layers show. What is over an end of the comp then goes (AE 26.2.1). (Of a layer
+        // outside it AE leaves a length of 0; here it keeps its own.)
+        tx.allow_locked(|tx| -> Result<(), CommandError> {
+            for (layer, t) in layers {
+                let [a, b] = [t.in_point, t.out_point].map(|t| t - shift);
+                let inside = a.max(b) > Time::ZERO && a.min(b) < duration;
+                let cut = |t: Time| match inside {
+                    true => t.clamp(Time::ZERO, duration),
+                    false => t,
+                };
+                crate::layer::place(tx, &layer, t.start_time - shift, cut(a), cut(b))?;
+            }
+            Ok(())
+        })?;
         set(tx, &p.comp, "work_area_start", Value::Time(Time::ZERO))?;
         set(tx, &p.comp, "work_area_duration", Value::Time(duration))?;
         Ok(())

@@ -34,6 +34,38 @@ pub fn graphics_memory(pid: u32) -> Option<[u64; 2]> {
     }
 }
 
+/// The name of the program the process `pid` runs, as its file is called, without the
+/// ending. Windows only; none for a process of the system or one that ended.
+pub fn program_name(pid: u32) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+        };
+        let mut name = [0_u16; 1024];
+        let mut length = name.len() as u32;
+        // SAFETY: a handle that is closed here; the call writes at most `length` characters.
+        let done = unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle.is_null() {
+                return None;
+            }
+            let done = QueryFullProcessImageNameW(handle, 0, name.as_mut_ptr(), &mut length);
+            CloseHandle(handle);
+            done
+        };
+        let path = String::from_utf16_lossy(name.get(..length as usize).filter(|_| done != 0)?);
+        let stem = std::path::Path::new(&path).file_stem()?;
+        Some(stem.to_string_lossy().into_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// [`memory`] of the process `pid`, one of this user's; none once it ended.
 pub fn memory_of_pid(pid: u32) -> Option<u64> {
     held_by(pid).map(|(now, _)| now)

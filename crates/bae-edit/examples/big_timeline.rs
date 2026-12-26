@@ -9,7 +9,7 @@
 
 use std::time::Instant;
 
-use bae_edit::{Draft, Edge, Plan, Timeline, Trim, Way};
+use bae_edit::{Draft, Edge, Move, Plan, Timeline, Trim, Way};
 use bae_model::{
     AuthorId, FrameRate, ModelError, Op, PrimPath, PrimType, Project, Specifier, Stage, Sublayer,
     SublayerId, Time, Transaction, Value,
@@ -194,7 +194,15 @@ fn measure(tracks: usize, clips: usize) -> Result<(), Box<dyn std::error::Error>
     let drag = |stage: &Stage, timeline: &Timeline, by: i64| {
         let mut draft = Draft::new(stage, timeline);
         let by = Time(by * second.0 / 25);
-        let moved = draft.move_clips(&all, true, by, 0, Way::Overwrite, false);
+        let moved = draft.move_clips(&Move {
+            clips: &all,
+            linked: true,
+            by,
+            up: 0,
+            of: None,
+            way: Way::Overwrite,
+            copies: false,
+        });
         moved.expect("moved");
         draft.plan()
     };

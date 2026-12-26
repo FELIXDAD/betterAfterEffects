@@ -1,11 +1,11 @@
 # 下载和第一次打开
 
-到项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4) 下载和你的系统对应的文件。请只从这个发布页下载。
+到项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.5) 下载和你的系统对应的文件。请只从这个发布页下载。
 
 | 系统 | 下载这个文件 | 要求 |
 | --- | --- | --- |
-| Mac | `BAE-0.2.4-aarch64-macos.dmg` | Apple 芯片（Apple Silicon），macOS 12 或更新版本 |
-| Windows | `BAE-0.2.4-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡 |
+| Mac | `BAE-0.2.5-aarch64-macos.dmg` | Apple 芯片（Apple Silicon），macOS 12 或更新版本 |
+| Windows | `BAE-0.2.5-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡 |
 
 ## Mac
 
@@ -22,4 +22,4 @@
 
 ## 各版本的说明
 
-系统要求、首次打开的提示和已知问题见各版本的发布说明：[0.2.4](../releases/0.2.4.md) · [0.2.3](../releases/0.2.3.md) · [0.2.2](../releases/0.2.2.md) · [0.2.1](../releases/0.2.1.md) · [0.2.0](../releases/0.2.0.md) · [0.1.0](../releases/0.1.0.md) · [0.0.1](../releases/0.0.1.md)
+系统要求、首次打开的提示和已知问题见各版本的发布说明：[0.2.5](../releases/0.2.5.md) · [0.2.4](../releases/0.2.4.md) · [0.2.3](../releases/0.2.3.md) · [0.2.2](../releases/0.2.2.md) · [0.2.1](../releases/0.2.1.md) · [0.2.0](../releases/0.2.0.md) · [0.1.0](../releases/0.1.0.md) · [0.0.1](../releases/0.0.1.md)

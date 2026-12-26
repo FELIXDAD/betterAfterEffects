@@ -472,6 +472,8 @@ impl MediaGpu {
     pub fn new(ctx: Arc<GpuContext>) -> Self {
         #[cfg(windows)]
         crate::media_foundation::use_adapter(ctx.adapter_info().vendor, ctx.adapter_info().device);
+        #[cfg(windows)]
+        crate::memory::look_at_the_card();
         #[cfg(target_vendor = "apple")]
         crate::apple::use_gpu(&ctx);
         let device = ctx.device();

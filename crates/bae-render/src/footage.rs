@@ -470,9 +470,32 @@ mod imp {
             }
         }
 
-        /// Its frames' colours are converted (known after the first).
+        /// Its frames' colours are converted. That is known after the first; until then
+        /// they may be, and a frame that has room for it if they are not is only drawn in
+        /// more parts. (Taken for nothing, the first frame of a hundred layers was drawn in
+        /// one go and asked for more than the card had.)
         fn takes_texture(&self) -> bool {
-            matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))))
+            match &*self.prepared.lock().unwrap() {
+                Some((_, conversion)) => conversion.is_some(),
+                None => self.color.working.is_managed() || self.clips && self.float,
+            }
+        }
+
+        fn whole_texture(&self, request: &SourceRequest) -> Option<[u32; 2]> {
+            let d = u32::from(self.frame_request(request).downscale);
+            (self.takes_texture()).then(|| self.size.map(|v| v.div_ceil(d)))
+        }
+
+        /// (Once it is known: a file that cannot be read is named with each of its layers.)
+        fn shared_as(&self, request: &SourceRequest) -> Option<u64> {
+            use std::hash::{Hash, Hasher};
+            let known = matches!(&*self.prepared.lock().unwrap(), Some((_, Some(_))));
+            known.then(|| {
+                let mut h = rustc_hash::FxHasher::default();
+                self.content_hash(request.time).hash(&mut h);
+                self.frame_request(request).downscale.hash(&mut h);
+                h.finish()
+            })
         }
 
         fn hands_out_kept(&self) -> bool {

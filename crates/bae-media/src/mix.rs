@@ -227,10 +227,13 @@ impl AudioMix {
         if outer.contains(comp) {
             return Self::default();
         }
+        let is = |t: &bae_model::PrimType| stage.prim(comp).is_some_and(|v| v.is_a(t));
+        // A footage item by itself, as a source monitor plays it.
+        if is(&bae_model::PrimType::ASSET) {
+            return Self::from_footage(stage, comp, place);
+        }
         outer.push(comp.clone());
-        let sequence = stage
-            .prim(comp)
-            .is_some_and(|v| v.is_a(&bae_model::PrimType::SEQUENCE));
+        let sequence = is(&bae_model::PrimType::SEQUENCE);
         let mix = match sequence {
             true => Self::clips_of(stage, comp, (place, solo), outer),
             false => Self::layers_of(stage, comp, media, (place, solo), outer),

@@ -609,8 +609,104 @@ pub(crate) fn add_sound_edit(path: &Path, lead: i64) -> std::io::Result<bool> {
     edit_moov(path, |moov| with_sound_edit(moov, lead))
 }
 
+/// How many descriptions the pictures of a movie have.
+#[cfg(any(target_vendor = "apple", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Descriptions {
+    One,
+    /// Several that only differed in whether there is an alpha channel: one now.
+    Merged,
+    /// Several that differ in something else, or that cannot be put together:
+    /// left as they are.
+    Differ,
+}
+
+/// Apple's ProRes 4444 encoder leaves the alpha channel out of a frame that is
+/// opaque everywhere and then describes it as 24 bits deep instead of 32. A
+/// movie with both kinds of frames gets two descriptions, and Premiere and
+/// After Effects do not open those ("media offline"). Each frame says itself
+/// whether it has alpha, so the description with alpha is right for all of
+/// them. The frames stay as they are; the `moov` of `path` must be the last box.
+#[cfg(any(target_vendor = "apple", test))]
+pub(crate) fn one_description(path: &Path) -> std::io::Result<Descriptions> {
+    let found = std::cell::Cell::new(Descriptions::One);
+    edit_moov(path, |moov| {
+        let (state, moov) = with_one_description(moov)?;
+        found.set(state);
+        moov
+    })?;
+    Ok(found.get())
+}
+
+#[cfg(any(target_vendor = "apple", test))]
+fn with_one_description(moov: &[u8]) -> Option<(Descriptions, Option<Vec<u8>>)> {
+    const TABLES: [&[u8; 4]; 4] = [b"trak", b"mdia", b"minf", b"stbl"];
+    let tables = find_path(video_track(moov)?, &TABLES[1..])?;
+    let stsd = find(tables, b"stsd")?;
+    if be_u32(stsd, 4)? < 2 {
+        return None;
+    }
+    let merge = || {
+        let one = deepest_of(stsd)?;
+        // Runs of chunks: the first one, how many samples each has, the
+        // description.
+        let mut runs = find(tables, b"stsc")?.to_vec();
+        for run in runs.get_mut(8..)?.as_chunks_mut::<12>().0 {
+            run[8..].copy_from_slice(&1_u32.to_be_bytes());
+        }
+        let to = |name| [&TABLES[..], &[name]].concat();
+        let moov = replaced(moov, &to(b"stsd"), &one)?;
+        replaced(&moov, &to(b"stsc"), &runs)
+    };
+    Some(match merge() {
+        Some(moov) => (Descriptions::Merged, Some(moov)),
+        None => (Descriptions::Differ, None),
+    })
+}
+
+/// A table of descriptions with only the deepest one; `None` where they differ
+/// in anything but how deep they are.
+#[cfg(any(target_vendor = "apple", test))]
+fn deepest_of(stsd: &[u8]) -> Option<Vec<u8>> {
+    const DEPTH: std::ops::Range<usize> = 82..84;
+    let mut rest = stsd.get(8..)?;
+    let mut entries = Vec::new();
+    for _ in 0..be_u32(stsd, 4)? {
+        let (entry, after) = rest.split_at_checked(be_u32(rest, 0)? as usize)?;
+        entries.push((entry.get(DEPTH)?, entry));
+        rest = after;
+    }
+    let all_but_depth = |e: &[u8]| [&e[..DEPTH.start], &e[DEPTH.end..]].concat();
+    let (_, deepest) = *entries.iter().max_by_key(|e| e.0)?;
+    let same = |e: &(&[u8], &[u8])| all_but_depth(e.1) == all_but_depth(deepest);
+    let one = [&stsd[..4], &1_u32.to_be_bytes(), deepest].concat();
+    entries.iter().all(same).then_some(one)
+}
+
+/// `body` with the box at `path` (in the video track) replaced. `None` where
+/// putting it together again would change something else.
+#[cfg(any(target_vendor = "apple", test))]
+fn replaced(body: &[u8], path: &[&[u8; 4]], new: &[u8]) -> Option<Vec<u8>> {
+    let (name, inner) = path.split_first()?;
+    let mut out = Vec::with_capacity(body.len());
+    let (mut seen, mut done) = (0, false);
+    for (kind, child) in children(body) {
+        seen += child.len() + 8;
+        let here = !done && kind == **name && (kind != *b"trak" || is_video(child));
+        done |= here;
+        if !here {
+            out.extend(boxed(&kind, child));
+        } else if inner.is_empty() {
+            out.extend(boxed(&kind, new));
+        } else {
+            out.extend(boxed(&kind, &replaced(child, inner, new)?));
+        }
+    }
+    (done && seen == body.len()).then_some(out)
+}
+
 /// Replaces the movie box of `path` by what `change` makes of it.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_vendor = "apple", test))]
 fn edit_moov(path: &Path, change: impl Fn(&[u8]) -> Option<Vec<u8>>) -> std::io::Result<bool> {
     use std::io::Write;
     let invalid = |what: &str| {
@@ -728,7 +824,7 @@ fn with_edit(
 }
 
 /// A box with a 32-bit size.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_vendor = "apple", test))]
 fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
     out.extend_from_slice(kind);
@@ -872,6 +968,83 @@ mod tests {
         }
         body.extend(mdia);
         boxed(b"trak", &body)
+    }
+
+    /// A movie as Apple's ProRes 4444 encoder writes it: each run of chunks
+    /// with its own description, `(chunk, samples, description)`.
+    fn described(entries: &[&[u8]], runs: &[[u32; 3]]) -> Vec<u8> {
+        let table = |count: usize, rest: Vec<u8>| {
+            [&[0; 4][..], &(count as u32).to_be_bytes(), &rest].concat()
+        };
+        let runs_of: Vec<u8> = runs
+            .as_flattened()
+            .iter()
+            .flat_map(|n| n.to_be_bytes())
+            .collect();
+        let sizes: Vec<u8> = [0, 2, 700, 900_u32]
+            .iter()
+            .flat_map(|n| n.to_be_bytes())
+            .collect();
+        let stbl = [
+            boxed(b"stsd", &table(entries.len(), entries.concat())),
+            boxed(b"stsc", &table(runs.len(), runs_of)),
+            boxed(b"stsz", &[&[0; 4][..], &sizes].concat()),
+            boxed(
+                b"stco",
+                &table(
+                    2,
+                    [16_u32, 716].iter().flat_map(|n| n.to_be_bytes()).collect(),
+                ),
+            ),
+        ];
+        let mut hdlr = [0; 24];
+        hdlr[8..12].copy_from_slice(b"vide");
+        let media = [
+            boxed(b"hdlr", &hdlr),
+            boxed(b"minf", &boxed(b"stbl", &stbl.concat())),
+        ];
+        let video = boxed(b"trak", &boxed(b"mdia", &media.concat()));
+        let moov = [mvhd(600), sound_trak(None, 48_000), video].concat();
+        let picture: Vec<u8> = (0..1600_u32).map(|i| (i * 7) as u8).collect();
+        [
+            boxed(b"wide", &[]),
+            boxed(b"mdat", &picture),
+            boxed(b"moov", &moov),
+        ]
+        .concat()
+    }
+
+    fn entry(depth: u16, width: u16) -> Vec<u8> {
+        let mut e = vec![0; 118];
+        e[..8].copy_from_slice(b"\0\0\0\x76ap4h");
+        e[32..34].copy_from_slice(&width.to_be_bytes());
+        e[82..84].copy_from_slice(&depth.to_be_bytes());
+        e
+    }
+
+    #[test]
+    fn opaque_frames_and_others_share_one_description() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mov");
+        let (opaque, clear, wide) = (entry(24, 1920), entry(32, 1920), entry(32, 1280));
+        let mixed = described(&[&opaque, &clear], &[[1, 1, 1], [2, 1, 2]]);
+        std::fs::write(&path, &mixed).unwrap();
+        assert_eq!(one_description(&path).unwrap(), Descriptions::Merged);
+        // As if it had been written so: the pictures, their places and the
+        // other tracks too.
+        let wanted = described(&[&clear], &[[1, 1, 1], [2, 1, 1]]);
+        assert_eq!(std::fs::read(&path).unwrap(), wanted);
+        assert_eq!(one_description(&path).unwrap(), Descriptions::One);
+        // Not without a word where the pictures are different.
+        let sizes = described(&[&opaque, &wide], &[[1, 1, 1], [2, 1, 2]]);
+        std::fs::write(&path, &sizes).unwrap();
+        assert_eq!(one_description(&path).unwrap(), Descriptions::Differ);
+        assert_eq!(std::fs::read(&path).unwrap(), sizes);
+        let mut cut = mixed.clone();
+        let entries = cut.windows(4).position(|w| w == b"ap4h").unwrap();
+        cut[entries - 1] = 0xff;
+        std::fs::write(&path, &cut).unwrap();
+        assert_eq!(one_description(&path).unwrap(), Descriptions::Differ);
     }
 
     #[test]

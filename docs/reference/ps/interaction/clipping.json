@@ -1,0 +1,760 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "每条独立建立 96 × 64 的 RGB 8 位文档。由上到下列出，＊是剪贴标志，关表示该层自身的眼睛关闭。Floor 是白色普通层，Base 是 x 从 24 到 71 的深灰竖条，A 是 y 从 8 到 23 的红条，B 是 y 从 40 到 55 的蓝条。New 是 x 从 8 到 87、y 从 26 到 37 的绿条。",
+  "cases": [
+    {
+      "id": "PS-CLIP-001",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972"
+      ],
+      "start": "四层均可见",
+      "action": "先剪贴 A，再剪贴 B",
+      "result": "B＊ → A＊ → Base → Floor。活动层 B。红蓝条只在 x 为 24 至 71 处可见。",
+      "layers": [
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#404040"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 23,
+      "historyTitle": "创建剪贴蒙版"
+    },
+    {
+      "id": "PS-CLIP-002",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972",
+        "ps:menu/layer-1114"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "关闭 Base 的可见性",
+      "result": "B＊ → A＊ → Base（关） → Floor。活动层 Base。A 和 B 自身仍开眼，画面中两条色带均消失。",
+      "layers": [
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          false
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 23,
+      "historyTitle": "创建剪贴蒙版"
+    },
+    {
+      "id": "PS-CLIP-003",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972",
+        "ps:menu/layer-1100"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "删除 Base",
+      "result": "B → A → Floor。活动层 Floor。A 和 B 的色带延伸至两侧。",
+      "layers": [
+        [
+          "B",
+          false,
+          true
+        ],
+        [
+          "A",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FF0000"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FF0000"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#0000FF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#0000FF"
+        ]
+      ],
+      "historyCount": 24,
+      "historyTitle": "删除图层"
+    },
+    {
+      "id": "PS-CLIP-004",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972",
+        "ps:menu/layer-2713"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "将 Base 移到 Floor 下方",
+      "result": "B → A → Floor → Base。活动层 Base。A 和 B 不再剪贴到任何层。",
+      "layers": [
+        [
+          "B",
+          false,
+          true
+        ],
+        [
+          "A",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FF0000"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FF0000"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#0000FF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#0000FF"
+        ]
+      ],
+      "historyCount": 24,
+      "historyTitle": "图层顺序"
+    },
+    {
+      "id": "PS-CLIP-005",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "选 Base 后在它上面新建 New，填充中段",
+      "result": "New＊ → B＊ → A＊ → Base → Floor。活动层 New。artLayers.add 在组顶新建，自动剪贴。",
+      "layers": [
+        [
+          "New",
+          true,
+          true
+        ],
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#00FF00"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 29,
+      "historyTitle": "取消选择"
+    },
+    {
+      "id": "PS-CLIP-006",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "选 A 后在它上面新建 New，填充中段",
+      "result": "New＊ → B＊ → A＊ → Base → Floor。活动层 New。即使原先选中 A，新层仍在组顶。",
+      "layers": [
+        [
+          "New",
+          true,
+          true
+        ],
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#00FF00"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 29,
+      "historyTitle": "取消选择"
+    },
+    {
+      "id": "PS-CLIP-007",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972",
+        "ps:menu/layer-2711"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "将 Base 移到 B 上方",
+      "result": "Base → B → A → Floor。活动层 Base。A、B 不再剪贴。Base 挡住色带中段。",
+      "layers": [
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "B",
+          false,
+          true
+        ],
+        [
+          "A",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FF0000"
+        ],
+        [
+          36,
+          16,
+          "#404040"
+        ],
+        [
+          84,
+          16,
+          "#FF0000"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#404040"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#0000FF"
+        ],
+        [
+          36,
+          48,
+          "#404040"
+        ],
+        [
+          84,
+          48,
+          "#0000FF"
+        ]
+      ],
+      "historyCount": 24,
+      "historyTitle": "图层顺序"
+    },
+    {
+      "id": "PS-CLIP-008",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "新建独立的 New 并移动到 A 与 Base 之间",
+      "result": "B＊ → A＊ → New＊ → Base → Floor。活动层 New。New 自动变成剪贴层，两侧绿条不可见。",
+      "layers": [
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "New",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#00FF00"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 29,
+      "historyTitle": "图层顺序"
+    },
+    {
+      "id": "PS-CLIP-009",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-2972"
+      ],
+      "start": "B＊ → A＊ → Base → Floor",
+      "action": "新建独立的 New 并移动到 B 与 A 之间",
+      "result": "B＊ → New＊ → A＊ → Base → Floor。活动层 New。New 和原有两层均保持剪贴结构，未分组。",
+      "layers": [
+        [
+          "B",
+          true,
+          true
+        ],
+        [
+          "New",
+          true,
+          true
+        ],
+        [
+          "A",
+          true,
+          true
+        ],
+        [
+          "Base",
+          false,
+          true
+        ],
+        [
+          "Floor",
+          false,
+          true
+        ]
+      ],
+      "pixels": [
+        [
+          12,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          16,
+          "#FF0000"
+        ],
+        [
+          84,
+          16,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          32,
+          "#00FF00"
+        ],
+        [
+          84,
+          32,
+          "#FFFFFF"
+        ],
+        [
+          12,
+          48,
+          "#FFFFFF"
+        ],
+        [
+          36,
+          48,
+          "#0000FF"
+        ],
+        [
+          84,
+          48,
+          "#FFFFFF"
+        ]
+      ],
+      "historyCount": 29,
+      "historyTitle": "图层顺序"
+    }
+  ]
+}

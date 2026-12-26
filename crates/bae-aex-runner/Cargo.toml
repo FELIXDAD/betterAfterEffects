@@ -78,5 +78,9 @@ crate-type = ["cdylib"]
 name = "ends_at_start"
 crate-type = ["cdylib"]
 
+[[example]]
+name = "talks"
+crate-type = ["cdylib"]
+
 [lints]
 workspace = true

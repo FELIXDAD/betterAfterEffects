@@ -8,8 +8,9 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TY
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_ERROR_UNSUPPORTED,
-    DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1,
-    IDXGIAdapter3, IDXGIDevice, IDXGIFactory1,
+    DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
+    DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter, IDXGIAdapter1, IDXGIAdapter3, IDXGIDevice,
+    IDXGIFactory1,
 };
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
@@ -345,6 +346,40 @@ fn rendering_adapter() -> Option<IDXGIAdapter> {
             }
         }
     }
+}
+
+/// The rendering GPU's own memory: how much it is, what all programs together leave of
+/// it, and what of this process's Windows has moved out of it, into the computer's
+/// memory, though BAE asked for it there. (DXGI's use counts what a process asked for,
+/// wherever it is; the counters count what is where.) `None`: a GPU without memory of its
+/// own. Takes some milliseconds.
+pub(crate) fn on_the_card() -> Option<crate::memory::OnTheCard> {
+    let adapter = rendering_adapter()?;
+    // SAFETY: plain DXGI queries on live, reference-counted objects.
+    let (total, asked_for_there) = unsafe {
+        let adapter3 = adapter.cast::<IDXGIAdapter3>().ok()?;
+        let mut own = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        let mut system = own;
+        adapter3
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut own)
+            .ok()?;
+        adapter3
+            .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut system)
+            .ok()?;
+        let total = adapter.GetDesc().ok()?.DedicatedVideoMemory as u64;
+        // Part of the computer's memory set aside: most of what it uses is elsewhere.
+        if total < own.Budget {
+            return None;
+        }
+        (total, system.CurrentUsage)
+    };
+    let free = free_on_the_card()?;
+    // (Only looked up when the card is filling up: it goes through all processes.)
+    let away = (free < total / 3)
+        .then(|| bae_platform::process::graphics_memory(std::process::id()))
+        .flatten()
+        .map_or(0, |[_, shared]| shared.saturating_sub(asked_for_there));
+    Some(crate::memory::OnTheCard { total, free, away })
 }
 
 /// What all programs together leave of the rendering GPU's own memory. Takes some

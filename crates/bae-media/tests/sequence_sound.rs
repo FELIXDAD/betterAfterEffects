@@ -300,6 +300,15 @@ fn fades() {
     );
 }
 
+/// A source monitor plays an item without a sequence around it.
+#[test]
+fn an_item_by_itself() {
+    near(
+        scene(|_| {}).left("/tone", [0.0, 2.5, 9.0]),
+        [0.0, 0.25, 0.9],
+    );
+}
+
 /// A sequence in another, and in a comp.
 #[test]
 fn one_in_another() {

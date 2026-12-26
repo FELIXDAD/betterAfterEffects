@@ -1,0 +1,1035 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "locale": "zh_CN",
+    "platform": "Windows 11 Pro 26200",
+    "dpi": 144,
+    "date": "2026-12-27"
+  },
+  "filters": [
+    {
+      "id": "image-1803",
+      "kind": "adjustment",
+      "label": "亮度/对比度...",
+      "en": "Brightness/Contrast",
+      "parameters": null
+    },
+    {
+      "id": "image-1801",
+      "kind": "adjustment",
+      "label": "色阶...",
+      "en": "Levels",
+      "parameters": null
+    },
+    {
+      "id": "image-1802",
+      "kind": "adjustment",
+      "label": "曲线...",
+      "en": "Curves",
+      "parameters": null
+    },
+    {
+      "id": "image-3067",
+      "kind": "adjustment",
+      "label": "曝光度...",
+      "en": "Exposure",
+      "parameters": null
+    },
+    {
+      "id": "image-1827",
+      "kind": "adjustment",
+      "label": "自然饱和度...",
+      "en": "Vibrance",
+      "parameters": null
+    },
+    {
+      "id": "image-1805",
+      "kind": "adjustment",
+      "label": "色相/饱和度...",
+      "en": "Hue/Saturation",
+      "parameters": null
+    },
+    {
+      "id": "image-1804",
+      "kind": "adjustment",
+      "label": "色彩平衡...",
+      "en": "Color Balance",
+      "parameters": null
+    },
+    {
+      "id": "image-1824",
+      "kind": "adjustment",
+      "label": "黑白...",
+      "en": "Black  White",
+      "parameters": null
+    },
+    {
+      "id": "image-3063",
+      "kind": "adjustment",
+      "label": "照片滤镜...",
+      "en": "Photo Filter",
+      "parameters": null
+    },
+    {
+      "id": "image-3056",
+      "kind": "adjustment",
+      "label": "通道混合器...",
+      "en": "Channel Mixer",
+      "parameters": null
+    },
+    {
+      "id": "image-3066",
+      "kind": "adjustment",
+      "label": "颜色查找...",
+      "en": "Color Lookup",
+      "parameters": null
+    },
+    {
+      "id": "image-3099",
+      "kind": "adjustment",
+      "label": "OpenColorIO 变换...",
+      "en": "OpenColorIO Transform",
+      "parameters": null
+    },
+    {
+      "id": "image-1701",
+      "kind": "adjustment",
+      "label": "反相",
+      "en": "Invert",
+      "parameters": null
+    },
+    {
+      "id": "image-1704",
+      "kind": "adjustment",
+      "label": "色调分离...",
+      "en": "Posterize",
+      "parameters": null
+    },
+    {
+      "id": "image-1703",
+      "kind": "adjustment",
+      "label": "阈值...",
+      "en": "Threshold",
+      "parameters": null
+    },
+    {
+      "id": "image-3062",
+      "kind": "adjustment",
+      "label": "渐变映射...",
+      "en": "Gradient Map",
+      "parameters": null
+    },
+    {
+      "id": "image-1807",
+      "kind": "adjustment",
+      "label": "可选颜色...",
+      "en": "Selective Color",
+      "parameters": null
+    },
+    {
+      "id": "image-3065",
+      "kind": "adjustment",
+      "label": "阴影/高光...",
+      "en": "Shadows/Highlights",
+      "parameters": null
+    },
+    {
+      "id": "image-d485",
+      "kind": "adjustment",
+      "label": "HDR 色调...",
+      "en": "HDR Toning",
+      "parameters": null
+    },
+    {
+      "id": "image-1809",
+      "kind": "adjustment",
+      "label": "去色",
+      "en": "Desaturate",
+      "parameters": null
+    },
+    {
+      "id": "image-1822",
+      "kind": "adjustment",
+      "label": "匹配颜色...",
+      "en": "Match Color",
+      "parameters": null
+    },
+    {
+      "id": "image-1806",
+      "kind": "adjustment",
+      "label": "替换颜色...",
+      "en": "Replace Color",
+      "parameters": null
+    },
+    {
+      "id": "image-1702",
+      "kind": "adjustment",
+      "label": "色调均化",
+      "en": "Equalize",
+      "parameters": null
+    },
+    {
+      "id": "filter-8820",
+      "kind": "filter",
+      "label": "Neural Filters...",
+      "en": "Neural Filters",
+      "parameters": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "filter-7789",
+      "kind": "filter",
+      "label": "参数滤镜...",
+      "en": "Parametric Filters",
+      "parameters": null
+    },
+    {
+      "id": "filter-d486",
+      "kind": "filter",
+      "label": "滤镜库...",
+      "en": "Filter Gallery",
+      "parameters": null
+    },
+    {
+      "id": "filter-d487",
+      "kind": "filter",
+      "label": "自适应广角...",
+      "en": "Adaptive Wide Angle",
+      "parameters": null
+    },
+    {
+      "id": "filter-d488",
+      "kind": "filter",
+      "label": "Camera Raw 滤镜...",
+      "en": "Camera Raw Filter",
+      "parameters": null
+    },
+    {
+      "id": "filter-1777",
+      "kind": "filter",
+      "label": "AI 降噪…",
+      "en": "AI Denoise",
+      "parameters": null
+    },
+    {
+      "id": "filter-1778",
+      "kind": "filter",
+      "label": "AI 锐化…",
+      "en": "AI Sharpen",
+      "parameters": null
+    },
+    {
+      "id": "filter-d489",
+      "kind": "filter",
+      "label": "镜头校正...",
+      "en": "Lens Correction",
+      "parameters": null
+    },
+    {
+      "id": "filter-d490",
+      "kind": "filter",
+      "label": "液化...",
+      "en": "Liquify",
+      "parameters": null
+    },
+    {
+      "id": "filter-d491",
+      "kind": "filter",
+      "label": "消失点...",
+      "en": "Vanishing Point",
+      "parameters": null
+    },
+    {
+      "id": "filter-d493",
+      "kind": "filter",
+      "label": "查找边缘",
+      "en": "Find Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d494",
+      "kind": "filter",
+      "label": "等高线...",
+      "en": "Trace Contour",
+      "parameters": null
+    },
+    {
+      "id": "filter-d495",
+      "kind": "filter",
+      "label": "风...",
+      "en": "Wind",
+      "parameters": null
+    },
+    {
+      "id": "filter-d496",
+      "kind": "filter",
+      "label": "浮雕效果...",
+      "en": "Emboss",
+      "parameters": null
+    },
+    {
+      "id": "filter-d497",
+      "kind": "filter",
+      "label": "扩散...",
+      "en": "Diffuse",
+      "parameters": null
+    },
+    {
+      "id": "filter-d498",
+      "kind": "filter",
+      "label": "拼贴...",
+      "en": "Tiles",
+      "parameters": null
+    },
+    {
+      "id": "filter-d499",
+      "kind": "filter",
+      "label": "曝光过度",
+      "en": "Solarize",
+      "parameters": null
+    },
+    {
+      "id": "filter-d500",
+      "kind": "filter",
+      "label": "凸出...",
+      "en": "Extrude",
+      "parameters": null
+    },
+    {
+      "id": "filter-d501",
+      "kind": "filter",
+      "label": "油画...",
+      "en": "Oil Paint",
+      "parameters": null
+    },
+    {
+      "id": "filter-d502",
+      "kind": "filter",
+      "label": "照亮边缘...",
+      "en": "Glowing Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d504",
+      "kind": "filter",
+      "label": "成角的线条...",
+      "en": "Angled Strokes",
+      "parameters": null
+    },
+    {
+      "id": "filter-d505",
+      "kind": "filter",
+      "label": "墨水轮廓...",
+      "en": "Ink Outlines",
+      "parameters": null
+    },
+    {
+      "id": "filter-d506",
+      "kind": "filter",
+      "label": "喷溅...",
+      "en": "Spatter",
+      "parameters": null
+    },
+    {
+      "id": "filter-d507",
+      "kind": "filter",
+      "label": "喷色描边...",
+      "en": "Sprayed Strokes",
+      "parameters": null
+    },
+    {
+      "id": "filter-d508",
+      "kind": "filter",
+      "label": "强化的边缘...",
+      "en": "Accented Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d509",
+      "kind": "filter",
+      "label": "深色线条...",
+      "en": "Dark Strokes",
+      "parameters": null
+    },
+    {
+      "id": "filter-d510",
+      "kind": "filter",
+      "label": "烟灰墨...",
+      "en": "Sumi-e",
+      "parameters": null
+    },
+    {
+      "id": "filter-d511",
+      "kind": "filter",
+      "label": "阴影线...",
+      "en": "Crosshatch",
+      "parameters": null
+    },
+    {
+      "id": "filter-d513",
+      "kind": "filter",
+      "label": "表面模糊...",
+      "en": "Surface Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d514",
+      "kind": "filter",
+      "label": "动感模糊...",
+      "en": "Motion Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d515",
+      "kind": "filter",
+      "label": "方框模糊...",
+      "en": "Box Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d516",
+      "kind": "filter",
+      "label": "高斯模糊...",
+      "en": "Gaussian Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d517",
+      "kind": "filter",
+      "label": "进一步模糊",
+      "en": "Blur More",
+      "parameters": null
+    },
+    {
+      "id": "filter-d518",
+      "kind": "filter",
+      "label": "径向模糊...",
+      "en": "Radial Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d519",
+      "kind": "filter",
+      "label": "镜头模糊...",
+      "en": "Lens Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d520",
+      "kind": "filter",
+      "label": "模糊",
+      "en": "Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d521",
+      "kind": "filter",
+      "label": "平均",
+      "en": "Average",
+      "parameters": null
+    },
+    {
+      "id": "filter-d522",
+      "kind": "filter",
+      "label": "特殊模糊...",
+      "en": "Smart Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d523",
+      "kind": "filter",
+      "label": "形状模糊...",
+      "en": "Shape Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-2225",
+      "kind": "filter",
+      "label": "场景模糊...",
+      "en": "Field Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-2224",
+      "kind": "filter",
+      "label": "光圈模糊...",
+      "en": "Iris Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-2226",
+      "kind": "filter",
+      "label": "移轴模糊...",
+      "en": "Tilt-Shift",
+      "parameters": null
+    },
+    {
+      "id": "filter-2227",
+      "kind": "filter",
+      "label": "路径模糊...",
+      "en": "Path Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-2229",
+      "kind": "filter",
+      "label": "旋转模糊...",
+      "en": "Spin Blur",
+      "parameters": null
+    },
+    {
+      "id": "filter-d526",
+      "kind": "filter",
+      "label": "波浪...",
+      "en": "Wave",
+      "parameters": null
+    },
+    {
+      "id": "filter-d527",
+      "kind": "filter",
+      "label": "波纹...",
+      "en": "Ripple",
+      "parameters": null
+    },
+    {
+      "id": "filter-d528",
+      "kind": "filter",
+      "label": "玻璃...",
+      "en": "Glass",
+      "parameters": null
+    },
+    {
+      "id": "filter-d529",
+      "kind": "filter",
+      "label": "海洋波纹...",
+      "en": "Ocean Ripple",
+      "parameters": null
+    },
+    {
+      "id": "filter-d530",
+      "kind": "filter",
+      "label": "极坐标...",
+      "en": "Polar Coordinates",
+      "parameters": null
+    },
+    {
+      "id": "filter-d531",
+      "kind": "filter",
+      "label": "挤压...",
+      "en": "Pinch",
+      "parameters": null
+    },
+    {
+      "id": "filter-d532",
+      "kind": "filter",
+      "label": "扩散亮光...",
+      "en": "Diffuse Glow",
+      "parameters": null
+    },
+    {
+      "id": "filter-d533",
+      "kind": "filter",
+      "label": "切变...",
+      "en": "Shear",
+      "parameters": null
+    },
+    {
+      "id": "filter-d534",
+      "kind": "filter",
+      "label": "球面化...",
+      "en": "Spherize",
+      "parameters": null
+    },
+    {
+      "id": "filter-d535",
+      "kind": "filter",
+      "label": "水波...",
+      "en": "ZigZag",
+      "parameters": null
+    },
+    {
+      "id": "filter-d536",
+      "kind": "filter",
+      "label": "旋转扭曲...",
+      "en": "Twirl",
+      "parameters": null
+    },
+    {
+      "id": "filter-d537",
+      "kind": "filter",
+      "label": "置换...",
+      "en": "Displace",
+      "parameters": null
+    },
+    {
+      "id": "filter-d539",
+      "kind": "filter",
+      "label": "USM 锐化...",
+      "en": "Unsharp Mask",
+      "parameters": null
+    },
+    {
+      "id": "filter-d540",
+      "kind": "filter",
+      "label": "进一步锐化",
+      "en": "Sharpen More",
+      "parameters": null
+    },
+    {
+      "id": "filter-d541",
+      "kind": "filter",
+      "label": "锐化",
+      "en": "Sharpen",
+      "parameters": null
+    },
+    {
+      "id": "filter-d542",
+      "kind": "filter",
+      "label": "锐化边缘",
+      "en": "Sharpen Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d543",
+      "kind": "filter",
+      "label": "智能锐化...",
+      "en": "Smart Sharpen",
+      "parameters": null
+    },
+    {
+      "id": "filter-d545",
+      "kind": "filter",
+      "label": "NTSC 颜色",
+      "en": "NTSC Colors",
+      "parameters": null
+    },
+    {
+      "id": "filter-d546",
+      "kind": "filter",
+      "label": "逐行...",
+      "en": "De-Interlace",
+      "parameters": null
+    },
+    {
+      "id": "filter-d548",
+      "kind": "filter",
+      "label": "半调图案...",
+      "en": "Halftone Pattern",
+      "parameters": null
+    },
+    {
+      "id": "filter-d549",
+      "kind": "filter",
+      "label": "便条纸...",
+      "en": "Note Paper",
+      "parameters": null
+    },
+    {
+      "id": "filter-d550",
+      "kind": "filter",
+      "label": "粉笔和炭笔...",
+      "en": "Chalk  Charcoal",
+      "parameters": null
+    },
+    {
+      "id": "filter-d551",
+      "kind": "filter",
+      "label": "铬黄...",
+      "en": "Chrome",
+      "parameters": null
+    },
+    {
+      "id": "filter-d552",
+      "kind": "filter",
+      "label": "绘图笔...",
+      "en": "Graphic Pen",
+      "parameters": null
+    },
+    {
+      "id": "filter-d553",
+      "kind": "filter",
+      "label": "基底凸现...",
+      "en": "Bas Relief",
+      "parameters": null
+    },
+    {
+      "id": "filter-d554",
+      "kind": "filter",
+      "label": "石膏效果...",
+      "en": "Plaster",
+      "parameters": null
+    },
+    {
+      "id": "filter-d555",
+      "kind": "filter",
+      "label": "水彩画纸...",
+      "en": "Water Paper",
+      "parameters": null
+    },
+    {
+      "id": "filter-d556",
+      "kind": "filter",
+      "label": "撕边...",
+      "en": "Torn Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d557",
+      "kind": "filter",
+      "label": "炭笔...",
+      "en": "Charcoal",
+      "parameters": null
+    },
+    {
+      "id": "filter-d558",
+      "kind": "filter",
+      "label": "炭精笔...",
+      "en": "Conté Crayon",
+      "parameters": null
+    },
+    {
+      "id": "filter-d559",
+      "kind": "filter",
+      "label": "图章...",
+      "en": "Stamp",
+      "parameters": null
+    },
+    {
+      "id": "filter-d560",
+      "kind": "filter",
+      "label": "网状...",
+      "en": "Reticulation",
+      "parameters": null
+    },
+    {
+      "id": "filter-d561",
+      "kind": "filter",
+      "label": "影印...",
+      "en": "Photocopy",
+      "parameters": null
+    },
+    {
+      "id": "filter-d563",
+      "kind": "filter",
+      "label": "龟裂缝...",
+      "en": "Craquelure",
+      "parameters": null
+    },
+    {
+      "id": "filter-d564",
+      "kind": "filter",
+      "label": "颗粒...",
+      "en": "Grain",
+      "parameters": null
+    },
+    {
+      "id": "filter-d565",
+      "kind": "filter",
+      "label": "马赛克拼贴...",
+      "en": "Mosaic Tiles",
+      "parameters": null
+    },
+    {
+      "id": "filter-d566",
+      "kind": "filter",
+      "label": "拼缀图...",
+      "en": "Patchwork",
+      "parameters": null
+    },
+    {
+      "id": "filter-d567",
+      "kind": "filter",
+      "label": "染色玻璃...",
+      "en": "Stained Glass",
+      "parameters": null
+    },
+    {
+      "id": "filter-d568",
+      "kind": "filter",
+      "label": "纹理化...",
+      "en": "Texturizer",
+      "parameters": null
+    },
+    {
+      "id": "filter-d570",
+      "kind": "filter",
+      "label": "彩块化",
+      "en": "Facet",
+      "parameters": null
+    },
+    {
+      "id": "filter-d571",
+      "kind": "filter",
+      "label": "彩色半调...",
+      "en": "Color Halftone",
+      "parameters": null
+    },
+    {
+      "id": "filter-d572",
+      "kind": "filter",
+      "label": "点状化...",
+      "en": "Pointillize",
+      "parameters": null
+    },
+    {
+      "id": "filter-d573",
+      "kind": "filter",
+      "label": "晶格化...",
+      "en": "Crystallize",
+      "parameters": null
+    },
+    {
+      "id": "filter-d574",
+      "kind": "filter",
+      "label": "马赛克...",
+      "en": "Mosaic",
+      "parameters": null
+    },
+    {
+      "id": "filter-d575",
+      "kind": "filter",
+      "label": "碎片",
+      "en": "Fragment",
+      "parameters": null
+    },
+    {
+      "id": "filter-d576",
+      "kind": "filter",
+      "label": "铜版雕刻...",
+      "en": "Mezzotint",
+      "parameters": null
+    },
+    {
+      "id": "filter-2231",
+      "kind": "filter",
+      "label": "火焰...",
+      "en": "Flame",
+      "parameters": null
+    },
+    {
+      "id": "filter-2232",
+      "kind": "filter",
+      "label": "图片框...",
+      "en": "Picture Frame",
+      "parameters": null
+    },
+    {
+      "id": "filter-2233",
+      "kind": "filter",
+      "label": "树...",
+      "en": "Tree",
+      "parameters": null
+    },
+    {
+      "id": "filter-d578",
+      "kind": "filter",
+      "label": "分层云彩",
+      "en": "Difference Clouds",
+      "parameters": null
+    },
+    {
+      "id": "filter-d579",
+      "kind": "filter",
+      "label": "镜头光晕...",
+      "en": "Lens Flare",
+      "parameters": null
+    },
+    {
+      "id": "filter-d580",
+      "kind": "filter",
+      "label": "纤维...",
+      "en": "Fibers",
+      "parameters": null
+    },
+    {
+      "id": "filter-d581",
+      "kind": "filter",
+      "label": "云彩",
+      "en": "Clouds",
+      "parameters": null
+    },
+    {
+      "id": "filter-d583",
+      "kind": "filter",
+      "label": "壁画...",
+      "en": "Fresco",
+      "parameters": null
+    },
+    {
+      "id": "filter-d584",
+      "kind": "filter",
+      "label": "彩色铅笔...",
+      "en": "Colored Pencil",
+      "parameters": null
+    },
+    {
+      "id": "filter-d585",
+      "kind": "filter",
+      "label": "粗糙蜡笔...",
+      "en": "Rough Pastels",
+      "parameters": null
+    },
+    {
+      "id": "filter-d586",
+      "kind": "filter",
+      "label": "底纹效果...",
+      "en": "Underpainting",
+      "parameters": null
+    },
+    {
+      "id": "filter-d587",
+      "kind": "filter",
+      "label": "调色刀...",
+      "en": "Palette Knife",
+      "parameters": null
+    },
+    {
+      "id": "filter-d588",
+      "kind": "filter",
+      "label": "干画笔...",
+      "en": "Dry Brush",
+      "parameters": null
+    },
+    {
+      "id": "filter-d589",
+      "kind": "filter",
+      "label": "海报边缘...",
+      "en": "Poster Edges",
+      "parameters": null
+    },
+    {
+      "id": "filter-d590",
+      "kind": "filter",
+      "label": "海绵...",
+      "en": "Sponge",
+      "parameters": null
+    },
+    {
+      "id": "filter-d591",
+      "kind": "filter",
+      "label": "绘画涂抹...",
+      "en": "Paint Daubs",
+      "parameters": null
+    },
+    {
+      "id": "filter-d592",
+      "kind": "filter",
+      "label": "胶片颗粒...",
+      "en": "Film Grain",
+      "parameters": null
+    },
+    {
+      "id": "filter-d593",
+      "kind": "filter",
+      "label": "木刻...",
+      "en": "Cutout",
+      "parameters": null
+    },
+    {
+      "id": "filter-d594",
+      "kind": "filter",
+      "label": "霓虹灯光...",
+      "en": "Neon Glow",
+      "parameters": null
+    },
+    {
+      "id": "filter-d595",
+      "kind": "filter",
+      "label": "水彩...",
+      "en": "Watercolor",
+      "parameters": null
+    },
+    {
+      "id": "filter-d596",
+      "kind": "filter",
+      "label": "塑料包装...",
+      "en": "Plastic Wrap",
+      "parameters": null
+    },
+    {
+      "id": "filter-d597",
+      "kind": "filter",
+      "label": "涂抹棒...",
+      "en": "Smudge Stick",
+      "parameters": null
+    },
+    {
+      "id": "filter-d599",
+      "kind": "filter",
+      "label": "减少杂色...",
+      "en": "Reduce Noise",
+      "parameters": null
+    },
+    {
+      "id": "filter-d600",
+      "kind": "filter",
+      "label": "蒙尘与划痕...",
+      "en": "Dust  Scratches",
+      "parameters": null
+    },
+    {
+      "id": "filter-d601",
+      "kind": "filter",
+      "label": "去斑",
+      "en": "Despeckle",
+      "parameters": null
+    },
+    {
+      "id": "filter-d602",
+      "kind": "filter",
+      "label": "添加杂色...",
+      "en": "Add Noise",
+      "parameters": null
+    },
+    {
+      "id": "filter-d603",
+      "kind": "filter",
+      "label": "中间值...",
+      "en": "Median",
+      "parameters": null
+    },
+    {
+      "id": "filter-d605",
+      "kind": "filter",
+      "label": "HSB/HSL",
+      "en": "HSB/HSL",
+      "parameters": null
+    },
+    {
+      "id": "filter-d606",
+      "kind": "filter",
+      "label": "高反差保留...",
+      "en": "High Pass",
+      "parameters": null
+    },
+    {
+      "id": "filter-d607",
+      "kind": "filter",
+      "label": "位移...",
+      "en": "Offset",
+      "parameters": null
+    },
+    {
+      "id": "filter-d608",
+      "kind": "filter",
+      "label": "自定...",
+      "en": "Custom",
+      "parameters": null
+    },
+    {
+      "id": "filter-d609",
+      "kind": "filter",
+      "label": "最大值...",
+      "en": "Maximum",
+      "parameters": null
+    },
+    {
+      "id": "filter-d610",
+      "kind": "filter",
+      "label": "最小值...",
+      "en": "Minimum",
+      "parameters": null
+    }
+  ]
+}

@@ -1,0 +1,6071 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "display": "3840 × 2160，150%，物理像素",
+    "english": "英文为功能对照名，未切换界面语言。",
+    "method": "分别展开九个主菜单，读取 Windows 原生菜单树。子项计入父项禁用。动态文件、扩展和自定义工作区名称不列。",
+    "states": {
+      "noproject": "主页，无项目",
+      "blank": "新建本地项目，无素材和序列",
+      "sourceitem": "项目面板选中一个带音频的视频，无序列",
+      "empty": "时间轴有一段链接音视频，空白处单击后未选中片段",
+      "one": "在同一时间轴用选择工具单击 V1 片段，V1 和 A1 同时选中"
+    },
+    "disabled": "disabledIn 只列已测状态。absentIn 表示没有入口。checkedIn 为菜单勾选，不能据此判断焦点。"
+  },
+  "total": 393,
+  "unavailable": [
+    "磁带采集未见入口，排除。",
+    "未见独立的旧版标题、基本图形、参考监视器菜单。属性、图形模板、文本分列。"
+  ],
+  "menus": [
+    {
+      "id": "file.new.project",
+      "label": "项目",
+      "english": "Project",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": "Ctrl+Alt+N",
+      "disabledIn": []
+    },
+    {
+      "id": "file.new.production",
+      "label": "作品",
+      "english": "Production",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "file.new.sequence",
+      "label": "序列",
+      "english": "Sequence",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": "Ctrl+N",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.sequence-from-clip",
+      "label": "来自剪辑的序列",
+      "english": "Sequence From Clip",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.new.bin",
+      "label": "素材箱",
+      "english": "Bin",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": "Ctrl+/",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": "Ctrl+B"
+      }
+    },
+    {
+      "id": "file.new.bin-from-selection",
+      "label": "来自选择项的素材箱",
+      "english": "Bin From Selection",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": "Shift+B"
+      }
+    },
+    {
+      "id": "file.new.search-bin",
+      "label": "搜索素材箱",
+      "english": "Search Bin",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.new.project-shortcut",
+      "label": "项目快捷方式",
+      "english": "Project Shortcut",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.offline-file",
+      "label": "脱机文件",
+      "english": "Offline File",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.new.adjustment-layer",
+      "label": "调整图层",
+      "english": "Adjustment Layer",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.new.photoshop-file",
+      "label": "Photoshop 文件",
+      "english": "Photoshop File",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.bars-and-tone",
+      "label": "彩条",
+      "english": "Bars and Tone",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.black-video",
+      "label": "黑场视频",
+      "english": "Black Video",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.color-matte",
+      "label": "颜色遮罩",
+      "english": "Color Matte",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.universal-counting-leader",
+      "label": "通用倒计时片头",
+      "english": "Universal Counting Leader",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.new.transparent-video",
+      "label": "透明视频",
+      "english": "Transparent Video",
+      "menu": [
+        "文件",
+        "新建"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.open-project",
+      "label": "打开项目",
+      "english": "Open Project",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+O",
+      "disabledIn": []
+    },
+    {
+      "id": "file.open-production",
+      "label": "打开作品",
+      "english": "Open Production",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "file.open-recent",
+      "label": "打开最近使用的内容",
+      "english": "Open Recent",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "dynamic": true
+    },
+    {
+      "id": "file.close",
+      "label": "关闭",
+      "english": "Close",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+W",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.close-project",
+      "label": "关闭项目",
+      "english": "Close Project",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+Shift+W",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.close-production",
+      "label": "关闭作品",
+      "english": "Close Production",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.close-all-projects",
+      "label": "关闭所有项目",
+      "english": "Close All Projects",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.close-all-other-projects",
+      "label": "关闭所有其他项目",
+      "english": "Close All Other Projects",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.refresh-all-projects",
+      "label": "刷新所有项目",
+      "english": "Refresh All Projects",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.save",
+      "label": "保存",
+      "english": "Save",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+S",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.save-as",
+      "label": "另存为",
+      "english": "Save As",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+Shift+S",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.save-a-copy",
+      "label": "保存副本",
+      "english": "Save a Copy",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+Alt+S",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.save-as-template",
+      "label": "另存为模板",
+      "english": "Save as Template",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.save-all",
+      "label": "全部保存",
+      "english": "Save All",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.revert",
+      "label": "还原",
+      "english": "Revert",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.link-media",
+      "label": "链接媒体",
+      "english": "Link Media",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.make-offline",
+      "label": "设为脱机",
+      "english": "Make Offline",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "file.adobe-dynamic-link.replace-with-after-effects-composition",
+      "label": "替换为 After Effects 合成图像",
+      "english": "Replace With After Effects Composition",
+      "menu": [
+        "文件",
+        "Adobe Dynamic Link"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "file.adobe-dynamic-link.new-after-effects-composition",
+      "label": "新建 After Effects 合成图像",
+      "english": "New After Effects Composition",
+      "menu": [
+        "文件",
+        "Adobe Dynamic Link"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.adobe-dynamic-link.import-after-effects-composition",
+      "label": "导入 After Effects 合成图像",
+      "english": "Import After Effects Composition",
+      "menu": [
+        "文件",
+        "Adobe Dynamic Link"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.import-from-media-browser",
+      "label": "从媒体浏览器导入",
+      "english": "Import from Media Browser",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+Alt+I",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.import",
+      "label": "导入",
+      "english": "Import",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+I",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.import-recent-file",
+      "label": "导入最近使用的文件",
+      "english": "Import Recent File",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "dynamic": true
+    },
+    {
+      "id": "file.import-premiere-mobile-project",
+      "label": "导入 Premiere 移动版项目",
+      "english": "Import Premiere Mobile Project",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行",
+      "dynamic": true
+    },
+    {
+      "id": "file.create-in-adobe-firefly",
+      "label": "在 Adobe Firefly 中创建",
+      "english": "Create in Adobe Firefly",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "file.brainstorm-in-firefly-boards",
+      "label": "在 Adobe Firefly Boards 中进行头脑风暴",
+      "english": "Brainstorm in Firefly Boards",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "file.search-adobe-stock",
+      "label": "搜索 Adobe Stock",
+      "english": "Search Adobe Stock",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "file.export.media",
+      "label": "媒体",
+      "english": "Media",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": "Ctrl+M",
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "file.export.send-to-adobe-media-encoder",
+      "label": "发送至 Adobe Media Encoder",
+      "english": "Send to Adobe Media Encoder",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": "Alt+Shift+M",
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "file.export.motion-graphics-template",
+      "label": "动态图形模板",
+      "english": "Motion Graphics Template",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.export.captions",
+      "label": "字幕",
+      "english": "Captions",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.export.edl",
+      "label": "EDL",
+      "english": "EDL",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.export.omf",
+      "label": "OMF",
+      "english": "OMF",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.export.markers",
+      "label": "标记",
+      "english": "Markers",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.export.selection-as-premiere-project",
+      "label": "将选择项导出为 Premiere 项目",
+      "english": "Selection as Premiere Project",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.export.aaf",
+      "label": "AAF",
+      "english": "AAF",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.export.avid-log-exchange",
+      "label": "Avid Log Exchange",
+      "english": "Avid Log Exchange",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.export.final-cut-pro-xml",
+      "label": "Final Cut Pro XML",
+      "english": "Final Cut Pro XML",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.export.opentimelineio",
+      "label": "OpenTimelineIO",
+      "english": "OpenTimelineIO",
+      "menu": [
+        "文件",
+        "导出"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "file.get-properties-for.file",
+      "label": "文件",
+      "english": "File",
+      "menu": [
+        "文件",
+        "获取其媒体文件属性"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.get-properties-for.selection",
+      "label": "选择",
+      "english": "Selection",
+      "menu": [
+        "文件",
+        "获取其媒体文件属性"
+      ],
+      "shortcut": "Ctrl+Shift+H",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "file.project-settings.general",
+      "label": "常规",
+      "english": "General",
+      "menu": [
+        "文件",
+        "项目设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.project-settings.color",
+      "label": "颜色",
+      "english": "Color",
+      "menu": [
+        "文件",
+        "项目设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.project-settings.scratch-disks",
+      "label": "暂存盘",
+      "english": "Scratch Disks",
+      "menu": [
+        "文件",
+        "项目设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.project-settings.ingest-settings",
+      "label": "收录设置",
+      "english": "Ingest Settings",
+      "menu": [
+        "文件",
+        "项目设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.production-settings.general",
+      "label": "常规",
+      "english": "General",
+      "menu": [
+        "文件",
+        "作品设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.production-settings.color",
+      "label": "颜色",
+      "english": "Color",
+      "menu": [
+        "文件",
+        "作品设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.production-settings.scratch-disks",
+      "label": "暂存盘",
+      "english": "Scratch Disks",
+      "menu": [
+        "文件",
+        "作品设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.production-settings.ingest-settings",
+      "label": "收录设置",
+      "english": "Ingest Settings",
+      "menu": [
+        "文件",
+        "作品设置"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "file.project-manager",
+      "label": "项目管理",
+      "english": "Project Manager",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "file.exit",
+      "label": "退出",
+      "english": "Exit",
+      "menu": [
+        "文件"
+      ],
+      "shortcut": "Ctrl+Q",
+      "disabledIn": []
+    },
+    {
+      "id": "edit.undo",
+      "label": "撤消",
+      "english": "Undo",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Z",
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "edit.redo",
+      "label": "重做",
+      "english": "Redo",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Shift+Z",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.cut",
+      "label": "剪切",
+      "english": "Cut",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+X",
+      "disabledIn": [
+        "noproject",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.copy",
+      "label": "复制",
+      "english": "Copy",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+C",
+      "disabledIn": [
+        "noproject",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.paste",
+      "label": "粘贴",
+      "english": "Paste",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+V",
+      "disabledIn": [
+        "noproject",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      }
+    },
+    {
+      "id": "edit.paste-insert",
+      "label": "粘贴插入",
+      "english": "Paste Insert",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Shift+V",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      }
+    },
+    {
+      "id": "edit.paste-attributes",
+      "label": "粘贴属性",
+      "english": "Paste Attributes",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Alt+V",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.remove-attributes",
+      "label": "删除属性",
+      "english": "Remove Attributes",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.clear",
+      "label": "清除",
+      "english": "Clear",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Delete",
+      "disabledIn": [
+        "noproject",
+        "empty"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": "Backspace",
+        "empty": "Backspace",
+        "one": "Backspace"
+      }
+    },
+    {
+      "id": "edit.ripple-delete",
+      "label": "波纹删除",
+      "english": "Ripple Delete",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Shift+Delete",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.duplicate",
+      "label": "重复",
+      "english": "Duplicate",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Shift+/",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.select-all",
+      "label": "全选",
+      "english": "Select All",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+A",
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "edit.select-all-matching",
+      "label": "选择所有匹配项",
+      "english": "Select All Matching",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.deselect-all",
+      "label": "取消全选",
+      "english": "Deselect All",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Shift+A",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.find",
+      "label": "查找",
+      "english": "Find",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+F",
+      "disabledIn": [
+        "noproject",
+        "blank"
+      ]
+    },
+    {
+      "id": "edit.find-next",
+      "label": "查找下一个",
+      "english": "Find Next",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.spelling.check-spelling",
+      "label": "拼写检查",
+      "english": "Check Spelling",
+      "menu": [
+        "编辑",
+        "拼写"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "checkedIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.spelling.spelling-settings",
+      "label": "拼写检查设置",
+      "english": "Spelling Settings",
+      "menu": [
+        "编辑",
+        "拼写"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.label.select-label-group",
+      "label": "选择标签组",
+      "english": "Select Label Group",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.label.violet",
+      "label": "紫色",
+      "english": "Violet",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Violet",
+        "empty": "Violet",
+        "one": "Violet"
+      }
+    },
+    {
+      "id": "edit.label.iris",
+      "label": "光圈",
+      "english": "Iris",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "checkedIn": [
+        "sourceitem",
+        "one"
+      ],
+      "labelByState": {
+        "sourceitem": "Iris",
+        "empty": "Iris",
+        "one": "Iris"
+      }
+    },
+    {
+      "id": "edit.label.caribbean",
+      "label": "加勒比海蓝色",
+      "english": "Caribbean",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Caribbean",
+        "empty": "Caribbean",
+        "one": "Caribbean"
+      }
+    },
+    {
+      "id": "edit.label.lavender",
+      "label": "淡紫色",
+      "english": "Lavender",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Lavender",
+        "empty": "Lavender",
+        "one": "Lavender"
+      }
+    },
+    {
+      "id": "edit.label.cerulean",
+      "label": "天蓝色",
+      "english": "Cerulean",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Cerulean",
+        "empty": "Cerulean",
+        "one": "Cerulean"
+      }
+    },
+    {
+      "id": "edit.label.forest",
+      "label": "森林绿色",
+      "english": "Forest",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Forest",
+        "empty": "Forest",
+        "one": "Forest"
+      }
+    },
+    {
+      "id": "edit.label.rose",
+      "label": "玫瑰红",
+      "english": "Rose",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Rose",
+        "empty": "Rose",
+        "one": "Rose"
+      }
+    },
+    {
+      "id": "edit.label.mango",
+      "label": "芒果黄色",
+      "english": "Mango",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Mango",
+        "empty": "Mango",
+        "one": "Mango"
+      }
+    },
+    {
+      "id": "edit.label.purple",
+      "label": "紫色",
+      "english": "Purple",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Purple",
+        "empty": "Purple",
+        "one": "Purple"
+      }
+    },
+    {
+      "id": "edit.label.blue",
+      "label": "蓝色",
+      "english": "Blue",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Blue",
+        "empty": "Blue",
+        "one": "Blue"
+      }
+    },
+    {
+      "id": "edit.label.teal",
+      "label": "深青色",
+      "english": "Teal",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Teal",
+        "empty": "Teal",
+        "one": "Teal"
+      }
+    },
+    {
+      "id": "edit.label.magenta",
+      "label": "洋红色",
+      "english": "Magenta",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Magenta",
+        "empty": "Magenta",
+        "one": "Magenta"
+      }
+    },
+    {
+      "id": "edit.label.tan",
+      "label": "棕黄色",
+      "english": "Tan",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Tan",
+        "empty": "Tan",
+        "one": "Tan"
+      }
+    },
+    {
+      "id": "edit.label.green",
+      "label": "绿色",
+      "english": "Green",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Green",
+        "empty": "Green",
+        "one": "Green"
+      }
+    },
+    {
+      "id": "edit.label.brown",
+      "label": "棕色",
+      "english": "Brown",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Brown",
+        "empty": "Brown",
+        "one": "Brown"
+      }
+    },
+    {
+      "id": "edit.label.yellow",
+      "label": "黄色",
+      "english": "Yellow",
+      "menu": [
+        "编辑",
+        "标签"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ],
+      "labelByState": {
+        "sourceitem": "Yellow",
+        "empty": "Yellow",
+        "one": "Yellow"
+      }
+    },
+    {
+      "id": "edit.remove-unused",
+      "label": "移除未使用资源",
+      "english": "Remove Unused",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.consolidate-duplicates",
+      "label": "合并重复项",
+      "english": "Consolidate Duplicates",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "edit.generate-source-clips-for-media",
+      "label": "生成媒体的源剪辑",
+      "english": "Generate Source Clips for Media",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.reassociate-source-clips",
+      "label": "重新关联源剪辑",
+      "english": "Reassociate Source Clips",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.team-project",
+      "label": "团队项目",
+      "english": "Team Project",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行",
+      "dynamic": true
+    },
+    {
+      "id": "edit.edit-original",
+      "label": "编辑原始",
+      "english": "Edit Original",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+E",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.edit-in-adobe-audition.clip",
+      "label": "剪辑",
+      "english": "Clip",
+      "menu": [
+        "编辑",
+        "在 Adobe Audition 中编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "edit.edit-in-adobe-audition.sequence",
+      "label": "序列",
+      "english": "Sequence",
+      "menu": [
+        "编辑",
+        "在 Adobe Audition 中编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "edit.edit-in-adobe-photoshop",
+      "label": "在 Adobe Photoshop 中编辑",
+      "english": "Edit in Adobe Photoshop",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "edit.keyboard-shortcuts",
+      "label": "快捷键",
+      "english": "Keyboard Shortcuts",
+      "menu": [
+        "编辑"
+      ],
+      "shortcut": "Ctrl+Alt+K",
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.general",
+      "label": "常规",
+      "english": "General",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.appearance",
+      "label": "外观",
+      "english": "Appearance",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.ai-models",
+      "label": "AI 模型",
+      "english": "AI Models",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.audio",
+      "label": "音频",
+      "english": "Audio",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.audio-hardware",
+      "label": "音频硬件",
+      "english": "Audio Hardware",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.auto-save",
+      "label": "自动保存",
+      "english": "Auto Save",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.cloud-media-download",
+      "label": "云媒体下载",
+      "english": "Cloud Media Download",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "edit.preferences.collaboration",
+      "label": "协作",
+      "english": "Collaboration",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.color",
+      "label": "颜色",
+      "english": "Color",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.control-surface",
+      "label": "操纵面板",
+      "english": "Control Surface",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.graphics",
+      "label": "图形",
+      "english": "Graphics",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.labels",
+      "label": "标签",
+      "english": "Labels",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.media",
+      "label": "媒体",
+      "english": "Media",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.media-analysis-and-transcription",
+      "label": "媒体分析与转录",
+      "english": "Media Analysis and Transcription",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.media-cache",
+      "label": "媒体缓存",
+      "english": "Media Cache",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.memory",
+      "label": "内存",
+      "english": "Memory",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.playback",
+      "label": "回放",
+      "english": "Playback",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.plugins",
+      "label": "增效工具",
+      "english": "Plugins",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.timeline",
+      "label": "时间轴",
+      "english": "Timeline",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "edit.preferences.trim",
+      "label": "修剪",
+      "english": "Trim",
+      "menu": [
+        "编辑",
+        "首选项"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "clip.rename",
+      "label": "重命名",
+      "english": "Rename",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.make-subclip",
+      "label": "制作子剪辑",
+      "english": "Make Subclip",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Ctrl+U",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.edit-subclip",
+      "label": "编辑子剪辑",
+      "english": "Edit Subclip",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.edit-offline",
+      "label": "编辑脱机",
+      "english": "Edit Offline",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.source-settings",
+      "label": "源设置",
+      "english": "Source Settings",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.modify.audio-channels",
+      "label": "音频声道",
+      "english": "Audio Channels",
+      "menu": [
+        "剪辑",
+        "修改"
+      ],
+      "shortcut": "Shift+G",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.modify.color",
+      "label": "颜色",
+      "english": "Color",
+      "menu": [
+        "剪辑",
+        "修改"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.modify.interpret-footage",
+      "label": "解释素材",
+      "english": "Interpret Footage",
+      "menu": [
+        "剪辑",
+        "修改"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.modify.timecode",
+      "label": "时间码",
+      "english": "Timecode",
+      "menu": [
+        "剪辑",
+        "修改"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.modify.vr-properties",
+      "label": "VR 属性",
+      "english": "VR Properties",
+      "menu": [
+        "剪辑",
+        "修改"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.video-options.frame-hold-options",
+      "label": "帧定格选项",
+      "english": "Frame Hold Options",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.add-frame-hold",
+      "label": "添加帧定格",
+      "english": "Add Frame Hold",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.insert-frame-hold-segment",
+      "label": "插入帧定格分段",
+      "english": "Insert Frame Hold Segment",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.field-options",
+      "label": "场选项",
+      "english": "Field Options",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.time-interpolation.frame-sampling",
+      "label": "帧采样",
+      "english": "Frame Sampling",
+      "menu": [
+        "剪辑",
+        "视频选项",
+        "时间插值"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ],
+      "checkedIn": [
+        "one"
+      ]
+    },
+    {
+      "id": "clip.video-options.time-interpolation.frame-blending",
+      "label": "帧混合",
+      "english": "Frame Blending",
+      "menu": [
+        "剪辑",
+        "视频选项",
+        "时间插值"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.time-interpolation.optical-flow",
+      "label": "光流法",
+      "english": "Optical Flow",
+      "menu": [
+        "剪辑",
+        "视频选项",
+        "时间插值"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.scale-to-frame-size",
+      "label": "缩放为帧大小",
+      "english": "Scale to Frame Size",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.fit-to-frame",
+      "label": "贴合帧",
+      "english": "Fit to Frame",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.video-options.fill-frame",
+      "label": "填充帧",
+      "english": "Fill Frame",
+      "menu": [
+        "剪辑",
+        "视频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.audio-options.audio-gain",
+      "label": "音频增益",
+      "english": "Audio Gain",
+      "menu": [
+        "剪辑",
+        "音频选项"
+      ],
+      "shortcut": "G",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.audio-options.breakout-to-mono",
+      "label": "拆分为单声道",
+      "english": "Breakout to Mono",
+      "menu": [
+        "剪辑",
+        "音频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.audio-options.extract-audio",
+      "label": "提取音频",
+      "english": "Extract Audio",
+      "menu": [
+        "剪辑",
+        "音频选项"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.speed-duration",
+      "label": "速度/持续时间",
+      "english": "Speed Duration",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Ctrl+R",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.scene-edit-detection",
+      "label": "场景编辑检测",
+      "english": "Scene Edit Detection",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.enable-enhance-speech",
+      "label": "启用增强语音",
+      "english": "Enable Enhance Speech",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.remix.enable-remix",
+      "label": "启用重新混合",
+      "english": "Enable Remix",
+      "menu": [
+        "剪辑",
+        "重新混合"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.remix.remix-properties",
+      "label": "重新混合属性",
+      "english": "Remix Properties",
+      "menu": [
+        "剪辑",
+        "重新混合"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.remix.revert-remix",
+      "label": "恢复重新混合",
+      "english": "Revert Remix",
+      "menu": [
+        "剪辑",
+        "重新混合"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.insert",
+      "label": "插入",
+      "english": "Insert",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": ",",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.overwrite",
+      "label": "覆盖",
+      "english": "Overwrite",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": ".",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.replace-footage",
+      "label": "替换素材",
+      "english": "Replace Footage",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.replace-with-clip.from-source-monitor",
+      "label": "从源监视器",
+      "english": "From Source Monitor",
+      "menu": [
+        "剪辑",
+        "替换为剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "clip.replace-with-clip.from-source-monitor-match-frame",
+      "label": "从源监视器，匹配帧",
+      "english": "From Source Monitor Match Frame",
+      "menu": [
+        "剪辑",
+        "替换为剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "clip.replace-with-clip.from-bin",
+      "label": "从素材箱",
+      "english": "From Bin",
+      "menu": [
+        "剪辑",
+        "替换为剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "clip.render-and-replace",
+      "label": "渲染和替换",
+      "english": "Render and Replace",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.restore-unrendered",
+      "label": "恢复未渲染的内容",
+      "english": "Restore Unrendered",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.restore-captions-from-source-clip",
+      "label": "从源剪辑恢复字幕",
+      "english": "Restore Captions from Source Clip",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.update-metadata",
+      "label": "更新元数据",
+      "english": "Update Metadata",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.generate-audio-waveform",
+      "label": "生成音频波形",
+      "english": "Generate Audio Waveform",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.auto-tag-audio-types",
+      "label": "自动标记音频类型",
+      "english": "Auto Tag Audio Types",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.automate-to-sequence",
+      "label": "自动匹配序列",
+      "english": "Automate to Sequence",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.enable",
+      "label": "启用",
+      "english": "Enable",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Shift+E",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.link",
+      "label": "链接",
+      "english": "Link",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Ctrl+L",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ],
+      "labelByState": {
+        "one": "取消链接"
+      }
+    },
+    {
+      "id": "clip.group",
+      "label": "编组",
+      "english": "Group",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Ctrl+G",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.ungroup",
+      "label": "取消编组",
+      "english": "Ungroup",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": "Ctrl+Shift+G",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.synchronize",
+      "label": "同步",
+      "english": "Synchronize",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.merge-clips",
+      "label": "合并剪辑",
+      "english": "Merge Clips",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.nest",
+      "label": "嵌套",
+      "english": "Nest",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "clip.create-multi-camera-source-sequence",
+      "label": "创建多机位源序列",
+      "english": "Create Multi-Camera Source Sequence",
+      "menu": [
+        "剪辑"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.multi-camera.enable",
+      "label": "启用",
+      "english": "Enable",
+      "menu": [
+        "剪辑",
+        "多机位"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "clip.multi-camera.flatten",
+      "label": "拼合",
+      "english": "Flatten",
+      "menu": [
+        "剪辑",
+        "多机位"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.sequence-settings",
+      "label": "序列设置",
+      "english": "Sequence Settings",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.render-effects-in-work-area",
+      "label": "渲染工作区域内的效果",
+      "english": "Render Effects in Work Area",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Enter",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": null
+      },
+      "labelByState": {
+        "empty": "渲染入点到出点的效果",
+        "one": "渲染入点到出点的效果"
+      }
+    },
+    {
+      "id": "sequence.render-entire-work-area",
+      "label": "渲染完整工作区域",
+      "english": "Render Entire Work Area",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "labelByState": {
+        "empty": "渲染入点到出点",
+        "one": "渲染入点到出点"
+      }
+    },
+    {
+      "id": "sequence.render-selection",
+      "label": "渲染选择项",
+      "english": "Render Selection",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "sequence.render-audio",
+      "label": "渲染音频",
+      "english": "Render Audio",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.delete-render-files",
+      "label": "删除渲染文件",
+      "english": "Delete Render Files",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.delete-work-area-render-files",
+      "label": "删除工作区域渲染文件",
+      "english": "Delete Work Area Render Files",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "labelByState": {
+        "empty": "删除入点到出点的渲染文件",
+        "one": "删除入点到出点的渲染文件"
+      }
+    },
+    {
+      "id": "sequence.match-frame",
+      "label": "匹配帧",
+      "english": "Match Frame",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "F",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.reverse-match-frame",
+      "label": "反转匹配帧",
+      "english": "Reverse Match Frame",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Shift+R",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.add-edit",
+      "label": "添加编辑",
+      "english": "Add Edit",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Ctrl+K",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.add-edit-to-all-tracks",
+      "label": "添加编辑到所有轨道",
+      "english": "Add Edit to All Tracks",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Ctrl+Shift+K",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.trim-edit",
+      "label": "修剪编辑",
+      "english": "Trim Edit",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Shift+T",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.extend-selected-edit-to-playhead",
+      "label": "将所选编辑点扩展到播放指示器",
+      "english": "Extend Selected Edit to Playhead",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "E",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.apply-video-transition",
+      "label": "应用视频过渡",
+      "english": "Apply Video Transition",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Ctrl+D",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.apply-audio-transition",
+      "label": "应用音频过渡",
+      "english": "Apply Audio Transition",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Ctrl+Shift+D",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.apply-default-transitions-to-selection",
+      "label": "应用默认过渡到选择项",
+      "english": "Apply Default Transitions to Selection",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Shift+D",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "sequence.lift",
+      "label": "提升",
+      "english": "Lift",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": ";",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.extract",
+      "label": "提取",
+      "english": "Extract",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "'",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.zoom-in",
+      "label": "放大",
+      "english": "Zoom In",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "=",
+      "disabledIn": [
+        "noproject"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": null
+      }
+    },
+    {
+      "id": "sequence.zoom-out",
+      "label": "缩小",
+      "english": "Zoom Out",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "-",
+      "disabledIn": [
+        "noproject"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": null
+      }
+    },
+    {
+      "id": "sequence.close-gap",
+      "label": "封闭间隙",
+      "english": "Close Gap",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.go-to-gap.next-in-sequence",
+      "label": "序列中下一段",
+      "english": "Next in Sequence",
+      "menu": [
+        "序列",
+        "转到间隔"
+      ],
+      "shortcut": "Shift+;",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.go-to-gap.previous-in-sequence",
+      "label": "序列中上一段",
+      "english": "Previous in Sequence",
+      "menu": [
+        "序列",
+        "转到间隔"
+      ],
+      "shortcut": "Ctrl+Shift+;",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.go-to-gap.next-in-track",
+      "label": "轨道中下一段",
+      "english": "Next in Track",
+      "menu": [
+        "序列",
+        "转到间隔"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.go-to-gap.previous-in-track",
+      "label": "轨道中上一段",
+      "english": "Previous in Track",
+      "menu": [
+        "序列",
+        "转到间隔"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.snap-in-timeline",
+      "label": "在时间轴中对齐",
+      "english": "Snap in Timeline",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "S",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.linked-selection",
+      "label": "链接选择项",
+      "english": "Linked Selection",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.selection-follows-playhead",
+      "label": "选择跟随播放指示器",
+      "english": "Selection Follows Playhead",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.show-through-edits",
+      "label": "显示连接的编辑点",
+      "english": "Show Through Edits",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.normalize-mix-track",
+      "label": "标准化混合轨道",
+      "english": "Normalize Mix Track",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.make-subsequence",
+      "label": "制作子序列",
+      "english": "Make Subsequence",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": "Shift+U",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.auto-reframe-sequence",
+      "label": "自动重构序列",
+      "english": "Auto Reframe Sequence",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.transcribe-sequence",
+      "label": "转录序列",
+      "english": "Transcribe Sequence",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "labelByState": {
+        "empty": "重新转录序列",
+        "one": "重新转录序列"
+      }
+    },
+    {
+      "id": "sequence.simplify-sequence",
+      "label": "简化序列",
+      "english": "Simplify Sequence",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.add-tracks",
+      "label": "添加轨道",
+      "english": "Add Tracks",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.delete-tracks",
+      "label": "删除轨道",
+      "english": "Delete Tracks",
+      "menu": [
+        "序列"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.captions.add-new-caption-track",
+      "label": "添加新字幕轨道",
+      "english": "Add New Caption Track",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": "Ctrl+Alt+A",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "sequence.captions.add-caption-at-playhead",
+      "label": "在播放指示器处添加字幕",
+      "english": "Add Caption at Playhead",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": "Ctrl+Alt+C",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.captions.hide-all-caption-tracks",
+      "label": "隐藏所有字幕轨道",
+      "english": "Hide All Caption Tracks",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.captions.show-all-caption-tracks",
+      "label": "显示所有字幕轨道",
+      "english": "Show All Caption Tracks",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.captions.show-active-caption-track-only",
+      "label": "仅显示活动字幕轨道",
+      "english": "Show Active Caption Track Only",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "sequence.captions.go-to-next-caption-segment",
+      "label": "转到下一个字幕区段",
+      "english": "Go to Next Caption Segment",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "empty": "Ctrl+Alt+Down",
+        "one": "Ctrl+Alt+Down"
+      }
+    },
+    {
+      "id": "sequence.captions.go-to-previous-caption-segment",
+      "label": "转到上一个字幕区段",
+      "english": "Go to Previous Caption Segment",
+      "menu": [
+        "序列",
+        "字幕"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "displayedShortcutByState": {
+        "empty": "Ctrl+Alt+Up",
+        "one": "Ctrl+Alt+Up"
+      }
+    },
+    {
+      "id": "markers.mark-in",
+      "label": "标记入点",
+      "english": "Mark In",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "I",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.mark-out",
+      "label": "标记出点",
+      "english": "Mark Out",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "O",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.mark-clip",
+      "label": "标记剪辑",
+      "english": "Mark Clip",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "X",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.mark-selection",
+      "label": "标记选择项",
+      "english": "Mark Selection",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "/",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty"
+      ]
+    },
+    {
+      "id": "markers.mark-split.video-in",
+      "label": "视频入点",
+      "english": "Video In",
+      "menu": [
+        "标记",
+        "标记拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.mark-split.video-out",
+      "label": "视频出点",
+      "english": "Video Out",
+      "menu": [
+        "标记",
+        "标记拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.mark-split.audio-in",
+      "label": "音频入点",
+      "english": "Audio In",
+      "menu": [
+        "标记",
+        "标记拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.mark-split.audio-out",
+      "label": "音频出点",
+      "english": "Audio Out",
+      "menu": [
+        "标记",
+        "标记拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.go-to-in",
+      "label": "转到入点",
+      "english": "Go to In",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Shift+I",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.go-to-out",
+      "label": "转到出点",
+      "english": "Go to Out",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Shift+O",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "sourceitem": null
+      }
+    },
+    {
+      "id": "markers.go-to-split.video-in",
+      "label": "视频入点",
+      "english": "Video In",
+      "menu": [
+        "标记",
+        "转到拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.go-to-split.video-out",
+      "label": "视频出点",
+      "english": "Video Out",
+      "menu": [
+        "标记",
+        "转到拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.go-to-split.audio-in",
+      "label": "音频入点",
+      "english": "Audio In",
+      "menu": [
+        "标记",
+        "转到拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.go-to-split.audio-out",
+      "label": "音频出点",
+      "english": "Audio Out",
+      "menu": [
+        "标记",
+        "转到拆分"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.clear-in",
+      "label": "清除入点",
+      "english": "Clear In",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Shift+I",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.clear-out",
+      "label": "清除出点",
+      "english": "Clear Out",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Shift+O",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.clear-in-and-out",
+      "label": "清除入点和出点",
+      "english": "Clear In and Out",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Shift+X",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.add-marker",
+      "label": "添加标记",
+      "english": "Add Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "M",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.go-to-next-marker",
+      "label": "转到下一标记",
+      "english": "Go to Next Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Shift+M",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.go-to-previous-marker",
+      "label": "转到上一标记",
+      "english": "Go to Previous Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Shift+M",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.clear-selected-marker",
+      "label": "清除所选标记",
+      "english": "Clear Selected Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Alt+M",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.clear-markers",
+      "label": "清除标记",
+      "english": "Clear Markers",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": "Ctrl+Alt+Shift+M",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.show-all-marker-colors",
+      "label": "显示所有标记颜色",
+      "english": "Show All Marker Colors",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.edit-marker",
+      "label": "编辑标记",
+      "english": "Edit Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.add-chapter-marker",
+      "label": "添加章节标记",
+      "english": "Add Chapter Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.add-flash-cue-marker",
+      "label": "添加 Flash 提示标记",
+      "english": "Add Flash Cue Marker",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "markers.ripple-sequence-markers",
+      "label": "波纹序列标记",
+      "english": "Ripple Sequence Markers",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "markers.copy-paste-includes-sequence-markers",
+      "label": "复制粘贴包括序列标记",
+      "english": "Copy Paste Includes Sequence Markers",
+      "menu": [
+        "标记"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.add-fonts-from-adobe-fonts",
+      "label": "从 Adobe Fonts 添加字体",
+      "english": "Add Fonts from Adobe Fonts",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "graphics-and-titles.install-motion-graphics-template",
+      "label": "安装动态图形模板",
+      "english": "Install Motion Graphics Template",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "graphics-and-titles.new-layer.text",
+      "label": "文本",
+      "english": "Text",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": "Ctrl+T",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.new-layer.vertical-text",
+      "label": "直排文本",
+      "english": "Vertical Text",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.new-layer.rectangle",
+      "label": "矩形",
+      "english": "Rectangle",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": "Ctrl+Alt+R",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.new-layer.ellipse",
+      "label": "椭圆",
+      "english": "Ellipse",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": "Ctrl+Alt+E",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.new-layer.polygon",
+      "label": "多边形",
+      "english": "Polygon",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.new-layer.from-file",
+      "label": "来自文件",
+      "english": "From File",
+      "menu": [
+        "图形和标题",
+        "新建图层"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.left",
+      "label": "左侧",
+      "english": "Left",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.horizontal-center",
+      "label": "水平居中",
+      "english": "Horizontal Center",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.right",
+      "label": "右侧",
+      "english": "Right",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.top",
+      "label": "顶部",
+      "english": "Top",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.vertical-center",
+      "label": "垂直居中",
+      "english": "Vertical Center",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-video-frame.bottom",
+      "label": "底部",
+      "english": "Bottom",
+      "menu": [
+        "图形和标题",
+        "对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.left",
+      "label": "左侧",
+      "english": "Left",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.horizontal-center",
+      "label": "水平居中",
+      "english": "Horizontal Center",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.right",
+      "label": "右侧",
+      "english": "Right",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.top",
+      "label": "顶部",
+      "english": "Top",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.vertical-center",
+      "label": "垂直居中",
+      "english": "Vertical Center",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-as-group-to-video-frame.bottom",
+      "label": "底部",
+      "english": "Bottom",
+      "menu": [
+        "图形和标题",
+        "作为组对齐到视频帧"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.left",
+      "label": "左侧",
+      "english": "Left",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.horizontal-center",
+      "label": "水平居中",
+      "english": "Horizontal Center",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.right",
+      "label": "右侧",
+      "english": "Right",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.top",
+      "label": "顶部",
+      "english": "Top",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.vertical-center",
+      "label": "垂直居中",
+      "english": "Vertical Center",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.align-to-selection.bottom",
+      "label": "底部",
+      "english": "Bottom",
+      "menu": [
+        "图形和标题",
+        "对齐到选区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.distribute.distribute-vertically",
+      "label": "垂直均匀分布",
+      "english": "Distribute Vertically",
+      "menu": [
+        "图形和标题",
+        "分布"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.distribute.distribute-vertical-spacing",
+      "label": "垂直分布空间",
+      "english": "Distribute Vertical Spacing",
+      "menu": [
+        "图形和标题",
+        "分布"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.distribute.distribute-horizontally",
+      "label": "水平均匀分布",
+      "english": "Distribute Horizontally",
+      "menu": [
+        "图形和标题",
+        "分布"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.distribute.distribute-horizontal-spacing",
+      "label": "水平分布空间",
+      "english": "Distribute Horizontal Spacing",
+      "menu": [
+        "图形和标题",
+        "分布"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.arrange.bring-to-front",
+      "label": "移到最前",
+      "english": "Bring to Front",
+      "menu": [
+        "图形和标题",
+        "排列"
+      ],
+      "shortcut": "Ctrl+Shift+]",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.arrange.bring-forward",
+      "label": "前移",
+      "english": "Bring Forward",
+      "menu": [
+        "图形和标题",
+        "排列"
+      ],
+      "shortcut": "Ctrl+]",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.arrange.send-backward",
+      "label": "后移",
+      "english": "Send Backward",
+      "menu": [
+        "图形和标题",
+        "排列"
+      ],
+      "shortcut": "Ctrl+[",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.arrange.send-to-back",
+      "label": "移到最后",
+      "english": "Send to Back",
+      "menu": [
+        "图形和标题",
+        "排列"
+      ],
+      "shortcut": "Ctrl+Shift+[",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.select.select-next-graphic",
+      "label": "选择下一个图形",
+      "english": "Select Next Graphic",
+      "menu": [
+        "图形和标题",
+        "选择"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.select.select-previous-graphic",
+      "label": "选择上一个图形",
+      "english": "Select Previous Graphic",
+      "menu": [
+        "图形和标题",
+        "选择"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.select.select-next-layer",
+      "label": "选择下一个图层",
+      "english": "Select Next Layer",
+      "menu": [
+        "图形和标题",
+        "选择"
+      ],
+      "shortcut": "Ctrl+Alt+]",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.select.select-previous-layer",
+      "label": "选择上一个图层",
+      "english": "Select Previous Layer",
+      "menu": [
+        "图形和标题",
+        "选择"
+      ],
+      "shortcut": "Ctrl+Alt+[",
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.upgrade-to-source-graphic",
+      "label": "升级为源图",
+      "english": "Upgrade to Source Graphic",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.upgrade-caption-to-graphic",
+      "label": "将字幕升级为图形",
+      "english": "Upgrade Caption to Graphic",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.reset-all-parameters",
+      "label": "重置所有参数",
+      "english": "Reset All Parameters",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.reset-duration",
+      "label": "重置持续时间",
+      "english": "Reset Duration",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.export-as-motion-graphics-template",
+      "label": "导出为动态图形模板",
+      "english": "Export as Motion Graphics Template",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "graphics-and-titles.replace-fonts-in-project",
+      "label": "替换项目中的字体",
+      "english": "Replace Fonts in Project",
+      "menu": [
+        "图形和标题"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "view.playback-resolution.full",
+      "label": "完整",
+      "english": "Full",
+      "menu": [
+        "视图",
+        "回放分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.playback-resolution.half",
+      "label": "1/2",
+      "english": "Half",
+      "menu": [
+        "视图",
+        "回放分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.playback-resolution.quarter",
+      "label": "1/4",
+      "english": "Quarter",
+      "menu": [
+        "视图",
+        "回放分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.playback-resolution.eighth",
+      "label": "1/8",
+      "english": "Eighth",
+      "menu": [
+        "视图",
+        "回放分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.playback-resolution.sixteenth",
+      "label": "1/16",
+      "english": "Sixteenth",
+      "menu": [
+        "视图",
+        "回放分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.paused-resolution.full",
+      "label": "完整",
+      "english": "Full",
+      "menu": [
+        "视图",
+        "暂停分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.paused-resolution.half",
+      "label": "1/2",
+      "english": "Half",
+      "menu": [
+        "视图",
+        "暂停分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.paused-resolution.quarter",
+      "label": "1/4",
+      "english": "Quarter",
+      "menu": [
+        "视图",
+        "暂停分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.paused-resolution.eighth",
+      "label": "1/8",
+      "english": "Eighth",
+      "menu": [
+        "视图",
+        "暂停分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.paused-resolution.sixteenth",
+      "label": "1/16",
+      "english": "Sixteenth",
+      "menu": [
+        "视图",
+        "暂停分辨率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.high-quality-playback",
+      "label": "高品质回放",
+      "english": "High Quality Playback",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.display-mode.composite-video",
+      "label": "合成视频",
+      "english": "Composite Video",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.display-mode.alpha",
+      "label": "Alpha",
+      "english": "Alpha",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.display-mode.red",
+      "label": "红色",
+      "english": "Red",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.display-mode.green",
+      "label": "绿色",
+      "english": "Green",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.display-mode.blue",
+      "label": "蓝色",
+      "english": "Blue",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.display-mode.multi-camera",
+      "label": "多机位",
+      "english": "Multi-Camera",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.display-mode.audio-waveform",
+      "label": "音频波形",
+      "english": "Audio Waveform",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.display-mode.comparison-view",
+      "label": "比较视图",
+      "english": "Comparison View",
+      "menu": [
+        "视图",
+        "显示模式"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.fit",
+      "label": "适合",
+      "english": "Fit",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.magnification.10",
+      "label": "10%",
+      "english": "10%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.25",
+      "label": "25%",
+      "english": "25%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.50",
+      "label": "50%",
+      "english": "50%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.75",
+      "label": "75%",
+      "english": "75%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.100",
+      "label": "100%",
+      "english": "100%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.150",
+      "label": "150%",
+      "english": "150%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.200",
+      "label": "200%",
+      "english": "200%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.400",
+      "label": "400%",
+      "english": "400%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.800",
+      "label": "800%",
+      "english": "800%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.magnification.1600",
+      "label": "1600%",
+      "english": "1600%",
+      "menu": [
+        "视图",
+        "放大率"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.show-rulers",
+      "label": "显示标尺",
+      "english": "Show Rulers",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.show-guides",
+      "label": "显示参考线",
+      "english": "Show Guides",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "view.lock-guides",
+      "label": "锁定参考线",
+      "english": "Lock Guides",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.add-guide",
+      "label": "添加参考线",
+      "english": "Add Guide",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.clear-guides",
+      "label": "清除参考线",
+      "english": "Clear Guides",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.snap-in-program-monitor",
+      "label": "在节目监视器中对齐",
+      "english": "Snap in Program Monitor",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.guide-templates.safe-margins",
+      "label": "安全边距",
+      "english": "Safe Margins",
+      "menu": [
+        "视图",
+        "参考线模板"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "view.guide-templates.save-guides-as-template",
+      "label": "将参考线保存为模板",
+      "english": "Save Guides as Template",
+      "menu": [
+        "视图",
+        "参考线模板"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.guide-templates.manage-guides",
+      "label": "管理参考线",
+      "english": "Manage Guides",
+      "menu": [
+        "视图",
+        "参考线模板"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem"
+      ]
+    },
+    {
+      "id": "view.dynamic-audio-waveforms",
+      "label": "动态音频波形",
+      "english": "Dynamic Audio Waveforms",
+      "menu": [
+        "视图"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "checkedIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.workspaces.reset-to-saved-layout",
+      "label": "重置为保存的布局",
+      "english": "Reset to Saved Layout",
+      "menu": [
+        "窗口",
+        "工作区"
+      ],
+      "shortcut": "Alt+Shift+0",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.workspaces.save-changes-to-this-workspace",
+      "label": "保存对此工作区所做的更改",
+      "english": "Save Changes to This Workspace",
+      "menu": [
+        "窗口",
+        "工作区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.workspaces.save-as-new-workspace",
+      "label": "另存为新工作区",
+      "english": "Save as New Workspace",
+      "menu": [
+        "窗口",
+        "工作区"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.workspaces.edit-workspaces",
+      "label": "编辑工作区",
+      "english": "Edit Workspaces",
+      "menu": [
+        "窗口",
+        "工作区"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "window.workspaces.import-workspace-from-projects",
+      "label": "导入项目中的工作区",
+      "english": "Import Workspace from Projects",
+      "menu": [
+        "窗口",
+        "工作区"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "window.find-extensions-on-exchange",
+      "label": "查找有关 Exchange 的扩展功能",
+      "english": "Find Extensions on Exchange",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.extensions",
+      "label": "扩展",
+      "english": "Extensions",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "dynamic": true
+    },
+    {
+      "id": "window.uxp-plugins.browse-plugins",
+      "label": "浏览增效工具",
+      "english": "Browse Plugins",
+      "menu": [
+        "窗口",
+        "UXP 增效工具"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.uxp-plugins.manage-plugins",
+      "label": "管理增效工具",
+      "english": "Manage Plugins",
+      "menu": [
+        "窗口",
+        "UXP 增效工具"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.maximize-frame",
+      "label": "最大化框架",
+      "english": "Maximize Frame",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+`",
+      "disabledIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.audio-clip-effect-editor",
+      "label": "音频剪辑效果编辑器",
+      "english": "Audio Clip Effect Editor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.audio-track-effect-editor",
+      "label": "音频轨道效果编辑器",
+      "english": "Audio Track Effect Editor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.new-adobe-stock",
+      "label": "全新 Adobe Stock",
+      "english": "New Adobe Stock",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.markers",
+      "label": "标记",
+      "english": "Markers",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.search",
+      "label": "搜索",
+      "english": "Search",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.productions",
+      "label": "作品",
+      "english": "Productions",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.properties",
+      "label": "属性",
+      "english": "Properties",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.metadata",
+      "label": "元数据",
+      "english": "Metadata",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.frame-io.frame-io-v4",
+      "label": "Frame.io V4",
+      "english": "Frame.io V4",
+      "menu": [
+        "窗口",
+        "Frame.io"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.frame-io.frame-io-legacy",
+      "label": "Frame.io（旧版）",
+      "english": "Frame.io Legacy",
+      "menu": [
+        "窗口",
+        "Frame.io"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.effects",
+      "label": "效果",
+      "english": "Effects",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+7",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.effect-controls",
+      "label": "效果控件",
+      "english": "Effect Controls",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+5",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.lumetri-scopes",
+      "label": "Lumetri 范围",
+      "english": "Lumetri Scopes",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.lumetri-color",
+      "label": "Lumetri 颜色",
+      "english": "Lumetri Color",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.projects",
+      "label": "项目",
+      "english": "Projects",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+1",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "displayedShortcutByState": {
+        "blank": null,
+        "sourceitem": null,
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true
+    },
+    {
+      "id": "window.learn",
+      "label": "了解",
+      "english": "Learn",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ]
+    },
+    {
+      "id": "window.events",
+      "label": "事件",
+      "english": "Events",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.info",
+      "label": "信息",
+      "english": "Info",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.history",
+      "label": "历史记录",
+      "english": "History",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.graphics-templates",
+      "label": "图形模板",
+      "english": "Graphics Templates",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.essential-sound",
+      "label": "基本声音",
+      "english": "Essential Sound",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.media-browser",
+      "label": "媒体浏览器",
+      "english": "Media Browser",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+8",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.tools",
+      "label": "工具",
+      "english": "Tools",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.libraries",
+      "label": "库",
+      "english": "Libraries",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "window.text",
+      "label": "文本",
+      "english": "Text",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.timecode",
+      "label": "时间码",
+      "english": "Timecode",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.timelines",
+      "label": "时间轴",
+      "english": "Timelines",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+3",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true
+    },
+    {
+      "id": "window.source-monitor",
+      "label": "源监视器",
+      "english": "Source Monitor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+2",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.program-monitor",
+      "label": "节目监视器",
+      "english": "Program Monitor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+4",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true
+    },
+    {
+      "id": "window.progress",
+      "label": "进度",
+      "english": "Progress",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.audio-track-mixer",
+      "label": "音轨混合器",
+      "english": "Audio Track Mixer",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+6",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true
+    },
+    {
+      "id": "window.audio-clip-mixer",
+      "label": "音频剪辑混合器",
+      "english": "Audio Clip Mixer",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+9",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "window.audio-meters",
+      "label": "音频仪表",
+      "english": "Audio Meters",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ]
+    },
+    {
+      "id": "help.premiere-help",
+      "label": "Premiere 帮助",
+      "english": "Premiere Help",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": "F1",
+      "disabledIn": []
+    },
+    {
+      "id": "help.premiere-in-app-tutorials",
+      "label": "Premiere 应用程序内教程",
+      "english": "Premiere In-App Tutorials",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "help.premiere-online-tutorials",
+      "label": "Premiere 在线教程",
+      "english": "Premiere Online Tutorials",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "help.reveal-log-files",
+      "label": "显示日志文件",
+      "english": "Reveal Log Files",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "help.provide-feedback",
+      "label": "提供反馈",
+      "english": "Provide Feedback",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "help.system-compatibility-report",
+      "label": "系统兼容性报告",
+      "english": "System Compatibility Report",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "help.keyboard",
+      "label": "键盘",
+      "english": "Keyboard",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    },
+    {
+      "id": "help.manage-my-account",
+      "label": "管理我的帐户",
+      "english": "Manage My Account",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "help.sign-in",
+      "label": "登录",
+      "english": "Sign In",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "help.updates",
+      "label": "更新",
+      "english": "Updates",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "excluded": "Adobe 服务或账户操作，未执行"
+    },
+    {
+      "id": "help.about-premiere",
+      "label": "关于 Premiere",
+      "english": "About Premiere",
+      "menu": [
+        "帮助"
+      ],
+      "shortcut": null,
+      "disabledIn": []
+    }
+  ]
+}

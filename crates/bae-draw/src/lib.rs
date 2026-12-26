@@ -15,7 +15,9 @@ pub mod commands;
 pub mod look;
 pub mod place;
 pub mod query;
+pub mod scene;
 pub mod shape;
+pub mod units;
 
 pub use commands::{
     ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewKind, NewMask, build,

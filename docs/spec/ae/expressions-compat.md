@@ -202,6 +202,7 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - AE 的种子由四样东西经过一个没有公开的哈希得到：图层的唯一 ID（移动、改名不变，复制后改变）、属性、时间（按 1/30720 秒取整）、`seedRandom` 的偏移量（按 64 位浮点数的每一位，−0 和 0 不同）。
   - 用黑盒采样试过 MurmurHash2/3、xxHash32、FNV-1/1a、Jenkins one-at-a-time、CRC32 等常见哈希和几种输入拼法，都没有对上。按用户的决定不反汇编 AE。
   - BAE 用自己的种子，同样由图层、属性、时间和偏移量决定，所以同一个工程每次结果相同。
+- 效果的参数（`effect(1)(1)`、`effect("Slider Control")("Slider")`）：AE 的 JavaScript 引擎里 `typeof` 是 `"function"`，旧版 ExtendScript 引擎里是 `"object"`；BAE 两种都是 `"object"`。取值、成员和调用的写法相同，只有拿 `typeof` 判断的表达式会走到另一边。
 - 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
 - 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
 - `Intl`：AE 26.2.1 带完整的 ICU，BAE 只实现了 `Intl.NumberFormat` 的一部分。下面是 2026-12-19 在 AE 26.2.1（macOS）里把每条表达式放到源文本上得到的结果，和 BAE 的对照（`f(l, o, x)` 即 `new Intl.NumberFormat(l, o).format(x)`）：

@@ -50,6 +50,50 @@ unsafe fn node<'a>(h: ae::AEGP_StreamRefH) -> Option<(&'a TreeEntry, u32, u32)> 
     Some((entry(frame, layer, index)?, layer, index))
 }
 
+/// The tree node a stream handle is, that of one of the effect's own parameters too: AE's
+/// streams are all in the tree (Stardust finds its place among its layer's effects so).
+///
+/// # Safety
+/// As [`node`].
+unsafe fn placed<'a>(h: ae::AEGP_StreamRefH) -> Option<(&'a TreeEntry, u32, u32)> {
+    // SAFETY: as the caller accepts.
+    let (known, s) = unsafe { (node(h), stream(h)?) };
+    let StreamRef::Param(i) = s else {
+        return known;
+    };
+    // SAFETY: as above.
+    let frame = unsafe { frame()? };
+    let layer = frame.when.layer.id;
+    if tree(frame, layer).is_none_or(<[TreeEntry]>::is_empty) {
+        frame.want_layers(LayerDetail::Trees);
+        return None;
+    }
+    let index = parameter_node(frame, layer, frame.place?, i)?;
+    Some((entry(frame, layer, index)?, layer, index))
+}
+
+/// Parameter `i` (0 the layer it is on) of effect `effect` of `layer`, in the layer's tree.
+pub(super) fn parameter_node(frame: &FrameCall, layer: u32, effect: u32, i: usize) -> Option<u32> {
+    let effect = effect_node(frame, layer, effect)?;
+    let params = parameter_count(effect);
+    effect.children.get(..params)?.get(i).copied()
+}
+
+/// Effect `effect` of `layer` in the layer's tree.
+pub(super) fn effect_node(frame: &FrameCall, layer: u32, effect: u32) -> Option<&TreeEntry> {
+    let tree = tree(frame, layer)?;
+    let mut groups = tree.first()?.children.iter().map(|c| &tree[*c as usize]);
+    let effects = groups.find(|g| g.match_name == *"ADBE Effect Parade")?;
+    let effect = *effects.children.get(effect as usize)?;
+    Some(&tree[effect as usize])
+}
+
+/// How many parameters the effect has, the layer it is on among them.
+pub(super) fn parameter_count(effect: &TreeEntry) -> usize {
+    let ending = crate::host::tree::effect_ending();
+    effect.children.len().saturating_sub(ending)
+}
+
 /// Writes `v` to the plug-in's out value.
 ///
 /// # Safety
@@ -96,7 +140,7 @@ unsafe extern "C" fn for_layer(
 /// AEGP_GetStreamDepth: 0 for the layer, 1 for its groups …
 unsafe extern "C" fn depth(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle.
-    let Some((_, layer, mut index)) = (unsafe { node(h) }) else {
+    let Some((_, layer, mut index)) = (unsafe { placed(h) }) else {
         return bad();
     };
     // SAFETY: as above.
@@ -236,7 +280,7 @@ unsafe extern "C" fn by_match_name(
 /// buffer.
 unsafe extern "C" fn match_name(h: ae::AEGP_StreamRefH, out: *mut c_char) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle.
-    let (Some((e, ..)), false) = (unsafe { node(h) }, out.is_null()) else {
+    let (Some((e, ..)), false) = (unsafe { placed(h) }, out.is_null()) else {
         return bad();
     };
     let bytes = e.match_name.as_bytes();
@@ -258,7 +302,7 @@ unsafe extern "C" fn parent(
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle and out value.
-    match unsafe { node(h) } {
+    match unsafe { placed(h) } {
         Some((e, layer, _)) => {
             let up = e.parent.map_or(std::ptr::null_mut(), |p| {
                 new_stream(StreamRef::Tree { layer, index: p })
@@ -274,7 +318,7 @@ unsafe extern "C" fn parent(
 /// for others.
 unsafe extern "C" fn index_in_parent(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle.
-    let Some((e, layer, index)) = (unsafe { node(h) }) else {
+    let Some((e, layer, index)) = (unsafe { placed(h) }) else {
         return bad();
     };
     // SAFETY: as above.

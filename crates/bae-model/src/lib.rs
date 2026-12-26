@@ -77,7 +77,7 @@ pub use project::{
 };
 pub use snapshot::StageSnapshot;
 pub use stage::{
-    AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,
+    AE_ID, DEFAULT_UNDO_LIMIT, OwnStep, Stage, SubscriptionId, Transaction, UndoGroup,
     editable_on_locked_layer,
 };
 pub use sublayer::{Sublayer, SublayerMirror, copy_in_steps, export_in_steps};

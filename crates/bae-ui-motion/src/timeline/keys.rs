@@ -179,6 +179,41 @@ impl KeyPlan {
     }
 }
 
+/// What the shown `rows` snap to: the layers' In and Out points and markers, and the
+/// keyframes whose properties are open, but those of `except`.
+pub(super) fn shown_times(
+    stage: &Stage,
+    rows: &[Row],
+    paths: &[PrimPath],
+    except: &HashSet<&KeyRef>,
+) -> Vec<Time> {
+    let mut out = Vec::new();
+    for row in rows {
+        if matches!(row.kind, RowKind::Layer)
+            && let Some(layer) = paths.get(row.layer_index)
+        {
+            let t = query::layer_timing(stage, layer);
+            out.extend([t.in_point, t.out_point]);
+            let markers = bae_motion::markers::markers_of(stage, layer);
+            out.extend(
+                markers
+                    .iter()
+                    .map(|(m, t)| query::to_comp_time(stage, m, *t)),
+            );
+        }
+        if let RowKind::Prop { path, attr, .. } = &row.kind
+            && let Some(spec) = query::attr_spec(stage, path, attr)
+        {
+            for t in spec.keyframes.keys() {
+                if !except.contains(&KeyRef::new(path.clone(), attr.as_str(), *t)) {
+                    out.push(query::to_comp_time(stage, path, *t));
+                }
+            }
+        }
+    }
+    out
+}
+
 impl TimelinePanel {
     /// The keyframes of one property row in layer-bar mode.
     #[allow(clippy::too_many_arguments)]
@@ -371,32 +406,13 @@ impl TimelinePanel {
                 info.work_area.start,
                 info.work_area.end,
             ];
-            // Comp markers and the shown layers' markers.
-            let marker_times = |owner: &PrimPath| {
-                bae_motion::markers::markers_of(stage, owner)
-                    .into_iter()
-                    .map(|(m, t)| query::to_comp_time(stage, &m, t))
-                    .collect::<Vec<_>>()
-            };
-            targets.extend(marker_times(&info.path));
-            for row in rows {
-                if matches!(row.kind, RowKind::Layer) {
-                    let layer = &paths[row.layer_index];
-                    let t = query::layer_timing(stage, layer);
-                    targets.push(t.in_point);
-                    targets.push(t.out_point);
-                    targets.extend(marker_times(layer));
-                }
-                if let RowKind::Prop { path, attr, .. } = &row.kind
-                    && let Some(spec) = query::attr_spec(stage, path, attr)
-                {
-                    for t in spec.keyframes.keys() {
-                        if !dragged.contains(&KeyRef::new(path.clone(), attr.as_str(), *t)) {
-                            targets.push(query::to_comp_time(stage, path, *t));
-                        }
-                    }
-                }
-            }
+            let markers = bae_motion::markers::markers_of(stage, &info.path);
+            targets.extend(
+                markers
+                    .iter()
+                    .map(|(m, t)| query::to_comp_time(stage, m, *t)),
+            );
+            targets.extend(shown_times(stage, rows, paths, &dragged));
             let tol = Time((f64::from(SNAP_PX) * axis.per_point()) as i64);
             if let Some(t) = crate::graph::snap_to(g0 + raw, &targets, tol) {
                 delta = t - g0;

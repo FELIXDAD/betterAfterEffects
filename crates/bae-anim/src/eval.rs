@@ -1386,6 +1386,8 @@ fn compile_layer(
 
     // A pre-comp layer can show other media in it (Essential Properties).
     let shown = spec_of(v, l::SOURCE).and_then(|s| s.value.as_ref()?.as_prim_ref().cloned());
+    // (A footage item by itself is its own clip.)
+    let shown = shown.or_else(|| v.is_a(&PrimType::ASSET).then(|| v.path().clone()));
     let source = match shown.clone() {
         Some(p) => match stage.prim(&p) {
             Some(sv) if sv.is_a(&PrimType::COMP) || sv.is_a(&PrimType::SEQUENCE) => {
@@ -3351,7 +3353,7 @@ impl Evaluator {
         (time, frame): (Time, Time),
         instance: &[Around<'_>],
     ) -> Result<EvaluatedComp, EvalError> {
-        if sequence::is_sequence(stage, comp) {
+        if sequence::is_laid_out(stage, comp) {
             return self.sequence_layers(stage, comp, time);
         }
         let compiled = if instance.is_empty() {
@@ -3455,7 +3457,7 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<Arc<EvaluatedComp>, EvalError> {
-        if sequence::is_sequence(stage, comp) {
+        if sequence::is_laid_out(stage, comp) {
             return self.evaluate_comp(stage, comp, time).map(Arc::new);
         }
         let last = self

@@ -11,7 +11,7 @@ use bae_media::{
     MediaEncoders, MediaFormats, MediaSource, OpenOptions, PixelAspect, PixelFormat, ProResProfile,
     TransferFunction, VideoCodec,
 };
-use common::movie::{ALPHA, code_pixel, frame_of};
+use common::movie::{ALPHA, OPAQUE, code_pixel, descriptions, frame_of};
 
 const W: u32 = 128;
 const H: u32 = 64;
@@ -249,6 +249,67 @@ fn prores_4444_keeps_straight_alpha() {
     let a = frame.pixel_f32(3, 3)[3];
     assert!((a - f32::from(ALPHA) / 255.0).abs() < 0.02, "alpha {a}");
     check_frames(source.as_mut(), 8);
+}
+
+/// Premiere and After Effects open a movie only when its pictures have one
+/// description, and Apple's ProRes 4444 encoder makes two for frames that are
+/// opaque and frames that are not.
+#[test]
+fn opaque_and_transparent_frames_have_one_description() {
+    const FRAMES: u32 = 8;
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, codec, alpha, of: &dyn Fn(u32) -> bool| {
+        let path = dir.path().join(name);
+        let settings = EncodeSettings::new(path.clone(), codec, W, H, FrameRate::FPS_25);
+        let mut encoder = MediaEncoders::builtin()
+            .create(&settings.with_alpha(alpha))
+            .unwrap();
+        for n in 0..FRAMES {
+            let mut frame = coded_frame(n, AlphaMode::Straight);
+            let opaque = frame.data.as_chunks_mut::<4>().0.iter_mut();
+            opaque.filter(|_| of(n)).for_each(|p| p[3] = 255);
+            encoder.push_frame_owned(frame).unwrap();
+        }
+        encoder.finish().unwrap();
+        path
+    };
+    let pictures = |path: &std::path::Path| -> Vec<CpuFrame> {
+        let mut movie = MediaFormats::builtin()
+            .open(path, &OpenOptions::default())
+            .unwrap();
+        let frame = |n| movie.decode_cpu(&FrameRequest::new(n)).unwrap();
+        (0..i64::from(FRAMES)).map(frame).collect()
+    };
+    for profile in [ProResProfile::P4444, ProResProfile::P4444Xq] {
+        let codec = VideoCodec::ProRes(profile);
+        let straight = AlphaMode::Straight;
+        let opaque = write("opaque.mov", codec, straight, &|_| true);
+        let clear = write("clear.mov", codec, straight, &|_| false);
+        let mixed = write("mixed.mov", codec, straight, &|n| n < OPAQUE);
+        for path in [&opaque, &clear, &mixed] {
+            assert_eq!(descriptions(path), 1, "{profile:?} {}", path.display());
+        }
+        // Every frame stands alone: the same bytes as in the other two.
+        let (opaque, clear) = (pictures(&opaque), pictures(&clear));
+        for (n, own) in pictures(&mixed).iter().enumerate() {
+            let same = if n < OPAQUE as usize { &opaque } else { &clear };
+            let alpha = own.pixel_f32(3, 3)[3];
+            let wanted = same[n].pixel_f32(3, 3)[3];
+            assert_eq!(alpha, wanted, "{profile:?} frame {n}");
+            assert!(own.data == same[n].data, "{profile:?} frame {n}");
+        }
+    }
+    // The others never made two.
+    let hevc = write(
+        "alpha_hevc.mov",
+        VideoCodec::Hevc,
+        AlphaMode::Straight,
+        &|n| n < OPAQUE,
+    );
+    let h264 = write("h264.mov", VideoCodec::H264, AlphaMode::Opaque, &|n| {
+        n < OPAQUE
+    });
+    assert_eq!([descriptions(&hevc), descriptions(&h264)], [1, 1]);
 }
 
 #[test]

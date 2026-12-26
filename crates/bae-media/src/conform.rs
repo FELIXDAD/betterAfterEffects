@@ -35,6 +35,11 @@ impl CacheFolders {
         self.media.join(format!("{id:016x}.wav"))
     }
 
+    fn peaks(&self, id: u64) -> PathBuf {
+        self.media
+            .join(format!("{id:016x}.{}", crate::peaks::EXTENSION))
+    }
+
     fn ready(&self, path: &Path, id: u64) -> Option<PathBuf> {
         let entry: Entry = serde_json::from_reader(File::open(self.entry(id)).ok()?).ok()?;
         let audio = self.audio(id);
@@ -72,6 +77,7 @@ impl CacheFolders {
     /// Drop derived files only when their originals are missing. Permission or device
     /// errors do not establish that a file is missing.
     fn clean(&self) -> io::Result<()> {
+        crate::peaks::clean(&self.media)?;
         let entries = match fs::read_dir(&self.database) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             result => result?,
@@ -201,6 +207,11 @@ impl ConformedAudio {
 
     pub fn configure(&self, folders: CacheFolders) {
         *self.folders.write() = folders;
+    }
+
+    /// Where the peaks of a file as it is now are kept.
+    pub(crate) fn peaks_file(&self, path: &Path) -> PathBuf {
+        self.folders.read().peaks(source_id_for(path))
     }
 
     /// Safe on the UI thread, including during import. No files are opened here.

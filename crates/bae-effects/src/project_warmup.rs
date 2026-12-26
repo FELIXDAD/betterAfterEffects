@@ -107,9 +107,11 @@ fn prepare_projects(rx: mpsc::Receiver<Project>) {
                     native.push(f);
                 }
             };
-            // (Drawn here where that plug-in is installed.)
-            if name == Some("PEDG2") {
-                add(crate::effects::deep_glow::prewarm);
+            // (Drawn here where those plug-ins are installed.)
+            match name {
+                Some("PEDG2") => add(crate::effects::deep_glow::prewarm),
+                Some("PC_CratesLongShadow") => add(crate::effects::long_shadow::prewarm),
+                _ => {}
             }
             let Some(fx) = name.and_then(crate::get) else {
                 continue;

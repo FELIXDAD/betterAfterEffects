@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "画笔、斑点画笔、铅笔、平滑、橡皮擦的双击选项",
+  "coverage": {
+    "total": 5,
+    "observed": 5,
+    "remaining": "已量八条滑条的两端。未测手输边界、压感设备和保真度内部数值。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-030",
+      "covers": [
+        "ai:tool/Adobe Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "画笔",
+      "slot": "9",
+      "before": "未选对象",
+      "action": "在高级工具栏双击画笔工具 (55.33, 174.67)",
+      "result": "画笔工具选项。保真度在中间。范围 12 px。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-031",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "斑点画笔",
+      "slot": "9.1",
+      "before": "未选对象",
+      "action": "展开第 9 槽，点第 2 项。在高级工具栏双击斑点画笔工具 (55.33, 174.67)",
+      "result": "斑点画笔工具选项。大小 10 pt，角度 0°，圆度 100%。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-033",
+      "covers": [
+        "ai:tool/Adobe Freehand Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "铅笔",
+      "slot": "10.1",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 2 项。在高级工具栏双击铅笔工具 (25.33, 198.67)",
+      "result": "铅笔工具选项。闭合距离 15 px，编辑范围 6 px。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-034",
+      "covers": [
+        "ai:tool/Adobe Freehand Smooth Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "平滑",
+      "slot": "10.2",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 3 项。在高级工具栏双击平滑工具 (25.33, 198.67)",
+      "result": "平滑工具选项。只有保真度滑条和底部按钮。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-037",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "橡皮擦",
+      "slot": "11",
+      "before": "未选对象",
+      "action": "在高级工具栏双击橡皮擦工具 (55.33, 198.67)",
+      "result": "橡皮擦工具选项。角度 0°，圆度 100%，大小 10 pt。",
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "画笔",
+      "dialog": "画笔工具选项",
+      "size": [
+        356.67,
+        351.33
+      ],
+      "screenshot": "tool-brush.png",
+      "nativeEditBoxes": [
+        [
+          249.33,
+          233.33,
+          44.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "size": [
+        530.67,
+        506.67
+      ],
+      "screenshot": "tool-blob-brush.png",
+      "nativeEditBoxes": [
+        [
+          224.67,
+          325.33,
+          38.67,
+          15.33
+        ],
+        [
+          424.67,
+          325.33,
+          52.67,
+          15.33
+        ],
+        [
+          224.67,
+          356.0,
+          38.67,
+          16.0
+        ],
+        [
+          424.67,
+          356.0,
+          52.67,
+          16.0
+        ],
+        [
+          224.67,
+          387.33,
+          38.67,
+          15.33
+        ],
+        [
+          424.67,
+          387.33,
+          52.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "铅笔",
+      "dialog": "铅笔工具选项",
+      "size": [
+        374.0,
+        459.33
+      ],
+      "screenshot": "tool-freehand.png",
+      "nativeEditBoxes": [
+        [
+          262.67,
+          233.33,
+          38.67,
+          15.33
+        ],
+        [
+          262.67,
+          289.33,
+          38.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "平滑",
+      "dialog": "平滑工具选项",
+      "size": [
+        336.0,
+        201.33
+      ],
+      "screenshot": "tool-freehand-smooth.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": []
+    },
+    {
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "size": [
+        510.67,
+        354.67
+      ],
+      "screenshot": "tool-eraser.png",
+      "nativeEditBoxes": [
+        [
+          214.67,
+          164.0,
+          38.67,
+          16.0
+        ],
+        [
+          414.67,
+          164.0,
+          52.67,
+          16.0
+        ],
+        [
+          214.67,
+          207.33,
+          38.67,
+          15.33
+        ],
+        [
+          414.67,
+          207.33,
+          52.67,
+          15.33
+        ],
+        [
+          214.67,
+          250.0,
+          38.67,
+          16.0
+        ],
+        [
+          414.67,
+          250.0,
+          52.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    }
+  ],
+  "sliderBounds": [
+    {
+      "tool": "画笔",
+      "field": "范围",
+      "initial": "12",
+      "low": "2",
+      "high": "20",
+      "unit": "px",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "斑点画笔",
+      "field": "大小",
+      "initial": "10 pt",
+      "low": "1 pt",
+      "high": "1296 pt",
+      "unit": "",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "斑点画笔",
+      "field": "角度",
+      "initial": "0°",
+      "low": "-180°",
+      "high": "180°",
+      "unit": "",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "斑点画笔",
+      "field": "圆度",
+      "initial": "100%",
+      "low": "0%",
+      "high": "100%",
+      "unit": "",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "铅笔",
+      "field": "范围",
+      "initial": "6",
+      "low": "0",
+      "high": "20",
+      "unit": "px",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "橡皮擦",
+      "field": "角度",
+      "initial": "0°",
+      "low": "-180°",
+      "high": "180°",
+      "unit": "",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "橡皮擦",
+      "field": "圆度",
+      "initial": "100%",
+      "low": "0%",
+      "high": "100%",
+      "unit": "",
+      "method": "滑条两端"
+    },
+    {
+      "tool": "橡皮擦",
+      "field": "大小",
+      "initial": "10 pt",
+      "low": "0 pt",
+      "high": "1296 pt",
+      "unit": "",
+      "method": "滑条两端"
+    }
+  ]
+}

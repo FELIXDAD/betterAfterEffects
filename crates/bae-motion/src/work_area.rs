@@ -128,16 +128,8 @@ fn drop_markers(
 /// Moves `layer` (with its keyframes and markers) by `delta` in comp time.
 fn shift(tx: &mut Transaction<'_>, layer: &PrimPath, delta: Time) -> Result<(), CommandError> {
     let t = query::layer_timing(tx.stage(), layer);
-    set(tx, layer, "start_time", Value::Time(t.start_time + delta))?;
-    set(tx, layer, "in_point", Value::Time(t.in_point + delta))?;
-    let has_out = tx
-        .stage()
-        .prim(layer)
-        .is_some_and(|v| v.value("out_point").is_some());
-    if has_out {
-        set(tx, layer, "out_point", Value::Time(t.out_point + delta))?;
-    }
-    Ok(())
+    let [start, from, to] = [t.start_time, t.in_point, t.out_point].map(|t| t + delta);
+    crate::layer::place(tx, layer, start, from, to)
 }
 
 #[cfg(test)]

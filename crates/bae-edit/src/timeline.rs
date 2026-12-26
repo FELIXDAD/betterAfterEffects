@@ -116,13 +116,37 @@ pub struct Frame<'t> {
 }
 
 impl Timeline {
+    /// A sequence; or anything else that can be a clip as a sequence of that clip alone: so
+    /// it is looked at and listened to by itself.
     pub fn read(stage: &Stage, sequence: &PrimPath) -> Option<Self> {
         // (So that what changes from now on is written down.)
         let _ = stage.changes_since(stage.revision());
+        if !query::is_sequence(stage, sequence) {
+            return Self::of_item(stage, sequence);
+        }
         let tracks = query::tracks(stage, sequence);
         Some(Timeline {
             sequence: query::sequence(stage, sequence)?,
             tracks: tracks.into_iter().map(|t| Track::read(stage, t)).collect(),
+            revision: stage.revision(),
+        })
+    }
+
+    fn of_item(stage: &Stage, item: &PrimPath) -> Option<Self> {
+        let (sequence, tracks) = query::item(stage, item)?;
+        let tracks = tracks.into_iter().map(|(info, clip)| {
+            let mut track = Track {
+                info,
+                clips: [clip].into(),
+                by_path: Arc::default(),
+                spans: Arc::default(),
+            };
+            track.lay_out();
+            track
+        });
+        Some(Timeline {
+            sequence,
+            tracks: tracks.collect(),
             revision: stage.revision(),
         })
     }
@@ -133,6 +157,9 @@ impl Timeline {
             return true;
         }
         let path = self.sequence.path.clone();
+        if !query::is_sequence(stage, &path) {
+            return self.reread(stage);
+        }
         let Some(events) = stage.changes_since(self.revision) else {
             let Some(new) = Timeline::read(stage, &path) else {
                 return false;
@@ -412,7 +439,7 @@ impl Track {
                 let cut = c.place.start();
                 let other = ends.get(&cut).copied().filter(on).filter(|_| t.both);
                 // Alone it cannot begin before its clip does, and it is never
-                // longer than what is there of a clip (Premiere shortens it
+                // longer than what is there of a clip (it is shortened
                 // when something is put over the rest).
                 let from = other.map_or(cut, |o| (cut - t.before).max(self.clips[o].place.start()));
                 let to = (cut + t.after).min(c.place.end());

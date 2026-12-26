@@ -1,0 +1,564 @@
+//! What artwork looks like: a display list in the drawing's coordinates, for the canvas, for a
+//! layer of a comp or a clip that shows it, and for the preview in an .ai file.
+
+use std::sync::Arc;
+
+use bae_model::gradient::GradientColors;
+use bae_model::{PrimPath, PrimType, PrimView, Stage, TextDocument, Value};
+use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _};
+use bae_vector::scene::{
+    ClipDraw, DrawItem, FillDraw, ImageDraw, LayerDraw, MaskBy, MaskDraw, StrokeDraw, VectorScene,
+};
+use bae_vector::{
+    BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, Picture, StrokeStyle,
+};
+
+use crate::place::{self, Placed};
+use crate::query::Shown;
+use crate::{look, query, shape};
+
+/// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
+/// `None`, nothing is drawn.
+pub trait Sources {
+    /// `text` about where its first line begins, a point a pixel. `along`: the path it runs along.
+    fn text(
+        &self,
+        art: &PrimPath,
+        text: &TextDocument,
+        along: Option<&BezPath>,
+    ) -> Option<Vec<DrawItem>>;
+    fn picture(&self, asset: &PrimPath) -> Option<Arc<Picture>>;
+    /// Red, green and blue of cyan, magenta, yellow and black, by the drawing's profile.
+    fn ink(&self, drawing: &PrimPath, inks: [f64; 4]) -> Option<[f64; 3]>;
+}
+
+/// Neither letters nor pictures; inks as their colors say.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoSources;
+
+impl Sources for NoSources {
+    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&BezPath>) -> Option<Vec<DrawItem>> {
+        None
+    }
+
+    fn picture(&self, _: &PrimPath) -> Option<Arc<Picture>> {
+        None
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
+    }
+}
+
+/// Symbols in symbols deeper than this are not drawn.
+const MAX_DEPTH: usize = 16;
+
+/// Draws the artwork of one drawing.
+pub struct Painter<'s> {
+    stage: &'s Stage,
+    drawing: PrimPath,
+    sources: &'s dyn Sources,
+}
+
+impl<'s> Painter<'s> {
+    pub fn new(stage: &'s Stage, drawing: &PrimPath, sources: &'s dyn Sources) -> Self {
+        Painter {
+            stage,
+            drawing: drawing.clone(),
+            sources,
+        }
+    }
+
+    /// What a layer of a comp or a clip shows, from the top left corner of its artboard on.
+    pub fn shown(&self, shown: &Shown) -> VectorScene {
+        let [x, y] = shown.artboard.origin;
+        let to = Affine::translate((-x, -y));
+        let layers = match &shown.layer {
+            Some(layer) => {
+                let within = layer.parent().unwrap_or_else(PrimPath::root);
+                let to = to * place::in_drawing(self.stage, &within);
+                return VectorScene {
+                    items: self.object(layer, to, 0),
+                };
+            }
+            None => query::layers(self.stage, &self.drawing),
+        };
+        VectorScene {
+            items: self.all(&layers, to, 0),
+        }
+    }
+
+    /// One object, group or layer; `to`: from the coordinates of what it is in.
+    pub fn art(&self, art: &PrimPath, to: Affine) -> Vec<DrawItem> {
+        self.object(art, to, 0)
+    }
+
+    /// `objects`, the topmost first, as they are drawn: the lowest first.
+    fn all(&self, objects: &[PrimPath], to: Affine, deep: usize) -> Vec<DrawItem> {
+        let all = objects.iter().rev();
+        all.flat_map(|art| self.object(art, to, deep)).collect()
+    }
+
+    fn object(&self, art: &PrimPath, to: Affine, deep: usize) -> Vec<DrawItem> {
+        let Some(view) = self.stage.prim(art) else {
+            return Vec::new();
+        };
+        let on = |attr: &str| view.value(attr) == Some(&Value::Bool(true));
+        if view.value("visible") == Some(&Value::Bool(false)) || on("clips") || on("guide") {
+            return Vec::new();
+        }
+        let own = to * Placed::of(&view).matrix();
+        let is = |t: &PrimType| view.is_a(t);
+        let mut items = if is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER) {
+            self.group(art, &view, own, deep)
+        } else if is(&PrimType::ART_PATH) {
+            let outline = shape::outline(&view);
+            let path = outline.map(|o| linear(own) * place::bez_path(&o));
+            path.map_or(Vec::new(), |path| self.looks(&view, &path, own, None))
+        } else if is(&PrimType::ART_TEXT) {
+            self.text(art, &view, own)
+        } else if is(&PrimType::ART_IMAGE) {
+            let source = view.value("source").and_then(Value::as_prim_ref);
+            let picture = source.and_then(|s| self.sources.picture(s));
+            let draw = picture.map(|picture| {
+                DrawItem::Image(ImageDraw {
+                    picture,
+                    transform: own,
+                    opacity: 1.0,
+                })
+            });
+            draw.into_iter().collect()
+        } else if is(&PrimType::ART_INSTANCE) && deep < MAX_DEPTH {
+            let symbol = view.value("source").and_then(Value::as_prim_ref);
+            let inside = symbol.map(|s| query::artwork(self.stage, s));
+            self.all(&inside.unwrap_or_default(), own, deep + 1)
+        } else {
+            Vec::new()
+        };
+        if let Some(mask) = query::mask(self.stage, art) {
+            items = self.masked(&mask, items, own, deep);
+        }
+        let opacity = percent(&view, "transform:opacity");
+        let blend = blend(view.value("blend_mode"));
+        whole(items, opacity, blend, on("isolated"))
+    }
+
+    fn group(
+        &self,
+        art: &PrimPath,
+        view: &PrimView<'_>,
+        own: Affine,
+        deep: usize,
+    ) -> Vec<DrawItem> {
+        let inside = query::artwork(self.stage, art);
+        let mut items = Vec::new();
+        // (An ungrouped one's objects are in it, and have its place.)
+        let place = |object: &PrimPath| match object.parent() {
+            Some(parent) if parent != *art => own * place::up_to(self.stage, &parent, art),
+            _ => own,
+        };
+        for object in inside.iter().rev() {
+            items.extend(self.object(object, place(object), deep));
+        }
+        let clips = |object: &&PrimPath| {
+            let view = self.stage.prim(object);
+            view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
+        };
+        let clip = inside.iter().find(clips);
+        if let Some(clip) = clip.and_then(|object| self.clip(object, place(object))) {
+            // Its own fill is below what it cuts, its stroke above.
+            let (below, above) = self.clip_looks(inside.iter().find(clips), &place);
+            let mut cut = LayerDraw::new(1.0, BlendMode::Normal, items);
+            cut.clip = Some(Box::new(clip));
+            items = below;
+            items.push(DrawItem::Layer(cut));
+            items.extend(above);
+        }
+        let own_looks = look::items(view);
+        if own_looks.len() < 2 {
+            return items;
+        }
+        // Fills and strokes of the group are on the outlines of all that is in it.
+        let mut path = BezPath::new();
+        for object in &inside {
+            self.outlines(object, linear(place(object)), &mut path);
+        }
+        self.looks(view, &path, own, Some(items))
+    }
+
+    /// The outlines of all paths in `art`; `to`: without where it is.
+    fn outlines(&self, art: &PrimPath, to: Affine, out: &mut BezPath) {
+        let Some(view) = self.stage.prim(art) else {
+            return;
+        };
+        let own = to * Placed::of(&view).matrix();
+        let outline = view.is_a(&PrimType::ART_PATH);
+        if let Some(outline) = outline.then(|| shape::outline(&view)).flatten() {
+            out.extend(own * place::bez_path(&outline));
+        }
+        for inside in query::artwork(self.stage, art) {
+            let parent = inside.parent().unwrap_or_else(PrimPath::root);
+            self.outlines(&inside, own * place::up_to(self.stage, &parent, art), out);
+        }
+    }
+
+    fn clip(&self, object: &PrimPath, to: Affine) -> Option<ClipDraw> {
+        let view = self.stage.prim(object)?;
+        let own = to * Placed::of(&view).matrix();
+        let path = match view.is_a(&PrimType::ART_PATH) {
+            true => place::bez_path(&shape::outline(&view)?),
+            // (Letters that cut.)
+            false => {
+                let mut path = BezPath::new();
+                for item in self.text(object, &view, own) {
+                    if let DrawItem::Fill(f) = item {
+                        path.extend(own.inverse() * f.transform * f.path);
+                    }
+                }
+                path
+            }
+        };
+        let rule = fill_rule(&view, "fill");
+        Some(ClipDraw {
+            path,
+            transform: own,
+            rule,
+        })
+    }
+
+    fn clip_looks(
+        &self,
+        object: Option<&PrimPath>,
+        place: &dyn Fn(&PrimPath) -> Affine,
+    ) -> (Vec<DrawItem>, Vec<DrawItem>) {
+        let drawn = || {
+            let object = object?;
+            let view = self
+                .stage
+                .prim(object)
+                .filter(|v| v.is_a(&PrimType::ART_PATH))?;
+            let own = place(object) * Placed::of(&view).matrix();
+            let path = linear(own) * place::bez_path(&shape::outline(&view)?);
+            Some(self.looks(&view, &path, own, None))
+        };
+        let (mut below, mut above) = (Vec::new(), Vec::new());
+        for item in drawn().unwrap_or_default() {
+            match item {
+                DrawItem::Stroke(_) => above.push(item),
+                _ => below.push(item),
+            }
+        }
+        (below, above)
+    }
+
+    fn text(&self, art: &PrimPath, view: &PrimView<'_>, own: Affine) -> Vec<DrawItem> {
+        let Some(Value::TextDocument(text)) = view.value("text:source") else {
+            return Vec::new();
+        };
+        let line = query::artwork(self.stage, art).into_iter().next();
+        let along = line.and_then(|line| {
+            let view = self.stage.prim(&line)?;
+            let path = place::bez_path(&shape::outline(&view)?);
+            Some(Placed::of(&view).matrix() * path)
+        });
+        let mut items = self
+            .sources
+            .text(art, text, along.as_ref())
+            .unwrap_or_default();
+        items.iter_mut().for_each(|i| place_item(i, own));
+        items
+    }
+
+    fn masked(
+        &self,
+        mask: &PrimPath,
+        items: Vec<DrawItem>,
+        own: Affine,
+        deep: usize,
+    ) -> Vec<DrawItem> {
+        let Some(view) = self.stage.prim(mask) else {
+            return items;
+        };
+        let is =
+            |attr: &str, usual: bool| view.value(attr).map_or(usual, |v| *v == Value::Bool(true));
+        if !is("enabled", true) || items.is_empty() {
+            return items;
+        }
+        let inside = query::artwork(self.stage, mask);
+        let mut light = self.all(&inside, own, deep);
+        if !is("clip", true) {
+            // Light where nothing is.
+            let area = bounds(&items).unwrap_or_default().inflate(1.0, 1.0);
+            let sheet = FillDraw {
+                path: area.to_path(0.1),
+                transform: Affine::IDENTITY,
+                rule: FillRule::NonZero,
+                brush: Brush::Solid([1.0; 4]),
+                opacity: 1.0,
+            };
+            light.insert(0, DrawItem::Fill(sheet));
+        }
+        let mut out = LayerDraw::new(1.0, BlendMode::Normal, items);
+        out.mask = Some(Box::new(MaskDraw::light(light, is("inverted", false))));
+        debug_assert!(out.mask.as_ref().is_some_and(|m| m.by == MaskBy::Light));
+        vec![DrawItem::Layer(out)]
+    }
+
+    /// The fills and strokes of `view` on `path`, which has its size and direction and not its
+    /// place; with `contents` where these go among them.
+    fn looks(
+        &self,
+        view: &PrimView<'_>,
+        path: &BezPath,
+        own: Affine,
+        mut contents: Option<Vec<DrawItem>>,
+    ) -> Vec<DrawItem> {
+        let [.., x, y] = own.as_coeffs();
+        let transform = Affine::translate((x, y));
+        let mut out = Vec::new();
+        for item in look::items(view).iter().rev() {
+            if item == look::CONTENTS {
+                out.extend(contents.take().unwrap_or_default());
+                continue;
+            }
+            let of = |what: &str| view.value(&look::attr(item, what));
+            if of("visible") == Some(&Value::Bool(false)) {
+                continue;
+            }
+            let Some(brush) = self.brush(view, item, own) else {
+                continue;
+            };
+            let opacity = percent(view, &look::attr(item, "opacity")) as f32;
+            let blend = blend(of("blend_mode"));
+            let drawn = match item.starts_with("stroke") {
+                false => vec![DrawItem::Fill(FillDraw {
+                    path: path.clone(),
+                    transform,
+                    rule: fill_rule(view, item),
+                    brush,
+                    opacity,
+                })],
+                true => stroke(view, item, path, transform, brush, opacity),
+            };
+            match blend {
+                BlendMode::Normal => out.extend(drawn),
+                _ => out.push(DrawItem::Layer(LayerDraw::new(1.0, blend, drawn))),
+            }
+        }
+        out
+    }
+
+    /// `None`: it is not painted.
+    fn brush(&self, view: &PrimView<'_>, item: &str, own: Affine) -> Option<Brush> {
+        let of = |what: &str| view.value(&look::attr(item, what));
+        let number = |what: &str, or: f64| of(what).and_then(Value::as_f64).unwrap_or(or);
+        let two = |what: &str, or: [f64; 2]| match of(what) {
+            Some(Value::Vec2(v)) => *v,
+            _ => or,
+        };
+        match of("kind").and_then(Value::as_str) {
+            None | Some("none") => None,
+            Some("gradient") => {
+                let colors = match of("colors") {
+                    Some(Value::FloatList(list)) => {
+                        let count = |what: &str, or: f64| number(what, or).max(0.0) as usize;
+                        let stops = count("color_stops", 2.0);
+                        let mut colors =
+                            GradientColors::parse(list, stops, count("opacity_stops", 0.0));
+                        if let Some(Value::FloatList(inks)) = of("color_inks") {
+                            for (color, inks) in
+                                colors.colors.iter_mut().zip(inks.as_chunks::<4>().0)
+                            {
+                                color.1 = self.sources.ink(&self.drawing, *inks).unwrap_or(color.1);
+                            }
+                        }
+                        colors
+                    }
+                    _ => GradientColors::default(),
+                };
+                let kind = match of("gradient_type").and_then(Value::as_str) {
+                    Some("radial" | "freeform") => GradientKind::Radial {
+                        highlight_length: number("highlight_length", 0.0),
+                        highlight_angle: number("highlight_angle", 0.0),
+                    },
+                    _ => GradientKind::Linear,
+                };
+                let [w, h] = two("gradient_scale", [100.0; 2]).map(|v| v / 100.0);
+                let turn = Affine::rotate(number("gradient_rotation", 0.0).to_radians());
+                let point = |[x, y]: [f64; 2]| Point::new(x, y);
+                Some(Brush::Gradient(Gradient {
+                    kind,
+                    start: point(two("start_point", [0.0; 2])),
+                    end: point(two("end_point", [100.0, 0.0])),
+                    stops: Gradient::stops_from_colors(&colors),
+                    transform: linear(own) * turn * Affine::scale_non_uniform(w, h),
+                }))
+            }
+            Some(kind) => {
+                let swatch = || {
+                    let swatch = of("swatch")?.as_prim_ref()?;
+                    let view = self.stage.prim(swatch)?;
+                    self.color(view.value("color"), view.value("ink"))
+                };
+                let color = match kind {
+                    "swatch" => swatch(),
+                    // (A pattern is grey until it is drawn.)
+                    "pattern" => Some([0.5; 3]),
+                    _ => None,
+                };
+                let [r, g, b] = color
+                    .or_else(|| self.color(of("color"), of("ink")))
+                    .unwrap_or([0.0; 3]);
+                let tint = number("tint", 100.0).clamp(0.0, 100.0) / 100.0;
+                let [r, g, b] = [r, g, b].map(|v| (1.0 - (1.0 - v) * tint) as f32);
+                let alpha = match of("color") {
+                    Some(Value::Color([.., a])) => *a as f32,
+                    _ => 1.0,
+                };
+                Some(Brush::Solid([r, g, b, alpha]))
+            }
+        }
+    }
+
+    fn color(&self, color: Option<&Value>, ink: Option<&Value>) -> Option<[f64; 3]> {
+        let inks = match ink {
+            Some(Value::FloatList(inks)) => <[f64; 4]>::try_from(inks.as_slice()).ok(),
+            _ => None,
+        };
+        let printed = inks.and_then(|inks| self.sources.ink(&self.drawing, inks));
+        printed.or(match color {
+            Some(Value::Color([r, g, b, _])) => Some([*r, *g, *b]),
+            _ => None,
+        })
+    }
+}
+
+/// `to` without where it puts things.
+fn linear(to: Affine) -> Affine {
+    let [a, b, c, d, ..] = to.as_coeffs();
+    Affine::new([a, b, c, d, 0.0, 0.0])
+}
+
+fn percent(view: &PrimView<'_>, attr: &str) -> f64 {
+    let value = view.value(attr).and_then(Value::as_f64);
+    (value.unwrap_or(100.0) / 100.0).clamp(0.0, 1.0)
+}
+
+fn blend(value: Option<&Value>) -> BlendMode {
+    let token = value.and_then(Value::as_str);
+    token
+        .and_then(BlendMode::from_token)
+        .unwrap_or(BlendMode::Normal)
+}
+
+fn fill_rule(view: &PrimView<'_>, item: &str) -> FillRule {
+    let rule = view.value(&look::attr(item, "fill_rule"));
+    rule.and_then(Value::as_str)
+        .map_or(FillRule::NonZero, FillRule::from_token)
+}
+
+fn stroke(
+    view: &PrimView<'_>,
+    item: &str,
+    path: &BezPath,
+    transform: Affine,
+    brush: Brush,
+    opacity: f32,
+) -> Vec<DrawItem> {
+    let of = |what: &str| view.value(&look::attr(item, what));
+    let number = |what: &str, or: f64| of(what).and_then(Value::as_f64).unwrap_or(or);
+    let token = |what: &str| of(what).and_then(Value::as_str);
+    let mut style = StrokeStyle {
+        width: number("width", 1.0),
+        cap: token("line_cap").map_or(LineCap::Butt, LineCap::from_token),
+        join: token("line_join").map_or(LineJoin::Miter, LineJoin::from_token),
+        miter_limit: number("miter_limit", 10.0),
+        dashes: match of("dashes") {
+            Some(Value::FloatList(dashes)) => dashes.clone(),
+            _ => Vec::new(),
+        },
+        dash_offset: number("dash_offset", 0.0),
+        ..StrokeStyle::default()
+    };
+    if style.width <= 0.0 {
+        return Vec::new();
+    }
+    let align = token("align").unwrap_or("center").to_owned();
+    if align != "center" {
+        style.width *= 2.0;
+    }
+    let draw = DrawItem::Stroke(StrokeDraw {
+        path: path.clone(),
+        transform,
+        style,
+        brush,
+        opacity,
+        outline: None,
+    });
+    if align == "center" {
+        return vec![draw];
+    }
+    // Twice as wide, and only what is on one side of the outline.
+    let mut side = path.clone();
+    let mut rule = FillRule::NonZero;
+    if align == "outside" {
+        let far = path.bounding_box().inflate(1e4, 1e4);
+        side.extend(far.to_path(0.1));
+        rule = FillRule::EvenOdd;
+    }
+    let mut cut = LayerDraw::new(1.0, BlendMode::Normal, vec![draw]);
+    cut.clip = Some(Box::new(ClipDraw {
+        path: side,
+        transform,
+        rule,
+    }));
+    vec![DrawItem::Layer(cut)]
+}
+
+/// `items` as one thing that is seen with `opacity` and `blend`.
+fn whole(
+    mut items: Vec<DrawItem>,
+    opacity: f64,
+    blend: BlendMode,
+    isolated: bool,
+) -> Vec<DrawItem> {
+    let opacity = opacity as f32;
+    if items.is_empty() || opacity == 1.0 && blend == BlendMode::Normal && !isolated {
+        return items;
+    }
+    if let ([one], BlendMode::Normal) = (items.as_mut_slice(), blend) {
+        let own = match one {
+            DrawItem::Fill(f) => &mut f.opacity,
+            DrawItem::Stroke(s) => &mut s.opacity,
+            DrawItem::Image(i) => &mut i.opacity,
+            DrawItem::Layer(l) => &mut l.opacity,
+        };
+        *own *= opacity;
+        return items;
+    }
+    vec![DrawItem::Layer(LayerDraw::new(opacity, blend, items))]
+}
+
+fn place_item(item: &mut DrawItem, by: Affine) {
+    match item {
+        DrawItem::Fill(f) => f.transform = by * f.transform,
+        DrawItem::Stroke(s) => s.transform = by * s.transform,
+        DrawItem::Image(i) => i.transform = by * i.transform,
+        DrawItem::Layer(l) => {
+            l.items.iter_mut().for_each(|i| place_item(i, by));
+            if let Some(clip) = &mut l.clip {
+                clip.transform = by * clip.transform;
+            }
+            let mask = l.mask.iter_mut().flat_map(|m| &mut m.items);
+            mask.for_each(|i| place_item(i, by));
+        }
+    }
+}
+
+/// Where `items` are, with their strokes.
+pub fn bounds(items: &[DrawItem]) -> Option<Rect> {
+    let scene = VectorScene {
+        items: items.to_vec(),
+    };
+    scene.bounds(true)
+}

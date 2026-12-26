@@ -1,13 +1,21 @@
 //! BAI's workspace (docs/packs.md): canvas, tools and panels for drawing. The commands
 //! behind it are in `bae-draw`.
 //!
-//! So far an empty workspace: panels register themselves as `PanelKind` under the ids
-//! the layout below uses, menu items and shortcuts as in `docs/spec/ui-shell.md`.
+//! Panels register themselves as `PanelKind` under the ids the layout below uses, menu items and
+//! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
+
+mod canvas;
+mod layers;
+mod names;
+mod state;
+
+use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
-use bae_ui::action::ids;
+use bae_ui::action::{ActionHandler, ActionInfo, ids};
 use bae_ui::dock::Node;
-use bae_ui::{Binding, Keymap, PanelKind, WorkspacePreset};
+use bae_ui::menu::{MenuItemSpec, MenuPos};
+use bae_ui::{Binding, Invocation, Keymap, PanelContext, PanelKind, WorkspacePreset};
 
 /// Id of the workspace.
 pub const WORKSPACE: &str = "draw";
@@ -26,10 +34,44 @@ impl AppModule for DrawUiModule {
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_draw::DrawModule);
         bae_ui::i18n::register(ZH);
+        bae_ui::i18n::register(layers::ZH);
+        bae_ui::i18n::register(names::ZH);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
+        app.insert_resource(state::SharedDraw::default());
+        if let Err(error) = app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)) {
+            debug_assert!(false, "actions: {error}");
+        }
         for (id, title) in PANELS {
-            if let Err(error) = app.register(*id, PanelKind::placeholder(*title)) {
+            let kind = match *id {
+                "canvas" => PanelKind::new(*title, |spawn| Box::new(canvas::Canvas::new(spawn))),
+                // Covers in part: `ai:panel/AdobeLayerPalette1`: no selecting, dragging, thumbnails, panel menu, layer options
+                "draw_layers" => {
+                    let new =
+                        |spawn: &bae_ui::PanelSpawn<'_>| Box::new(layers::Layers::new(spawn)) as _;
+                    PanelKind::new(*title, new).edits_project()
+                }
+                _ => PanelKind::placeholder(*title),
+            };
+            if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
+            }
+        }
+        // Covers in part: `ai:menu/zoomin`, `ai:menu/zoomout`: not compared with Illustrator in a window yet
+        // Covers in part: `ai:menu/fitin`, `ai:menu/fitall`: the first artboard, there is no active one yet
+        // Covers in part: `ai:menu/actualsize`, `ai:menu/ruler`: not compared with Illustrator in a window yet
+        for (order, (id, title, key)) in VIEWS.iter().enumerate() {
+            let info = ActionInfo {
+                title: (*title).to_owned(),
+                panel: None,
+            };
+            let item = MenuItemSpec::new(&["View"], *title, *id)
+                .at(vec![MenuPos::new(order as i32 / 5, order as i32)])
+                .workspace(WORKSPACE);
+            let registered = app
+                .register(*id, info)
+                .and_then(|()| app.register(*id, item));
+            if let Err(error) = registered {
+                debug_assert!(false, "{id} ({key}): {error}");
             }
         }
         if let Err(error) = app.register(WORKSPACE, workspace()) {
@@ -44,7 +86,7 @@ impl AppModule for DrawUiModule {
 /// Illustrator's name for the workspace it starts with.
 const TITLE: &str = "Essentials";
 
-/// The panels of the layout, until each is there.
+/// The panels: those that are not there yet are placeholders in the Window menu.
 const PANELS: &[(&str, &str)] = &[
     ("draw_tools", "Tools"),
     ("canvas", "Canvas"),
@@ -52,15 +94,44 @@ const PANELS: &[(&str, &str)] = &[
     ("draw_layers", "Layers"),
 ];
 
-/// Illustrator's Essentials workspace.
+/// What the View menu does with the canvas, and Illustrator's keys for it.
+const VIEWS: &[(&str, &str, &str)] = &[
+    (canvas::ids::ZOOM_IN, "Zoom In", "Cmd+="),
+    (canvas::ids::ZOOM_OUT, "Zoom Out", "Cmd+-"),
+    (canvas::ids::FIT_ARTBOARD, "Fit Artboard in Window", "Cmd+0"),
+    (canvas::ids::FIT_ALL, "Fit All in Window", "Cmd+Alt+0"),
+    (canvas::ids::ACTUAL_SIZE, "Actual Size", "Cmd+1"),
+    (canvas::ids::RULERS, "Show or Hide Rulers", "Cmd+R"),
+];
+
+/// [`VIEWS`], whatever has the focus.
+#[derive(Debug)]
+struct Views;
+
+impl ActionHandler for Views {
+    fn actions(&self) -> Vec<String> {
+        VIEWS.iter().map(|(id, ..)| (*id).to_owned()).collect()
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(WORKSPACE)
+    }
+
+    fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        state::of(cx.resources).lock().ask(&action.id);
+        true
+    }
+}
+
+/// Illustrator's Essentials workspace, with those of its panels that are there: the tools go on
+/// the left and the properties before the layers once they are more than a placeholder.
 fn workspace() -> WorkspacePreset {
     WorkspacePreset::new(
         TITLE,
         KEYMAP,
         Node::row(vec![
-            (40.0, Node::tabs(&["draw_tools"])),
-            (1402.0, Node::tabs(&["canvas"])),
-            (280.0, Node::tabs(&["draw_properties", "draw_layers"])),
+            (1442.0, Node::tabs(&["canvas"])),
+            (280.0, Node::tabs(&["draw_layers"])),
         ]),
     )
     .order(0)
@@ -75,6 +146,7 @@ fn keymap() -> Keymap {
             .params(serde_json::json!({ "page": "startup_repair" })),
         Binding::new("Cmd+Alt+Shift+K", ids::KEYBOARD_SHORTCUTS),
     ]);
+    keys.extend(VIEWS.iter().map(|(id, _, key)| Binding::new(key, id)));
     Keymap::new("Illustrator", keys)
 }
 
@@ -82,6 +154,14 @@ const ZH: &[(&str, &str)] = &[
     (TITLE, "基本功能"),
     ("Canvas", "画布"),
     ("Layers", "图层"),
+    ("View", "视图"),
+    ("Preview", "预览"),
+    ("Zoom In", "放大"),
+    ("Zoom Out", "缩小"),
+    ("Fit Artboard in Window", "画板适合窗口大小"),
+    ("Fit All in Window", "全部适合窗口大小"),
+    ("Actual Size", "实际大小"),
+    ("Show or Hide Rulers", "显示或隐藏标尺"),
     // What a step to undo is called: the titles of the commands.
     ("New Document", "新建文档"),
     ("Document Setup", "文档设置"),

@@ -1,5 +1,5 @@
 //! Playing a sequence: what time it is. The sound says so where it can be heard, else the
-//! computer's clock. A picture that comes too late is left out, as Premiere does it: the
+//! computer's clock. A picture that comes too late is left out: the
 //! sound never waits for one.
 
 use std::sync::{Arc, Mutex, PoisonError};

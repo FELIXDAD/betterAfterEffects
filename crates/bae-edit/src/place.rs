@@ -155,8 +155,7 @@ pub fn nearest_frame(rate: FrameRate, t: Time) -> Time {
 /// from its first frame on: the one that has begun, whichever way the clip
 /// runs. Every part of BAE that shows a source asks here.
 ///
-/// So it is in Premiere 26.0.2, in each of a thousand frames
-/// (`tests/premiere.rs`). Three frames at 33.33 % come to a hair less than one,
+/// So it was measured, in each of a thousand frames (`tests/premiere.rs`). Three frames at 33.33 % come to a hair less than one,
 /// and it is not the next one yet.
 pub fn source_frame(at: Time, rate: FrameRate) -> i64 {
     // In exact numbers: 23.976 is 24000/1001. (A time is rounded when it is

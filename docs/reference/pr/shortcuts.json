@@ -1,0 +1,5450 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "display": "3840 × 2160，150%，物理像素",
+    "english": "英文为功能对照名，未切换界面语言。",
+    "method": "中文默认 .kys（版本 5）与编辑 › 快捷键 › Adobe Premiere 默认值（键盘布局 en）的命令表。按作用域和组合键一一核对。未改变键位。",
+    "limits": "只记录配置和窗口显示。是否执行以面板交互记录为准。未执行 Adobe 服务和生成式功能。",
+    "counts": {
+      "fileBindings": 334,
+      "matched": 321,
+      "fileOnly": 13,
+      "dialogOnlyBindings": 0,
+      "dialogUnassigned": 857
+    },
+    "terms": "Backspace 为回格键，Delete 为删除键。上、下、左、右均指方向键。文件独有的 Graphics 作用域不并入属性面板。"
+  },
+  "shortcuts": [
+    {
+      "scope": "应用程序",
+      "label": "选择工具",
+      "shortcut": "V",
+      "command": "cmd.tools.01pointer"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向后选择轨道工具",
+      "shortcut": "Shift+A",
+      "command": "cmd.tools.02_5trackselectbackward"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向前选择轨道工具",
+      "shortcut": "A",
+      "command": "cmd.tools.02trackselectforward"
+    },
+    {
+      "scope": "应用程序",
+      "label": "波纹编辑工具",
+      "shortcut": "B",
+      "command": "cmd.tools.03ripple"
+    },
+    {
+      "scope": "应用程序",
+      "label": "滚动编辑工具",
+      "shortcut": "N",
+      "command": "cmd.tools.04roll"
+    },
+    {
+      "scope": "应用程序",
+      "label": "比率拉伸工具",
+      "shortcut": "R",
+      "command": "cmd.tools.05ratestretch"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剃刀工具",
+      "shortcut": "C",
+      "command": "cmd.tools.06razor"
+    },
+    {
+      "scope": "应用程序",
+      "label": "外滑工具",
+      "shortcut": "Y",
+      "command": "cmd.tools.07slip"
+    },
+    {
+      "scope": "应用程序",
+      "label": "内滑工具",
+      "shortcut": "U",
+      "command": "cmd.tools.08slide"
+    },
+    {
+      "scope": "应用程序",
+      "label": "钢笔工具",
+      "shortcut": "P",
+      "command": "cmd.tools.09pen"
+    },
+    {
+      "scope": "应用程序",
+      "label": "手形工具",
+      "shortcut": "H",
+      "command": "cmd.tools.10hand"
+    },
+    {
+      "scope": "应用程序",
+      "label": "缩放工具",
+      "shortcut": "Z",
+      "command": "cmd.tools.11zoom"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文字工具",
+      "shortcut": "T",
+      "command": "cmd.tools.12text"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 项目",
+      "shortcut": "Ctrl+Alt+N",
+      "command": "cmd.file.new.project"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 序列",
+      "shortcut": "Ctrl+N",
+      "command": "cmd.file.new.sequence"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 素材箱",
+      "shortcut": "Ctrl+/",
+      "command": "cmd.file.new.bin"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 打开项目",
+      "shortcut": "Ctrl+O",
+      "command": "cmd.file.openproject"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 关闭",
+      "shortcut": "Ctrl+W",
+      "command": "cmd.file.closepanel"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 关闭项目",
+      "shortcut": "Ctrl+Shift+W",
+      "command": "cmd.file.close",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 保存",
+      "shortcut": "Ctrl+S",
+      "command": "cmd.file.save"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 另存为",
+      "shortcut": "Ctrl+Shift+S",
+      "command": "cmd.file.saveas"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 保存副本",
+      "shortcut": "Ctrl+Alt+S",
+      "command": "cmd.file.savecopy"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 从媒体浏览器导入",
+      "shortcut": "Ctrl+Alt+I",
+      "command": "cmd.file.importfrombrowser"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导入",
+      "shortcut": "Ctrl+I",
+      "command": "cmd.file.import"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 媒体",
+      "shortcut": "Ctrl+M",
+      "command": "cmd.file.export.movie"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 发送至 Adobe Media Encoder",
+      "shortcut": "Alt+Shift+M",
+      "command": "cmd.file.export.sendtoqueue"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 获取其媒体文件属性 › 选择",
+      "shortcut": "Ctrl+Shift+H",
+      "command": "cmd.file.properties.selection"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 退出",
+      "shortcut": "Ctrl+Q",
+      "command": "cmd.file.exit"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 撤消",
+      "shortcut": "Ctrl+Z",
+      "command": "cmd.edit.undo"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 重做",
+      "shortcut": "Ctrl+Shift+Z",
+      "command": "cmd.edit.redo"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 剪切",
+      "shortcut": "Ctrl+X",
+      "command": "cmd.edit.cut"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 复制",
+      "shortcut": "Ctrl+C",
+      "command": "cmd.edit.copy"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 粘贴",
+      "shortcut": "Ctrl+V",
+      "command": "cmd.edit.paste"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 粘贴插入",
+      "shortcut": "Ctrl+Shift+V",
+      "command": "cmd.edit.pasteinsert"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 粘贴属性",
+      "shortcut": "Ctrl+Alt+V",
+      "command": "cmd.edit.pasteattributes"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 清除",
+      "shortcut": "Delete",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 波纹删除",
+      "shortcut": "Shift+Delete",
+      "command": "cmd.edit.rippledelete"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 重复",
+      "shortcut": "Ctrl+Shift+/",
+      "command": "cmd.edit.duplicate"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 全选",
+      "shortcut": "Ctrl+A",
+      "command": "cmd.edit.selectall"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 取消全选",
+      "shortcut": "Ctrl+Shift+A",
+      "command": "cmd.edit.deselectall",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 查找",
+      "shortcut": "Ctrl+F",
+      "command": "cmd.edit.find"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 编辑原始",
+      "shortcut": "Ctrl+E",
+      "command": "cmd.edit.editoriginal"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 快捷键",
+      "shortcut": "Ctrl+Alt+K",
+      "command": "cmd.edit.keyboardshortcuts",
+      "test": "按键后未见窗口。用编辑菜单打开，未确认按键失效的原因。"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 制作子剪辑",
+      "shortcut": "Ctrl+U",
+      "command": "cmd.clip.makesubclip"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 修改 › 音频声道",
+      "shortcut": "Shift+G",
+      "command": "cmd.clip.audiooptions.sourcechannelmappings"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 音频选项 › 音频增益",
+      "shortcut": "G",
+      "command": "cmd.clip.audiooptions.gain"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 速度/持续时间",
+      "shortcut": "Ctrl+R",
+      "command": "cmd.clip.speed"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 插入",
+      "shortcut": ",",
+      "command": "cmd.clip.insert"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 覆盖",
+      "shortcut": ".",
+      "command": "cmd.clip.overlay"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 启用",
+      "shortcut": "Shift+E",
+      "command": "cmd.clip.enable"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 链接",
+      "shortcut": "Ctrl+L",
+      "command": "cmd.clip.linkaudioandvideo"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 编组",
+      "shortcut": "Ctrl+G",
+      "command": "cmd.clip.group"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 取消编组",
+      "shortcut": "Ctrl+Shift+G",
+      "command": "cmd.clip.ungroup"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 渲染工作区域内的效果",
+      "shortcut": "Enter",
+      "command": "cmd.sequence.preview"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 匹配帧",
+      "shortcut": "F",
+      "command": "cmd.sequence.matchframe"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 反转匹配帧",
+      "shortcut": "Shift+R",
+      "command": "cmd.sequence.reversematchframe"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 添加编辑",
+      "shortcut": "Ctrl+K",
+      "command": "cmd.sequence.razorateditline"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 添加编辑到所有轨道",
+      "shortcut": "Ctrl+Shift+K",
+      "command": "cmd.sequence.razorateditline.all"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 修剪编辑",
+      "shortcut": "Shift+T",
+      "command": "cmd.placeholder"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 将所选编辑点扩展到播放指示器",
+      "shortcut": "E",
+      "command": "cmd.sequence.extendselectededittoplayhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 应用视频过渡",
+      "shortcut": "Ctrl+D",
+      "command": "cmd.sequence.applydefaultvideotransition"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 应用音频过渡",
+      "shortcut": "Ctrl+Shift+D",
+      "command": "cmd.sequence.applydefaultaudiotransition"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 应用默认过渡到选择项",
+      "shortcut": "Shift+D",
+      "command": "cmd.sequence.applydefaulttransitions"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 提升",
+      "shortcut": ";",
+      "command": "cmd.sequence.lift"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 提取",
+      "shortcut": "'",
+      "command": "cmd.sequence.extract"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 放大",
+      "shortcut": "=",
+      "command": "cmd.zoom.in"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 缩小",
+      "shortcut": "-",
+      "command": "cmd.zoom.out"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 转到间隔 › 序列中下一段",
+      "shortcut": "Shift+;",
+      "command": "cmd.sequence.findnextsequencegap"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 转到间隔 › 序列中上一段",
+      "shortcut": "Ctrl+Shift+;",
+      "command": "cmd.sequence.findprevioussequencegap"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 在时间轴中对齐",
+      "shortcut": "S",
+      "command": "cmd.sequence.snap"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 制作子序列",
+      "shortcut": "Shift+U",
+      "command": "cmd.sequence.makesubsequence"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记入点",
+      "shortcut": "I",
+      "command": "cmd.common.setin"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记出点",
+      "shortcut": "O",
+      "command": "cmd.common.setout"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记剪辑",
+      "shortcut": "X",
+      "command": "cmd.marker.setsequenceinoutmarkeraroundtargetclip"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记选择项",
+      "shortcut": "/",
+      "command": "cmd.marker.setsequenceinoutmarkeraroundselection.out"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到入点",
+      "shortcut": "Shift+I",
+      "command": "cmd.goto.in"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到出点",
+      "shortcut": "Shift+O",
+      "command": "cmd.goto.out"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 清除入点",
+      "shortcut": "Ctrl+Shift+I",
+      "command": "cmd.clear.in"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 清除出点",
+      "shortcut": "Ctrl+Shift+O",
+      "command": "cmd.clear.out"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 清除入点和出点",
+      "shortcut": "Ctrl+Shift+X",
+      "command": "cmd.clear.inandout"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 添加标记",
+      "shortcut": "M",
+      "command": "cmd.set.marker"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到下一标记",
+      "shortcut": "Shift+M",
+      "command": "cmd.marker.gotomarker.next"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到上一标记",
+      "shortcut": "Ctrl+Shift+M",
+      "command": "cmd.marker.gotomarker.previous"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 清除所选标记",
+      "shortcut": "Ctrl+Alt+M",
+      "command": "cmd.marker.clearmarker.current"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 清除标记",
+      "shortcut": "Ctrl+Alt+Shift+M",
+      "command": "cmd.marker.clearmarker.all"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 文本",
+      "shortcut": "Ctrl+T",
+      "command": "cmd.graphics.add.text"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 矩形",
+      "shortcut": "Ctrl+Alt+R",
+      "command": "cmd.graphics.add.shape.rectangle"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 椭圆",
+      "shortcut": "Ctrl+Alt+E",
+      "command": "cmd.graphics.add.shape.ellipse"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 排列 › 移到最前",
+      "shortcut": "Ctrl+Shift+]",
+      "command": "cmd.graphics.move.graphic.layer.to.top"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 排列 › 前移",
+      "shortcut": "Ctrl+]",
+      "command": "cmd.graphics.move.graphic.layer.up"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 排列 › 后移",
+      "shortcut": "Ctrl+[",
+      "command": "cmd.graphics.move.graphic.layer.down"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 排列 › 移到最后",
+      "shortcut": "Ctrl+Shift+[",
+      "command": "cmd.graphics.move.graphic.layer.to.bottom"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 选择 › 选择下一个图层",
+      "shortcut": "Ctrl+Alt+]",
+      "command": "cmd.graphics.select.next.graphic.layer"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 选择 › 选择上一个图层",
+      "shortcut": "Ctrl+Alt+[",
+      "command": "cmd.graphics.select.previous.graphic.layer"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工作区 › 重置为保存的布局",
+      "shortcut": "Alt+Shift+0",
+      "command": "cmd.window.workspace.revert"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 效果",
+      "shortcut": "Shift+7",
+      "command": "uif.window.Effects"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 效果控件",
+      "shortcut": "Shift+5",
+      "command": "uif.window.Effect Controls"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 项目",
+      "shortcut": "Shift+1",
+      "command": "uif.window.Projects"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 媒体浏览器",
+      "shortcut": "Shift+8",
+      "command": "uif.window.Media Browser"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 时间轴",
+      "shortcut": "Shift+3",
+      "command": "uif.window.Timelines"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 源监视器",
+      "shortcut": "Shift+2",
+      "command": "uif.window.Source Monitors"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 节目监视器",
+      "shortcut": "Shift+4",
+      "command": "uif.window.Program Monitors"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 音轨混合器",
+      "shortcut": "Shift+6",
+      "command": "uif.window.Audio Mixers"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 音频剪辑混合器",
+      "shortcut": "Shift+9",
+      "command": "uif.window.Audio Clip Mixer"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › Premiere 帮助",
+      "shortcut": "F1",
+      "command": "cmd.help.contents"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从入点播放到出点",
+      "shortcut": "Ctrl+Shift+Space",
+      "command": "cmd.transport.playintoout"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从播放指示器播放到出点",
+      "shortcut": "Ctrl+Space",
+      "command": "cmd.transport.play.ctitoout"
+    },
+    {
+      "scope": "应用程序",
+      "label": "修剪上一个编辑点到播放指示器",
+      "shortcut": "Ctrl+Alt+Q",
+      "command": "cmd.tlnav.trim.in.to.cti"
+    },
+    {
+      "scope": "应用程序",
+      "label": "修剪下一个编辑点到播放指示器",
+      "shortcut": "Ctrl+Alt+W",
+      "command": "cmd.tlnav.trim.out.to.cti",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
+    },
+    {
+      "scope": "应用程序",
+      "label": "停止往复",
+      "shortcut": "K",
+      "command": "cmd.transport.shuttle.stop"
+    },
+    {
+      "scope": "应用程序",
+      "label": "全屏切换",
+      "shortcut": "Ctrl+`",
+      "command": "cmd.toggle.fullscreen.monitor"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换修剪类型",
+      "shortcut": "Ctrl+Shift+T",
+      "command": "cmd.sequence.toggletrimtype"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 1",
+      "shortcut": "Ctrl+1",
+      "command": "cmd.multicam.choose.camera.1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 2",
+      "shortcut": "Ctrl+2",
+      "command": "cmd.multicam.choose.camera.2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 3",
+      "shortcut": "Ctrl+3",
+      "command": "cmd.multicam.choose.camera.3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 4",
+      "shortcut": "Ctrl+4",
+      "command": "cmd.multicam.choose.camera.4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 5",
+      "shortcut": "Ctrl+5",
+      "command": "cmd.multicam.choose.camera.5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 6",
+      "shortcut": "Ctrl+6",
+      "command": "cmd.multicam.choose.camera.6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 7",
+      "shortcut": "Ctrl+7",
+      "command": "cmd.multicam.choose.camera.7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 8",
+      "shortcut": "Ctrl+8",
+      "command": "cmd.multicam.choose.camera.8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换多机位视图",
+      "shortcut": "Shift+0",
+      "command": "cmd.multicam.toggle.multicam.view"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换所有源视频",
+      "shortcut": "Ctrl+Alt+0",
+      "command": "cmd.tlnav.toggle.all.source.video"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换所有源音频",
+      "shortcut": "Ctrl+Alt+9",
+      "command": "cmd.tlnav.toggle.all.source.audio"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换所有视频目标",
+      "shortcut": "Ctrl+0",
+      "command": "cmd.tlnav.toggle.all.target.video"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换所有音频目标",
+      "shortcut": "Ctrl+9",
+      "command": "cmd.tlnav.toggle.all.target.audio"
+    },
+    {
+      "scope": "应用程序",
+      "label": "前进一帧",
+      "shortcut": "Right",
+      "command": "cmd.transport.step.forward"
+    },
+    {
+      "scope": "应用程序",
+      "label": "前进多帧 - 单位",
+      "shortcut": "Shift+Right",
+      "command": "cmd.transport.step.forward.five"
+    },
+    {
+      "scope": "应用程序",
+      "label": "右对齐文本",
+      "shortcut": "Ctrl+Shift+R",
+      "command": "cmd.graphicsinspector.alignright"
+    },
+    {
+      "scope": "应用程序",
+      "label": "后退一帧",
+      "shortcut": "Left",
+      "command": "cmd.transport.step.back"
+    },
+    {
+      "scope": "应用程序",
+      "label": "后退多帧 - 单位",
+      "shortcut": "Shift+Left",
+      "command": "cmd.transport.step.back.five"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向前修剪",
+      "shortcut": "Ctrl+Right",
+      "command": "cmd.sequence.trimforward"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向右往复",
+      "shortcut": "L",
+      "command": "cmd.transport.shuttle.right"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向右慢速往复",
+      "shortcut": "Shift+L",
+      "command": "cmd.transport.shuttle.slow.right"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向后修剪",
+      "shortcut": "Ctrl+Left",
+      "command": "cmd.sequence.trimbackward"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向左往复",
+      "shortcut": "J",
+      "command": "cmd.transport.shuttle.left"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向左慢速往复",
+      "shortcut": "Shift+J",
+      "command": "cmd.transport.shuttle.slow.left"
+    },
+    {
+      "scope": "应用程序",
+      "label": "在快速搜索期间开关音频",
+      "shortcut": "Shift+S",
+      "command": "cmd.toggle.audio.scrubbing"
+    },
+    {
+      "scope": "应用程序",
+      "label": "在播放指示器上选择剪辑",
+      "shortcut": "D",
+      "command": "cmd.tlnav.select.clip.at.playhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "在播放指示器处添加新的字幕段",
+      "shortcut": "Ctrl+Alt+C",
+      "command": "cmd.caption.add.trackitem"
+    },
+    {
+      "scope": "应用程序",
+      "label": "多机位录制开/关",
+      "shortcut": "0",
+      "command": "cmd.multicam.toggle.record"
+    },
+    {
+      "scope": "应用程序",
+      "label": "大幅向前修剪",
+      "shortcut": "Ctrl+Shift+Right",
+      "command": "cmd.sequence.trimforwardmany"
+    },
+    {
+      "scope": "应用程序",
+      "label": "大幅向后修剪",
+      "shortcut": "Ctrl+Shift+Left",
+      "command": "cmd.sequence.trimbackwardmany"
+    },
+    {
+      "scope": "应用程序",
+      "label": "大幅提高剪辑音量",
+      "shortcut": "Shift+]",
+      "command": "cmd.sequence.increaseclipvolumemany"
+    },
+    {
+      "scope": "应用程序",
+      "label": "大幅降低剪辑音量",
+      "shortcut": "Shift+[",
+      "command": "cmd.sequence.decreaseclipvolumemany"
+    },
+    {
+      "scope": "应用程序",
+      "label": "导出帧",
+      "shortcut": "Ctrl+Shift+E",
+      "command": "cmd.export.frame"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将上一个编辑点扩展到播放指示器",
+      "shortcut": "Shift+Q",
+      "command": "cmd.sequence.extendpreviousedittoplayhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将下一个编辑点扩展到播放指示器",
+      "shortcut": "Shift+W",
+      "command": "cmd.sequence.extendnextedittoplayhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字体大小减少一个单位",
+      "shortcut": "Ctrl+Alt+Left",
+      "command": "cmd.titler.misc.size.one.dec"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字体大小减少五个单位",
+      "shortcut": "Ctrl+Alt+Shift+Left",
+      "command": "cmd.titler.misc.size.five.dec"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字体大小增加一个单位",
+      "shortcut": "Ctrl+Alt+Right",
+      "command": "cmd.titler.misc.size.one.inc"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字体大小增加五个单位",
+      "shortcut": "Ctrl+Alt+Shift+Right",
+      "command": "cmd.titler.misc.size.five.inc"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将行距减少一个单位",
+      "shortcut": "Alt+Down",
+      "command": "cmd.titler.misc.lead.one.dec"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将行距减少五个单位",
+      "shortcut": "Alt+Shift+Down",
+      "command": "cmd.titler.misc.lead.five.dec"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将行距增加一个单位",
+      "shortcut": "Alt+Up",
+      "command": "cmd.titler.misc.lead.one.inc"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将行距增加五个单位",
+      "shortcut": "Alt+Shift+Up",
+      "command": "cmd.titler.misc.lead.five.inc"
+    },
+    {
+      "scope": "应用程序",
+      "label": "居中对齐文本",
+      "shortcut": "Ctrl+Shift+C",
+      "command": "cmd.graphicsinspector.aligncenter"
+    },
+    {
+      "scope": "应用程序",
+      "label": "展开所有轨道",
+      "shortcut": "Shift+=",
+      "command": "cmd.timeline.expand.all.tracks"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 1",
+      "shortcut": "Alt+Shift+1",
+      "command": "cmd.window.user.workspace.0"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 2",
+      "shortcut": "Alt+Shift+2",
+      "command": "cmd.window.user.workspace.1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 3",
+      "shortcut": "Alt+Shift+3",
+      "command": "cmd.window.user.workspace.2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 4",
+      "shortcut": "Alt+Shift+4",
+      "command": "cmd.window.user.workspace.3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 5",
+      "shortcut": "Alt+Shift+5",
+      "command": "cmd.window.user.workspace.4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 6",
+      "shortcut": "Alt+Shift+6",
+      "command": "cmd.window.user.workspace.5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 7",
+      "shortcut": "Alt+Shift+7",
+      "command": "cmd.window.user.workspace.6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 8",
+      "shortcut": "Alt+Shift+8",
+      "command": "cmd.window.user.workspace.7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "工作区 9",
+      "shortcut": "Alt+Shift+9",
+      "command": "cmd.window.user.workspace.8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "左对齐文本",
+      "shortcut": "Ctrl+Shift+L",
+      "command": "cmd.graphicsinspector.alignleft"
+    },
+    {
+      "scope": "应用程序",
+      "label": "开始图形图层的文本编辑",
+      "shortcut": "Ctrl+Alt+'",
+      "command": "cmd.graphics.enter.text.edit"
+    },
+    {
+      "scope": "应用程序",
+      "label": "提高剪辑音量",
+      "shortcut": "]",
+      "command": "cmd.sequence.increaseclipvolume"
+    },
+    {
+      "scope": "应用程序",
+      "label": "播放-停止切换",
+      "shortcut": "Space",
+      "command": "cmd.transport.toggleplay"
+    },
+    {
+      "scope": "应用程序",
+      "label": "播放邻近区域",
+      "shortcut": "Shift+K",
+      "command": "cmd.transport.playedit"
+    },
+    {
+      "scope": "应用程序",
+      "label": "显示嵌套的序列",
+      "shortcut": "Ctrl+Shift+F",
+      "command": "cmd.tlnav.reveal.nested.sequence"
+    },
+    {
+      "scope": "应用程序",
+      "label": "最大化或在光标下恢复帧",
+      "shortcut": "`",
+      "command": "cmd.toggle.maximize.frame"
+    },
+    {
+      "scope": "应用程序",
+      "label": "最大化或恢复活动帧",
+      "shortcut": "Shift+`",
+      "command": "cmd.toggle.maximize.focused.frame"
+    },
+    {
+      "scope": "应用程序",
+      "label": "最小化所有轨道",
+      "shortcut": "Shift+-",
+      "command": "cmd.timeline.minimize.all.tracks"
+    },
+    {
+      "scope": "应用程序",
+      "label": "波纹修剪上一个编辑点到播放指示器",
+      "shortcut": "Q",
+      "command": "cmd.sequence.rippletrimpreviousedittoplayhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "波纹修剪下一个编辑点到播放指示器",
+      "shortcut": "W",
+      "command": "cmd.sequence.rippletrimnextedittoplayhead"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加字幕轨道",
+      "shortcut": "Ctrl+Alt+A",
+      "command": "cmd.caption.add.track"
+    },
+    {
+      "scope": "应用程序",
+      "label": "清除标识帧",
+      "shortcut": "Ctrl+Shift+P",
+      "command": "cmd.posterframe.clear"
+    },
+    {
+      "scope": "应用程序",
+      "label": "缩放到序列",
+      "shortcut": "\\",
+      "command": "cmd.tlnav.zoomto.sequence"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标识帧",
+      "shortcut": "Shift+P",
+      "command": "cmd.posterframe.set"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到上一个编辑点",
+      "shortcut": "Up",
+      "command": "cmd.tlnav.prev.edit"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到下一个编辑点",
+      "shortcut": "Down",
+      "command": "cmd.tlnav.next.edit"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到任意轨道上的上一个编辑点",
+      "shortcut": "Shift+Up",
+      "command": "cmd.tlnav.prev.edit.any.track"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到任意轨道上的下一个编辑点",
+      "shortcut": "Shift+Down",
+      "command": "cmd.tlnav.next.edit.any.track"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到序列剪辑结束点",
+      "shortcut": "End",
+      "command": "cmd.transport.sequence.end"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到序列剪辑起始点",
+      "shortcut": "Home",
+      "command": "cmd.transport.sequence.start"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到所选剪辑结束点",
+      "shortcut": "Shift+End",
+      "command": "cmd.transport.selectedclip.end"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到所选剪辑起始点",
+      "shortcut": "Shift+Home",
+      "command": "cmd.transport.selectedclip.start"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择上一个剪辑",
+      "shortcut": "Ctrl+Up",
+      "command": "cmd.tlnav.select.previous.clip"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择上一个面板",
+      "shortcut": "Ctrl+Shift+,",
+      "command": "cmd.select.previous.panel"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择下一个剪辑",
+      "shortcut": "Ctrl+Down",
+      "command": "cmd.tlnav.select.next.clip"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择下一个面板",
+      "shortcut": "Ctrl+Shift+.",
+      "command": "cmd.select.next.panel"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择查找框",
+      "shortcut": "Shift+F",
+      "command": "cmd.select.find.box"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 1",
+      "shortcut": "1",
+      "command": "cmd.multicam.choosenocut.camera1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 2",
+      "shortcut": "2",
+      "command": "cmd.multicam.choosenocut.camera2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 3",
+      "shortcut": "3",
+      "command": "cmd.multicam.choosenocut.camera3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 4",
+      "shortcut": "4",
+      "command": "cmd.multicam.choosenocut.camera4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 5",
+      "shortcut": "5",
+      "command": "cmd.multicam.choosenocut.camera5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 6",
+      "shortcut": "6",
+      "command": "cmd.multicam.choosenocut.camera6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 7",
+      "shortcut": "7",
+      "command": "cmd.multicam.choosenocut.camera7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 8",
+      "shortcut": "8",
+      "command": "cmd.multicam.choosenocut.camera8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 9",
+      "shortcut": "9",
+      "command": "cmd.multicam.choosenocut.camera9"
+    },
+    {
+      "scope": "应用程序",
+      "label": "通过预卷/过卷从入点播放到出点",
+      "shortcut": "Shift+Space",
+      "command": "cmd.transport.play.fat"
+    },
+    {
+      "scope": "应用程序",
+      "label": "降低剪辑音量",
+      "shortcut": "[",
+      "command": "cmd.sequence.decreaseclipvolume"
+    },
+    {
+      "scope": "“音频轨道混合器”面板",
+      "label": "“音频轨道混合器”面板 菜单 › 显示/隐藏轨道",
+      "shortcut": "Ctrl+Alt+T",
+      "command": "cmd.audiomixer.showhidetracks"
+    },
+    {
+      "scope": "“音频轨道混合器”面板",
+      "label": "“音频轨道混合器”面板 菜单 › 循环",
+      "shortcut": "Ctrl+L",
+      "command": "cmd.audiomixer.loop"
+    },
+    {
+      "scope": "“音频轨道混合器”面板",
+      "label": "“音频轨道混合器”面板 菜单 › 仅计量器输入",
+      "shortcut": "Ctrl+Shift+I",
+      "command": "cmd.audiomixer.meterinput"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 新建项目",
+      "shortcut": "Ctrl+Alt+N",
+      "command": "cmd.prproductionfolder.newproject"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 新建文件夹",
+      "shortcut": "Ctrl+B",
+      "command": "cmd.mediabrowser.newfolder"
+    },
+    {
+      "scope": "作品面板",
+      "label": "关闭项目",
+      "shortcut": "Ctrl+Shift+W",
+      "command": "cmd.prproductionfolder.closeproject",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
+    },
+    {
+      "scope": "作品面板",
+      "label": "制作副本",
+      "shortcut": "Ctrl+Shift+/",
+      "command": "cmd.prproductionfolder.makeacopy"
+    },
+    {
+      "scope": "作品面板",
+      "label": "打开项目",
+      "shortcut": "Ctrl+O",
+      "command": "cmd.prproductionfolder.openproject"
+    },
+    {
+      "scope": "作品面板",
+      "label": "放大",
+      "shortcut": "=",
+      "command": "cmd.prproductionfolder.zoomin"
+    },
+    {
+      "scope": "作品面板",
+      "label": "移动选择项到上一页",
+      "shortcut": "Page Up",
+      "command": "cmd.prproductionfolder.move.pageup"
+    },
+    {
+      "scope": "作品面板",
+      "label": "移动选择项到下一页",
+      "shortcut": "Page Down",
+      "command": "cmd.prproductionfolder.move.pagedown"
+    },
+    {
+      "scope": "作品面板",
+      "label": "移动选择项到开始",
+      "shortcut": "Home",
+      "command": "cmd.prproductionfolder.move.home"
+    },
+    {
+      "scope": "作品面板",
+      "label": "移动选择项到结尾",
+      "shortcut": "End",
+      "command": "cmd.prproductionfolder.move.end"
+    },
+    {
+      "scope": "作品面板",
+      "label": "移至回收站",
+      "shortcut": "Ctrl+Backspace",
+      "command": "cmd.prproductionfolder.movetotrash"
+    },
+    {
+      "scope": "作品面板",
+      "label": "缩小",
+      "shortcut": "-",
+      "command": "cmd.prproductionfolder.zoomout"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "循环",
+      "shortcut": "Ctrl+L",
+      "command": "cmd.metadataeditor.loop"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "播放",
+      "shortcut": "Space",
+      "command": "cmd.metadataeditor.play"
+    },
+    {
+      "scope": "历史记录面板",
+      "label": "历史记录面板 菜单 › 后退",
+      "shortcut": "Left",
+      "command": "cmd.history.step.backward"
+    },
+    {
+      "scope": "历史记录面板",
+      "label": "历史记录面板 菜单 › 前进",
+      "shortcut": "Right",
+      "command": "cmd.history.step.forward"
+    },
+    {
+      "scope": "历史记录面板",
+      "label": "历史记录面板 菜单 › 删除",
+      "shortcut": "Backspace",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "在源监视器中打开",
+      "shortcut": "Shift+O",
+      "command": "cmd.mediabrowser.openinsourcemonitor"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "选择媒体列表",
+      "shortcut": "Shift+Right",
+      "command": "cmd.mediabrowser.selectmedialist"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "选择目录列表",
+      "shortcut": "Shift+Left",
+      "command": "cmd.mediabrowser.selectdirectorylist"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 移除所选效果",
+      "shortcut": "Backspace",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 仅循环播放音频",
+      "shortcut": "Ctrl+L",
+      "command": "cmd.effectcontrols.loop.audio"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 新建自定义素材箱",
+      "shortcut": "Ctrl+/",
+      "command": "cmd.effects.createcustomfolder"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 删除自定义项目",
+      "shortcut": "Backspace",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "文本面板",
+      "label": "关注活动监视器",
+      "shortcut": "Shift+C",
+      "command": "cmd.txt.navigate.automonitor"
+    },
+    {
+      "scope": "文本面板",
+      "label": "删除",
+      "shortcut": "Alt+Delete",
+      "command": "cmd.text.delete"
+    },
+    {
+      "scope": "文本面板",
+      "label": "合并区段",
+      "shortcut": "Alt+M",
+      "command": "cmd.caption.edit.merge"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到上一个字",
+      "shortcut": "Left",
+      "command": "cmd.text.navigate.prev.word"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到上一行",
+      "shortcut": "Up",
+      "command": "cmd.text.navigate.prev.line"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到下一个字",
+      "shortcut": "Right",
+      "command": "cmd.text.navigate.next.word"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到下一行",
+      "shortcut": "Down",
+      "command": "cmd.text.navigate.next.line"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到区段的开始位置",
+      "shortcut": "Home",
+      "command": "cmd.text.navigate.segment.start"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导航到区段的末尾",
+      "shortcut": "End",
+      "command": "cmd.text.navigate.segment.end"
+    },
+    {
+      "scope": "文本面板",
+      "label": "拆分区段",
+      "shortcut": "Alt+S",
+      "command": "cmd.caption.edit.split"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示源转录",
+      "shortcut": "Shift+Z",
+      "command": "cmd.txt.navigate.sourcemonitor"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示节目转录",
+      "shortcut": "Shift+X",
+      "command": "cmd.txt.navigate.programmonitor"
+    },
+    {
+      "scope": "文本面板",
+      "label": "波纹删除",
+      "shortcut": "Delete",
+      "command": "cmd.text.ripple.delete"
+    },
+    {
+      "scope": "文本面板",
+      "label": "编辑区段",
+      "shortcut": "Enter",
+      "command": "cmd.text.edit.segment"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到上一个字",
+      "shortcut": "Shift+Left",
+      "command": "cmd.text.select.prev.word"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到上一行",
+      "shortcut": "Shift+Up",
+      "command": "cmd.text.select.next.line"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到下一个字",
+      "shortcut": "Shift+Right",
+      "command": "cmd.text.select.next.word"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到下一行",
+      "shortcut": "Shift+Down",
+      "command": "cmd.text.select.prev.line"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到区段开始位置",
+      "shortcut": "Shift+Home",
+      "command": "cmd.text.select.segment.end"
+    },
+    {
+      "scope": "文本面板",
+      "label": "选择到区段末尾位置",
+      "shortcut": "Shift+End",
+      "command": "cmd.text.select.segment.start"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "增加视频轨道高度",
+      "shortcut": "Ctrl+=",
+      "command": "cmd.timeline.increase.video.tracks.height"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "增加音频轨道高度",
+      "shortcut": "Alt+=",
+      "command": "cmd.timeline.increase.audio.tracks.height"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向上轻移",
+      "shortcut": "Alt+Up",
+      "command": "cmd.timeline.nudge.up"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向下轻移",
+      "shortcut": "Alt+Down",
+      "command": "cmd.timeline.nudge.down"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右内滑一帧",
+      "shortcut": "Alt+.",
+      "command": "cmd.timeline.slide.right.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右内滑五帧",
+      "shortcut": "Alt+Shift+.",
+      "command": "cmd.timeline.slide.right.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右外滑一帧",
+      "shortcut": "Ctrl+Alt+Right",
+      "command": "cmd.timeline.slip.right.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右外滑五帧",
+      "shortcut": "Ctrl+Alt+Shift+Right",
+      "command": "cmd.timeline.slip.right.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右轻移一帧",
+      "shortcut": "Alt+Right",
+      "command": "cmd.timeline.nudge.right.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向右轻移五帧",
+      "shortcut": "Alt+Shift+Right",
+      "command": "cmd.timeline.nudge.right.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左内滑一帧",
+      "shortcut": "Alt+,",
+      "command": "cmd.timeline.slide.left.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左内滑五帧",
+      "shortcut": "Alt+Shift+,",
+      "command": "cmd.timeline.slide.left.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左外滑一帧",
+      "shortcut": "Ctrl+Alt+Left",
+      "command": "cmd.timeline.slip.left.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左外滑五帧",
+      "shortcut": "Ctrl+Alt+Shift+Left",
+      "command": "cmd.timeline.slip.left.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左轻移一帧",
+      "shortcut": "Alt+Left",
+      "command": "cmd.timeline.nudge.left.one"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将所选剪辑向左轻移五帧",
+      "shortcut": "Alt+Shift+Left",
+      "command": "cmd.timeline.nudge.left.several"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示上一屏幕",
+      "shortcut": "Page Up",
+      "command": "cmd.timeline.show.previous.screen"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示下一屏幕",
+      "shortcut": "Page Down",
+      "command": "cmd.timeline.show.next.screen"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "波纹删除",
+      "shortcut": "Alt+Backspace",
+      "command": "cmd.timeline.ripple.delete"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "清除选择项",
+      "shortcut": "Backspace",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "粘贴到同一轨道",
+      "shortcut": "Ctrl+V",
+      "command": "cmd.timeline.paste.to.same.track"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "粘贴插入到同一轨道",
+      "shortcut": "Ctrl+Shift+V",
+      "command": "cmd.timeline.pasteinsert.to.same.track"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "设置工作区域栏的入点",
+      "shortcut": "Alt+[",
+      "command": "cmd.timeline.workbar.set.in"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "设置工作区域栏的出点",
+      "shortcut": "Alt+]",
+      "command": "cmd.timeline.workbar.set.out"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "转到上一个字幕段",
+      "shortcut": "Ctrl+Alt+Up",
+      "command": "cmd.timeline.goto.prev.caption.trackitem"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "转到下一个字幕段",
+      "shortcut": "Ctrl+Alt+Down",
+      "command": "cmd.timeline.goto.next.caption.trackitem"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "降低视频轨道高度",
+      "shortcut": "Ctrl+-",
+      "command": "cmd.timeline.decrease.video.tracks.height"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "降低音频轨道高度",
+      "shortcut": "Alt+-",
+      "command": "cmd.timeline.decrease.audio.tracks.height"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示标尺",
+      "shortcut": "Ctrl+R",
+      "command": "cmd.monitor.rulers"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示参考线",
+      "shortcut": "Ctrl+;",
+      "command": "cmd.monitor.guides"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 在节目监视器中对齐",
+      "shortcut": "Ctrl+Shift+;",
+      "command": "cmd.monitor.snapping"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向上微移一",
+      "shortcut": "Ctrl+Up",
+      "command": "cmd.monitor.nudge.up.one"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向上微移五",
+      "shortcut": "Ctrl+Shift+Up",
+      "command": "cmd.monitor.nudge.up.five"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向下微移一",
+      "shortcut": "Ctrl+Down",
+      "command": "cmd.monitor.nudge.down.one"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向下微移五",
+      "shortcut": "Ctrl+Shift+Down",
+      "command": "cmd.monitor.nudge.down.five"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向右微移一",
+      "shortcut": "Ctrl+Right",
+      "command": "cmd.monitor.nudge.right.one"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向右微移五",
+      "shortcut": "Ctrl+Shift+Right",
+      "command": "cmd.monitor.nudge.right.five"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向左微移一",
+      "shortcut": "Ctrl+Left",
+      "command": "cmd.monitor.nudge.left.one"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将选定对象向左微移五",
+      "shortcut": "Ctrl+Shift+Left",
+      "command": "cmd.monitor.nudge.left.five"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "锁定参考线",
+      "shortcut": "Ctrl+Alt+Shift+R",
+      "command": "cmd.monitor.lockguides"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 新建素材箱",
+      "shortcut": "Ctrl+B",
+      "command": "cmd.file.new.bin"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 通过选择项新建素材箱",
+      "shortcut": "Shift+B",
+      "command": "cmd.file.newbinfromselection"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 删除",
+      "shortcut": "Backspace",
+      "command": "cmd.edit.clear"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 列表",
+      "shortcut": "Ctrl+Page Up",
+      "command": "cmd.project.wingtip.view.list"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 图标",
+      "shortcut": "Ctrl+Page Down",
+      "command": "cmd.project.wingtip.view.icon"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 悬停划动",
+      "shortcut": "Shift+H",
+      "command": "cmd.project.enablehover"
+    },
+    {
+      "scope": "项目面板",
+      "label": "上一列字段",
+      "shortcut": "Shift+Tab",
+      "command": "cmd.project.previouscolumnfield"
+    },
+    {
+      "scope": "项目面板",
+      "label": "上一缩览图大小",
+      "shortcut": "Shift+[",
+      "command": "cmd.project.previous.thumbnail.size.large"
+    },
+    {
+      "scope": "项目面板",
+      "label": "上一行字段",
+      "shortcut": "Shift+Enter",
+      "command": "cmd.project.previousrowfield"
+    },
+    {
+      "scope": "项目面板",
+      "label": "下一列字段",
+      "shortcut": "Tab",
+      "command": "cmd.project.nextcolumnfield"
+    },
+    {
+      "scope": "项目面板",
+      "label": "下一缩览图大小",
+      "shortcut": "Shift+]",
+      "command": "cmd.project.next.thumbnail.size.large"
+    },
+    {
+      "scope": "项目面板",
+      "label": "下一行字段",
+      "shortcut": "Enter",
+      "command": "cmd.project.nextrowfield"
+    },
+    {
+      "scope": "项目面板",
+      "label": "切换视图",
+      "shortcut": "Shift+\\",
+      "command": "cmd.project.toggle.view"
+    },
+    {
+      "scope": "项目面板",
+      "label": "删除带选项的选择项",
+      "shortcut": "Ctrl+Delete",
+      "command": "cmd.project.deletewithoptions"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向上展开选择项",
+      "shortcut": "Shift+Up",
+      "command": "cmd.project.moveextend.up"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向上移动选择项",
+      "shortcut": "Up",
+      "command": "cmd.project.move.up"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向下展开选择项",
+      "shortcut": "Shift+Down",
+      "command": "cmd.project.moveextend.down"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向下移动选择项",
+      "shortcut": "Down",
+      "command": "cmd.project.move.down"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向右展开选择项",
+      "shortcut": "Shift+Right",
+      "command": "cmd.project.moveextend.right"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向右移动选择项",
+      "shortcut": "Right",
+      "command": "cmd.project.move.right"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向左展开选择项",
+      "shortcut": "Shift+Left",
+      "command": "cmd.project.moveextend.left"
+    },
+    {
+      "scope": "项目面板",
+      "label": "向左移动选择项",
+      "shortcut": "Left",
+      "command": "cmd.project.movel.eft"
+    },
+    {
+      "scope": "项目面板",
+      "label": "在源监视器中打开",
+      "shortcut": "Shift+O",
+      "command": "cmd.project.openinsource"
+    },
+    {
+      "scope": "项目面板",
+      "label": "放大",
+      "shortcut": "=",
+      "command": "cmd.project.zoom.in"
+    },
+    {
+      "scope": "项目面板",
+      "label": "移动选择项到上一页",
+      "shortcut": "Page Up",
+      "command": "cmd.project.move.pageup"
+    },
+    {
+      "scope": "项目面板",
+      "label": "移动选择项到下一页",
+      "shortcut": "Page Down",
+      "command": "cmd.project.move.pagedown"
+    },
+    {
+      "scope": "项目面板",
+      "label": "移动选择项到开始",
+      "shortcut": "Home",
+      "command": "cmd.project.move.home"
+    },
+    {
+      "scope": "项目面板",
+      "label": "移动选择项到结尾",
+      "shortcut": "End",
+      "command": "cmd.project.move.end"
+    },
+    {
+      "scope": "项目面板",
+      "label": "缩小",
+      "shortcut": "-",
+      "command": "cmd.project.zoom.out"
+    }
+  ],
+  "fileOnly": [
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.right.one",
+      "shortcut": "Ctrl+Right"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.up.five",
+      "shortcut": "Ctrl+Shift+Up"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.left.one",
+      "shortcut": "Ctrl+Left"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.graphics.clear",
+      "shortcut": "Backspace"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.down.five",
+      "shortcut": "Ctrl+Shift+Down"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.up.one",
+      "shortcut": "Ctrl+Up"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.right.five",
+      "shortcut": "Ctrl+Shift+Right"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.down.one",
+      "shortcut": "Ctrl+Down"
+    },
+    {
+      "context": "Graphics",
+      "command": "cmd.monitor.nudge.left.five",
+      "shortcut": "Ctrl+Shift+Left"
+    },
+    {
+      "context": "global",
+      "command": "cmd.window.modeindex.1",
+      "shortcut": "Alt+1"
+    },
+    {
+      "context": "global",
+      "command": "cmd.window.modeindex.2",
+      "shortcut": "Alt+2"
+    },
+    {
+      "context": "global",
+      "command": "cmd.window.modeindex.3",
+      "shortcut": "Alt+3"
+    },
+    {
+      "context": "global",
+      "command": "cmd.window.modeindex.4",
+      "shortcut": "Alt+4"
+    }
+  ],
+  "unassigned": [
+    {
+      "scope": "应用程序",
+      "label": "矩形工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "垂直文字工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "椭圆工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "重新混合工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "多边形工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "对象蒙版工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "椭圆蒙版工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "矩形蒙版工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "钢笔蒙版工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "生成式扩展工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 作品"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 来自剪辑的序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 来自选择项的素材箱"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 搜索素材箱"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 项目快捷方式"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 脱机文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › 调整图层"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 新建 › Photoshop 文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 打开作品"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 关闭作品"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 关闭所有项目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 关闭所有其他项目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 刷新所有项目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 另存为模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 全部保存"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 还原"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 链接媒体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 设为脱机"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › Adobe Dynamic Link › 替换为 After Effects 合成图像"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › Adobe Dynamic Link › 新建 After Effects 合成图像"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › Adobe Dynamic Link › 导入 After Effects 合成图像"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 在 Adobe Firefly 中创建"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 在 Adobe Firefly Boards 中进行头脑风暴"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 搜索 Adobe Stock"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 动态图形模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 字幕"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › EDL"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › OMF"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › 将选择项导出为 Premiere 项目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › AAF"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › Avid Log Exchange"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › Final Cut Pro XML"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 导出 › OpenTimelineIO"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 获取其媒体文件属性 › 文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 项目设置 › 常规"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 项目设置 › 颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 项目设置 › 暂存盘"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 项目设置 › 收录设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 作品设置 › 常规"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 作品设置 › 颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 作品设置 › 暂存盘"
+    },
+    {
+      "scope": "应用程序",
+      "label": "文件 › 项目管理"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 删除属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 选择所有匹配项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 查找下一个"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 拼写 › 拼写检查"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 拼写 › 拼写检查设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 选择标签组"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 紫色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 光圈"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 加勒比海蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 淡紫色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 天蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 森林绿色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 玫瑰红"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 芒果黄色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 紫色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 深青色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 洋红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 棕黄色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 绿色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 棕色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 标签 › 黄色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 移除未使用资源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 合并重复项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 生成媒体的源剪辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 重新关联源剪辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 团队项目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 在 Adobe Audition 中编辑 › 剪辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 在 Adobe Audition 中编辑 › 序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 在 Adobe Photoshop 中编辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 常规"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 外观"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › AI 模型"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 音频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 音频硬件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 自动保存"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 云媒体下载"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 协作"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 操纵面板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 图形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 标签"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 媒体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 媒体分析与转录"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 媒体缓存"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 内存"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 回放"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 增效工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 时间轴"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑 › 首选项 › 修剪"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 重命名"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 编辑子剪辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 编辑脱机"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 源设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 修改 › 颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 修改 › 解释素材"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 修改 › 时间码"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 修改 › VR 属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 帧定格选项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 添加帧定格"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 插入帧定格分段"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 场选项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 时间插值 › 帧采样"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 时间插值 › 帧混合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 时间插值 › 光流法"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 缩放为帧大小"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 贴合帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 视频选项 › 填充帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 音频选项 › 拆分为单声道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 音频选项 › 提取音频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 场景编辑检测"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 启用增强语音"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 重新混合 › 启用重新混合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 重新混合 › 重新混合属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 重新混合 › 恢复重新混合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 替换素材"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 替换为剪辑 › 从源监视器"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 替换为剪辑 › 从源监视器，匹配帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 替换为剪辑 › 从素材箱"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 渲染和替换"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 恢复未渲染的内容"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 从源剪辑恢复字幕"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 生成音频波形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 自动标记音频类型"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 自动匹配序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 同步"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 合并剪辑"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 嵌套"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 创建多机位源序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 多机位 › 启用"
+    },
+    {
+      "scope": "应用程序",
+      "label": "剪辑 › 多机位 › 拼合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 序列设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 渲染完整工作区域"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 渲染选择项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 渲染音频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 删除渲染文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 删除工作区域渲染文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 封闭间隙"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 转到间隔 › 轨道中下一段"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 转到间隔 › 轨道中上一段"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 链接选择项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 选择跟随播放指示器"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 显示连接的编辑点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 标准化混合轨道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 自动重构序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 转录序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 简化序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 添加轨道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "序列 › 删除轨道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记拆分 › 视频入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记拆分 › 视频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记拆分 › 音频入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 标记拆分 › 音频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到拆分 › 视频入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到拆分 › 视频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到拆分 › 音频入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 转到拆分 › 音频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 显示所有标记颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 编辑标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 添加章节标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 添加 Flash 提示标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 波纹序列标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "标记 › 复制粘贴包括序列标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 从 Adobe Fonts 添加字体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 安装动态图形模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 直排文本"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 多边形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 新建图层 › 来自文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 左侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 水平居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 右侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 顶部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 垂直居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到视频帧 › 底部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 左侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 水平居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 右侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 顶部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 垂直居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 作为组对齐到视频帧 › 底部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 左侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 水平居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 右侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 顶部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 垂直居中"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 对齐到选区 › 底部"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 分布 › 垂直均匀分布"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 分布 › 垂直分布空间"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 分布 › 水平均匀分布"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 分布 › 水平分布空间"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 选择 › 选择下一个图形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 选择 › 选择上一个图形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 升级为源图"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 将字幕升级为图形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 重置所有参数"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 重置持续时间"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 导出为动态图形模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "图形和标题 › 替换项目中的字体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 回放分辨率 › 完整"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 回放分辨率 › 1/2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 回放分辨率 › 1/4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 回放分辨率 › 1/8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 回放分辨率 › 1/16"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 暂停分辨率 › 完整"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 暂停分辨率 › 1/2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 暂停分辨率 › 1/4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 暂停分辨率 › 1/8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 暂停分辨率 › 1/16"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 高品质回放"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 合成视频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › Alpha"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 绿色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 多机位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 音频波形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示模式 › 比较视图"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 适合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 10%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 25%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 50%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 75%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 100%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 150%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 200%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 400%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 800%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 放大率 › 1600%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示标尺"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 显示参考线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 锁定参考线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 添加参考线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 清除参考线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 在节目监视器中对齐"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 参考线模板 › 将参考线保存为模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 参考线模板 › 管理参考线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "视图 › 动态音频波形"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工作区 › 保存对此工作区所做的更改"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工作区 › 另存为新工作区"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工作区 › 编辑工作区"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工作区 › 导入项目中的工作区"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 查找有关 Exchange 的扩展功能"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › UXP 增效工具 › 浏览增效工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › UXP 增效工具 › 管理增效工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 全新 Adobe Stock"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 搜索"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 作品"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 元数据"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › Frame.io › Frame.io V4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › Frame.io › Frame.io（旧版）"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › Lumetri 范围"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › Lumetri 颜色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 了解"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 事件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 信息"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 历史记录"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 图形模板"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 基本声音"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 工具"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 库"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 文本"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 时间码"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 进度"
+    },
+    {
+      "scope": "应用程序",
+      "label": "窗口 › 音频仪表"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › Premiere 应用程序内教程"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › Premiere 在线教程"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › 显示日志文件"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › 提供反馈"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › 系统兼容性报告"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › 键盘"
+    },
+    {
+      "scope": "应用程序",
+      "label": "帮助 › 关于 Premiere"
+    },
+    {
+      "scope": "应用程序",
+      "label": "上一个预览项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "上标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "下一个预览项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "下划线"
+    },
+    {
+      "scope": "应用程序",
+      "label": "下标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "仅显示使用关键帧的属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "仅显示编辑后的属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从上至下的多机位选择"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从入点到出点播放视频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从入点到出点播放音频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从右至左输入"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从对象中去除"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从左至右输入"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从播放指示器播放到视频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "从播放指示器播放到音频出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "仿斜体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "仿粗体"
+    },
+    {
+      "scope": "应用程序",
+      "label": "传送多机位视图"
+    },
+    {
+      "scope": "应用程序",
+      "label": "保存源分配预设"
+    },
+    {
+      "scope": "应用程序",
+      "label": "保存轨道高度预设"
+    },
+    {
+      "scope": "应用程序",
+      "label": "停止"
+    },
+    {
+      "scope": "应用程序",
+      "label": "全部大写字母"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换代理"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 9"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 10"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 11"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 12"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 13"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 14"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 15"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换到摄像机 16"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换变换直接操控"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换所有源字幕"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换操纵面板剪辑混合器模式"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换最大化显示屏"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换样式浏览器"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换源/节目监视器焦点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标视频 8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换目标音频 8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "切换裁剪直接操控"
+    },
+    {
+      "scope": "应用程序",
+      "label": "删除空轨道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "制作来自所有轨道的子序列"
+    },
+    {
+      "scope": "应用程序",
+      "label": "取消分配蒙版"
+    },
+    {
+      "scope": "应用程序",
+      "label": "叠加"
+    },
+    {
+      "scope": "应用程序",
+      "label": "叠加设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "合并所选字幕区段"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向上移动所有视频源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向上移动所有视频目标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向上移动所有音频源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向上移动所有音频目标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向下移动所有视频源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向下移动所有视频目标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向下移动所有音频源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "向下移动所有音频目标"
+    },
+    {
+      "scope": "应用程序",
+      "label": "启用传送"
+    },
+    {
+      "scope": "应用程序",
+      "label": "回退"
+    },
+    {
+      "scope": "应用程序",
+      "label": "在回放过程中显示直接操控"
+    },
+    {
+      "scope": "应用程序",
+      "label": "在资源管理器中显示"
+    },
+    {
+      "scope": "应用程序",
+      "label": "增加视频关键帧值"
+    },
+    {
+      "scope": "应用程序",
+      "label": "增加音频关键帧值"
+    },
+    {
+      "scope": "应用程序",
+      "label": "多机位跟随嵌套设置"
+    },
+    {
+      "scope": "应用程序",
+      "label": "多机位音频跟随视频"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将剪辑声像设置到中心"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将剪辑声像设置到右侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将剪辑声像设置到左侧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字偶间距减少一个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字偶间距减少五个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字偶间距增加一个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字偶间距增加五个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字距减少五十个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将字距增加五十个单位"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有源字幕设置为间隙"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有源视频设置为间隙"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有源音频设置为间隙"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有目标视频轨道切换为轨道输出"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有目标音轨切换为独奏"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将所有目标音轨切换为静音"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将标识帧向前移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将标识帧向后移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将源监视器缩放至 100%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将节目监视器缩放至 100%"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为 Alpha"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为洋红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为绿色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为青色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将蒙版叠加颜色更改为黄色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将视频关键帧向前移动 1 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将视频关键帧向前移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将视频关键帧向后移动 1 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将视频关键帧向后移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将音频关键帧向前移动 1 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将音频关键帧向前移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将音频关键帧向后移动 1 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "将音频关键帧向后移动 10 帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "小型大写字母"
+    },
+    {
+      "scope": "应用程序",
+      "label": "强制媒体刷新"
+    },
+    {
+      "scope": "应用程序",
+      "label": "录制画外音"
+    },
+    {
+      "scope": "应用程序",
+      "label": "往复期间切换保持音调"
+    },
+    {
+      "scope": "应用程序",
+      "label": "循环播放"
+    },
+    {
+      "scope": "应用程序",
+      "label": "微调音量 +1dB"
+    },
+    {
+      "scope": "应用程序",
+      "label": "微调音量 +3dB"
+    },
+    {
+      "scope": "应用程序",
+      "label": "微调音量 -1dB"
+    },
+    {
+      "scope": "应用程序",
+      "label": "微调音量 -3dB"
+    },
+    {
+      "scope": "应用程序",
+      "label": "快进"
+    },
+    {
+      "scope": "应用程序",
+      "label": "快速导出"
+    },
+    {
+      "scope": "应用程序",
+      "label": "恢复修剪选择项"
+    },
+    {
+      "scope": "应用程序",
+      "label": "打开搜索"
+    },
+    {
+      "scope": "应用程序",
+      "label": "拆分播放指示器下的字幕区段"
+    },
+    {
+      "scope": "应用程序",
+      "label": "搜索类似帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 9"
+    },
+    {
+      "scope": "应用程序",
+      "label": "时间码预设 10"
+    },
+    {
+      "scope": "应用程序",
+      "label": "显示所有属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "更改为不透明蒙版"
+    },
+    {
+      "scope": "应用程序",
+      "label": "更改绘制模式"
+    },
+    {
+      "scope": "应用程序",
+      "label": "波纹删除头部帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 5.1 音轨"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 橙色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 洋红色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 白色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 红色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 绿色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 蓝色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 青色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加 黄色 标记"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加到对象"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加单声道音轨"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加或移除视频关键帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加或移除音频关键帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加立体声音轨"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加视频轨道"
+    },
+    {
+      "scope": "应用程序",
+      "label": "添加轨道以匹配源"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 9"
+    },
+    {
+      "scope": "应用程序",
+      "label": "源分配预设 10"
+    },
+    {
+      "scope": "应用程序",
+      "label": "目标跟随插入和覆盖"
+    },
+    {
+      "scope": "应用程序",
+      "label": "禁用蒙版叠加"
+    },
+    {
+      "scope": "应用程序",
+      "label": "管理源分配预设"
+    },
+    {
+      "scope": "应用程序",
+      "label": "管理轨道高度预设"
+    },
+    {
+      "scope": "应用程序",
+      "label": "绑定源与节目"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑属性"
+    },
+    {
+      "scope": "应用程序",
+      "label": "编辑所选字幕文本"
+    },
+    {
+      "scope": "应用程序",
+      "label": "缩放到帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "缩放源监视器以适合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "缩放节目监视器以适合"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置不透明度混合模式（差异）"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置不透明度混合模式（正常）"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置开场结束时间"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 橙色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 洋红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 白色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 红色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 绿色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 蓝色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 青色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置标记 黄色"
+    },
+    {
+      "scope": "应用程序",
+      "label": "设置结尾开始时间"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 1"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 2"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 3"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 4"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 5"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 6"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 7"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 8"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 9"
+    },
+    {
+      "scope": "应用程序",
+      "label": "轨道高度预设 10"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到上一个选定编辑点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转到下一个选定编辑点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转至上一个多机位页"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转至下一个多机位页"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转至最后一个多机位页"
+    },
+    {
+      "scope": "应用程序",
+      "label": "转至第一个多机位页"
+    },
+    {
+      "scope": "应用程序",
+      "label": "还原裁剪会话"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择上一个关键帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择上一个相机"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择下一个关键帧"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择下一个相机"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择下一效果控件属性筛选器"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择入点到出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择最近编辑点为修剪入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择最近编辑点为修剪出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择最近编辑点为波纹入点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择最近编辑点为波纹出点"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择最近编辑点为滚动"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 10"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 11"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 12"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 13"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 14"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 15"
+    },
+    {
+      "scope": "应用程序",
+      "label": "选择相机 16"
+    },
+    {
+      "scope": "应用程序",
+      "label": "重命名蒙版"
+    },
+    {
+      "scope": "应用程序",
+      "label": "降低视频关键帧值"
+    },
+    {
+      "scope": "应用程序",
+      "label": "降低音频关键帧值"
+    },
+    {
+      "scope": "应用程序",
+      "label": "默认源分配"
+    },
+    {
+      "scope": "“Lumetri 颜色”面板",
+      "label": "“Lumetri 颜色”面板 菜单 › 单独模式"
+    },
+    {
+      "scope": "“Lumetri 颜色”面板",
+      "label": "“Lumetri 颜色”面板 菜单 › 导出 .look"
+    },
+    {
+      "scope": "“Lumetri 颜色”面板",
+      "label": "“Lumetri 颜色”面板 菜单 › 导出 .cube"
+    },
+    {
+      "scope": "“Lumetri 颜色”面板",
+      "label": "“Lumetri 颜色”面板 菜单 › 保存预设"
+    },
+    {
+      "scope": "“Lumetri 颜色”面板",
+      "label": "绕过 Lumetri 颜色效果"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "“标记”面板 菜单 › 显示所有标记"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "“标记”面板 菜单 › 显示序列标记"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "“标记”面板 菜单 › 显示剪辑标记"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "“标记”面板 菜单 › 忽略时间轴中的选择"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "“标记”面板 菜单 › 显示入点和出点"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "上一标记"
+    },
+    {
+      "scope": "“标记”面板",
+      "label": "下一标记"
+    },
+    {
+      "scope": "“音频轨道混合器”面板",
+      "label": "“音频轨道混合器”面板 菜单 › 显示音频时间单位"
+    },
+    {
+      "scope": "“音频轨道混合器”面板",
+      "label": "“音频轨道混合器”面板 菜单 › 写入后切换到触动"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 添加项目至作品"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 重命名作品"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 刷新所有项目"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 保存所有项目"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 关闭所有项目"
+    },
+    {
+      "scope": "作品面板",
+      "label": "作品面板 菜单 › 在资源管理器中显示作品"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "元数据面板 菜单 › 元数据显示"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "上一匹配词"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "下一匹配词"
+    },
+    {
+      "scope": "元数据面板",
+      "label": "从入点播放到出点"
+    },
+    {
+      "scope": "历史记录面板",
+      "label": "历史记录面板 菜单 › 清除历史记录"
+    },
+    {
+      "scope": "历史记录面板",
+      "label": "历史记录面板 菜单 › 设置"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 编辑列"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 作为图像序列导入"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 悬停划动"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 新建媒体浏览器面板"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 创建用于导入项目的文件夹"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 项目导入期间允许重复媒体"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "媒体浏览器面板 菜单 › 刷新"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "从收藏夹移除"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "导入"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "打开项目"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "添加到收藏夹"
+    },
+    {
+      "scope": "媒体浏览器面板",
+      "label": "清除最近目录"
+    },
+    {
+      "scope": "属性面板",
+      "label": "属性面板 菜单"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向上微移一"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向上微移五"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向下微移一"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向下微移五"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向右微移一"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向右微移五"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向左微移一"
+    },
+    {
+      "scope": "属性面板",
+      "label": "将选定对象向左微移五"
+    },
+    {
+      "scope": "属性面板",
+      "label": "清除选择项"
+    },
+    {
+      "scope": "搜索面板",
+      "label": "在时间轴内打开"
+    },
+    {
+      "scope": "搜索面板",
+      "label": "在源监视器中打开"
+    },
+    {
+      "scope": "搜索面板",
+      "label": "在项目中显示"
+    },
+    {
+      "scope": "搜索面板",
+      "label": "通过选择项新建序列"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 存储预设"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 效果已启用"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 移除效果"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 视频关键帧"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 音频关键帧"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 序列标记"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 播放指示器"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 剪辑"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 全部"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 对齐到 › 无"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 显示音频时间单位"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 时间标尺数字"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "效果控件面板 菜单 › 固定到剪辑"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 定格"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 线性"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 缓入"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 缓出"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 自动贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧时间插值 - 连续贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧空间插值 - 线性"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧空间插值 - 自动贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧空间插值 - 贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "关键帧空间插值 - 连续贝塞尔曲线"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "展开视频效果"
+    },
+    {
+      "scope": "效果控件面板",
+      "label": "展开音频效果"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 新建预设素材箱"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 将所选过渡设置为默认过渡"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 导入预设"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 导出预设"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 预设属性"
+    },
+    {
+      "scope": "效果面板",
+      "label": "效果面板 菜单 › 动态 Lumetri 预设预览"
+    },
+    {
+      "scope": "文本面板",
+      "label": "与更正的转录文本合并"
+    },
+    {
+      "scope": "文本面板",
+      "label": "减小字体大小"
+    },
+    {
+      "scope": "文本面板",
+      "label": "创建字幕"
+    },
+    {
+      "scope": "文本面板",
+      "label": "启用自动滚动"
+    },
+    {
+      "scope": "文本面板",
+      "label": "增加字体大小"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导入转录文本"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导出到 CSV 文件"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导出到文本文件"
+    },
+    {
+      "scope": "文本面板",
+      "label": "导出转录文本"
+    },
+    {
+      "scope": "文本面板",
+      "label": "拼写检查"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示不流畅语流"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示发言者"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示暂停"
+    },
+    {
+      "scope": "文本面板",
+      "label": "显示未转录的源"
+    },
+    {
+      "scope": "文本面板",
+      "label": "翻译字幕"
+    },
+    {
+      "scope": "文本面板",
+      "label": "自动设置入/出点"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 工作区域栏"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 显示音频时间单位"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 音频波形使用标签颜色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 调整的音频波形"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 对数波形缩放"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 时间标尺数字"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 开始时间"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 视频头和视频尾缩览图"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 视频头缩览图"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 连续视频缩览图"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 从序列创建预设"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 在项目中显示序列"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 紫色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 光圈"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 加勒比海蓝色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 淡紫色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 天蓝色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 森林绿色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 玫瑰红"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 芒果黄色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 紫色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 蓝色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 深青色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 洋红色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 棕黄色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 绿色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 棕色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "时间轴面板 菜单 › 标签 › 黄色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "仅显示活动字幕轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "从播放指示器应用默认视频过渡"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "从播放指示器应用默认音频过渡"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧删除"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 定格"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 线性"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 缓入"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 缓出"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 自动贝塞尔曲线"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 贝塞尔曲线"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "关键帧插值 - 连续贝塞尔曲线"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "在修剪期间合成预览"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "在小轨道上显示音频剪辑标题"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "在项目中显示"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将播放指示器移动到光标位置"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将默认视频过渡应用至播放指示器"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "将默认音频过渡应用至播放指示器"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "应用视频交叉淡化过渡效果"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "应用视频擦除过渡"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "应用视频白场过渡"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "应用音频交叉淡化过渡效果"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "打开“文本”面板"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示 AI 生成的标签"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示代理徽章"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示剪辑标记"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示基本声音徽章"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示序列标签颜色"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示所有字幕轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示效果徽章"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示源剪辑名称和标签"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示视频关键帧"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示视频名称"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示视频缩览图"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示重复帧标记"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示音频关键帧"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示音频名称"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "显示音频波形"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "激活上一个字幕轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "激活下一个字幕轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "粘贴到目标轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "粘贴插入到目标轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "连接所有直通编辑点"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "锁定/解锁所有视频轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "锁定/解锁所有音频轨道"
+    },
+    {
+      "scope": "时间轴面板",
+      "label": "隐藏所有字幕轨道"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 在时间轴中打开序列"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 合成视频"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 音频波形"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › RGBA 通道 › Alpha"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › RGBA 通道 › 红色"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › RGBA 通道 › 绿色"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › RGBA 通道 › 蓝色"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示第一个场"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示第二个场"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示双场"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 回放分辨率 › 完整"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 回放分辨率 › 1/2"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 回放分辨率 › 1/4"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 回放分辨率 › 1/8"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 回放分辨率 › 1/16"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 暂停分辨率 › 完整"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 暂停分辨率 › 1/2"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 暂停分辨率 › 1/4"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 暂停分辨率 › 1/8"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 暂停分辨率 › 1/16"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 高品质回放"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 监视器色彩管理 › 绑定到活动序列色彩管理"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 监视器色彩管理 › 将宽色域源媒体显示为 Log 媒体"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 监视器色彩管理 › 在扩展动态范围内显示源"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示传送控件"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示滚动条"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示音频时间单位"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示标记"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 显示丢帧指示器"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 时间标尺数字"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源监视器面板 菜单 › 编辑摄像机"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "VR 视频 - 隐藏控件"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "VR 视频显示设置"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "切换 VR 视频显示"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "切换透明网格"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "前进"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "后退"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "启用“查看字幕流”"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "在项目中显示"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "安全边距"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "将剪辑添加到项目中"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "播放-停止切换"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "放大监视器"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 1"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 2"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 3"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 4"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 5"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 6"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 7"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 8"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 9"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "查看字幕流 10"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 上一个"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 下一个"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 全部关闭"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 关闭"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 最后一个"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "源剪辑: 首个"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "监视器多声道模拟立体声"
+    },
+    {
+      "scope": "源监视器面板",
+      "label": "缩小监视器"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 合成视频"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › RGBA 通道 › Alpha"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › RGBA 通道 › 红色"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › RGBA 通道 › 绿色"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › RGBA 通道 › 蓝色"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 多机位"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示第一个场"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示第二个场"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示双场"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 回放分辨率 › 完整"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 回放分辨率 › 1/2"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 回放分辨率 › 1/4"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 回放分辨率 › 1/8"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 回放分辨率 › 1/16"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 暂停分辨率 › 完整"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 暂停分辨率 › 1/2"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 暂停分辨率 › 1/4"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 暂停分辨率 › 1/8"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 暂停分辨率 › 1/16"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 高品质回放"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 编辑期间时间码叠加"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示传送控件"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示滚动条"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示音频时间单位"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示标记"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示丢帧指示器"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 时间标尺数字"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 显示多机位预览监视器"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 自动调整多机位回放质量"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "节目监视器面板 菜单 › 编辑摄像机"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "%"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "VR 视频 - 隐藏控件"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "VR 视频显示设置"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "像素"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "全局 FX 静音"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "切换 VR 视频显示"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "切换等级"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "切换蒙版定界框"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "切换透明网格"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "前进"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "单独模式"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "后退"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "安全边距"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "将参考线保存为模板"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "播放-停止切换"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "放大监视器"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "比较视图"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "添加参考线"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "清除参考线"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "监视器多声道模拟立体声"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "管理参考线"
+    },
+    {
+      "scope": "节目监视器面板",
+      "label": "缩小监视器"
+    },
+    {
+      "scope": "音频剪辑混合器面板",
+      "label": "音频剪辑混合器面板 菜单 › 关键帧闭锁模式"
+    },
+    {
+      "scope": "音频剪辑混合器面板",
+      "label": "音频剪辑混合器面板 菜单 › 关键帧触动模式"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 关闭项目"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 保存项目"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 刷新项目"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 新建搜索素材箱"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 重命名"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 自动匹配序列"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 查找"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 自由变换"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 预览区域"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 缩览图"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 缩览图显示应用的效果"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 所有定点设备的缩览图控件"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 字体大小 › 小"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 字体大小 › 中等（默认）"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 字体大小 › 大"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 字体大小 › 特大"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 刷新排序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 元数据显示"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 保存当前的视图预设"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 另存为新的视图预设"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 1"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 2"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 3"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 4"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 5"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 6"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 7"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 8"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 9"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 恢复视图预设 › 项目视图预设 10"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 管理已保存的视图预设"
+    },
+    {
+      "scope": "项目面板",
+      "label": "项目面板 菜单 › 自由视图选项"
+    },
+    {
+      "scope": "项目面板",
+      "label": "上一个剪辑大小"
+    },
+    {
+      "scope": "项目面板",
+      "label": "下一个剪辑大小"
+    },
+    {
+      "scope": "项目面板",
+      "label": "从查询创建搜索素材箱"
+    },
+    {
+      "scope": "项目面板",
+      "label": "分离代理"
+    },
+    {
+      "scope": "项目面板",
+      "label": "切换侧边导航器"
+    },
+    {
+      "scope": "项目面板",
+      "label": "创建代理"
+    },
+    {
+      "scope": "项目面板",
+      "label": "后退"
+    },
+    {
+      "scope": "项目面板",
+      "label": "图标视图切换排序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "图标视图列列表排序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "图标视图升序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "图标视图用户排序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "图标视图降序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "在时间轴内打开"
+    },
+    {
+      "scope": "项目面板",
+      "label": "在资源管理器中显示"
+    },
+    {
+      "scope": "项目面板",
+      "label": "在资源管理器中显示项目"
+    },
+    {
+      "scope": "项目面板",
+      "label": "对齐到网格 - 已排序"
+    },
+    {
+      "scope": "项目面板",
+      "label": "对齐网格"
+    },
+    {
+      "scope": "项目面板",
+      "label": "导出文本样式"
+    },
+    {
+      "scope": "项目面板",
+      "label": "扫描以查找 Content Credentials"
+    },
+    {
+      "scope": "项目面板",
+      "label": "显示原稿"
+    },
+    {
+      "scope": "项目面板",
+      "label": "查看隐藏内容"
+    },
+    {
+      "scope": "项目面板",
+      "label": "连接代理"
+    },
+    {
+      "scope": "项目面板",
+      "label": "重新连接完整分辨率媒体"
+    },
+    {
+      "scope": "项目面板",
+      "label": "隐藏"
+    }
+  ]
+}

@@ -3,8 +3,8 @@
 mod common;
 
 use bae_edit::{Place, Timeline};
-use bae_model::{Op, PrimType, TimeRange, Value};
-use common::{SEQUENCE, create, edit, p, place, read, s, sequence, set, transition};
+use bae_model::{FrameRate, Op, PrimType, Stage, TimeRange, Value};
+use common::{SEQUENCE, create, edit, p, place, project, read, s, sequence, set, transition};
 
 /// The names of the clips at a time, video from below / audio.
 fn at(t: &Timeline, time: f64) -> String {
@@ -259,4 +259,32 @@ fn as_it_is_stored() {
     assert_eq!(t.frame_at(s(1.0)).video[0].clip_time, s(-0.5));
     assert_eq!(t.linked(&clip.path).len(), 2);
     assert!(clip.enabled);
+}
+
+/// What is no sequence is one of a single clip, itself: for looking at it before it is used.
+#[test]
+fn an_item_by_itself() {
+    let mut stage = project();
+    let film = |stage: &Stage| Timeline::read(stage, &p("/film")).unwrap();
+    let t = film(&stage);
+    let kinds: Vec<_> = t.tracks.iter().map(|t| t.info.kind.as_str()).collect();
+    assert_eq!(kinds, ["video", "audio"]);
+    assert_eq!(
+        (t.duration(), t.sequence.frame_rate),
+        (s(10.0), FrameRate::FPS_25)
+    );
+    let now = t.frame_at(s(4.0));
+    assert_eq!(
+        (now.video[0].clip_time, now.audio[0].clip_time),
+        (s(4.0), s(4.0))
+    );
+    // It follows what the item becomes, and is gone with it.
+    let mut t = t;
+    edit(&mut stage, |tx| {
+        set(tx, "/film", "duration", Value::Time(s(3.0)))
+    });
+    assert!(t.refresh(&stage) && t.duration() == s(3.0));
+    let still = Timeline::read(&stage, &p("/still")).unwrap();
+    assert_eq!((still.tracks.len(), still.duration()), (1, s(5.0)));
+    assert!(Timeline::read(&stage, &p("/comp/layers")).is_none());
 }

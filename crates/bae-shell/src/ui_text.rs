@@ -110,6 +110,8 @@ pub(crate) const SAME_IN_CHINESE: &[&str] = &[
     "BAE",
     "After Effects",
     "Photoshop",
+    // Layers follow the document they are from: 按 Illustrator 更新.
+    "Illustrator",
     "Agent",
     // BAE's collaboration server (`bae-hub`), named like Agent in both.
     "Hub",

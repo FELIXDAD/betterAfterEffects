@@ -1,0 +1,617 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "动作管理器写入同一种图层样式的两项或三项。在 PSD 的 lmfx 块逐一读取启用项，和动作管理器返回的次序、颜色、不透明度核对。分层文件的合成像素与另存的扁平文件逐像素相等。未测手动按加号时插入哪一行。",
+  "cases": [
+    {
+      "id": "PS-FXORDER-001",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1301"
+      ],
+      "start": "投影各 100%",
+      "action": "依次写入 红 → 绿",
+      "result": "lmfx 顺序相同。(95,48) 读 #FF0000。",
+      "key": "dropShadowMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          95,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-002",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1301"
+      ],
+      "start": "投影各 100%",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(95,48) 读 #FF0000。",
+      "key": "dropShadowMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          95,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-003",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1301"
+      ],
+      "start": "投影各 100%",
+      "action": "依次写入 蓝 → 绿 → 红",
+      "result": "lmfx 顺序相同。(95,48) 读 #0000FF。",
+      "key": "dropShadowMulti",
+      "stored": [
+        [
+          0,
+          0,
+          255
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          255,
+          0,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          95,
+          48,
+          [
+            0,
+            0,
+            255
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-004",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1313"
+      ],
+      "start": "描边各 100%，外描边 8/8 px",
+      "action": "依次写入 红 → 绿",
+      "result": "lmfx 顺序相同。(83,48) 读 #FF0000。",
+      "key": "frameFXMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          83,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ],
+      "widths": [
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "id": "PS-FXORDER-005",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1313"
+      ],
+      "start": "描边各 100%，外描边 8/8/8 px",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(83,48) 读 #FF0000。",
+      "key": "frameFXMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          83,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ],
+      "widths": [
+        8.0,
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "id": "PS-FXORDER-006",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1313"
+      ],
+      "start": "描边各 100%，外描边 8/8/8 px",
+      "action": "依次写入 蓝 → 绿 → 红",
+      "result": "lmfx 顺序相同。(83,48) 读 #0000FF。",
+      "key": "frameFXMulti",
+      "stored": [
+        [
+          0,
+          0,
+          255
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          255,
+          0,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          83,
+          48,
+          [
+            0,
+            0,
+            255
+          ]
+        ]
+      ],
+      "widths": [
+        8.0,
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "id": "PS-FXORDER-007",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1335"
+      ],
+      "start": "颜色叠加各 100%",
+      "action": "依次写入 红 → 绿",
+      "result": "lmfx 顺序相同。(48,48) 读 #FF0000。",
+      "key": "solidFillMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          48,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-008",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1335"
+      ],
+      "start": "颜色叠加各 100%",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(48,48) 读 #FF0000。",
+      "key": "solidFillMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          48,
+          48,
+          [
+            255,
+            0,
+            0
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-009",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1335"
+      ],
+      "start": "颜色叠加各 100%",
+      "action": "依次写入 蓝 → 绿 → 红",
+      "result": "lmfx 顺序相同。(48,48) 读 #0000FF。",
+      "key": "solidFillMulti",
+      "stored": [
+        [
+          0,
+          0,
+          255
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          255,
+          0,
+          0
+        ]
+      ],
+      "opacity": [
+        100.0,
+        100.0,
+        100.0
+      ],
+      "samples": [
+        [
+          48,
+          48,
+          [
+            0,
+            0,
+            255
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-010",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1301"
+      ],
+      "start": "投影各 50%",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(95,48) 读 #9F5F3F。",
+      "key": "dropShadowMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "samples": [
+        [
+          95,
+          48,
+          [
+            159,
+            95,
+            63
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-011",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1313"
+      ],
+      "start": "描边各 50%，外描边 8/8/8 px",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(83,48) 读 #FF7F7F。",
+      "key": "frameFXMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "samples": [
+        [
+          83,
+          48,
+          [
+            255,
+            127,
+            127
+          ]
+        ]
+      ],
+      "widths": [
+        8.0,
+        8.0,
+        8.0
+      ]
+    },
+    {
+      "id": "PS-FXORDER-012",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1335"
+      ],
+      "start": "颜色叠加各 50%",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(48,48) 读 #905030。",
+      "key": "solidFillMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "samples": [
+        [
+          48,
+          48,
+          [
+            144,
+            80,
+            48
+          ]
+        ]
+      ]
+    },
+    {
+      "id": "PS-FXORDER-013",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1313"
+      ],
+      "start": "描边各 50%，外描边 5/10/15 px",
+      "action": "依次写入 红 → 绿 → 蓝",
+      "result": "lmfx 顺序相同。(81,48) 读 #FF7F7F，(87,48) 读 #7FFF7F，(92,48) 读 #7F7FFF，(96,48) 读 #FFFFFF。",
+      "key": "frameFXMulti",
+      "stored": [
+        [
+          255,
+          0,
+          0
+        ],
+        [
+          0,
+          255,
+          0
+        ],
+        [
+          0,
+          0,
+          255
+        ]
+      ],
+      "opacity": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "samples": [
+        [
+          81,
+          48,
+          [
+            255,
+            127,
+            127
+          ]
+        ],
+        [
+          87,
+          48,
+          [
+            127,
+            255,
+            127
+          ]
+        ],
+        [
+          92,
+          48,
+          [
+            127,
+            127,
+            255
+          ]
+        ],
+        [
+          96,
+          48,
+          [
+            255,
+            255,
+            255
+          ]
+        ]
+      ],
+      "widths": [
+        5.0,
+        10.0,
+        15.0
+      ]
+    }
+  ]
+}

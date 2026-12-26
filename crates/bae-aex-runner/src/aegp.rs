@@ -1056,12 +1056,12 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
     Some(found)
 }
 
-fn ok() -> ae::A_Err {
+pub(crate) fn ok() -> ae::A_Err {
     ae::A_Err_NONE as ae::A_Err
 }
 
 #[track_caller]
-fn bad() -> ae::A_Err {
+pub(crate) fn bad() -> ae::A_Err {
     crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err)
 }
 
@@ -1436,12 +1436,27 @@ unsafe fn own_effect<'a>(effect: ae::AEGP_EffectRefH) -> Option<&'a mut Call> {
     (!effect.is_null()).then(|| unsafe { call(effect.cast()) })
 }
 
-/// Whether the effect at `place` is the one `call` runs: the only one of its name
-/// on its layer.
+/// The other effect `effect` is: its layer and its place there.
+///
+/// # Safety
+/// As [`own_effect`].
+unsafe fn another_effect(effect: ae::AEGP_EffectRefH) -> Option<(u32, u32)> {
+    // SAFETY: as the caller accepts.
+    let call = unsafe { running() }?;
+    let mut all = call.other_effects.iter();
+    let place = all.find(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()))?;
+    (!is_own(call, place)).then_some((place.layer, place.index))
+}
+
+/// Whether the effect at `place` is the one `call` runs: BAE says which it is, or it is
+/// the only one of its name on its layer.
 fn is_own(call: &Call, place: &OtherEffect) -> bool {
     let Some(frame) = call.frame.as_ref() else {
         return false;
     };
+    if let Some(own) = frame.place {
+        return frame.when.layer.id == place.layer && own == place.index;
+    }
     let Some(name) = frame.names().map(|[match_name, ..]| match_name) else {
         return false;
     };
@@ -1675,6 +1690,45 @@ unsafe extern "C" fn new_effect_for_effect(
     }
 }
 
+/// AEGP_EffectCallGeneric: what the plug-in says to another effect on its layer, or to
+/// itself ([`crate::host::beside`]). Before version 3 of the suite the command was always
+/// PF_Cmd_COMPLETELY_GENERAL.
+unsafe extern "C" fn effect_call(
+    _: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    time: *const ae::A_Time,
+    cmd: ae::PF_Cmd,
+    extra: *mut c_void,
+) -> ae::A_Err {
+    // SAFETY: a handle the runner gave out, in a command; the plug-in's time.
+    let (caller, time, other) =
+        unsafe { (running(), time.as_ref().copied(), another_effect(effect)) };
+    let Some(caller) = caller else {
+        return bad();
+    };
+    let frame = caller.frame.as_ref();
+    let own = frame.and_then(|f| f.place.map(|place| (f.when.layer.id, place)));
+    match (other.or(own), own) {
+        (Some((layer, place)), Some((here, _))) if layer == here => {
+            // SAFETY: the running call; `extra` is between the two plug-ins.
+            unsafe { crate::host::beside::call(caller, place, time, cmd, extra) }
+        }
+        (Some(_), _) => unsupported(caller, "a call of an effect on another layer"),
+        _ => bad(),
+    }
+}
+
+unsafe extern "C" fn effect_call_v2(
+    plugin: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    time: *const ae::A_Time,
+    extra: *mut c_void,
+) -> ae::A_Err {
+    let general = ae::PF_Cmd_COMPLETELY_GENERAL as ae::PF_Cmd;
+    // SAFETY: as the plug-in's call.
+    unsafe { effect_call(plugin, effect, time, general, extra) }
+}
+
 /// AEGP_DisposeEffect: effect handles are the commands' own calls.
 unsafe extern "C" fn dispose_effect(_: ae::AEGP_EffectRefH) -> ae::A_Err {
     ok()
@@ -1733,6 +1787,23 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
         unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::AEGP_InstalledEffectKey) -> ae::A_Err;
     type Name =
         unsafe extern "C" fn(ae::AEGP_InstalledEffectKey, *mut std::ffi::c_char) -> ae::A_Err;
+    type Message = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        *const ae::A_Time,
+        ae::PF_Cmd,
+        *mut c_void,
+    ) -> ae::A_Err;
+    type MessageV2 = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        *const ae::A_Time,
+        *mut c_void,
+    ) -> ae::A_Err;
+    let message = match version {
+        ..=2 => slot!(effect_call_v2, MessageV2),
+        _ => slot!(effect_call, Message),
+    };
     by_name(
         ae::kAEGPEffectSuite,
         version,
@@ -1746,6 +1817,7 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
                 "AEGP_GetEffectParamUnionByIndex",
                 slot!(effect_param, Param),
             ),
+            ("AEGP_EffectCallGeneric", message),
             ("AEGP_DisposeEffect", slot!(dispose_effect, Dispose)),
             ("AEGP_GetEffectFlags", slot!(effect_flags, Flags)),
             (

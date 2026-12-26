@@ -1,0 +1,11013 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "locale": "zh_CN",
+    "platform": "Windows 11 Pro 26200",
+    "dpi": 144,
+    "date": "2026-12-27"
+  },
+  "application": [
+    {
+      "id": "application-001",
+      "path": [
+        "文件"
+      ],
+      "label": "新建...",
+      "keys": [
+        "Ctrl+N"
+      ]
+    },
+    {
+      "id": "application-002",
+      "path": [
+        "文件"
+      ],
+      "label": "打开...",
+      "keys": [
+        "Ctrl+O"
+      ]
+    },
+    {
+      "id": "application-003",
+      "path": [
+        "文件"
+      ],
+      "label": "在 Bridge 中浏览...",
+      "keys": [
+        "Ctrl+Alt+O",
+        "Ctrl+Shift+O"
+      ]
+    },
+    {
+      "id": "application-004",
+      "path": [
+        "文件"
+      ],
+      "label": "打开为...",
+      "keys": [
+        "Ctrl+Alt+Shift+O"
+      ]
+    },
+    {
+      "id": "application-005",
+      "path": [
+        "文件"
+      ],
+      "label": "打开为智能对象...",
+      "keys": []
+    },
+    {
+      "id": "application-006",
+      "path": [
+        "文件",
+        "最近打开文件"
+      ],
+      "label": "清除最近的文件列表",
+      "keys": []
+    },
+    {
+      "id": "application-007",
+      "path": [
+        "文件"
+      ],
+      "label": "关闭",
+      "keys": [
+        "Ctrl+W"
+      ]
+    },
+    {
+      "id": "application-008",
+      "path": [
+        "文件"
+      ],
+      "label": "关闭全部",
+      "keys": [
+        "Ctrl+Alt+W"
+      ],
+      "occupied": [
+        "Ctrl+Alt+W"
+      ]
+    },
+    {
+      "id": "application-009",
+      "path": [
+        "文件"
+      ],
+      "label": "关闭其它",
+      "keys": [
+        "Ctrl+Alt+P"
+      ],
+      "occupied": [
+        "Ctrl+Alt+P"
+      ]
+    },
+    {
+      "id": "application-010",
+      "path": [
+        "文件"
+      ],
+      "label": "关闭并转到 Bridge...",
+      "keys": [
+        "Ctrl+Shift+W"
+      ],
+      "occupied": [
+        "Ctrl+Shift+W"
+      ]
+    },
+    {
+      "id": "application-011",
+      "path": [
+        "文件"
+      ],
+      "label": "存储",
+      "keys": [
+        "Ctrl+S"
+      ]
+    },
+    {
+      "id": "application-012",
+      "path": [
+        "文件"
+      ],
+      "label": "存储为...",
+      "keys": [
+        "Ctrl+Shift+S"
+      ]
+    },
+    {
+      "id": "application-013",
+      "path": [
+        "文件"
+      ],
+      "label": "存储副本...",
+      "keys": [
+        "Ctrl+Alt+S"
+      ]
+    },
+    {
+      "id": "application-014",
+      "path": [
+        "文件"
+      ],
+      "label": "恢复",
+      "keys": [
+        "F12"
+      ],
+      "occupied": [
+        "F12"
+      ]
+    },
+    {
+      "id": "application-015",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "快速导出为 PNG",
+      "keys": []
+    },
+    {
+      "id": "application-016",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "导出为...",
+      "keys": [
+        "Ctrl+Alt+Shift+W"
+      ]
+    },
+    {
+      "id": "application-017",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "导出首选项...",
+      "keys": []
+    },
+    {
+      "id": "application-018",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "存储为 Web 所用格式...",
+      "keys": [
+        "Ctrl+Alt+Shift+S"
+      ]
+    },
+    {
+      "id": "application-019",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "画板至文件...",
+      "keys": []
+    },
+    {
+      "id": "application-020",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "将画板导出到 PDF...",
+      "keys": []
+    },
+    {
+      "id": "application-021",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "将图层导出到文件...",
+      "keys": []
+    },
+    {
+      "id": "application-022",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "将图层复合导出到 PDF...",
+      "keys": []
+    },
+    {
+      "id": "application-023",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "图层复合导出到文件...",
+      "keys": []
+    },
+    {
+      "id": "application-024",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "颜色查找表...",
+      "keys": []
+    },
+    {
+      "id": "application-025",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "数据组作为文件...",
+      "keys": []
+    },
+    {
+      "id": "application-026",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "路径到 Illustrator...",
+      "keys": []
+    },
+    {
+      "id": "application-027",
+      "path": [
+        "文件",
+        "导出"
+      ],
+      "label": "渲染视频...",
+      "keys": []
+    },
+    {
+      "id": "application-028",
+      "path": [
+        "文件"
+      ],
+      "label": "搜索 Adobe Stock...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-029",
+      "path": [
+        "文件"
+      ],
+      "label": "搜索 Adobe Express 模板...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-030",
+      "path": [
+        "文件"
+      ],
+      "label": "置入嵌入对象...",
+      "keys": []
+    },
+    {
+      "id": "application-031",
+      "path": [
+        "文件"
+      ],
+      "label": "置入链接的智能对象...",
+      "keys": []
+    },
+    {
+      "id": "application-032",
+      "path": [
+        "文件"
+      ],
+      "label": "置入免费的 Adobe Stock 图像…",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-033",
+      "path": [
+        "文件"
+      ],
+      "label": "打包…",
+      "keys": []
+    },
+    {
+      "id": "application-034",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "批处理...",
+      "keys": []
+    },
+    {
+      "id": "application-035",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "PDF 演示文稿...",
+      "keys": []
+    },
+    {
+      "id": "application-036",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "创建快捷批处理...",
+      "keys": []
+    },
+    {
+      "id": "application-037",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "裁剪并拉直照片",
+      "keys": []
+    },
+    {
+      "id": "application-038",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "联系表 II...",
+      "keys": []
+    },
+    {
+      "id": "application-039",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "Photomerge...",
+      "keys": []
+    },
+    {
+      "id": "application-040",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "合并到 HDR Pro...",
+      "keys": []
+    },
+    {
+      "id": "application-041",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "镜头校正...",
+      "keys": []
+    },
+    {
+      "id": "application-042",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "条件模式更改...",
+      "keys": []
+    },
+    {
+      "id": "application-043",
+      "path": [
+        "文件",
+        "自动"
+      ],
+      "label": "限制图像...",
+      "keys": []
+    },
+    {
+      "id": "application-044",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "图像处理器...",
+      "keys": []
+    },
+    {
+      "id": "application-045",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "删除所有空图层",
+      "keys": []
+    },
+    {
+      "id": "application-046",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "拼合所有蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-047",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "拼合所有图层效果",
+      "keys": []
+    },
+    {
+      "id": "application-048",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "脚本事件管理器...",
+      "keys": []
+    },
+    {
+      "id": "application-049",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "将文件载入堆栈...",
+      "keys": []
+    },
+    {
+      "id": "application-050",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "统计...",
+      "keys": []
+    },
+    {
+      "id": "application-051",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "载入多个 DICOM 文件...",
+      "keys": []
+    },
+    {
+      "id": "application-052",
+      "path": [
+        "文件",
+        "脚本"
+      ],
+      "label": "浏览...",
+      "keys": []
+    },
+    {
+      "id": "application-053",
+      "path": [
+        "文件",
+        "导入"
+      ],
+      "label": "变量数据组...",
+      "keys": []
+    },
+    {
+      "id": "application-054",
+      "path": [
+        "文件",
+        "导入"
+      ],
+      "label": "视频帧到图层...",
+      "keys": []
+    },
+    {
+      "id": "application-055",
+      "path": [
+        "文件",
+        "导入"
+      ],
+      "label": "注释...",
+      "keys": []
+    },
+    {
+      "id": "application-056",
+      "path": [
+        "文件",
+        "导入"
+      ],
+      "label": "WIA 支持...",
+      "keys": []
+    },
+    {
+      "id": "application-057",
+      "path": [
+        "文件"
+      ],
+      "label": "文件简介...",
+      "keys": [
+        "Ctrl+Alt+Shift+I"
+      ]
+    },
+    {
+      "id": "application-058",
+      "path": [
+        "文件"
+      ],
+      "label": "打印...",
+      "keys": [
+        "Ctrl+P"
+      ]
+    },
+    {
+      "id": "application-059",
+      "path": [
+        "文件"
+      ],
+      "label": "打印一份",
+      "keys": [
+        "Ctrl+Alt+Shift+P"
+      ]
+    },
+    {
+      "id": "application-060",
+      "path": [
+        "文件"
+      ],
+      "label": "退出",
+      "keys": [
+        "Ctrl+Q"
+      ]
+    },
+    {
+      "id": "application-061",
+      "path": [
+        "编辑"
+      ],
+      "label": "还原",
+      "keys": [
+        "Ctrl+Z"
+      ]
+    },
+    {
+      "id": "application-062",
+      "path": [
+        "编辑"
+      ],
+      "label": "重做",
+      "keys": [
+        "Ctrl+Shift+Z"
+      ]
+    },
+    {
+      "id": "application-063",
+      "path": [
+        "编辑"
+      ],
+      "label": "切换最终状态",
+      "keys": [
+        "Ctrl+Alt+Z"
+      ]
+    },
+    {
+      "id": "application-064",
+      "path": [
+        "编辑"
+      ],
+      "label": "渐隐...",
+      "keys": [
+        "Ctrl+Shift+F"
+      ]
+    },
+    {
+      "id": "application-065",
+      "path": [
+        "编辑"
+      ],
+      "label": "剪切",
+      "keys": [
+        "Ctrl+X",
+        "F2"
+      ]
+    },
+    {
+      "id": "application-066",
+      "path": [
+        "编辑"
+      ],
+      "label": "拷贝",
+      "keys": [
+        "Ctrl+C",
+        "F3"
+      ]
+    },
+    {
+      "id": "application-067",
+      "path": [
+        "编辑"
+      ],
+      "label": "合并拷贝",
+      "keys": [
+        "Ctrl+Shift+C"
+      ]
+    },
+    {
+      "id": "application-068",
+      "path": [
+        "编辑"
+      ],
+      "label": "粘贴",
+      "keys": [
+        "Ctrl+V",
+        "F4"
+      ]
+    },
+    {
+      "id": "application-069",
+      "path": [
+        "编辑",
+        "选择性粘贴"
+      ],
+      "label": "粘贴且不使用任何格式",
+      "keys": []
+    },
+    {
+      "id": "application-070",
+      "path": [
+        "编辑",
+        "选择性粘贴"
+      ],
+      "label": "原位粘贴",
+      "keys": [
+        "Ctrl+Shift+V"
+      ]
+    },
+    {
+      "id": "application-071",
+      "path": [
+        "编辑",
+        "选择性粘贴"
+      ],
+      "label": "贴入",
+      "keys": [
+        "Ctrl+Alt+Shift+V"
+      ]
+    },
+    {
+      "id": "application-072",
+      "path": [
+        "编辑",
+        "选择性粘贴"
+      ],
+      "label": "外部粘贴",
+      "keys": []
+    },
+    {
+      "id": "application-073",
+      "path": [
+        "编辑"
+      ],
+      "label": "清除",
+      "keys": []
+    },
+    {
+      "id": "application-074",
+      "path": [
+        "编辑"
+      ],
+      "label": "搜索",
+      "keys": [
+        "Ctrl+F"
+      ]
+    },
+    {
+      "id": "application-075",
+      "path": [
+        "编辑"
+      ],
+      "label": "拼写检查...",
+      "keys": []
+    },
+    {
+      "id": "application-076",
+      "path": [
+        "编辑"
+      ],
+      "label": "查找和替换文本...",
+      "keys": []
+    },
+    {
+      "id": "application-077",
+      "path": [
+        "编辑"
+      ],
+      "label": "填充...",
+      "keys": [
+        "Shift+F5"
+      ]
+    },
+    {
+      "id": "application-078",
+      "path": [
+        "编辑"
+      ],
+      "label": "描边...",
+      "keys": []
+    },
+    {
+      "id": "application-079",
+      "path": [
+        "编辑"
+      ],
+      "label": "内容识别填充...",
+      "keys": []
+    },
+    {
+      "id": "application-080",
+      "path": [
+        "编辑"
+      ],
+      "label": "生成式填充...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-081",
+      "path": [
+        "编辑"
+      ],
+      "label": "生成图像...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-082",
+      "path": [
+        "编辑"
+      ],
+      "label": "内容识别缩放",
+      "keys": [
+        "Ctrl+Alt+Shift+C"
+      ]
+    },
+    {
+      "id": "application-083",
+      "path": [
+        "编辑"
+      ],
+      "label": "操控变形",
+      "keys": []
+    },
+    {
+      "id": "application-084",
+      "path": [
+        "编辑"
+      ],
+      "label": "透视变形",
+      "keys": []
+    },
+    {
+      "id": "application-085",
+      "path": [
+        "编辑"
+      ],
+      "label": "自由变换",
+      "keys": [
+        "Ctrl+T"
+      ]
+    },
+    {
+      "id": "application-086",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "再次",
+      "keys": [
+        "Ctrl+Shift+T"
+      ]
+    },
+    {
+      "id": "application-087",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "缩放",
+      "keys": []
+    },
+    {
+      "id": "application-088",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "旋转",
+      "keys": []
+    },
+    {
+      "id": "application-089",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "斜切",
+      "keys": []
+    },
+    {
+      "id": "application-090",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "扭曲",
+      "keys": []
+    },
+    {
+      "id": "application-091",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "透视",
+      "keys": []
+    },
+    {
+      "id": "application-092",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "变形",
+      "keys": []
+    },
+    {
+      "id": "application-093",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "水平拆分变形",
+      "keys": []
+    },
+    {
+      "id": "application-094",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "垂直拆分变形",
+      "keys": []
+    },
+    {
+      "id": "application-095",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "交叉拆分变形",
+      "keys": []
+    },
+    {
+      "id": "application-096",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "移去变形拆分",
+      "keys": []
+    },
+    {
+      "id": "application-097",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "转换变形锚点",
+      "keys": []
+    },
+    {
+      "id": "application-098",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "切换参考线",
+      "keys": []
+    },
+    {
+      "id": "application-099",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "旋转 180 度",
+      "keys": []
+    },
+    {
+      "id": "application-100",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "顺时针旋转 90 度",
+      "keys": []
+    },
+    {
+      "id": "application-101",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "逆时针旋转 90 度",
+      "keys": []
+    },
+    {
+      "id": "application-102",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "水平翻转",
+      "keys": []
+    },
+    {
+      "id": "application-103",
+      "path": [
+        "编辑",
+        "变换"
+      ],
+      "label": "垂直翻转",
+      "keys": []
+    },
+    {
+      "id": "application-104",
+      "path": [
+        "编辑"
+      ],
+      "label": "旋转对象",
+      "keys": []
+    },
+    {
+      "id": "application-105",
+      "path": [
+        "编辑"
+      ],
+      "label": "自动对齐图层...",
+      "keys": []
+    },
+    {
+      "id": "application-106",
+      "path": [
+        "编辑"
+      ],
+      "label": "自动混合图层...",
+      "keys": []
+    },
+    {
+      "id": "application-107",
+      "path": [
+        "编辑"
+      ],
+      "label": "天空替换...",
+      "keys": []
+    },
+    {
+      "id": "application-108",
+      "path": [
+        "编辑"
+      ],
+      "label": "定义画笔预设...",
+      "keys": []
+    },
+    {
+      "id": "application-109",
+      "path": [
+        "编辑"
+      ],
+      "label": "定义图案...",
+      "keys": []
+    },
+    {
+      "id": "application-110",
+      "path": [
+        "编辑"
+      ],
+      "label": "定义自定形状...",
+      "keys": []
+    },
+    {
+      "id": "application-111",
+      "path": [
+        "编辑",
+        "清理"
+      ],
+      "label": "剪贴板",
+      "keys": []
+    },
+    {
+      "id": "application-112",
+      "path": [
+        "编辑",
+        "清理"
+      ],
+      "label": "历史记录",
+      "keys": []
+    },
+    {
+      "id": "application-113",
+      "path": [
+        "编辑",
+        "清理"
+      ],
+      "label": "全部",
+      "keys": []
+    },
+    {
+      "id": "application-114",
+      "path": [
+        "编辑",
+        "清理"
+      ],
+      "label": "视频高速缓存",
+      "keys": []
+    },
+    {
+      "id": "application-115",
+      "path": [
+        "编辑"
+      ],
+      "label": "Adobe PDF 预设...",
+      "keys": []
+    },
+    {
+      "id": "application-116",
+      "path": [
+        "编辑",
+        "预设"
+      ],
+      "label": "预设管理器...",
+      "keys": []
+    },
+    {
+      "id": "application-117",
+      "path": [
+        "编辑",
+        "预设"
+      ],
+      "label": "迁移预设",
+      "keys": []
+    },
+    {
+      "id": "application-118",
+      "path": [
+        "编辑"
+      ],
+      "label": "远程连接...",
+      "keys": []
+    },
+    {
+      "id": "application-119",
+      "path": [
+        "编辑"
+      ],
+      "label": "颜色设置...",
+      "keys": [
+        "Ctrl+Shift+K"
+      ]
+    },
+    {
+      "id": "application-120",
+      "path": [
+        "编辑"
+      ],
+      "label": "OpenColorIO 设置...",
+      "keys": []
+    },
+    {
+      "id": "application-121",
+      "path": [
+        "编辑"
+      ],
+      "label": "指定配置文件...",
+      "keys": []
+    },
+    {
+      "id": "application-122",
+      "path": [
+        "编辑"
+      ],
+      "label": "转换为配置文件...",
+      "keys": []
+    },
+    {
+      "id": "application-123",
+      "path": [
+        "编辑"
+      ],
+      "label": "键盘快捷键...",
+      "keys": [
+        "Ctrl+Alt+Shift+K"
+      ]
+    },
+    {
+      "id": "application-124",
+      "path": [
+        "编辑"
+      ],
+      "label": "菜单...",
+      "keys": [
+        "Ctrl+Alt+Shift+M"
+      ]
+    },
+    {
+      "id": "application-125",
+      "path": [
+        "编辑"
+      ],
+      "label": "工具栏...",
+      "keys": []
+    },
+    {
+      "id": "application-126",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "常规...",
+      "keys": [
+        "Ctrl+K"
+      ]
+    },
+    {
+      "id": "application-127",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "界面...",
+      "keys": []
+    },
+    {
+      "id": "application-128",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "工作区...",
+      "keys": []
+    },
+    {
+      "id": "application-129",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "通知...",
+      "keys": []
+    },
+    {
+      "id": "application-130",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "工具...",
+      "keys": []
+    },
+    {
+      "id": "application-131",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "历史记录...",
+      "keys": []
+    },
+    {
+      "id": "application-132",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "文件处理...",
+      "keys": []
+    },
+    {
+      "id": "application-133",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "导出...",
+      "keys": []
+    },
+    {
+      "id": "application-134",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "性能...",
+      "keys": []
+    },
+    {
+      "id": "application-135",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "图像处理...",
+      "keys": []
+    },
+    {
+      "id": "application-136",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "暂存盘...",
+      "keys": []
+    },
+    {
+      "id": "application-137",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "光标...",
+      "keys": []
+    },
+    {
+      "id": "application-138",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "透明度与色域...",
+      "keys": []
+    },
+    {
+      "id": "application-139",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "单位与标尺...",
+      "keys": []
+    },
+    {
+      "id": "application-140",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "参考线、网格和切片...",
+      "keys": []
+    },
+    {
+      "id": "application-141",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "增效工具...",
+      "keys": []
+    },
+    {
+      "id": "application-142",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "文字...",
+      "keys": []
+    },
+    {
+      "id": "application-143",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "增强型控件...",
+      "keys": []
+    },
+    {
+      "id": "application-144",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "技术预览...",
+      "keys": []
+    },
+    {
+      "id": "application-145",
+      "path": [
+        "编辑",
+        "首选项"
+      ],
+      "label": "Camera Raw...",
+      "keys": []
+    },
+    {
+      "id": "application-146",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "位图",
+      "keys": []
+    },
+    {
+      "id": "application-147",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "灰度",
+      "keys": []
+    },
+    {
+      "id": "application-148",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "双色调",
+      "keys": []
+    },
+    {
+      "id": "application-149",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "索引颜色",
+      "keys": []
+    },
+    {
+      "id": "application-150",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "RGB 颜色",
+      "keys": []
+    },
+    {
+      "id": "application-151",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "CMYK 颜色",
+      "keys": []
+    },
+    {
+      "id": "application-152",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "Lab 颜色",
+      "keys": []
+    },
+    {
+      "id": "application-153",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "多通道",
+      "keys": []
+    },
+    {
+      "id": "application-154",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "8 位/通道",
+      "keys": []
+    },
+    {
+      "id": "application-155",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "16 位/通道",
+      "keys": []
+    },
+    {
+      "id": "application-156",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "32 位/通道",
+      "keys": []
+    },
+    {
+      "id": "application-157",
+      "path": [
+        "图像",
+        "模式"
+      ],
+      "label": "颜色表...",
+      "keys": []
+    },
+    {
+      "id": "application-158",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "亮度/对比度...",
+      "keys": []
+    },
+    {
+      "id": "application-159",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "色阶...",
+      "keys": [
+        "Ctrl+L"
+      ]
+    },
+    {
+      "id": "application-160",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "曲线...",
+      "keys": [
+        "Ctrl+M"
+      ]
+    },
+    {
+      "id": "application-161",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "曝光度...",
+      "keys": []
+    },
+    {
+      "id": "application-162",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "自然饱和度...",
+      "keys": []
+    },
+    {
+      "id": "application-163",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "色相/饱和度...",
+      "keys": [
+        "Ctrl+U"
+      ]
+    },
+    {
+      "id": "application-164",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "色彩平衡...",
+      "keys": [
+        "Ctrl+B"
+      ]
+    },
+    {
+      "id": "application-165",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "黑白...",
+      "keys": [
+        "Ctrl+Alt+Shift+B"
+      ]
+    },
+    {
+      "id": "application-166",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "照片滤镜...",
+      "keys": []
+    },
+    {
+      "id": "application-167",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "通道混合器...",
+      "keys": []
+    },
+    {
+      "id": "application-168",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "颜色查找...",
+      "keys": []
+    },
+    {
+      "id": "application-169",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "反相",
+      "keys": [
+        "Ctrl+I"
+      ]
+    },
+    {
+      "id": "application-170",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "色调分离...",
+      "keys": []
+    },
+    {
+      "id": "application-171",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "阈值...",
+      "keys": []
+    },
+    {
+      "id": "application-172",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "渐变映射...",
+      "keys": []
+    },
+    {
+      "id": "application-173",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "可选颜色...",
+      "keys": []
+    },
+    {
+      "id": "application-174",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "阴影/高光...",
+      "keys": []
+    },
+    {
+      "id": "application-175",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "HDR 色调...",
+      "keys": []
+    },
+    {
+      "id": "application-176",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "去色",
+      "keys": [
+        "Ctrl+Shift+U"
+      ]
+    },
+    {
+      "id": "application-177",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "匹配颜色...",
+      "keys": []
+    },
+    {
+      "id": "application-178",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "替换颜色...",
+      "keys": []
+    },
+    {
+      "id": "application-179",
+      "path": [
+        "图像",
+        "调整"
+      ],
+      "label": "色调均化",
+      "keys": []
+    },
+    {
+      "id": "application-180",
+      "path": [
+        "图像"
+      ],
+      "label": "自动色调",
+      "keys": [
+        "Ctrl+Shift+L"
+      ]
+    },
+    {
+      "id": "application-181",
+      "path": [
+        "图像"
+      ],
+      "label": "自动对比度",
+      "keys": [
+        "Ctrl+Alt+Shift+L"
+      ]
+    },
+    {
+      "id": "application-182",
+      "path": [
+        "图像"
+      ],
+      "label": "自动颜色",
+      "keys": [
+        "Ctrl+Shift+B"
+      ],
+      "occupied": [
+        "Ctrl+Shift+B"
+      ]
+    },
+    {
+      "id": "application-183",
+      "path": [
+        "图像"
+      ],
+      "label": "图像大小...",
+      "keys": [
+        "Ctrl+Alt+I"
+      ]
+    },
+    {
+      "id": "application-184",
+      "path": [
+        "图像"
+      ],
+      "label": "生成式放大...",
+      "keys": [
+        "Ctrl+Alt+Shift+U"
+      ],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-185",
+      "path": [
+        "图像"
+      ],
+      "label": "画布大小...",
+      "keys": [
+        "Ctrl+Alt+C"
+      ]
+    },
+    {
+      "id": "application-186",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "180 度",
+      "keys": []
+    },
+    {
+      "id": "application-187",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "顺时针 90 度",
+      "keys": []
+    },
+    {
+      "id": "application-188",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "逆时针 90 度",
+      "keys": []
+    },
+    {
+      "id": "application-189",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "任意角度...",
+      "keys": []
+    },
+    {
+      "id": "application-190",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "水平翻转画布",
+      "keys": []
+    },
+    {
+      "id": "application-191",
+      "path": [
+        "图像",
+        "图像旋转"
+      ],
+      "label": "垂直翻转画布",
+      "keys": []
+    },
+    {
+      "id": "application-192",
+      "path": [
+        "图像"
+      ],
+      "label": "裁剪",
+      "keys": []
+    },
+    {
+      "id": "application-193",
+      "path": [
+        "图像"
+      ],
+      "label": "裁切...",
+      "keys": []
+    },
+    {
+      "id": "application-194",
+      "path": [
+        "图像"
+      ],
+      "label": "显示全部",
+      "keys": []
+    },
+    {
+      "id": "application-195",
+      "path": [
+        "图像"
+      ],
+      "label": "复制...",
+      "keys": []
+    },
+    {
+      "id": "application-196",
+      "path": [
+        "图像"
+      ],
+      "label": "应用图像...",
+      "keys": []
+    },
+    {
+      "id": "application-197",
+      "path": [
+        "图像"
+      ],
+      "label": "计算...",
+      "keys": []
+    },
+    {
+      "id": "application-198",
+      "path": [
+        "图像",
+        "变量"
+      ],
+      "label": "定义...",
+      "keys": []
+    },
+    {
+      "id": "application-199",
+      "path": [
+        "图像",
+        "变量"
+      ],
+      "label": "数据组...",
+      "keys": []
+    },
+    {
+      "id": "application-200",
+      "path": [
+        "图像"
+      ],
+      "label": "应用数据组...",
+      "keys": []
+    },
+    {
+      "id": "application-201",
+      "path": [
+        "图像"
+      ],
+      "label": "陷印...",
+      "keys": []
+    },
+    {
+      "id": "application-202",
+      "path": [
+        "图像",
+        "分析",
+        "设置测量比例"
+      ],
+      "label": "默认值",
+      "keys": []
+    },
+    {
+      "id": "application-203",
+      "path": [
+        "图像",
+        "分析",
+        "设置测量比例"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "application-204",
+      "path": [
+        "图像",
+        "分析",
+        "选择数据点"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "application-205",
+      "path": [
+        "图像",
+        "分析"
+      ],
+      "label": "记录测量",
+      "keys": []
+    },
+    {
+      "id": "application-206",
+      "path": [
+        "图像",
+        "分析"
+      ],
+      "label": "标尺工具",
+      "keys": []
+    },
+    {
+      "id": "application-207",
+      "path": [
+        "图像",
+        "分析"
+      ],
+      "label": "计数工具",
+      "keys": []
+    },
+    {
+      "id": "application-208",
+      "path": [
+        "图像",
+        "分析"
+      ],
+      "label": "置入比例标记...",
+      "keys": []
+    },
+    {
+      "id": "application-209",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "图层...",
+      "keys": [
+        "Ctrl+Shift+N"
+      ]
+    },
+    {
+      "id": "application-210",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "背景",
+      "keys": []
+    },
+    {
+      "id": "application-211",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "组...",
+      "keys": []
+    },
+    {
+      "id": "application-212",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "从图层建立组...",
+      "keys": []
+    },
+    {
+      "id": "application-213",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "画板...",
+      "keys": []
+    },
+    {
+      "id": "application-214",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "来自图层组的画板",
+      "keys": []
+    },
+    {
+      "id": "application-215",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "来自图层的画板...",
+      "keys": []
+    },
+    {
+      "id": "application-216",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "来自图层的画框...",
+      "keys": []
+    },
+    {
+      "id": "application-217",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "转换为图框",
+      "keys": []
+    },
+    {
+      "id": "application-218",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "通过拷贝的图层",
+      "keys": [
+        "Ctrl+J"
+      ]
+    },
+    {
+      "id": "application-219",
+      "path": [
+        "图层",
+        "新建"
+      ],
+      "label": "通过剪切的图层",
+      "keys": [
+        "Ctrl+Shift+J"
+      ]
+    },
+    {
+      "id": "application-220",
+      "path": [
+        "图层"
+      ],
+      "label": "复制 CSS",
+      "keys": []
+    },
+    {
+      "id": "application-221",
+      "path": [
+        "图层"
+      ],
+      "label": "复制 SVG",
+      "keys": []
+    },
+    {
+      "id": "application-222",
+      "path": [
+        "图层"
+      ],
+      "label": "复制图层（组）...",
+      "keys": []
+    },
+    {
+      "id": "application-223",
+      "path": [
+        "图层",
+        "删除"
+      ],
+      "label": "删除图层（组）",
+      "keys": []
+    },
+    {
+      "id": "application-224",
+      "path": [
+        "图层",
+        "删除"
+      ],
+      "label": "隐藏图层",
+      "keys": []
+    },
+    {
+      "id": "application-225",
+      "path": [
+        "图层"
+      ],
+      "label": "快速导出为 PNG",
+      "keys": [
+        "Ctrl+Shift+'"
+      ]
+    },
+    {
+      "id": "application-226",
+      "path": [
+        "图层"
+      ],
+      "label": "导出为...",
+      "keys": [
+        "Ctrl+Alt+Shift+'"
+      ]
+    },
+    {
+      "id": "application-227",
+      "path": [
+        "图层"
+      ],
+      "label": "重命名图层...",
+      "keys": []
+    },
+    {
+      "id": "application-228",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "混合选项...",
+      "keys": []
+    },
+    {
+      "id": "application-229",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "斜面和浮雕...",
+      "keys": []
+    },
+    {
+      "id": "application-230",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "描边...",
+      "keys": []
+    },
+    {
+      "id": "application-231",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "内阴影...",
+      "keys": []
+    },
+    {
+      "id": "application-232",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "内发光...",
+      "keys": []
+    },
+    {
+      "id": "application-233",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "光泽...",
+      "keys": []
+    },
+    {
+      "id": "application-234",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "颜色叠加...",
+      "keys": []
+    },
+    {
+      "id": "application-235",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "渐变叠加...",
+      "keys": []
+    },
+    {
+      "id": "application-236",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "图案叠加...",
+      "keys": []
+    },
+    {
+      "id": "application-237",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "外发光...",
+      "keys": []
+    },
+    {
+      "id": "application-238",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "投影...",
+      "keys": []
+    },
+    {
+      "id": "application-239",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "拷贝图层样式",
+      "keys": []
+    },
+    {
+      "id": "application-240",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "粘贴图层样式",
+      "keys": []
+    },
+    {
+      "id": "application-241",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "清除图层样式",
+      "keys": []
+    },
+    {
+      "id": "application-242",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "全局光...",
+      "keys": []
+    },
+    {
+      "id": "application-243",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "创建图层",
+      "keys": []
+    },
+    {
+      "id": "application-244",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "显示/隐藏所有效果",
+      "keys": []
+    },
+    {
+      "id": "application-245",
+      "path": [
+        "图层",
+        "图层样式"
+      ],
+      "label": "缩放效果...",
+      "keys": []
+    },
+    {
+      "id": "application-246",
+      "path": [
+        "图层",
+        "智能滤镜"
+      ],
+      "label": "停用智能滤镜",
+      "keys": []
+    },
+    {
+      "id": "application-247",
+      "path": [
+        "图层",
+        "智能滤镜"
+      ],
+      "label": "删除滤镜蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-248",
+      "path": [
+        "图层",
+        "智能滤镜"
+      ],
+      "label": "停用滤镜蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-249",
+      "path": [
+        "图层",
+        "智能滤镜"
+      ],
+      "label": "清除智能滤镜",
+      "keys": []
+    },
+    {
+      "id": "application-250",
+      "path": [
+        "图层",
+        "新建填充图层"
+      ],
+      "label": "纯色...",
+      "keys": []
+    },
+    {
+      "id": "application-251",
+      "path": [
+        "图层",
+        "新建填充图层"
+      ],
+      "label": "渐变...",
+      "keys": []
+    },
+    {
+      "id": "application-252",
+      "path": [
+        "图层",
+        "新建填充图层"
+      ],
+      "label": "图案...",
+      "keys": []
+    },
+    {
+      "id": "application-253",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "颜色和自然饱和度…",
+      "keys": []
+    },
+    {
+      "id": "application-254",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "清晰度和去除薄雾…",
+      "keys": []
+    },
+    {
+      "id": "application-255",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "颗粒…",
+      "keys": []
+    },
+    {
+      "id": "application-256",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "亮度/对比度...",
+      "keys": []
+    },
+    {
+      "id": "application-257",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "色阶...",
+      "keys": []
+    },
+    {
+      "id": "application-258",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "曲线...",
+      "keys": []
+    },
+    {
+      "id": "application-259",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "曝光度...",
+      "keys": []
+    },
+    {
+      "id": "application-260",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "色相/饱和度...",
+      "keys": []
+    },
+    {
+      "id": "application-261",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "色彩平衡...",
+      "keys": []
+    },
+    {
+      "id": "application-262",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "黑白...",
+      "keys": []
+    },
+    {
+      "id": "application-263",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "照片滤镜...",
+      "keys": []
+    },
+    {
+      "id": "application-264",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "通道混合器...",
+      "keys": []
+    },
+    {
+      "id": "application-265",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "颜色查找...",
+      "keys": []
+    },
+    {
+      "id": "application-266",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "可选颜色...",
+      "keys": []
+    },
+    {
+      "id": "application-267",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "反相...",
+      "keys": []
+    },
+    {
+      "id": "application-268",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "色调分离...",
+      "keys": []
+    },
+    {
+      "id": "application-269",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "阈值...",
+      "keys": []
+    },
+    {
+      "id": "application-270",
+      "path": [
+        "图层",
+        "新建调整图层"
+      ],
+      "label": "渐变映射...",
+      "keys": []
+    },
+    {
+      "id": "application-271",
+      "path": [
+        "图层"
+      ],
+      "label": "协调",
+      "keys": []
+    },
+    {
+      "id": "application-272",
+      "path": [
+        "图层"
+      ],
+      "label": "图层内容选项...",
+      "keys": []
+    },
+    {
+      "id": "application-273",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "显示全部",
+      "keys": []
+    },
+    {
+      "id": "application-274",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "隐藏全部",
+      "keys": []
+    },
+    {
+      "id": "application-275",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "显示选区",
+      "keys": []
+    },
+    {
+      "id": "application-276",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "隐藏选区",
+      "keys": []
+    },
+    {
+      "id": "application-277",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "从透明区域",
+      "keys": []
+    },
+    {
+      "id": "application-278",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "删除",
+      "keys": []
+    },
+    {
+      "id": "application-279",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "应用",
+      "keys": []
+    },
+    {
+      "id": "application-280",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "启用/禁用图层蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-281",
+      "path": [
+        "图层",
+        "图层蒙版"
+      ],
+      "label": "链接/取消链接图层蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-282",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "显示全部",
+      "keys": []
+    },
+    {
+      "id": "application-283",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "隐藏全部",
+      "keys": []
+    },
+    {
+      "id": "application-284",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "当前路径",
+      "keys": []
+    },
+    {
+      "id": "application-285",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "删除",
+      "keys": []
+    },
+    {
+      "id": "application-286",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "启用/禁用矢量蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-287",
+      "path": [
+        "图层",
+        "矢量蒙版"
+      ],
+      "label": "链接/取消链接矢量蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-288",
+      "path": [
+        "图层"
+      ],
+      "label": "创建/释放剪贴蒙版",
+      "keys": [
+        "Ctrl+Alt+G"
+      ]
+    },
+    {
+      "id": "application-289",
+      "path": [
+        "图层"
+      ],
+      "label": "遮住所有对象",
+      "keys": []
+    },
+    {
+      "id": "application-290",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "转换为智能对象",
+      "keys": []
+    },
+    {
+      "id": "application-291",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "通过拷贝新建智能对象",
+      "keys": []
+    },
+    {
+      "id": "application-292",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "在资源管理器中显示",
+      "keys": []
+    },
+    {
+      "id": "application-293",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "更新修改的内容",
+      "keys": []
+    },
+    {
+      "id": "application-294",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "更新所有修改的内容",
+      "keys": []
+    },
+    {
+      "id": "application-295",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "编辑内容",
+      "keys": []
+    },
+    {
+      "id": "application-296",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "复位变换",
+      "keys": []
+    },
+    {
+      "id": "application-297",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "重新链接到文件...",
+      "keys": []
+    },
+    {
+      "id": "application-298",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "重新链接到库图形...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-299",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "替换内容...",
+      "keys": []
+    },
+    {
+      "id": "application-300",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "导出内容...",
+      "keys": []
+    },
+    {
+      "id": "application-301",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "嵌入链接的智能对象",
+      "keys": []
+    },
+    {
+      "id": "application-302",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "嵌入所有链接的智能对象",
+      "keys": []
+    },
+    {
+      "id": "application-303",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "转换为链接对象...",
+      "keys": []
+    },
+    {
+      "id": "application-304",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "转换为图层",
+      "keys": []
+    },
+    {
+      "id": "application-305",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "无",
+      "keys": []
+    },
+    {
+      "id": "application-306",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "标准偏差",
+      "keys": []
+    },
+    {
+      "id": "application-307",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "范围",
+      "keys": []
+    },
+    {
+      "id": "application-308",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "方差",
+      "keys": []
+    },
+    {
+      "id": "application-309",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "峰度",
+      "keys": []
+    },
+    {
+      "id": "application-310",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "偏度",
+      "keys": []
+    },
+    {
+      "id": "application-311",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "平均值",
+      "keys": []
+    },
+    {
+      "id": "application-312",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "熵",
+      "keys": []
+    },
+    {
+      "id": "application-313",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "中间值",
+      "keys": []
+    },
+    {
+      "id": "application-314",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "总和",
+      "keys": []
+    },
+    {
+      "id": "application-315",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "最大值",
+      "keys": []
+    },
+    {
+      "id": "application-316",
+      "path": [
+        "图层",
+        "智能对象",
+        "堆栈模式"
+      ],
+      "label": "最小值",
+      "keys": []
+    },
+    {
+      "id": "application-317",
+      "path": [
+        "图层",
+        "智能对象"
+      ],
+      "label": "栅格化",
+      "keys": []
+    },
+    {
+      "id": "application-318",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "从文件新建视频图层...",
+      "keys": []
+    },
+    {
+      "id": "application-319",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "新建空白视频图层",
+      "keys": []
+    },
+    {
+      "id": "application-320",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "插入空白帧",
+      "keys": []
+    },
+    {
+      "id": "application-321",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "复制帧",
+      "keys": []
+    },
+    {
+      "id": "application-322",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "删除帧",
+      "keys": []
+    },
+    {
+      "id": "application-323",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "替换素材...",
+      "keys": []
+    },
+    {
+      "id": "application-324",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "解释素材...",
+      "keys": []
+    },
+    {
+      "id": "application-325",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "显示已改变的视频",
+      "keys": []
+    },
+    {
+      "id": "application-326",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "恢复帧",
+      "keys": []
+    },
+    {
+      "id": "application-327",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "恢复所有帧",
+      "keys": []
+    },
+    {
+      "id": "application-328",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "重新载入帧",
+      "keys": []
+    },
+    {
+      "id": "application-329",
+      "path": [
+        "图层",
+        "视频图层"
+      ],
+      "label": "栅格化",
+      "keys": []
+    },
+    {
+      "id": "application-330",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "文字",
+      "keys": []
+    },
+    {
+      "id": "application-331",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "形状",
+      "keys": []
+    },
+    {
+      "id": "application-332",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "填充内容",
+      "keys": []
+    },
+    {
+      "id": "application-333",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "矢量蒙版",
+      "keys": []
+    },
+    {
+      "id": "application-334",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "智能对象",
+      "keys": []
+    },
+    {
+      "id": "application-335",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "生成式",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-336",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "视频",
+      "keys": []
+    },
+    {
+      "id": "application-337",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "3D",
+      "keys": []
+    },
+    {
+      "id": "application-338",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "图层样式",
+      "keys": []
+    },
+    {
+      "id": "application-339",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "图层",
+      "keys": []
+    },
+    {
+      "id": "application-340",
+      "path": [
+        "图层",
+        "栅格化"
+      ],
+      "label": "所有图层",
+      "keys": []
+    },
+    {
+      "id": "application-341",
+      "path": [
+        "图层"
+      ],
+      "label": "新建基于图层的切片",
+      "keys": []
+    },
+    {
+      "id": "application-342",
+      "path": [
+        "图层"
+      ],
+      "label": "图层编组",
+      "keys": [
+        "Ctrl+G"
+      ]
+    },
+    {
+      "id": "application-343",
+      "path": [
+        "图层"
+      ],
+      "label": "取消图层编组",
+      "keys": [
+        "Ctrl+Shift+G"
+      ]
+    },
+    {
+      "id": "application-344",
+      "path": [
+        "图层"
+      ],
+      "label": "隐藏图层",
+      "keys": [
+        "Ctrl+,"
+      ]
+    },
+    {
+      "id": "application-345",
+      "path": [
+        "图层",
+        "排列"
+      ],
+      "label": "置为顶层",
+      "keys": [
+        "Ctrl+Shift+]"
+      ]
+    },
+    {
+      "id": "application-346",
+      "path": [
+        "图层",
+        "排列"
+      ],
+      "label": "前移一层",
+      "keys": [
+        "Ctrl+]"
+      ]
+    },
+    {
+      "id": "application-347",
+      "path": [
+        "图层",
+        "排列"
+      ],
+      "label": "后移一层",
+      "keys": [
+        "Ctrl+["
+      ]
+    },
+    {
+      "id": "application-348",
+      "path": [
+        "图层",
+        "排列"
+      ],
+      "label": "置为底层",
+      "keys": [
+        "Ctrl+Shift+["
+      ]
+    },
+    {
+      "id": "application-349",
+      "path": [
+        "图层",
+        "排列"
+      ],
+      "label": "反向",
+      "keys": []
+    },
+    {
+      "id": "application-350",
+      "path": [
+        "图层",
+        "合并形状"
+      ],
+      "label": "统一形状",
+      "keys": []
+    },
+    {
+      "id": "application-351",
+      "path": [
+        "图层",
+        "合并形状"
+      ],
+      "label": "减去顶层形状",
+      "keys": []
+    },
+    {
+      "id": "application-352",
+      "path": [
+        "图层",
+        "合并形状"
+      ],
+      "label": "统一重叠处形状",
+      "keys": []
+    },
+    {
+      "id": "application-353",
+      "path": [
+        "图层",
+        "合并形状"
+      ],
+      "label": "减去重叠处形状",
+      "keys": []
+    },
+    {
+      "id": "application-354",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "顶边",
+      "keys": []
+    },
+    {
+      "id": "application-355",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "垂直居中",
+      "keys": []
+    },
+    {
+      "id": "application-356",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "底边",
+      "keys": []
+    },
+    {
+      "id": "application-357",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "左边",
+      "keys": []
+    },
+    {
+      "id": "application-358",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "水平居中",
+      "keys": []
+    },
+    {
+      "id": "application-359",
+      "path": [
+        "图层",
+        "对齐"
+      ],
+      "label": "右边",
+      "keys": []
+    },
+    {
+      "id": "application-360",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "顶边",
+      "keys": []
+    },
+    {
+      "id": "application-361",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "垂直居中",
+      "keys": []
+    },
+    {
+      "id": "application-362",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "底边",
+      "keys": []
+    },
+    {
+      "id": "application-363",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "左边",
+      "keys": []
+    },
+    {
+      "id": "application-364",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "水平居中",
+      "keys": []
+    },
+    {
+      "id": "application-365",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "右边",
+      "keys": []
+    },
+    {
+      "id": "application-366",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "水平",
+      "keys": []
+    },
+    {
+      "id": "application-367",
+      "path": [
+        "图层",
+        "分布"
+      ],
+      "label": "垂直",
+      "keys": []
+    },
+    {
+      "id": "application-368",
+      "path": [
+        "图层"
+      ],
+      "label": "锁定图层...",
+      "keys": [
+        "Ctrl+/"
+      ]
+    },
+    {
+      "id": "application-369",
+      "path": [
+        "图层"
+      ],
+      "label": "链接/取消链接图层",
+      "keys": []
+    },
+    {
+      "id": "application-370",
+      "path": [
+        "图层"
+      ],
+      "label": "选择链接图层",
+      "keys": []
+    },
+    {
+      "id": "application-371",
+      "path": [
+        "图层"
+      ],
+      "label": "合并图层",
+      "keys": [
+        "Ctrl+E"
+      ]
+    },
+    {
+      "id": "application-372",
+      "path": [
+        "图层"
+      ],
+      "label": "合并可见图层",
+      "keys": [
+        "Ctrl+Shift+E"
+      ]
+    },
+    {
+      "id": "application-373",
+      "path": [
+        "图层"
+      ],
+      "label": "拼合图像",
+      "keys": []
+    },
+    {
+      "id": "application-374",
+      "path": [
+        "图层",
+        "修边"
+      ],
+      "label": "颜色净化...",
+      "keys": []
+    },
+    {
+      "id": "application-375",
+      "path": [
+        "图层",
+        "修边"
+      ],
+      "label": "去边...",
+      "keys": []
+    },
+    {
+      "id": "application-376",
+      "path": [
+        "图层",
+        "修边"
+      ],
+      "label": "移去黑色杂边",
+      "keys": []
+    },
+    {
+      "id": "application-377",
+      "path": [
+        "图层",
+        "修边"
+      ],
+      "label": "移去白色杂边",
+      "keys": []
+    },
+    {
+      "id": "application-378",
+      "path": [
+        "文字"
+      ],
+      "label": "来自 Adobe Fonts 的更多字体...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-379",
+      "path": [
+        "文字",
+        "面板"
+      ],
+      "label": "字符面板",
+      "keys": []
+    },
+    {
+      "id": "application-380",
+      "path": [
+        "文字",
+        "面板"
+      ],
+      "label": "段落面板",
+      "keys": []
+    },
+    {
+      "id": "application-381",
+      "path": [
+        "文字",
+        "面板"
+      ],
+      "label": "字形面板",
+      "keys": []
+    },
+    {
+      "id": "application-382",
+      "path": [
+        "文字",
+        "面板"
+      ],
+      "label": "字符样式面板",
+      "keys": []
+    },
+    {
+      "id": "application-383",
+      "path": [
+        "文字",
+        "面板"
+      ],
+      "label": "段落样式面板",
+      "keys": []
+    },
+    {
+      "id": "application-384",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "无",
+      "keys": []
+    },
+    {
+      "id": "application-385",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "锐利",
+      "keys": []
+    },
+    {
+      "id": "application-386",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "犀利",
+      "keys": []
+    },
+    {
+      "id": "application-387",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "浑厚",
+      "keys": []
+    },
+    {
+      "id": "application-388",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "平滑",
+      "keys": []
+    },
+    {
+      "id": "application-389",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "Windows LCD",
+      "keys": []
+    },
+    {
+      "id": "application-390",
+      "path": [
+        "文字",
+        "消除锯齿"
+      ],
+      "label": "Windows",
+      "keys": []
+    },
+    {
+      "id": "application-391",
+      "path": [
+        "文字",
+        "文本排列方向"
+      ],
+      "label": "横排",
+      "keys": []
+    },
+    {
+      "id": "application-392",
+      "path": [
+        "文字",
+        "文本排列方向"
+      ],
+      "label": "竖排",
+      "keys": []
+    },
+    {
+      "id": "application-393",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "标准连字",
+      "keys": []
+    },
+    {
+      "id": "application-394",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "上下文替代字",
+      "keys": []
+    },
+    {
+      "id": "application-395",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "自由连字",
+      "keys": []
+    },
+    {
+      "id": "application-396",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "花饰字",
+      "keys": []
+    },
+    {
+      "id": "application-397",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "旧样式",
+      "keys": []
+    },
+    {
+      "id": "application-398",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "文体替代字",
+      "keys": []
+    },
+    {
+      "id": "application-399",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "标题替代字",
+      "keys": []
+    },
+    {
+      "id": "application-400",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "装饰字",
+      "keys": []
+    },
+    {
+      "id": "application-401",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "序数字",
+      "keys": []
+    },
+    {
+      "id": "application-402",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "分数字",
+      "keys": []
+    },
+    {
+      "id": "application-403",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "对齐替代字",
+      "keys": []
+    },
+    {
+      "id": "application-404",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "日语 78",
+      "keys": []
+    },
+    {
+      "id": "application-405",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "日语专家",
+      "keys": []
+    },
+    {
+      "id": "application-406",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "传统日语",
+      "keys": []
+    },
+    {
+      "id": "application-407",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "等比公制字",
+      "keys": []
+    },
+    {
+      "id": "application-408",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "假名",
+      "keys": []
+    },
+    {
+      "id": "application-409",
+      "path": [
+        "文字",
+        "OpenType"
+      ],
+      "label": "罗马斜体字",
+      "keys": []
+    },
+    {
+      "id": "application-410",
+      "path": [
+        "文字"
+      ],
+      "label": "创建工作路径",
+      "keys": []
+    },
+    {
+      "id": "application-411",
+      "path": [
+        "文字"
+      ],
+      "label": "转换为形状",
+      "keys": []
+    },
+    {
+      "id": "application-412",
+      "path": [
+        "文字"
+      ],
+      "label": "栅格化文字图层",
+      "keys": []
+    },
+    {
+      "id": "application-413",
+      "path": [
+        "文字"
+      ],
+      "label": "转换文本形状类型",
+      "keys": []
+    },
+    {
+      "id": "application-414",
+      "path": [
+        "文字",
+        "转换为动态文本"
+      ],
+      "label": "块",
+      "keys": []
+    },
+    {
+      "id": "application-415",
+      "path": [
+        "文字"
+      ],
+      "label": "文字变形...",
+      "keys": []
+    },
+    {
+      "id": "application-416",
+      "path": [
+        "文字"
+      ],
+      "label": "匹配字体...",
+      "keys": []
+    },
+    {
+      "id": "application-417",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "无",
+      "keys": []
+    },
+    {
+      "id": "application-418",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "小",
+      "keys": []
+    },
+    {
+      "id": "application-419",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "中",
+      "keys": []
+    },
+    {
+      "id": "application-420",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "大",
+      "keys": []
+    },
+    {
+      "id": "application-421",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "特大",
+      "keys": []
+    },
+    {
+      "id": "application-422",
+      "path": [
+        "文字",
+        "字体预览大小"
+      ],
+      "label": "超大",
+      "keys": []
+    },
+    {
+      "id": "application-423",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "默认功能",
+      "keys": []
+    },
+    {
+      "id": "application-424",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "东亚语言功能",
+      "keys": []
+    },
+    {
+      "id": "application-425",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "中东语言功能",
+      "keys": []
+    },
+    {
+      "id": "application-426",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "标准垂直罗马对齐方式",
+      "keys": []
+    },
+    {
+      "id": "application-427",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "直排内横排",
+      "keys": []
+    },
+    {
+      "id": "application-428",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "顶到顶行距",
+      "keys": []
+    },
+    {
+      "id": "application-429",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "底到底行距",
+      "keys": []
+    },
+    {
+      "id": "application-430",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "阿拉伯语数字 (从左到右) - 123%",
+      "keys": []
+    },
+    {
+      "id": "application-431",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "阿拉伯语数字 (从右到左) - %123",
+      "keys": []
+    },
+    {
+      "id": "application-432",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "印地语数字",
+      "keys": []
+    },
+    {
+      "id": "application-433",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "波斯语数字",
+      "keys": []
+    },
+    {
+      "id": "application-434",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "Kashidas",
+      "keys": []
+    },
+    {
+      "id": "application-435",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "默认方向",
+      "keys": []
+    },
+    {
+      "id": "application-436",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "自左向右字符方向",
+      "keys": []
+    },
+    {
+      "id": "application-437",
+      "path": [
+        "文字",
+        "语言选项"
+      ],
+      "label": "自右向左字符方向",
+      "keys": []
+    },
+    {
+      "id": "application-438",
+      "path": [
+        "文字"
+      ],
+      "label": "更新所有文字图层",
+      "keys": []
+    },
+    {
+      "id": "application-439",
+      "path": [
+        "文字"
+      ],
+      "label": "管理缺失字体",
+      "keys": []
+    },
+    {
+      "id": "application-440",
+      "path": [
+        "文字"
+      ],
+      "label": "粘贴 Lorem Ipsum",
+      "keys": []
+    },
+    {
+      "id": "application-441",
+      "path": [
+        "文字"
+      ],
+      "label": "载入默认文字样式",
+      "keys": []
+    },
+    {
+      "id": "application-442",
+      "path": [
+        "文字"
+      ],
+      "label": "存储默认文字样式",
+      "keys": []
+    },
+    {
+      "id": "application-443",
+      "path": [
+        "选择"
+      ],
+      "label": "全部",
+      "keys": [
+        "Ctrl+A"
+      ]
+    },
+    {
+      "id": "application-444",
+      "path": [
+        "选择"
+      ],
+      "label": "取消选择",
+      "keys": [
+        "Ctrl+D"
+      ]
+    },
+    {
+      "id": "application-445",
+      "path": [
+        "选择"
+      ],
+      "label": "重新选择",
+      "keys": [
+        "Ctrl+Shift+D"
+      ]
+    },
+    {
+      "id": "application-446",
+      "path": [
+        "选择"
+      ],
+      "label": "反选",
+      "keys": [
+        "Ctrl+Shift+I",
+        "Shift+F7"
+      ]
+    },
+    {
+      "id": "application-447",
+      "path": [
+        "选择"
+      ],
+      "label": "所有图层",
+      "keys": [
+        "Ctrl+Alt+A"
+      ]
+    },
+    {
+      "id": "application-448",
+      "path": [
+        "选择"
+      ],
+      "label": "取消选择图层",
+      "keys": []
+    },
+    {
+      "id": "application-449",
+      "path": [
+        "选择"
+      ],
+      "label": "查找图层",
+      "keys": [
+        "Ctrl+Alt+Shift+F"
+      ]
+    },
+    {
+      "id": "application-450",
+      "path": [
+        "选择"
+      ],
+      "label": "隔离图层",
+      "keys": []
+    },
+    {
+      "id": "application-451",
+      "path": [
+        "选择"
+      ],
+      "label": "颜色范围...",
+      "keys": []
+    },
+    {
+      "id": "application-452",
+      "path": [
+        "选择"
+      ],
+      "label": "焦点区域...",
+      "keys": []
+    },
+    {
+      "id": "application-453",
+      "path": [
+        "选择"
+      ],
+      "label": "主体",
+      "keys": []
+    },
+    {
+      "id": "application-454",
+      "path": [
+        "选择"
+      ],
+      "label": "天空",
+      "keys": []
+    },
+    {
+      "id": "application-455",
+      "path": [
+        "选择"
+      ],
+      "label": "选择并遮住...",
+      "keys": [
+        "Ctrl+Alt+R"
+      ]
+    },
+    {
+      "id": "application-456",
+      "path": [
+        "选择",
+        "修改"
+      ],
+      "label": "边界...",
+      "keys": []
+    },
+    {
+      "id": "application-457",
+      "path": [
+        "选择",
+        "修改"
+      ],
+      "label": "平滑...",
+      "keys": []
+    },
+    {
+      "id": "application-458",
+      "path": [
+        "选择",
+        "修改"
+      ],
+      "label": "扩展...",
+      "keys": []
+    },
+    {
+      "id": "application-459",
+      "path": [
+        "选择",
+        "修改"
+      ],
+      "label": "收缩...",
+      "keys": []
+    },
+    {
+      "id": "application-460",
+      "path": [
+        "选择",
+        "修改"
+      ],
+      "label": "羽化...",
+      "keys": [
+        "Shift+F6"
+      ]
+    },
+    {
+      "id": "application-461",
+      "path": [
+        "选择"
+      ],
+      "label": "扩大选取",
+      "keys": []
+    },
+    {
+      "id": "application-462",
+      "path": [
+        "选择"
+      ],
+      "label": "选取相似",
+      "keys": []
+    },
+    {
+      "id": "application-463",
+      "path": [
+        "选择"
+      ],
+      "label": "变换选区",
+      "keys": []
+    },
+    {
+      "id": "application-464",
+      "path": [
+        "选择"
+      ],
+      "label": "在快速蒙版模式下编辑",
+      "keys": []
+    },
+    {
+      "id": "application-465",
+      "path": [
+        "选择"
+      ],
+      "label": "载入选区...",
+      "keys": []
+    },
+    {
+      "id": "application-466",
+      "path": [
+        "选择"
+      ],
+      "label": "存储选区...",
+      "keys": []
+    },
+    {
+      "id": "application-467",
+      "path": [
+        "滤镜"
+      ],
+      "label": "上次滤镜操作",
+      "keys": [
+        "Ctrl+Alt+F"
+      ]
+    },
+    {
+      "id": "application-468",
+      "path": [
+        "滤镜"
+      ],
+      "label": "转换为智能滤镜",
+      "keys": []
+    },
+    {
+      "id": "application-469",
+      "path": [
+        "滤镜"
+      ],
+      "label": "Neural Filters...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-470",
+      "path": [
+        "滤镜"
+      ],
+      "label": "滤镜库...",
+      "keys": []
+    },
+    {
+      "id": "application-471",
+      "path": [
+        "滤镜"
+      ],
+      "label": "自适应广角...",
+      "keys": [
+        "Ctrl+Alt+Shift+A"
+      ]
+    },
+    {
+      "id": "application-472",
+      "path": [
+        "滤镜"
+      ],
+      "label": "Camera Raw 滤镜...",
+      "keys": [
+        "Ctrl+Shift+A"
+      ],
+      "occupied": [
+        "Ctrl+Shift+A"
+      ]
+    },
+    {
+      "id": "application-473",
+      "path": [
+        "滤镜"
+      ],
+      "label": "AI 降噪…",
+      "keys": []
+    },
+    {
+      "id": "application-474",
+      "path": [
+        "滤镜"
+      ],
+      "label": "AI 锐化…",
+      "keys": []
+    },
+    {
+      "id": "application-475",
+      "path": [
+        "滤镜"
+      ],
+      "label": "镜头校正...",
+      "keys": [
+        "Ctrl+Shift+R"
+      ]
+    },
+    {
+      "id": "application-476",
+      "path": [
+        "滤镜"
+      ],
+      "label": "液化...",
+      "keys": [
+        "Ctrl+Shift+X"
+      ]
+    },
+    {
+      "id": "application-477",
+      "path": [
+        "滤镜"
+      ],
+      "label": "消失点...",
+      "keys": [
+        "Ctrl+Alt+V"
+      ]
+    },
+    {
+      "id": "application-478",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "查找边缘",
+      "keys": []
+    },
+    {
+      "id": "application-479",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "等高线...",
+      "keys": []
+    },
+    {
+      "id": "application-480",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "风...",
+      "keys": []
+    },
+    {
+      "id": "application-481",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "浮雕效果...",
+      "keys": []
+    },
+    {
+      "id": "application-482",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "扩散...",
+      "keys": []
+    },
+    {
+      "id": "application-483",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "拼贴...",
+      "keys": []
+    },
+    {
+      "id": "application-484",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "曝光过度",
+      "keys": []
+    },
+    {
+      "id": "application-485",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "凸出...",
+      "keys": []
+    },
+    {
+      "id": "application-486",
+      "path": [
+        "滤镜",
+        "风格化"
+      ],
+      "label": "油画...",
+      "keys": []
+    },
+    {
+      "id": "application-487",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "表面模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-488",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "动感模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-489",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "方框模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-490",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "高斯模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-491",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "进一步模糊",
+      "keys": []
+    },
+    {
+      "id": "application-492",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "径向模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-493",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "镜头模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-494",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "模糊",
+      "keys": []
+    },
+    {
+      "id": "application-495",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "平均",
+      "keys": []
+    },
+    {
+      "id": "application-496",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "特殊模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-497",
+      "path": [
+        "滤镜",
+        "模糊"
+      ],
+      "label": "形状模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-498",
+      "path": [
+        "滤镜",
+        "模糊画廊"
+      ],
+      "label": "场景模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-499",
+      "path": [
+        "滤镜",
+        "模糊画廊"
+      ],
+      "label": "光圈模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-500",
+      "path": [
+        "滤镜",
+        "模糊画廊"
+      ],
+      "label": "移轴模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-501",
+      "path": [
+        "滤镜",
+        "模糊画廊"
+      ],
+      "label": "路径模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-502",
+      "path": [
+        "滤镜",
+        "模糊画廊"
+      ],
+      "label": "旋转模糊...",
+      "keys": []
+    },
+    {
+      "id": "application-503",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "波浪...",
+      "keys": []
+    },
+    {
+      "id": "application-504",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "波纹...",
+      "keys": []
+    },
+    {
+      "id": "application-505",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "极坐标...",
+      "keys": []
+    },
+    {
+      "id": "application-506",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "挤压...",
+      "keys": []
+    },
+    {
+      "id": "application-507",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "切变...",
+      "keys": []
+    },
+    {
+      "id": "application-508",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "球面化...",
+      "keys": []
+    },
+    {
+      "id": "application-509",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "水波...",
+      "keys": []
+    },
+    {
+      "id": "application-510",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "旋转扭曲...",
+      "keys": []
+    },
+    {
+      "id": "application-511",
+      "path": [
+        "滤镜",
+        "扭曲"
+      ],
+      "label": "置换...",
+      "keys": []
+    },
+    {
+      "id": "application-512",
+      "path": [
+        "滤镜",
+        "锐化"
+      ],
+      "label": "USM 锐化...",
+      "keys": []
+    },
+    {
+      "id": "application-513",
+      "path": [
+        "滤镜",
+        "锐化"
+      ],
+      "label": "进一步锐化",
+      "keys": []
+    },
+    {
+      "id": "application-514",
+      "path": [
+        "滤镜",
+        "锐化"
+      ],
+      "label": "锐化",
+      "keys": []
+    },
+    {
+      "id": "application-515",
+      "path": [
+        "滤镜",
+        "锐化"
+      ],
+      "label": "锐化边缘",
+      "keys": []
+    },
+    {
+      "id": "application-516",
+      "path": [
+        "滤镜",
+        "锐化"
+      ],
+      "label": "智能锐化...",
+      "keys": []
+    },
+    {
+      "id": "application-517",
+      "path": [
+        "滤镜",
+        "视频"
+      ],
+      "label": "NTSC 颜色",
+      "keys": []
+    },
+    {
+      "id": "application-518",
+      "path": [
+        "滤镜",
+        "视频"
+      ],
+      "label": "逐行...",
+      "keys": []
+    },
+    {
+      "id": "application-519",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "彩块化",
+      "keys": []
+    },
+    {
+      "id": "application-520",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "彩色半调...",
+      "keys": []
+    },
+    {
+      "id": "application-521",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "点状化...",
+      "keys": []
+    },
+    {
+      "id": "application-522",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "晶格化...",
+      "keys": []
+    },
+    {
+      "id": "application-523",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "马赛克...",
+      "keys": []
+    },
+    {
+      "id": "application-524",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "碎片",
+      "keys": []
+    },
+    {
+      "id": "application-525",
+      "path": [
+        "滤镜",
+        "像素化"
+      ],
+      "label": "铜版雕刻...",
+      "keys": []
+    },
+    {
+      "id": "application-526",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "火焰...",
+      "keys": []
+    },
+    {
+      "id": "application-527",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "图片框...",
+      "keys": []
+    },
+    {
+      "id": "application-528",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "树...",
+      "keys": []
+    },
+    {
+      "id": "application-529",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "分层云彩",
+      "keys": []
+    },
+    {
+      "id": "application-530",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "镜头光晕...",
+      "keys": []
+    },
+    {
+      "id": "application-531",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "纤维...",
+      "keys": []
+    },
+    {
+      "id": "application-532",
+      "path": [
+        "滤镜",
+        "渲染"
+      ],
+      "label": "云彩",
+      "keys": []
+    },
+    {
+      "id": "application-533",
+      "path": [
+        "滤镜",
+        "杂色"
+      ],
+      "label": "减少杂色...",
+      "keys": []
+    },
+    {
+      "id": "application-534",
+      "path": [
+        "滤镜",
+        "杂色"
+      ],
+      "label": "蒙尘与划痕...",
+      "keys": []
+    },
+    {
+      "id": "application-535",
+      "path": [
+        "滤镜",
+        "杂色"
+      ],
+      "label": "去斑",
+      "keys": []
+    },
+    {
+      "id": "application-536",
+      "path": [
+        "滤镜",
+        "杂色"
+      ],
+      "label": "添加杂色...",
+      "keys": []
+    },
+    {
+      "id": "application-537",
+      "path": [
+        "滤镜",
+        "杂色"
+      ],
+      "label": "中间值...",
+      "keys": []
+    },
+    {
+      "id": "application-538",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "HSB/HSL",
+      "keys": []
+    },
+    {
+      "id": "application-539",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "高反差保留...",
+      "keys": []
+    },
+    {
+      "id": "application-540",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "位移...",
+      "keys": []
+    },
+    {
+      "id": "application-541",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "application-542",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "最大值...",
+      "keys": []
+    },
+    {
+      "id": "application-543",
+      "path": [
+        "滤镜",
+        "其它"
+      ],
+      "label": "最小值...",
+      "keys": []
+    },
+    {
+      "id": "application-544",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "application-545",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的 CMYK",
+      "keys": []
+    },
+    {
+      "id": "application-546",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的青版",
+      "keys": []
+    },
+    {
+      "id": "application-547",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的洋红版",
+      "keys": []
+    },
+    {
+      "id": "application-548",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的黄版",
+      "keys": []
+    },
+    {
+      "id": "application-549",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的黑版",
+      "keys": []
+    },
+    {
+      "id": "application-550",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "工作中的 CMY 版",
+      "keys": []
+    },
+    {
+      "id": "application-551",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "旧版 Macintosh RGB (Gamma 1.8)",
+      "keys": []
+    },
+    {
+      "id": "application-552",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "Internet 标准 RGB (sRGB)",
+      "keys": []
+    },
+    {
+      "id": "application-553",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "显示器 RGB",
+      "keys": []
+    },
+    {
+      "id": "application-554",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "色盲 - 红色盲型",
+      "keys": []
+    },
+    {
+      "id": "application-555",
+      "path": [
+        "视图",
+        "校样设置"
+      ],
+      "label": "色盲 - 绿色盲型",
+      "keys": []
+    },
+    {
+      "id": "application-556",
+      "path": [
+        "视图"
+      ],
+      "label": "校样颜色",
+      "keys": [
+        "Ctrl+Y"
+      ]
+    },
+    {
+      "id": "application-557",
+      "path": [
+        "视图"
+      ],
+      "label": "色域警告",
+      "keys": [
+        "Ctrl+Shift+Y"
+      ]
+    },
+    {
+      "id": "application-558",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "自定像素长宽比...",
+      "keys": []
+    },
+    {
+      "id": "application-559",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "删除像素长宽比...",
+      "keys": []
+    },
+    {
+      "id": "application-560",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "复位像素长宽比...",
+      "keys": []
+    },
+    {
+      "id": "application-561",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "方形",
+      "keys": []
+    },
+    {
+      "id": "application-562",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "D1/DV NTSC(0.91)",
+      "keys": []
+    },
+    {
+      "id": "application-563",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "D1/DV PAL(1.09)",
+      "keys": []
+    },
+    {
+      "id": "application-564",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "D1/DV NTSC 宽银幕(1.21)",
+      "keys": []
+    },
+    {
+      "id": "application-565",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "HDV 1080/DVCPRO HD 720(1.33)",
+      "keys": []
+    },
+    {
+      "id": "application-566",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "D1/DV PAL 宽银幕(1.46)",
+      "keys": []
+    },
+    {
+      "id": "application-567",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "变形 2:1(2)",
+      "keys": []
+    },
+    {
+      "id": "application-568",
+      "path": [
+        "视图",
+        "像素长宽比"
+      ],
+      "label": "DVCPRO HD 1080(1.5)",
+      "keys": []
+    },
+    {
+      "id": "application-569",
+      "path": [
+        "视图"
+      ],
+      "label": "像素长宽比校正",
+      "keys": []
+    },
+    {
+      "id": "application-570",
+      "path": [
+        "视图"
+      ],
+      "label": "32 位预览选项...",
+      "keys": []
+    },
+    {
+      "id": "application-571",
+      "path": [
+        "视图"
+      ],
+      "label": "放大",
+      "keys": [
+        "Ctrl++",
+        "Ctrl+="
+      ]
+    },
+    {
+      "id": "application-572",
+      "path": [
+        "视图"
+      ],
+      "label": "缩小",
+      "keys": [
+        "Ctrl+-"
+      ]
+    },
+    {
+      "id": "application-573",
+      "path": [
+        "视图"
+      ],
+      "label": "按屏幕大小缩放",
+      "keys": [
+        "Ctrl+0"
+      ]
+    },
+    {
+      "id": "application-574",
+      "path": [
+        "视图"
+      ],
+      "label": "按屏幕大小缩放图层",
+      "keys": []
+    },
+    {
+      "id": "application-575",
+      "path": [
+        "视图"
+      ],
+      "label": "按屏幕大小缩放画板",
+      "keys": []
+    },
+    {
+      "id": "application-576",
+      "path": [
+        "视图"
+      ],
+      "label": "100%",
+      "keys": [
+        "Ctrl+1",
+        "Ctrl+Alt+0"
+      ]
+    },
+    {
+      "id": "application-577",
+      "path": [
+        "视图"
+      ],
+      "label": "200%",
+      "keys": []
+    },
+    {
+      "id": "application-578",
+      "path": [
+        "视图"
+      ],
+      "label": "打印尺寸",
+      "keys": []
+    },
+    {
+      "id": "application-579",
+      "path": [
+        "视图"
+      ],
+      "label": "实际大小",
+      "keys": []
+    },
+    {
+      "id": "application-580",
+      "path": [
+        "视图"
+      ],
+      "label": "水平翻转",
+      "keys": []
+    },
+    {
+      "id": "application-581",
+      "path": [
+        "视图"
+      ],
+      "label": "图案预览",
+      "keys": []
+    },
+    {
+      "id": "application-582",
+      "path": [
+        "视图",
+        "屏幕模式"
+      ],
+      "label": "标准屏幕模式",
+      "keys": []
+    },
+    {
+      "id": "application-583",
+      "path": [
+        "视图",
+        "屏幕模式"
+      ],
+      "label": "带有菜单栏的全屏模式",
+      "keys": []
+    },
+    {
+      "id": "application-584",
+      "path": [
+        "视图",
+        "屏幕模式"
+      ],
+      "label": "全屏模式",
+      "keys": []
+    },
+    {
+      "id": "application-585",
+      "path": [
+        "视图"
+      ],
+      "label": "显示额外内容",
+      "keys": [
+        "Ctrl+H"
+      ]
+    },
+    {
+      "id": "application-586",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "图层边缘",
+      "keys": []
+    },
+    {
+      "id": "application-587",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "选区边缘",
+      "keys": []
+    },
+    {
+      "id": "application-588",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "目标路径",
+      "keys": [
+        "Ctrl+Shift+H"
+      ]
+    },
+    {
+      "id": "application-589",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "网格",
+      "keys": [
+        "Ctrl+'"
+      ]
+    },
+    {
+      "id": "application-590",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "参考线",
+      "keys": [
+        "Ctrl+;"
+      ]
+    },
+    {
+      "id": "application-591",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "画布参考线",
+      "keys": []
+    },
+    {
+      "id": "application-592",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "画板参考线",
+      "keys": []
+    },
+    {
+      "id": "application-593",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "画板名称",
+      "keys": []
+    },
+    {
+      "id": "application-594",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "数量",
+      "keys": []
+    },
+    {
+      "id": "application-595",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "智能参考线",
+      "keys": []
+    },
+    {
+      "id": "application-596",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "切片",
+      "keys": []
+    },
+    {
+      "id": "application-597",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "注释",
+      "keys": []
+    },
+    {
+      "id": "application-598",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "像素网格",
+      "keys": []
+    },
+    {
+      "id": "application-599",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "图案预览拼贴边界",
+      "keys": []
+    },
+    {
+      "id": "application-600",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "网格",
+      "keys": []
+    },
+    {
+      "id": "application-601",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "编辑图钉",
+      "keys": []
+    },
+    {
+      "id": "application-602",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "全部",
+      "keys": []
+    },
+    {
+      "id": "application-603",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "无",
+      "keys": []
+    },
+    {
+      "id": "application-604",
+      "path": [
+        "视图",
+        "显示"
+      ],
+      "label": "显示额外选项...",
+      "keys": []
+    },
+    {
+      "id": "application-605",
+      "path": [
+        "视图"
+      ],
+      "label": "标尺",
+      "keys": [
+        "Ctrl+R"
+      ]
+    },
+    {
+      "id": "application-606",
+      "path": [
+        "视图"
+      ],
+      "label": "对齐",
+      "keys": [
+        "Ctrl+Shift+;"
+      ]
+    },
+    {
+      "id": "application-607",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "参考线",
+      "keys": []
+    },
+    {
+      "id": "application-608",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "网格",
+      "keys": []
+    },
+    {
+      "id": "application-609",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "图层",
+      "keys": []
+    },
+    {
+      "id": "application-610",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "切片",
+      "keys": []
+    },
+    {
+      "id": "application-611",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "文档边界",
+      "keys": []
+    },
+    {
+      "id": "application-612",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "全部",
+      "keys": []
+    },
+    {
+      "id": "application-613",
+      "path": [
+        "视图",
+        "对齐到"
+      ],
+      "label": "无",
+      "keys": []
+    },
+    {
+      "id": "application-614",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "编辑所选参考线",
+      "keys": []
+    },
+    {
+      "id": "application-615",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "锁定参考线",
+      "keys": [
+        "Ctrl+Alt+;"
+      ]
+    },
+    {
+      "id": "application-616",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "清除参考线",
+      "keys": []
+    },
+    {
+      "id": "application-617",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "清除所选参考线",
+      "keys": []
+    },
+    {
+      "id": "application-618",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "清除所选画板参考线",
+      "keys": []
+    },
+    {
+      "id": "application-619",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "清除画布参考线",
+      "keys": []
+    },
+    {
+      "id": "application-620",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "新建参考线...",
+      "keys": []
+    },
+    {
+      "id": "application-621",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "新建参考线版面...",
+      "keys": []
+    },
+    {
+      "id": "application-622",
+      "path": [
+        "视图",
+        "参考线"
+      ],
+      "label": "通过形状新建参考线",
+      "keys": []
+    },
+    {
+      "id": "application-623",
+      "path": [
+        "视图"
+      ],
+      "label": "锁定切片",
+      "keys": []
+    },
+    {
+      "id": "application-624",
+      "path": [
+        "视图"
+      ],
+      "label": "清除切片",
+      "keys": []
+    },
+    {
+      "id": "application-625",
+      "path": [
+        "增效工具"
+      ],
+      "label": "增效工具面板",
+      "keys": []
+    },
+    {
+      "id": "application-626",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "全部垂直拼贴",
+      "keys": []
+    },
+    {
+      "id": "application-627",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "全部水平拼贴",
+      "keys": []
+    },
+    {
+      "id": "application-628",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "双联水平",
+      "keys": []
+    },
+    {
+      "id": "application-629",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "双联垂直",
+      "keys": []
+    },
+    {
+      "id": "application-630",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "三联水平",
+      "keys": []
+    },
+    {
+      "id": "application-631",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "三联垂直",
+      "keys": []
+    },
+    {
+      "id": "application-632",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "三联堆积",
+      "keys": []
+    },
+    {
+      "id": "application-633",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "四联",
+      "keys": []
+    },
+    {
+      "id": "application-634",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "六联",
+      "keys": []
+    },
+    {
+      "id": "application-635",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "将所有内容合并到选项卡中",
+      "keys": []
+    },
+    {
+      "id": "application-636",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "层叠",
+      "keys": []
+    },
+    {
+      "id": "application-637",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "平铺",
+      "keys": []
+    },
+    {
+      "id": "application-638",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "在窗口中浮动",
+      "keys": []
+    },
+    {
+      "id": "application-639",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "使所有内容在窗口中浮动",
+      "keys": []
+    },
+    {
+      "id": "application-640",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "匹配缩放",
+      "keys": []
+    },
+    {
+      "id": "application-641",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "匹配位置",
+      "keys": []
+    },
+    {
+      "id": "application-642",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "匹配旋转",
+      "keys": []
+    },
+    {
+      "id": "application-643",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "全部匹配",
+      "keys": []
+    },
+    {
+      "id": "application-644",
+      "path": [
+        "窗口",
+        "排列"
+      ],
+      "label": "新建窗口",
+      "keys": []
+    },
+    {
+      "id": "application-645",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "基本功能（默认）",
+      "keys": []
+    },
+    {
+      "id": "application-646",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "图形和 Web",
+      "keys": []
+    },
+    {
+      "id": "application-647",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "动感",
+      "keys": []
+    },
+    {
+      "id": "application-648",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "绘画",
+      "keys": []
+    },
+    {
+      "id": "application-649",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "摄影",
+      "keys": []
+    },
+    {
+      "id": "application-650",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "复位{workspace}",
+      "keys": []
+    },
+    {
+      "id": "application-651",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "新建工作区...",
+      "keys": []
+    },
+    {
+      "id": "application-652",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "删除工作区...",
+      "keys": []
+    },
+    {
+      "id": "application-653",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "键盘快捷键和菜单...",
+      "keys": []
+    },
+    {
+      "id": "application-654",
+      "path": [
+        "窗口",
+        "工作区"
+      ],
+      "label": "锁定工作区",
+      "keys": []
+    },
+    {
+      "id": "application-655",
+      "path": [
+        "窗口"
+      ],
+      "label": "在 Exchange 上查找扩展（旧版）…",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-656",
+      "path": [
+        "窗口"
+      ],
+      "label": "材质",
+      "keys": []
+    },
+    {
+      "id": "application-657",
+      "path": [
+        "窗口"
+      ],
+      "label": "测量记录",
+      "keys": []
+    },
+    {
+      "id": "application-658",
+      "path": [
+        "窗口"
+      ],
+      "label": "导航器",
+      "keys": []
+    },
+    {
+      "id": "application-659",
+      "path": [
+        "窗口"
+      ],
+      "label": "调整",
+      "keys": []
+    },
+    {
+      "id": "application-660",
+      "path": [
+        "窗口"
+      ],
+      "label": "动作",
+      "keys": [
+        "Alt+F9",
+        "F9"
+      ]
+    },
+    {
+      "id": "application-661",
+      "path": [
+        "窗口"
+      ],
+      "label": "段落",
+      "keys": []
+    },
+    {
+      "id": "application-662",
+      "path": [
+        "窗口"
+      ],
+      "label": "段落样式",
+      "keys": []
+    },
+    {
+      "id": "application-663",
+      "path": [
+        "窗口"
+      ],
+      "label": "仿制源",
+      "keys": []
+    },
+    {
+      "id": "application-664",
+      "path": [
+        "窗口"
+      ],
+      "label": "工具预设",
+      "keys": []
+    },
+    {
+      "id": "application-665",
+      "path": [
+        "窗口"
+      ],
+      "label": "画笔",
+      "keys": []
+    },
+    {
+      "id": "application-666",
+      "path": [
+        "窗口"
+      ],
+      "label": "画笔设置",
+      "keys": [
+        "F5"
+      ]
+    },
+    {
+      "id": "application-667",
+      "path": [
+        "窗口"
+      ],
+      "label": "画布 HUD",
+      "keys": []
+    },
+    {
+      "id": "application-668",
+      "path": [
+        "窗口"
+      ],
+      "label": "渐变",
+      "keys": []
+    },
+    {
+      "id": "application-669",
+      "path": [
+        "窗口"
+      ],
+      "label": "库",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-670",
+      "path": [
+        "窗口"
+      ],
+      "label": "历史记录",
+      "keys": []
+    },
+    {
+      "id": "application-671",
+      "path": [
+        "窗口"
+      ],
+      "label": "路径",
+      "keys": []
+    },
+    {
+      "id": "application-672",
+      "path": [
+        "窗口"
+      ],
+      "label": "色板",
+      "keys": []
+    },
+    {
+      "id": "application-673",
+      "path": [
+        "窗口"
+      ],
+      "label": "时间轴",
+      "keys": []
+    },
+    {
+      "id": "application-674",
+      "path": [
+        "窗口"
+      ],
+      "label": "属性",
+      "keys": []
+    },
+    {
+      "id": "application-675",
+      "path": [
+        "窗口"
+      ],
+      "label": "通道",
+      "keys": []
+    },
+    {
+      "id": "application-676",
+      "path": [
+        "窗口"
+      ],
+      "label": "图案",
+      "keys": []
+    },
+    {
+      "id": "application-677",
+      "path": [
+        "窗口"
+      ],
+      "label": "图层",
+      "keys": [
+        "F7"
+      ]
+    },
+    {
+      "id": "application-678",
+      "path": [
+        "窗口"
+      ],
+      "label": "图层复合",
+      "keys": []
+    },
+    {
+      "id": "application-679",
+      "path": [
+        "窗口"
+      ],
+      "label": "信息",
+      "keys": [
+        "F8"
+      ]
+    },
+    {
+      "id": "application-680",
+      "path": [
+        "窗口"
+      ],
+      "label": "形状",
+      "keys": []
+    },
+    {
+      "id": "application-681",
+      "path": [
+        "窗口"
+      ],
+      "label": "颜色",
+      "keys": [
+        "F6"
+      ]
+    },
+    {
+      "id": "application-682",
+      "path": [
+        "窗口"
+      ],
+      "label": "样式",
+      "keys": []
+    },
+    {
+      "id": "application-683",
+      "path": [
+        "窗口"
+      ],
+      "label": "直方图",
+      "keys": []
+    },
+    {
+      "id": "application-684",
+      "path": [
+        "窗口"
+      ],
+      "label": "注释",
+      "keys": []
+    },
+    {
+      "id": "application-685",
+      "path": [
+        "窗口"
+      ],
+      "label": "字符",
+      "keys": []
+    },
+    {
+      "id": "application-686",
+      "path": [
+        "窗口"
+      ],
+      "label": "字符样式",
+      "keys": []
+    },
+    {
+      "id": "application-687",
+      "path": [
+        "窗口"
+      ],
+      "label": "字形",
+      "keys": []
+    },
+    {
+      "id": "application-688",
+      "path": [
+        "窗口"
+      ],
+      "label": "选项",
+      "keys": []
+    },
+    {
+      "id": "application-689",
+      "path": [
+        "窗口"
+      ],
+      "label": "工具",
+      "keys": []
+    },
+    {
+      "id": "application-690",
+      "path": [
+        "窗口"
+      ],
+      "label": "上下文任务栏",
+      "keys": []
+    },
+    {
+      "id": "application-691",
+      "path": [
+        "帮助"
+      ],
+      "label": "Photoshop 帮助(H)...",
+      "keys": []
+    },
+    {
+      "id": "application-692",
+      "path": [
+        "帮助"
+      ],
+      "label": "实操教程...",
+      "keys": []
+    },
+    {
+      "id": "application-693",
+      "path": [
+        "帮助"
+      ],
+      "label": "新增功能...",
+      "keys": []
+    },
+    {
+      "id": "application-694",
+      "path": [
+        "帮助"
+      ],
+      "label": "关于 Photoshop...",
+      "keys": []
+    },
+    {
+      "id": "application-695",
+      "path": [
+        "帮助"
+      ],
+      "label": "系统信息...",
+      "keys": []
+    },
+    {
+      "id": "application-696",
+      "path": [
+        "帮助"
+      ],
+      "label": "GPU 兼容性...",
+      "keys": []
+    },
+    {
+      "id": "application-697",
+      "path": [
+        "帮助"
+      ],
+      "label": "详细了解生成式积分",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-698",
+      "path": [
+        "帮助"
+      ],
+      "label": "Adobe 生成式 AI 用户指南",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-699",
+      "path": [
+        "帮助"
+      ],
+      "label": "管理我的帐户...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-700",
+      "path": [
+        "帮助"
+      ],
+      "label": "登录...",
+      "keys": [],
+      "scope": "excluded"
+    },
+    {
+      "id": "application-701",
+      "path": [
+        "帮助"
+      ],
+      "label": "更新...",
+      "keys": [],
+      "scope": "excluded"
+    }
+  ],
+  "panels": [
+    {
+      "id": "panels-001",
+      "path": [
+        "测量记录",
+        "设置测量比例"
+      ],
+      "label": "默认值",
+      "keys": []
+    },
+    {
+      "id": "panels-002",
+      "path": [
+        "测量记录",
+        "设置测量比例"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "panels-003",
+      "path": [
+        "测量记录",
+        "选择数据点"
+      ],
+      "label": "自定...",
+      "keys": []
+    },
+    {
+      "id": "panels-004",
+      "path": [
+        "测量记录"
+      ],
+      "label": "记录测量",
+      "keys": []
+    },
+    {
+      "id": "panels-005",
+      "path": [
+        "测量记录"
+      ],
+      "label": "全选",
+      "keys": []
+    },
+    {
+      "id": "panels-006",
+      "path": [
+        "测量记录"
+      ],
+      "label": "全部取消选择",
+      "keys": []
+    },
+    {
+      "id": "panels-007",
+      "path": [
+        "测量记录"
+      ],
+      "label": "导出所选测量...",
+      "keys": []
+    },
+    {
+      "id": "panels-008",
+      "path": [
+        "测量记录"
+      ],
+      "label": "删除所选测量",
+      "keys": []
+    },
+    {
+      "id": "panels-009",
+      "path": [
+        "测量记录"
+      ],
+      "label": "自动显示面板",
+      "keys": []
+    },
+    {
+      "id": "panels-010",
+      "path": [
+        "测量记录"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-011",
+      "path": [
+        "测量记录"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-012",
+      "path": [
+        "导航器"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-013",
+      "path": [
+        "导航器"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-014",
+      "path": [
+        "导航器"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-015",
+      "path": [
+        "调整"
+      ],
+      "label": "自动选择参数",
+      "keys": []
+    },
+    {
+      "id": "panels-016",
+      "path": [
+        "调整"
+      ],
+      "label": "复位",
+      "keys": []
+    },
+    {
+      "id": "panels-017",
+      "path": [
+        "调整"
+      ],
+      "label": "存储预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-018",
+      "path": [
+        "调整"
+      ],
+      "label": "载入预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-019",
+      "path": [
+        "调整"
+      ],
+      "label": "删除当前预设",
+      "keys": []
+    },
+    {
+      "id": "panels-020",
+      "path": [
+        "调整"
+      ],
+      "label": "自动选项（色阶/曲线）...",
+      "keys": []
+    },
+    {
+      "id": "panels-021",
+      "path": [
+        "调整"
+      ],
+      "label": "显示黑白场的修剪（色阶/曲线）",
+      "keys": []
+    },
+    {
+      "id": "panels-022",
+      "path": [
+        "调整"
+      ],
+      "label": "曲线显示选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-023",
+      "path": [
+        "调整"
+      ],
+      "label": "亮度/对比度",
+      "keys": []
+    },
+    {
+      "id": "panels-024",
+      "path": [
+        "调整"
+      ],
+      "label": "色阶",
+      "keys": []
+    },
+    {
+      "id": "panels-025",
+      "path": [
+        "调整"
+      ],
+      "label": "曲线",
+      "keys": []
+    },
+    {
+      "id": "panels-026",
+      "path": [
+        "调整"
+      ],
+      "label": "曝光度",
+      "keys": []
+    },
+    {
+      "id": "panels-027",
+      "path": [
+        "调整"
+      ],
+      "label": "自然饱和度",
+      "keys": []
+    },
+    {
+      "id": "panels-028",
+      "path": [
+        "调整"
+      ],
+      "label": "色相/饱和度",
+      "keys": []
+    },
+    {
+      "id": "panels-029",
+      "path": [
+        "调整"
+      ],
+      "label": "色彩平衡",
+      "keys": []
+    },
+    {
+      "id": "panels-030",
+      "path": [
+        "调整"
+      ],
+      "label": "黑白",
+      "keys": []
+    },
+    {
+      "id": "panels-031",
+      "path": [
+        "调整"
+      ],
+      "label": "照片滤镜",
+      "keys": []
+    },
+    {
+      "id": "panels-032",
+      "path": [
+        "调整"
+      ],
+      "label": "通道混和器",
+      "keys": []
+    },
+    {
+      "id": "panels-033",
+      "path": [
+        "调整"
+      ],
+      "label": "反相",
+      "keys": []
+    },
+    {
+      "id": "panels-034",
+      "path": [
+        "调整"
+      ],
+      "label": "色调分离",
+      "keys": []
+    },
+    {
+      "id": "panels-035",
+      "path": [
+        "调整"
+      ],
+      "label": "阈值",
+      "keys": []
+    },
+    {
+      "id": "panels-036",
+      "path": [
+        "调整"
+      ],
+      "label": "渐变映射",
+      "keys": []
+    },
+    {
+      "id": "panels-037",
+      "path": [
+        "调整"
+      ],
+      "label": "可选颜色",
+      "keys": []
+    },
+    {
+      "id": "panels-038",
+      "path": [
+        "调整"
+      ],
+      "label": "颜色查找",
+      "keys": []
+    },
+    {
+      "id": "panels-039",
+      "path": [
+        "调整"
+      ],
+      "label": "OpenColorIO 变换",
+      "keys": []
+    },
+    {
+      "id": "panels-040",
+      "path": [
+        "调整"
+      ],
+      "label": "默认情况下添加蒙版",
+      "keys": []
+    },
+    {
+      "id": "panels-041",
+      "path": [
+        "调整"
+      ],
+      "label": "剪切到图层",
+      "keys": []
+    },
+    {
+      "id": "panels-042",
+      "path": [
+        "调整"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-043",
+      "path": [
+        "调整"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-044",
+      "path": [
+        "动作"
+      ],
+      "label": "按钮模式",
+      "keys": []
+    },
+    {
+      "id": "panels-045",
+      "path": [
+        "动作"
+      ],
+      "label": "新建动作...",
+      "keys": []
+    },
+    {
+      "id": "panels-046",
+      "path": [
+        "动作"
+      ],
+      "label": "新建组...",
+      "keys": []
+    },
+    {
+      "id": "panels-047",
+      "path": [
+        "动作"
+      ],
+      "label": "复制",
+      "keys": []
+    },
+    {
+      "id": "panels-048",
+      "path": [
+        "动作"
+      ],
+      "label": "删除",
+      "keys": []
+    },
+    {
+      "id": "panels-049",
+      "path": [
+        "动作"
+      ],
+      "label": "播放",
+      "keys": []
+    },
+    {
+      "id": "panels-050",
+      "path": [
+        "动作"
+      ],
+      "label": "开始/停止记录",
+      "keys": []
+    },
+    {
+      "id": "panels-051",
+      "path": [
+        "动作"
+      ],
+      "label": "再次记录...",
+      "keys": []
+    },
+    {
+      "id": "panels-052",
+      "path": [
+        "动作"
+      ],
+      "label": "插入菜单项目...",
+      "keys": []
+    },
+    {
+      "id": "panels-053",
+      "path": [
+        "动作"
+      ],
+      "label": "插入停止...",
+      "keys": []
+    },
+    {
+      "id": "panels-054",
+      "path": [
+        "动作"
+      ],
+      "label": "插入条件...",
+      "keys": []
+    },
+    {
+      "id": "panels-055",
+      "path": [
+        "动作"
+      ],
+      "label": "插入路径",
+      "keys": []
+    },
+    {
+      "id": "panels-056",
+      "path": [
+        "动作"
+      ],
+      "label": "动作选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-057",
+      "path": [
+        "动作"
+      ],
+      "label": "回放选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-058",
+      "path": [
+        "动作"
+      ],
+      "label": "允许工具记录",
+      "keys": []
+    },
+    {
+      "id": "panels-059",
+      "path": [
+        "动作"
+      ],
+      "label": "清除全部动作",
+      "keys": []
+    },
+    {
+      "id": "panels-060",
+      "path": [
+        "动作"
+      ],
+      "label": "复位动作",
+      "keys": []
+    },
+    {
+      "id": "panels-061",
+      "path": [
+        "动作"
+      ],
+      "label": "载入动作...",
+      "keys": []
+    },
+    {
+      "id": "panels-062",
+      "path": [
+        "动作"
+      ],
+      "label": "替换动作...",
+      "keys": []
+    },
+    {
+      "id": "panels-063",
+      "path": [
+        "动作"
+      ],
+      "label": "存储动作...",
+      "keys": []
+    },
+    {
+      "id": "panels-064",
+      "path": [
+        "动作"
+      ],
+      "label": "命令",
+      "keys": []
+    },
+    {
+      "id": "panels-065",
+      "path": [
+        "动作"
+      ],
+      "label": "画框",
+      "keys": []
+    },
+    {
+      "id": "panels-066",
+      "path": [
+        "动作"
+      ],
+      "label": "图像效果",
+      "keys": []
+    },
+    {
+      "id": "panels-067",
+      "path": [
+        "动作"
+      ],
+      "label": "LAB - 黑白技术",
+      "keys": []
+    },
+    {
+      "id": "panels-068",
+      "path": [
+        "动作"
+      ],
+      "label": "制作",
+      "keys": []
+    },
+    {
+      "id": "panels-069",
+      "path": [
+        "动作"
+      ],
+      "label": "流星",
+      "keys": []
+    },
+    {
+      "id": "panels-070",
+      "path": [
+        "动作"
+      ],
+      "label": "文字效果",
+      "keys": []
+    },
+    {
+      "id": "panels-071",
+      "path": [
+        "动作"
+      ],
+      "label": "纹理",
+      "keys": []
+    },
+    {
+      "id": "panels-072",
+      "path": [
+        "动作"
+      ],
+      "label": "视频动作",
+      "keys": []
+    },
+    {
+      "id": "panels-073",
+      "path": [
+        "动作"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-074",
+      "path": [
+        "动作"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-075",
+      "path": [
+        "仿制源"
+      ],
+      "label": "源 1",
+      "keys": []
+    },
+    {
+      "id": "panels-076",
+      "path": [
+        "仿制源"
+      ],
+      "label": "源 2",
+      "keys": []
+    },
+    {
+      "id": "panels-077",
+      "path": [
+        "仿制源"
+      ],
+      "label": "源 3",
+      "keys": []
+    },
+    {
+      "id": "panels-078",
+      "path": [
+        "仿制源"
+      ],
+      "label": "源 4",
+      "keys": []
+    },
+    {
+      "id": "panels-079",
+      "path": [
+        "仿制源"
+      ],
+      "label": "源 5",
+      "keys": []
+    },
+    {
+      "id": "panels-080",
+      "path": [
+        "仿制源"
+      ],
+      "label": "复位变换",
+      "keys": []
+    },
+    {
+      "id": "panels-081",
+      "path": [
+        "仿制源"
+      ],
+      "label": "锁定帧",
+      "keys": []
+    },
+    {
+      "id": "panels-082",
+      "path": [
+        "仿制源"
+      ],
+      "label": "显示叠加",
+      "keys": []
+    },
+    {
+      "id": "panels-083",
+      "path": [
+        "仿制源"
+      ],
+      "label": "剪切到画笔笔尖",
+      "keys": []
+    },
+    {
+      "id": "panels-084",
+      "path": [
+        "仿制源"
+      ],
+      "label": "自动隐藏叠加",
+      "keys": []
+    },
+    {
+      "id": "panels-085",
+      "path": [
+        "仿制源"
+      ],
+      "label": "反相叠加",
+      "keys": []
+    },
+    {
+      "id": "panels-086",
+      "path": [
+        "仿制源"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-087",
+      "path": [
+        "仿制源"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-088",
+      "path": [
+        "工具预设"
+      ],
+      "label": "新建工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-089",
+      "path": [
+        "工具预设"
+      ],
+      "label": "重命名工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-090",
+      "path": [
+        "工具预设"
+      ],
+      "label": "删除工具预设",
+      "keys": []
+    },
+    {
+      "id": "panels-091",
+      "path": [
+        "工具预设"
+      ],
+      "label": "按工具排序",
+      "keys": []
+    },
+    {
+      "id": "panels-092",
+      "path": [
+        "工具预设"
+      ],
+      "label": "显示所有工具预设",
+      "keys": []
+    },
+    {
+      "id": "panels-093",
+      "path": [
+        "工具预设"
+      ],
+      "label": "显示当前工具预设",
+      "keys": []
+    },
+    {
+      "id": "panels-094",
+      "path": [
+        "工具预设"
+      ],
+      "label": "仅文本",
+      "keys": []
+    },
+    {
+      "id": "panels-095",
+      "path": [
+        "工具预设"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-096",
+      "path": [
+        "工具预设"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-097",
+      "path": [
+        "工具预设"
+      ],
+      "label": "复位工具",
+      "keys": []
+    },
+    {
+      "id": "panels-098",
+      "path": [
+        "工具预设"
+      ],
+      "label": "复位所有工具",
+      "keys": []
+    },
+    {
+      "id": "panels-099",
+      "path": [
+        "工具预设"
+      ],
+      "label": "预设管理器...",
+      "keys": []
+    },
+    {
+      "id": "panels-100",
+      "path": [
+        "工具预设"
+      ],
+      "label": "复位工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-101",
+      "path": [
+        "工具预设"
+      ],
+      "label": "载入工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-102",
+      "path": [
+        "工具预设"
+      ],
+      "label": "存储工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-103",
+      "path": [
+        "工具预设"
+      ],
+      "label": "替换工具预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-104",
+      "path": [
+        "工具预设"
+      ],
+      "label": "转换为画笔预设",
+      "keys": []
+    },
+    {
+      "id": "panels-105",
+      "path": [
+        "工具预设"
+      ],
+      "label": "全部转换为画笔预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-106",
+      "path": [
+        "工具预设"
+      ],
+      "label": "裁切和选框",
+      "keys": []
+    },
+    {
+      "id": "panels-107",
+      "path": [
+        "工具预设"
+      ],
+      "label": "文字",
+      "keys": []
+    },
+    {
+      "id": "panels-108",
+      "path": [
+        "工具预设"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-109",
+      "path": [
+        "工具预设"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-110",
+      "path": [
+        "画笔"
+      ],
+      "label": "新建画笔预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-111",
+      "path": [
+        "画笔"
+      ],
+      "label": "新建画笔组...",
+      "keys": []
+    },
+    {
+      "id": "panels-112",
+      "path": [
+        "画笔"
+      ],
+      "label": "重命名画笔...",
+      "keys": []
+    },
+    {
+      "id": "panels-113",
+      "path": [
+        "画笔"
+      ],
+      "label": "删除画笔",
+      "keys": []
+    },
+    {
+      "id": "panels-114",
+      "path": [
+        "画笔"
+      ],
+      "label": "画笔名称",
+      "keys": []
+    },
+    {
+      "id": "panels-115",
+      "path": [
+        "画笔"
+      ],
+      "label": "画笔描边",
+      "keys": []
+    },
+    {
+      "id": "panels-116",
+      "path": [
+        "画笔"
+      ],
+      "label": "画笔笔尖",
+      "keys": []
+    },
+    {
+      "id": "panels-117",
+      "path": [
+        "画笔"
+      ],
+      "label": "显示其他预设信息",
+      "keys": []
+    },
+    {
+      "id": "panels-118",
+      "path": [
+        "画笔"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-119",
+      "path": [
+        "画笔"
+      ],
+      "label": "显示近期画笔",
+      "keys": []
+    },
+    {
+      "id": "panels-120",
+      "path": [
+        "画笔"
+      ],
+      "label": "追加默认画笔...",
+      "keys": []
+    },
+    {
+      "id": "panels-121",
+      "path": [
+        "画笔"
+      ],
+      "label": "导入画笔...",
+      "keys": []
+    },
+    {
+      "id": "panels-122",
+      "path": [
+        "画笔"
+      ],
+      "label": "导出选中的画笔...",
+      "keys": []
+    },
+    {
+      "id": "panels-123",
+      "path": [
+        "画笔"
+      ],
+      "label": "获取更多画笔...",
+      "keys": []
+    },
+    {
+      "id": "panels-124",
+      "path": [
+        "画笔"
+      ],
+      "label": "转换后的旧版工具预设",
+      "keys": []
+    },
+    {
+      "id": "panels-125",
+      "path": [
+        "画笔"
+      ],
+      "label": "旧版画笔",
+      "keys": []
+    },
+    {
+      "id": "panels-126",
+      "path": [
+        "画笔"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-127",
+      "path": [
+        "画笔"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-128",
+      "path": [
+        "画笔设置"
+      ],
+      "label": "新建画笔预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-129",
+      "path": [
+        "画笔设置"
+      ],
+      "label": "清除画笔控制",
+      "keys": []
+    },
+    {
+      "id": "panels-130",
+      "path": [
+        "画笔设置"
+      ],
+      "label": "复位所有锁定设置",
+      "keys": []
+    },
+    {
+      "id": "panels-131",
+      "path": [
+        "画笔设置"
+      ],
+      "label": "将纹理拷贝到其它工具",
+      "keys": []
+    },
+    {
+      "id": "panels-132",
+      "path": [
+        "渐变"
+      ],
+      "label": "新建渐变预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-133",
+      "path": [
+        "渐变"
+      ],
+      "label": "新建渐变组...",
+      "keys": []
+    },
+    {
+      "id": "panels-134",
+      "path": [
+        "渐变"
+      ],
+      "label": "重命名渐变...",
+      "keys": []
+    },
+    {
+      "id": "panels-135",
+      "path": [
+        "渐变"
+      ],
+      "label": "删除渐变...",
+      "keys": []
+    },
+    {
+      "id": "panels-136",
+      "path": [
+        "渐变"
+      ],
+      "label": "仅文本",
+      "keys": []
+    },
+    {
+      "id": "panels-137",
+      "path": [
+        "渐变"
+      ],
+      "label": "小缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-138",
+      "path": [
+        "渐变"
+      ],
+      "label": "大缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-139",
+      "path": [
+        "渐变"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-140",
+      "path": [
+        "渐变"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-141",
+      "path": [
+        "渐变"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-142",
+      "path": [
+        "渐变"
+      ],
+      "label": "显示最近使用的项目",
+      "keys": []
+    },
+    {
+      "id": "panels-143",
+      "path": [
+        "渐变"
+      ],
+      "label": "追加默认渐变...",
+      "keys": []
+    },
+    {
+      "id": "panels-144",
+      "path": [
+        "渐变"
+      ],
+      "label": "导入渐变...",
+      "keys": []
+    },
+    {
+      "id": "panels-145",
+      "path": [
+        "渐变"
+      ],
+      "label": "导出所选渐变...",
+      "keys": []
+    },
+    {
+      "id": "panels-146",
+      "path": [
+        "渐变"
+      ],
+      "label": "旧版渐变",
+      "keys": []
+    },
+    {
+      "id": "panels-147",
+      "path": [
+        "渐变"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-148",
+      "path": [
+        "渐变"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-149",
+      "path": [
+        "历史记录"
+      ],
+      "label": "前进一步",
+      "keys": []
+    },
+    {
+      "id": "panels-150",
+      "path": [
+        "历史记录"
+      ],
+      "label": "后退一步",
+      "keys": []
+    },
+    {
+      "id": "panels-151",
+      "path": [
+        "历史记录"
+      ],
+      "label": "新建快照...",
+      "keys": []
+    },
+    {
+      "id": "panels-152",
+      "path": [
+        "历史记录"
+      ],
+      "label": "删除",
+      "keys": []
+    },
+    {
+      "id": "panels-153",
+      "path": [
+        "历史记录"
+      ],
+      "label": "清除历史记录",
+      "keys": []
+    },
+    {
+      "id": "panels-154",
+      "path": [
+        "历史记录"
+      ],
+      "label": "新建文档",
+      "keys": []
+    },
+    {
+      "id": "panels-155",
+      "path": [
+        "历史记录"
+      ],
+      "label": "历史记录选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-156",
+      "path": [
+        "历史记录"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-157",
+      "path": [
+        "历史记录"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-158",
+      "path": [
+        "路径"
+      ],
+      "label": "新建路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-159",
+      "path": [
+        "路径"
+      ],
+      "label": "复制路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-160",
+      "path": [
+        "路径"
+      ],
+      "label": "删除路径",
+      "keys": []
+    },
+    {
+      "id": "panels-161",
+      "path": [
+        "路径"
+      ],
+      "label": "建立工作路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-162",
+      "path": [
+        "路径"
+      ],
+      "label": "建立选区...",
+      "keys": []
+    },
+    {
+      "id": "panels-163",
+      "path": [
+        "路径"
+      ],
+      "label": "填充路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-164",
+      "path": [
+        "路径"
+      ],
+      "label": "描边路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-165",
+      "path": [
+        "路径"
+      ],
+      "label": "剪贴路径...",
+      "keys": []
+    },
+    {
+      "id": "panels-166",
+      "path": [
+        "路径"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-167",
+      "path": [
+        "路径"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-168",
+      "path": [
+        "路径"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-169",
+      "path": [
+        "色板"
+      ],
+      "label": "新建色板预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-170",
+      "path": [
+        "色板"
+      ],
+      "label": "新建色板组...",
+      "keys": []
+    },
+    {
+      "id": "panels-171",
+      "path": [
+        "色板"
+      ],
+      "label": "重命名色板...",
+      "keys": []
+    },
+    {
+      "id": "panels-172",
+      "path": [
+        "色板"
+      ],
+      "label": "删除色板...",
+      "keys": []
+    },
+    {
+      "id": "panels-173",
+      "path": [
+        "色板"
+      ],
+      "label": "小型缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-174",
+      "path": [
+        "色板"
+      ],
+      "label": "小缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-175",
+      "path": [
+        "色板"
+      ],
+      "label": "大缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-176",
+      "path": [
+        "色板"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-177",
+      "path": [
+        "色板"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-178",
+      "path": [
+        "色板"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-179",
+      "path": [
+        "色板"
+      ],
+      "label": "显示最近使用的项目",
+      "keys": []
+    },
+    {
+      "id": "panels-180",
+      "path": [
+        "色板"
+      ],
+      "label": "追加默认色板...",
+      "keys": []
+    },
+    {
+      "id": "panels-181",
+      "path": [
+        "色板"
+      ],
+      "label": "导入色板...",
+      "keys": []
+    },
+    {
+      "id": "panels-182",
+      "path": [
+        "色板"
+      ],
+      "label": "导出所选色板...",
+      "keys": []
+    },
+    {
+      "id": "panels-183",
+      "path": [
+        "色板"
+      ],
+      "label": "导出色板以供交换...",
+      "keys": []
+    },
+    {
+      "id": "panels-184",
+      "path": [
+        "色板"
+      ],
+      "label": "旧版色板",
+      "keys": []
+    },
+    {
+      "id": "panels-185",
+      "path": [
+        "色板"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-186",
+      "path": [
+        "色板"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-187",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "时间...",
+      "keys": []
+    },
+    {
+      "id": "panels-188",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "下一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-189",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "上一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-190",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "第一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-191",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "最后一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-192",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "工作区域的开头",
+      "keys": []
+    },
+    {
+      "id": "panels-193",
+      "path": [
+        "时间轴（视频）",
+        "转到"
+      ],
+      "label": "工作区域的结尾",
+      "keys": []
+    },
+    {
+      "id": "panels-194",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "在播放头处拆分",
+      "keys": []
+    },
+    {
+      "id": "panels-195",
+      "path": [
+        "时间轴（视频）",
+        "移动和裁切"
+      ],
+      "label": "将开头移至播放头",
+      "keys": []
+    },
+    {
+      "id": "panels-196",
+      "path": [
+        "时间轴（视频）",
+        "移动和裁切"
+      ],
+      "label": "将结尾移至播放头",
+      "keys": []
+    },
+    {
+      "id": "panels-197",
+      "path": [
+        "时间轴（视频）",
+        "移动和裁切"
+      ],
+      "label": "在播放头处裁切开头",
+      "keys": []
+    },
+    {
+      "id": "panels-198",
+      "path": [
+        "时间轴（视频）",
+        "移动和裁切"
+      ],
+      "label": "在播放头处裁切结尾",
+      "keys": []
+    },
+    {
+      "id": "panels-199",
+      "path": [
+        "时间轴（视频）",
+        "转换帧"
+      ],
+      "label": "从剪辑建立帧",
+      "keys": []
+    },
+    {
+      "id": "panels-200",
+      "path": [
+        "时间轴（视频）",
+        "转换帧"
+      ],
+      "label": "将帧拼合到剪辑",
+      "keys": []
+    },
+    {
+      "id": "panels-201",
+      "path": [
+        "时间轴（视频）",
+        "转换帧"
+      ],
+      "label": "转换为帧动画",
+      "keys": []
+    },
+    {
+      "id": "panels-202",
+      "path": [
+        "时间轴（视频）",
+        "工作区域"
+      ],
+      "label": "在播放头处设置开头",
+      "keys": []
+    },
+    {
+      "id": "panels-203",
+      "path": [
+        "时间轴（视频）",
+        "工作区域"
+      ],
+      "label": "在播放头处设置结尾",
+      "keys": []
+    },
+    {
+      "id": "panels-204",
+      "path": [
+        "时间轴（视频）",
+        "工作区域"
+      ],
+      "label": "抽出工作区域",
+      "keys": []
+    },
+    {
+      "id": "panels-205",
+      "path": [
+        "时间轴（视频）",
+        "工作区域"
+      ],
+      "label": "撤消工作区域",
+      "keys": []
+    },
+    {
+      "id": "panels-206",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "删除时间轴",
+      "keys": []
+    },
+    {
+      "id": "panels-207",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "删除",
+      "keys": []
+    },
+    {
+      "id": "panels-208",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "拷贝",
+      "keys": []
+    },
+    {
+      "id": "panels-209",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "粘贴",
+      "keys": []
+    },
+    {
+      "id": "panels-210",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "全选",
+      "keys": []
+    },
+    {
+      "id": "panels-211",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "全部取消选择",
+      "keys": []
+    },
+    {
+      "id": "panels-212",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "线性插值",
+      "keys": []
+    },
+    {
+      "id": "panels-213",
+      "path": [
+        "时间轴（视频）",
+        "关键帧"
+      ],
+      "label": "保留插值",
+      "keys": []
+    },
+    {
+      "id": "panels-214",
+      "path": [
+        "时间轴（视频）",
+        "注释"
+      ],
+      "label": "编辑时间轴注释...",
+      "keys": []
+    },
+    {
+      "id": "panels-215",
+      "path": [
+        "时间轴（视频）",
+        "注释"
+      ],
+      "label": "导出为 HTML...",
+      "keys": []
+    },
+    {
+      "id": "panels-216",
+      "path": [
+        "时间轴（视频）",
+        "注释"
+      ],
+      "label": "导出为文本...",
+      "keys": []
+    },
+    {
+      "id": "panels-217",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "循环播放",
+      "keys": []
+    },
+    {
+      "id": "panels-218",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "允许跳帧",
+      "keys": []
+    },
+    {
+      "id": "panels-219",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "所有剪辑",
+      "keys": []
+    },
+    {
+      "id": "panels-220",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "仅限视频组",
+      "keys": []
+    },
+    {
+      "id": "panels-221",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "仅限收藏剪辑",
+      "keys": []
+    },
+    {
+      "id": "panels-222",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "设置收藏剪辑",
+      "keys": []
+    },
+    {
+      "id": "panels-223",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "注释轨道",
+      "keys": []
+    },
+    {
+      "id": "panels-224",
+      "path": [
+        "时间轴（视频）",
+        "显示"
+      ],
+      "label": "全局光源跟踪",
+      "keys": []
+    },
+    {
+      "id": "panels-225",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "启用时间轴快捷键",
+      "keys": []
+    },
+    {
+      "id": "panels-226",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "启用剪辑的自动编组",
+      "keys": []
+    },
+    {
+      "id": "panels-227",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "启用洋葱皮",
+      "keys": []
+    },
+    {
+      "id": "panels-228",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "启用 3D 轨道",
+      "keys": []
+    },
+    {
+      "id": "panels-229",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "洋葱皮设置...",
+      "keys": []
+    },
+    {
+      "id": "panels-230",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "设置时间轴帧速率...",
+      "keys": []
+    },
+    {
+      "id": "panels-231",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-232",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "渲染视频...",
+      "keys": []
+    },
+    {
+      "id": "panels-233",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-234",
+      "path": [
+        "时间轴（视频）"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-235",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "新建帧",
+      "keys": []
+    },
+    {
+      "id": "panels-236",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "删除多帧",
+      "keys": []
+    },
+    {
+      "id": "panels-237",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "删除动画",
+      "keys": []
+    },
+    {
+      "id": "panels-238",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "拷贝多帧",
+      "keys": []
+    },
+    {
+      "id": "panels-239",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "粘贴多帧...",
+      "keys": []
+    },
+    {
+      "id": "panels-240",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "选择全部帧",
+      "keys": []
+    },
+    {
+      "id": "panels-241",
+      "path": [
+        "时间轴（帧）",
+        "转到"
+      ],
+      "label": "下一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-242",
+      "path": [
+        "时间轴（帧）",
+        "转到"
+      ],
+      "label": "上一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-243",
+      "path": [
+        "时间轴（帧）",
+        "转到"
+      ],
+      "label": "第一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-244",
+      "path": [
+        "时间轴（帧）",
+        "转到"
+      ],
+      "label": "最后一帧",
+      "keys": []
+    },
+    {
+      "id": "panels-245",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "过渡...",
+      "keys": []
+    },
+    {
+      "id": "panels-246",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "反向帧",
+      "keys": []
+    },
+    {
+      "id": "panels-247",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "优化动画...",
+      "keys": []
+    },
+    {
+      "id": "panels-248",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "从图层建立帧",
+      "keys": []
+    },
+    {
+      "id": "panels-249",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "将帧拼合到图层",
+      "keys": []
+    },
+    {
+      "id": "panels-250",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "跨帧匹配图层...",
+      "keys": []
+    },
+    {
+      "id": "panels-251",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "为每个新帧创建新图层",
+      "keys": []
+    },
+    {
+      "id": "panels-252",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "新建在所有帧中都可见的图层",
+      "keys": []
+    },
+    {
+      "id": "panels-253",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "转换为视频时间轴",
+      "keys": []
+    },
+    {
+      "id": "panels-254",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-255",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-256",
+      "path": [
+        "时间轴（帧）"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-257",
+      "path": [
+        "属性"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-258",
+      "path": [
+        "属性"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-259",
+      "path": [
+        "通道"
+      ],
+      "label": "新建通道...",
+      "keys": []
+    },
+    {
+      "id": "panels-260",
+      "path": [
+        "通道"
+      ],
+      "label": "复制通道...",
+      "keys": []
+    },
+    {
+      "id": "panels-261",
+      "path": [
+        "通道"
+      ],
+      "label": "删除通道",
+      "keys": []
+    },
+    {
+      "id": "panels-262",
+      "path": [
+        "通道"
+      ],
+      "label": "新建专色通道...",
+      "keys": []
+    },
+    {
+      "id": "panels-263",
+      "path": [
+        "通道"
+      ],
+      "label": "合并专色通道",
+      "keys": []
+    },
+    {
+      "id": "panels-264",
+      "path": [
+        "通道"
+      ],
+      "label": "通道选项",
+      "keys": []
+    },
+    {
+      "id": "panels-265",
+      "path": [
+        "通道"
+      ],
+      "label": "分离通道",
+      "keys": []
+    },
+    {
+      "id": "panels-266",
+      "path": [
+        "通道"
+      ],
+      "label": "合并通道...",
+      "keys": []
+    },
+    {
+      "id": "panels-267",
+      "path": [
+        "通道"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-268",
+      "path": [
+        "通道"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-269",
+      "path": [
+        "通道"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-270",
+      "path": [
+        "图案"
+      ],
+      "label": "新建图案预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-271",
+      "path": [
+        "图案"
+      ],
+      "label": "新建图案组...",
+      "keys": []
+    },
+    {
+      "id": "panels-272",
+      "path": [
+        "图案"
+      ],
+      "label": "重命名图案...",
+      "keys": []
+    },
+    {
+      "id": "panels-273",
+      "path": [
+        "图案"
+      ],
+      "label": "删除图案...",
+      "keys": []
+    },
+    {
+      "id": "panels-274",
+      "path": [
+        "图案"
+      ],
+      "label": "仅文本",
+      "keys": []
+    },
+    {
+      "id": "panels-275",
+      "path": [
+        "图案"
+      ],
+      "label": "小缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-276",
+      "path": [
+        "图案"
+      ],
+      "label": "大缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-277",
+      "path": [
+        "图案"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-278",
+      "path": [
+        "图案"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-279",
+      "path": [
+        "图案"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-280",
+      "path": [
+        "图案"
+      ],
+      "label": "显示最近使用的项目",
+      "keys": []
+    },
+    {
+      "id": "panels-281",
+      "path": [
+        "图案"
+      ],
+      "label": "追加默认图案...",
+      "keys": []
+    },
+    {
+      "id": "panels-282",
+      "path": [
+        "图案"
+      ],
+      "label": "导入图案...",
+      "keys": []
+    },
+    {
+      "id": "panels-283",
+      "path": [
+        "图案"
+      ],
+      "label": "导出所选图案...",
+      "keys": []
+    },
+    {
+      "id": "panels-284",
+      "path": [
+        "图案"
+      ],
+      "label": "旧版图案及其他",
+      "keys": []
+    },
+    {
+      "id": "panels-285",
+      "path": [
+        "图案"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-286",
+      "path": [
+        "图案"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-287",
+      "path": [
+        "图层"
+      ],
+      "label": "清理图层",
+      "keys": []
+    },
+    {
+      "id": "panels-288",
+      "path": [
+        "图层"
+      ],
+      "label": "新建图层...",
+      "keys": [
+        "Ctrl+Shift+N"
+      ]
+    },
+    {
+      "id": "panels-289",
+      "path": [
+        "图层"
+      ],
+      "label": "复制 CSS",
+      "keys": []
+    },
+    {
+      "id": "panels-290",
+      "path": [
+        "图层"
+      ],
+      "label": "复制 SVG",
+      "keys": []
+    },
+    {
+      "id": "panels-291",
+      "path": [
+        "图层"
+      ],
+      "label": "复制图层（组）...",
+      "keys": []
+    },
+    {
+      "id": "panels-292",
+      "path": [
+        "图层"
+      ],
+      "label": "删除图层（组）",
+      "keys": []
+    },
+    {
+      "id": "panels-293",
+      "path": [
+        "图层"
+      ],
+      "label": "取消图层编组",
+      "keys": [
+        "Ctrl+Shift+G"
+      ]
+    },
+    {
+      "id": "panels-294",
+      "path": [
+        "图层"
+      ],
+      "label": "删除隐藏图层",
+      "keys": []
+    },
+    {
+      "id": "panels-295",
+      "path": [
+        "图层"
+      ],
+      "label": "按比例填充框架",
+      "keys": []
+    },
+    {
+      "id": "panels-296",
+      "path": [
+        "图层"
+      ],
+      "label": "调整框架以适合内容",
+      "keys": []
+    },
+    {
+      "id": "panels-297",
+      "path": [
+        "图层"
+      ],
+      "label": "将内容在框架中居中",
+      "keys": []
+    },
+    {
+      "id": "panels-298",
+      "path": [
+        "图层"
+      ],
+      "label": "快速导出为 PNG",
+      "keys": [
+        "Ctrl+Shift+'"
+      ]
+    },
+    {
+      "id": "panels-299",
+      "path": [
+        "图层"
+      ],
+      "label": "导出为...",
+      "keys": [
+        "Ctrl+Alt+Shift+'"
+      ]
+    },
+    {
+      "id": "panels-300",
+      "path": [
+        "图层"
+      ],
+      "label": "新建组...",
+      "keys": []
+    },
+    {
+      "id": "panels-301",
+      "path": [
+        "图层"
+      ],
+      "label": "从图层新建组...",
+      "keys": []
+    },
+    {
+      "id": "panels-302",
+      "path": [
+        "图层"
+      ],
+      "label": "折叠所有组",
+      "keys": []
+    },
+    {
+      "id": "panels-303",
+      "path": [
+        "图层"
+      ],
+      "label": "新建画板...",
+      "keys": []
+    },
+    {
+      "id": "panels-304",
+      "path": [
+        "图层"
+      ],
+      "label": "来自图层组的画板",
+      "keys": []
+    },
+    {
+      "id": "panels-305",
+      "path": [
+        "图层"
+      ],
+      "label": "来自图层的画板...",
+      "keys": []
+    },
+    {
+      "id": "panels-306",
+      "path": [
+        "图层"
+      ],
+      "label": "来自图层的画框...",
+      "keys": []
+    },
+    {
+      "id": "panels-307",
+      "path": [
+        "图层"
+      ],
+      "label": "转换为图框",
+      "keys": []
+    },
+    {
+      "id": "panels-308",
+      "path": [
+        "图层"
+      ],
+      "label": "遮住所有对象",
+      "keys": []
+    },
+    {
+      "id": "panels-309",
+      "path": [
+        "图层"
+      ],
+      "label": "锁定图层...",
+      "keys": [
+        "Ctrl+/"
+      ]
+    },
+    {
+      "id": "panels-310",
+      "path": [
+        "图层"
+      ],
+      "label": "转换为智能对象",
+      "keys": []
+    },
+    {
+      "id": "panels-311",
+      "path": [
+        "图层"
+      ],
+      "label": "编辑内容",
+      "keys": []
+    },
+    {
+      "id": "panels-312",
+      "path": [
+        "图层"
+      ],
+      "label": "复位变换",
+      "keys": []
+    },
+    {
+      "id": "panels-313",
+      "path": [
+        "图层"
+      ],
+      "label": "转换为图层",
+      "keys": []
+    },
+    {
+      "id": "panels-314",
+      "path": [
+        "图层"
+      ],
+      "label": "混合选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-315",
+      "path": [
+        "图层"
+      ],
+      "label": "协调",
+      "keys": []
+    },
+    {
+      "id": "panels-316",
+      "path": [
+        "图层"
+      ],
+      "label": "编辑调整...",
+      "keys": []
+    },
+    {
+      "id": "panels-317",
+      "path": [
+        "图层"
+      ],
+      "label": "创建/释放剪贴蒙版",
+      "keys": [
+        "Ctrl+Alt+G"
+      ]
+    },
+    {
+      "id": "panels-318",
+      "path": [
+        "图层"
+      ],
+      "label": "链接/取消链接图层",
+      "keys": []
+    },
+    {
+      "id": "panels-319",
+      "path": [
+        "图层"
+      ],
+      "label": "选择链接图层",
+      "keys": []
+    },
+    {
+      "id": "panels-320",
+      "path": [
+        "图层"
+      ],
+      "label": "合并图层",
+      "keys": [
+        "Ctrl+E"
+      ]
+    },
+    {
+      "id": "panels-321",
+      "path": [
+        "图层"
+      ],
+      "label": "合并可见图层",
+      "keys": [
+        "Ctrl+Shift+E"
+      ]
+    },
+    {
+      "id": "panels-322",
+      "path": [
+        "图层"
+      ],
+      "label": "拼合图像",
+      "keys": []
+    },
+    {
+      "id": "panels-323",
+      "path": [
+        "图层",
+        "筛选选项"
+      ],
+      "label": "显示",
+      "keys": []
+    },
+    {
+      "id": "panels-324",
+      "path": [
+        "图层",
+        "筛选选项"
+      ],
+      "label": "隐藏",
+      "keys": []
+    },
+    {
+      "id": "panels-325",
+      "path": [
+        "图层",
+        "动画选项"
+      ],
+      "label": "自动",
+      "keys": []
+    },
+    {
+      "id": "panels-326",
+      "path": [
+        "图层",
+        "动画选项"
+      ],
+      "label": "总是显示",
+      "keys": []
+    },
+    {
+      "id": "panels-327",
+      "path": [
+        "图层",
+        "动画选项"
+      ],
+      "label": "总是隐藏",
+      "keys": []
+    },
+    {
+      "id": "panels-328",
+      "path": [
+        "图层"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-329",
+      "path": [
+        "图层"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-330",
+      "path": [
+        "图层"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-331",
+      "path": [
+        "图层复合"
+      ],
+      "label": "新建图层复合...",
+      "keys": []
+    },
+    {
+      "id": "panels-332",
+      "path": [
+        "图层复合"
+      ],
+      "label": "复制图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-333",
+      "path": [
+        "图层复合"
+      ],
+      "label": "删除图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-334",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-335",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新图层",
+      "keys": []
+    },
+    {
+      "id": "panels-336",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新图层可见性",
+      "keys": []
+    },
+    {
+      "id": "panels-337",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新图层位置",
+      "keys": []
+    },
+    {
+      "id": "panels-338",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新图层外观",
+      "keys": []
+    },
+    {
+      "id": "panels-339",
+      "path": [
+        "图层复合"
+      ],
+      "label": "更新智能对象的图层复合选区",
+      "keys": []
+    },
+    {
+      "id": "panels-340",
+      "path": [
+        "图层复合"
+      ],
+      "label": "应用图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-341",
+      "path": [
+        "图层复合"
+      ],
+      "label": "下一个图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-342",
+      "path": [
+        "图层复合"
+      ],
+      "label": "上一个图层复合",
+      "keys": []
+    },
+    {
+      "id": "panels-343",
+      "path": [
+        "图层复合"
+      ],
+      "label": "恢复最后的文档状态",
+      "keys": []
+    },
+    {
+      "id": "panels-344",
+      "path": [
+        "图层复合"
+      ],
+      "label": "图层复合选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-345",
+      "path": [
+        "图层复合"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-346",
+      "path": [
+        "图层复合"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-347",
+      "path": [
+        "信息"
+      ],
+      "label": "面板选项...",
+      "keys": []
+    },
+    {
+      "id": "panels-348",
+      "path": [
+        "信息"
+      ],
+      "label": "颜色取样器",
+      "keys": []
+    },
+    {
+      "id": "panels-349",
+      "path": [
+        "信息"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-350",
+      "path": [
+        "信息"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-351",
+      "path": [
+        "形状"
+      ],
+      "label": "新建形状组...",
+      "keys": []
+    },
+    {
+      "id": "panels-352",
+      "path": [
+        "形状"
+      ],
+      "label": "重命名形状...",
+      "keys": []
+    },
+    {
+      "id": "panels-353",
+      "path": [
+        "形状"
+      ],
+      "label": "删除形状...",
+      "keys": []
+    },
+    {
+      "id": "panels-354",
+      "path": [
+        "形状"
+      ],
+      "label": "仅文本",
+      "keys": []
+    },
+    {
+      "id": "panels-355",
+      "path": [
+        "形状"
+      ],
+      "label": "小缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-356",
+      "path": [
+        "形状"
+      ],
+      "label": "大缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-357",
+      "path": [
+        "形状"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-358",
+      "path": [
+        "形状"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-359",
+      "path": [
+        "形状"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-360",
+      "path": [
+        "形状"
+      ],
+      "label": "显示最近使用的项目",
+      "keys": []
+    },
+    {
+      "id": "panels-361",
+      "path": [
+        "形状"
+      ],
+      "label": "追加默认形状...",
+      "keys": []
+    },
+    {
+      "id": "panels-362",
+      "path": [
+        "形状"
+      ],
+      "label": "导入形状...",
+      "keys": []
+    },
+    {
+      "id": "panels-363",
+      "path": [
+        "形状"
+      ],
+      "label": "导出所选形状...",
+      "keys": []
+    },
+    {
+      "id": "panels-364",
+      "path": [
+        "形状"
+      ],
+      "label": "旧版形状及其他",
+      "keys": []
+    },
+    {
+      "id": "panels-365",
+      "path": [
+        "形状"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-366",
+      "path": [
+        "形状"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-367",
+      "path": [
+        "颜色"
+      ],
+      "label": "色相立方体",
+      "keys": []
+    },
+    {
+      "id": "panels-368",
+      "path": [
+        "颜色"
+      ],
+      "label": "亮度立方体",
+      "keys": []
+    },
+    {
+      "id": "panels-369",
+      "path": [
+        "颜色"
+      ],
+      "label": "色轮",
+      "keys": []
+    },
+    {
+      "id": "panels-370",
+      "path": [
+        "颜色"
+      ],
+      "label": "灰度滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-371",
+      "path": [
+        "颜色"
+      ],
+      "label": "RGB 滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-372",
+      "path": [
+        "颜色"
+      ],
+      "label": "HSB 滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-373",
+      "path": [
+        "颜色"
+      ],
+      "label": "CMYK 滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-374",
+      "path": [
+        "颜色"
+      ],
+      "label": "Lab 滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-375",
+      "path": [
+        "颜色"
+      ],
+      "label": "Web 颜色滑块",
+      "keys": []
+    },
+    {
+      "id": "panels-376",
+      "path": [
+        "颜色"
+      ],
+      "label": "将颜色拷贝为 HTML",
+      "keys": []
+    },
+    {
+      "id": "panels-377",
+      "path": [
+        "颜色"
+      ],
+      "label": "拷贝颜色的十六进制代码",
+      "keys": []
+    },
+    {
+      "id": "panels-378",
+      "path": [
+        "颜色"
+      ],
+      "label": "RGB 色谱",
+      "keys": []
+    },
+    {
+      "id": "panels-379",
+      "path": [
+        "颜色"
+      ],
+      "label": "CMYK 色谱",
+      "keys": []
+    },
+    {
+      "id": "panels-380",
+      "path": [
+        "颜色"
+      ],
+      "label": "灰度色谱",
+      "keys": []
+    },
+    {
+      "id": "panels-381",
+      "path": [
+        "颜色"
+      ],
+      "label": "当前颜色",
+      "keys": []
+    },
+    {
+      "id": "panels-382",
+      "path": [
+        "颜色"
+      ],
+      "label": "建立 Web 安全曲线",
+      "keys": []
+    },
+    {
+      "id": "panels-383",
+      "path": [
+        "颜色"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-384",
+      "path": [
+        "颜色"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-385",
+      "path": [
+        "样式"
+      ],
+      "label": "新建样式预设...",
+      "keys": []
+    },
+    {
+      "id": "panels-386",
+      "path": [
+        "样式"
+      ],
+      "label": "新建样式组...",
+      "keys": []
+    },
+    {
+      "id": "panels-387",
+      "path": [
+        "样式"
+      ],
+      "label": "重命名样式...",
+      "keys": []
+    },
+    {
+      "id": "panels-388",
+      "path": [
+        "样式"
+      ],
+      "label": "删除样式...",
+      "keys": []
+    },
+    {
+      "id": "panels-389",
+      "path": [
+        "样式"
+      ],
+      "label": "仅文本",
+      "keys": []
+    },
+    {
+      "id": "panels-390",
+      "path": [
+        "样式"
+      ],
+      "label": "小缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-391",
+      "path": [
+        "样式"
+      ],
+      "label": "大缩览图",
+      "keys": []
+    },
+    {
+      "id": "panels-392",
+      "path": [
+        "样式"
+      ],
+      "label": "小列表",
+      "keys": []
+    },
+    {
+      "id": "panels-393",
+      "path": [
+        "样式"
+      ],
+      "label": "大列表",
+      "keys": []
+    },
+    {
+      "id": "panels-394",
+      "path": [
+        "样式"
+      ],
+      "label": "显示搜索栏",
+      "keys": []
+    },
+    {
+      "id": "panels-395",
+      "path": [
+        "样式"
+      ],
+      "label": "显示最近使用的项目",
+      "keys": []
+    },
+    {
+      "id": "panels-396",
+      "path": [
+        "样式"
+      ],
+      "label": "追加默认样式...",
+      "keys": []
+    },
+    {
+      "id": "panels-397",
+      "path": [
+        "样式"
+      ],
+      "label": "导入样式...",
+      "keys": []
+    },
+    {
+      "id": "panels-398",
+      "path": [
+        "样式"
+      ],
+      "label": "导出所选样式...",
+      "keys": []
+    },
+    {
+      "id": "panels-399",
+      "path": [
+        "样式"
+      ],
+      "label": "旧版样式及其他",
+      "keys": []
+    },
+    {
+      "id": "panels-400",
+      "path": [
+        "样式"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-401",
+      "path": [
+        "样式"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-402",
+      "path": [
+        "直方图"
+      ],
+      "label": "不使用高速缓存的刷新",
+      "keys": []
+    },
+    {
+      "id": "panels-403",
+      "path": [
+        "直方图"
+      ],
+      "label": "紧凑视图",
+      "keys": []
+    },
+    {
+      "id": "panels-404",
+      "path": [
+        "直方图"
+      ],
+      "label": "扩展视图",
+      "keys": []
+    },
+    {
+      "id": "panels-405",
+      "path": [
+        "直方图"
+      ],
+      "label": "全部通道视图",
+      "keys": []
+    },
+    {
+      "id": "panels-406",
+      "path": [
+        "直方图"
+      ],
+      "label": "显示统计数据",
+      "keys": []
+    },
+    {
+      "id": "panels-407",
+      "path": [
+        "直方图"
+      ],
+      "label": "用原色显示通道",
+      "keys": []
+    },
+    {
+      "id": "panels-408",
+      "path": [
+        "直方图"
+      ],
+      "label": "关闭",
+      "keys": []
+    },
+    {
+      "id": "panels-409",
+      "path": [
+        "直方图"
+      ],
+      "label": "关闭选项卡组",
+      "keys": []
+    },
+    {
+      "id": "panels-410",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "文档大小",
+      "keys": []
+    },
+    {
+      "id": "panels-411",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "文档配置文件",
+      "keys": []
+    },
+    {
+      "id": "panels-412",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "文档尺寸",
+      "keys": []
+    },
+    {
+      "id": "panels-413",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "GPU 模式",
+      "keys": []
+    },
+    {
+      "id": "panels-414",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "合成模式",
+      "keys": []
+    },
+    {
+      "id": "panels-415",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "测量比例",
+      "keys": []
+    },
+    {
+      "id": "panels-416",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "暂存盘大小",
+      "keys": []
+    },
+    {
+      "id": "panels-417",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "效率",
+      "keys": []
+    },
+    {
+      "id": "panels-418",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "计时",
+      "keys": []
+    },
+    {
+      "id": "panels-419",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "当前工具",
+      "keys": []
+    },
+    {
+      "id": "panels-420",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "32 位曝光",
+      "keys": []
+    },
+    {
+      "id": "panels-421",
+      "path": [
+        "状态",
+        "显示"
+      ],
+      "label": "存储进度",
+      "keys": []
+    }
+  ],
+  "tools": [
+    {
+      "id": "tools-001",
+      "path": [],
+      "label": "移动工具",
+      "keys": [
+        "V"
+      ]
+    },
+    {
+      "id": "tools-002",
+      "path": [],
+      "label": "画板工具",
+      "keys": [
+        "V"
+      ]
+    },
+    {
+      "id": "tools-003",
+      "path": [],
+      "label": "矩形选框工具",
+      "keys": [
+        "M"
+      ]
+    },
+    {
+      "id": "tools-004",
+      "path": [],
+      "label": "椭圆选框工具",
+      "keys": [
+        "M"
+      ]
+    },
+    {
+      "id": "tools-005",
+      "path": [],
+      "label": "单行选框工具",
+      "keys": []
+    },
+    {
+      "id": "tools-006",
+      "path": [],
+      "label": "单列选框工具",
+      "keys": []
+    },
+    {
+      "id": "tools-007",
+      "path": [],
+      "label": "选区画笔工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "tools-008",
+      "path": [],
+      "label": "套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "tools-009",
+      "path": [],
+      "label": "多边形套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "tools-010",
+      "path": [],
+      "label": "磁性套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "tools-011",
+      "path": [],
+      "label": "对象选择工具",
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "id": "tools-012",
+      "path": [],
+      "label": "快速选择工具",
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "id": "tools-013",
+      "path": [],
+      "label": "魔棒工具",
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "id": "tools-014",
+      "path": [],
+      "label": "裁剪工具",
+      "keys": [
+        "C"
+      ]
+    },
+    {
+      "id": "tools-015",
+      "path": [],
+      "label": "透视裁剪工具",
+      "keys": [
+        "C"
+      ]
+    },
+    {
+      "id": "tools-016",
+      "path": [],
+      "label": "切片工具",
+      "keys": [
+        "C"
+      ]
+    },
+    {
+      "id": "tools-017",
+      "path": [],
+      "label": "切片选择工具",
+      "keys": [
+        "C"
+      ]
+    },
+    {
+      "id": "tools-018",
+      "path": [],
+      "label": "图框工具",
+      "keys": [
+        "K"
+      ]
+    },
+    {
+      "id": "tools-019",
+      "path": [],
+      "label": "吸管工具",
+      "keys": [
+        "I"
+      ]
+    },
+    {
+      "id": "tools-020",
+      "path": [],
+      "label": "颜色取样器工具",
+      "keys": [
+        "I"
+      ]
+    },
+    {
+      "id": "tools-021",
+      "path": [],
+      "label": "标尺工具",
+      "keys": [
+        "I"
+      ]
+    },
+    {
+      "id": "tools-022",
+      "path": [],
+      "label": "注释工具",
+      "keys": [
+        "I"
+      ]
+    },
+    {
+      "id": "tools-023",
+      "path": [],
+      "label": "计数工具",
+      "keys": [
+        "I"
+      ]
+    },
+    {
+      "id": "tools-024",
+      "path": [],
+      "label": "污点修复画笔工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-025",
+      "path": [],
+      "label": "移除工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-026",
+      "path": [],
+      "label": "修复画笔工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-027",
+      "path": [],
+      "label": "修补工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-028",
+      "path": [],
+      "label": "内容感知移动工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-029",
+      "path": [],
+      "label": "红眼工具",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "tools-030",
+      "path": [],
+      "label": "画笔工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "tools-031",
+      "path": [],
+      "label": "铅笔工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "tools-032",
+      "path": [],
+      "label": "颜色替换工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "tools-033",
+      "path": [],
+      "label": "混合器画笔工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "tools-034",
+      "path": [],
+      "label": "仿制图章工具",
+      "keys": [
+        "S"
+      ]
+    },
+    {
+      "id": "tools-035",
+      "path": [],
+      "label": "图案图章工具",
+      "keys": [
+        "S"
+      ]
+    },
+    {
+      "id": "tools-036",
+      "path": [],
+      "label": "历史记录画笔工具",
+      "keys": [
+        "Y"
+      ]
+    },
+    {
+      "id": "tools-037",
+      "path": [],
+      "label": "历史记录艺术画笔工具",
+      "keys": [
+        "Y"
+      ]
+    },
+    {
+      "id": "tools-038",
+      "path": [],
+      "label": "橡皮擦工具",
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "id": "tools-039",
+      "path": [],
+      "label": "背景橡皮擦工具",
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "id": "tools-040",
+      "path": [],
+      "label": "魔术橡皮擦工具",
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "id": "tools-041",
+      "path": [],
+      "label": "渐变工具",
+      "keys": [
+        "G"
+      ]
+    },
+    {
+      "id": "tools-042",
+      "path": [],
+      "label": "油漆桶工具",
+      "keys": [
+        "G"
+      ]
+    },
+    {
+      "id": "tools-043",
+      "path": [],
+      "label": "模糊工具",
+      "keys": []
+    },
+    {
+      "id": "tools-044",
+      "path": [],
+      "label": "锐化工具",
+      "keys": []
+    },
+    {
+      "id": "tools-045",
+      "path": [],
+      "label": "涂抹工具",
+      "keys": []
+    },
+    {
+      "id": "tools-046",
+      "path": [],
+      "label": "调整画笔工具",
+      "keys": []
+    },
+    {
+      "id": "tools-047",
+      "path": [],
+      "label": "减淡工具",
+      "keys": [
+        "O"
+      ]
+    },
+    {
+      "id": "tools-048",
+      "path": [],
+      "label": "加深工具",
+      "keys": [
+        "O"
+      ]
+    },
+    {
+      "id": "tools-049",
+      "path": [],
+      "label": "海绵工具",
+      "keys": [
+        "O"
+      ]
+    },
+    {
+      "id": "tools-050",
+      "path": [],
+      "label": "钢笔工具",
+      "keys": [
+        "P"
+      ]
+    },
+    {
+      "id": "tools-051",
+      "path": [],
+      "label": "自由钢笔工具",
+      "keys": [
+        "P"
+      ]
+    },
+    {
+      "id": "tools-052",
+      "path": [],
+      "label": "弯度钢笔工具",
+      "keys": [
+        "P"
+      ]
+    },
+    {
+      "id": "tools-053",
+      "path": [],
+      "label": "添加锚点工具",
+      "keys": []
+    },
+    {
+      "id": "tools-054",
+      "path": [],
+      "label": "删除锚点工具",
+      "keys": []
+    },
+    {
+      "id": "tools-055",
+      "path": [],
+      "label": "转换点工具",
+      "keys": []
+    },
+    {
+      "id": "tools-056",
+      "path": [],
+      "label": "横排文字工具",
+      "keys": [
+        "T"
+      ]
+    },
+    {
+      "id": "tools-057",
+      "path": [],
+      "label": "直排文字工具",
+      "keys": [
+        "T"
+      ]
+    },
+    {
+      "id": "tools-058",
+      "path": [],
+      "label": "直排文字蒙版工具",
+      "keys": [
+        "T"
+      ]
+    },
+    {
+      "id": "tools-059",
+      "path": [],
+      "label": "横排文字蒙版工具",
+      "keys": [
+        "T"
+      ]
+    },
+    {
+      "id": "tools-060",
+      "path": [],
+      "label": "路径选择工具",
+      "keys": [
+        "A"
+      ]
+    },
+    {
+      "id": "tools-061",
+      "path": [],
+      "label": "直接选择工具",
+      "keys": [
+        "A"
+      ]
+    },
+    {
+      "id": "tools-062",
+      "path": [],
+      "label": "矩形工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-063",
+      "path": [],
+      "label": "椭圆工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-064",
+      "path": [],
+      "label": "三角形工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-065",
+      "path": [],
+      "label": "多边形工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-066",
+      "path": [],
+      "label": "星形工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-067",
+      "path": [],
+      "label": "直线工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-068",
+      "path": [],
+      "label": "自定形状工具",
+      "keys": [
+        "U"
+      ]
+    },
+    {
+      "id": "tools-069",
+      "path": [],
+      "label": "抓手工具",
+      "keys": [
+        "H"
+      ]
+    },
+    {
+      "id": "tools-070",
+      "path": [],
+      "label": "旋转视图工具",
+      "keys": [
+        "R"
+      ]
+    },
+    {
+      "id": "tools-071",
+      "path": [],
+      "label": "缩放工具",
+      "keys": [
+        "Z"
+      ]
+    },
+    {
+      "id": "tools-072",
+      "path": [],
+      "label": "目标调整工具",
+      "keys": []
+    },
+    {
+      "id": "tools-073",
+      "path": [],
+      "label": "默认前景色/背景色",
+      "keys": [
+        "D"
+      ]
+    },
+    {
+      "id": "tools-074",
+      "path": [],
+      "label": "前景色/背景色互换",
+      "keys": [
+        "X"
+      ]
+    },
+    {
+      "id": "tools-075",
+      "path": [],
+      "label": "切换标准/快速蒙版模式",
+      "keys": [
+        "Q"
+      ]
+    },
+    {
+      "id": "tools-076",
+      "path": [],
+      "label": "切换屏幕模式",
+      "keys": [
+        "F"
+      ]
+    },
+    {
+      "id": "tools-077",
+      "path": [],
+      "label": "切换保留透明区域",
+      "keys": [
+        "/"
+      ]
+    },
+    {
+      "id": "tools-078",
+      "path": [],
+      "label": "减小画笔大小",
+      "keys": [
+        "["
+      ]
+    },
+    {
+      "id": "tools-079",
+      "path": [],
+      "label": "增加画笔大小",
+      "keys": [
+        "]"
+      ]
+    },
+    {
+      "id": "tools-080",
+      "path": [],
+      "label": "减小画笔硬度",
+      "keys": [
+        "{"
+      ]
+    },
+    {
+      "id": "tools-081",
+      "path": [],
+      "label": "增加画笔硬度",
+      "keys": [
+        "}"
+      ]
+    },
+    {
+      "id": "tools-082",
+      "path": [],
+      "label": "渐细画笔",
+      "keys": [
+        ","
+      ]
+    },
+    {
+      "id": "tools-083",
+      "path": [],
+      "label": "渐粗画笔",
+      "keys": [
+        "."
+      ]
+    },
+    {
+      "id": "tools-084",
+      "path": [],
+      "label": "最细画笔",
+      "keys": [
+        "<"
+      ]
+    },
+    {
+      "id": "tools-085",
+      "path": [],
+      "label": "最粗画笔",
+      "keys": [
+        ">"
+      ]
+    },
+    {
+      "id": "tools-086",
+      "path": [],
+      "label": "前景色拾色器",
+      "keys": []
+    },
+    {
+      "id": "tools-087",
+      "path": [],
+      "label": "背景色拾色器",
+      "keys": []
+    },
+    {
+      "id": "tools-088",
+      "path": [],
+      "label": "载入混合器画笔",
+      "keys": []
+    },
+    {
+      "id": "tools-089",
+      "path": [],
+      "label": "清理混合器画笔",
+      "keys": []
+    },
+    {
+      "id": "tools-090",
+      "path": [],
+      "label": "切换混合器画笔自动载入",
+      "keys": []
+    },
+    {
+      "id": "tools-091",
+      "path": [],
+      "label": "切换混合器画笔自动清理",
+      "keys": []
+    },
+    {
+      "id": "tools-092",
+      "path": [],
+      "label": "切换混合器画笔对所有图层取样",
+      "keys": []
+    },
+    {
+      "id": "tools-093",
+      "path": [],
+      "label": "锐化侵蚀笔尖",
+      "keys": []
+    },
+    {
+      "id": "tools-094",
+      "path": [],
+      "label": "直接选择模式切换",
+      "keys": []
+    },
+    {
+      "id": "tools-095",
+      "path": [],
+      "label": "切换画笔喷枪模式",
+      "keys": []
+    },
+    {
+      "id": "tools-096",
+      "path": [],
+      "label": "切换画笔压力控件大小",
+      "keys": []
+    },
+    {
+      "id": "tools-097",
+      "path": [],
+      "label": "切换画笔压力控件不透明度",
+      "keys": []
+    },
+    {
+      "id": "tools-098",
+      "path": [],
+      "label": "将对称切换为关/上次",
+      "keys": []
+    },
+    {
+      "id": "tools-099",
+      "path": [],
+      "label": "切换对称可见性",
+      "keys": []
+    },
+    {
+      "id": "tools-100",
+      "path": [],
+      "label": "切换预览模式",
+      "keys": [
+        "N"
+      ]
+    },
+    {
+      "id": "tools-101",
+      "path": [],
+      "label": "画笔切换擦除",
+      "keys": []
+    },
+    {
+      "id": "tools-102",
+      "path": [],
+      "label": "显示上一个图层边界",
+      "keys": [
+        "]"
+      ]
+    },
+    {
+      "id": "tools-103",
+      "path": [],
+      "label": "显示下一个图层边界",
+      "keys": [
+        "["
+      ]
+    }
+  ],
+  "taskspaces": [
+    {
+      "id": "taskspaces-001",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "快速选择工具",
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "id": "taskspaces-002",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "调整边缘画笔工具",
+      "keys": [
+        "R"
+      ]
+    },
+    {
+      "id": "taskspaces-003",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "画笔工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "taskspaces-004",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "对象选择工具",
+      "keys": [
+        "W"
+      ]
+    },
+    {
+      "id": "taskspaces-005",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "taskspaces-006",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "多边形套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "taskspaces-007",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "抓手工具",
+      "keys": [
+        "H"
+      ]
+    },
+    {
+      "id": "taskspaces-008",
+      "path": [
+        "选择并遮住",
+        "工具"
+      ],
+      "label": "缩放工具",
+      "keys": [
+        "Z"
+      ]
+    },
+    {
+      "id": "taskspaces-009",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "循环切换工具模式",
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "id": "taskspaces-010",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "显示边缘",
+      "keys": [
+        "J"
+      ]
+    },
+    {
+      "id": "taskspaces-011",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "显示原稿",
+      "keys": [
+        "P"
+      ]
+    },
+    {
+      "id": "taskspaces-012",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "高品质预览",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-013",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "循环切换视图模式",
+      "keys": [
+        "F"
+      ]
+    },
+    {
+      "id": "taskspaces-014",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "停用视图",
+      "keys": [
+        "X"
+      ]
+    },
+    {
+      "id": "taskspaces-015",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "闪烁虚线",
+      "keys": [
+        "M"
+      ]
+    },
+    {
+      "id": "taskspaces-016",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "叠加",
+      "keys": [
+        "V"
+      ]
+    },
+    {
+      "id": "taskspaces-017",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "黑底",
+      "keys": [
+        "A"
+      ]
+    },
+    {
+      "id": "taskspaces-018",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "白底",
+      "keys": [
+        "T"
+      ]
+    },
+    {
+      "id": "taskspaces-019",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "黑白",
+      "keys": [
+        "K"
+      ]
+    },
+    {
+      "id": "taskspaces-020",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "图层",
+      "keys": [
+        "Y"
+      ]
+    },
+    {
+      "id": "taskspaces-021",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "洋葱皮",
+      "keys": [
+        "O"
+      ]
+    },
+    {
+      "id": "taskspaces-022",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "智能半径",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-023",
+      "path": [
+        "选择并遮住",
+        "属性和工具选项"
+      ],
+      "label": "净化颜色",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-024",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "取样画笔工具",
+      "keys": [
+        "B"
+      ]
+    },
+    {
+      "id": "taskspaces-025",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "taskspaces-026",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "多边形套索工具",
+      "keys": [
+        "L"
+      ]
+    },
+    {
+      "id": "taskspaces-027",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "对齐工具",
+      "keys": [
+        "A"
+      ]
+    },
+    {
+      "id": "taskspaces-028",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "抓手工具",
+      "keys": [
+        "H"
+      ]
+    },
+    {
+      "id": "taskspaces-029",
+      "path": [
+        "内容识别填充",
+        "工具"
+      ],
+      "label": "缩放工具",
+      "keys": [
+        "Z"
+      ]
+    },
+    {
+      "id": "taskspaces-030",
+      "path": [
+        "内容识别填充",
+        "属性和工具选项"
+      ],
+      "label": "循环切换工具模式",
+      "keys": [
+        "E"
+      ]
+    },
+    {
+      "id": "taskspaces-031",
+      "path": [
+        "内容识别填充",
+        "属性和工具选项"
+      ],
+      "label": "显示取样区域",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-032",
+      "path": [
+        "内容识别填充",
+        "属性和工具选项"
+      ],
+      "label": "对所有图层取样",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-033",
+      "path": [
+        "内容识别填充",
+        "属性和工具选项"
+      ],
+      "label": "缩放",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-034",
+      "path": [
+        "内容识别填充",
+        "属性和工具选项"
+      ],
+      "label": "镜像",
+      "keys": []
+    },
+    {
+      "id": "taskspaces-035",
+      "path": [
+        "Neural Filters",
+        "工具"
+      ],
+      "label": "抓手工具",
+      "keys": [
+        "H"
+      ],
+      "scope": "excluded"
+    },
+    {
+      "id": "taskspaces-036",
+      "path": [
+        "Neural Filters",
+        "工具"
+      ],
+      "label": "缩放工具",
+      "keys": [
+        "Z"
+      ],
+      "scope": "excluded"
+    },
+    {
+      "id": "taskspaces-037",
+      "path": [
+        "Neural Filters",
+        "工具"
+      ],
+      "label": "取样画笔工具",
+      "keys": [
+        "S"
+      ],
+      "scope": "excluded"
+    },
+    {
+      "id": "taskspaces-038",
+      "path": [
+        "Neural Filters",
+        "工具"
+      ],
+      "label": "选区画笔工具",
+      "keys": [
+        "B"
+      ],
+      "scope": "excluded"
+    },
+    {
+      "id": "taskspaces-039",
+      "path": [
+        "Neural Filters",
+        "工具"
+      ],
+      "label": "选区移除画笔工具",
+      "keys": [
+        "E"
+      ],
+      "scope": "excluded"
+    }
+  ]
+}

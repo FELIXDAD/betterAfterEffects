@@ -1,0 +1,320 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "resolution": [
+      3840,
+      2160
+    ],
+    "scale": 1.5,
+    "method": "自制 960 × 540、25 fps 编号视频。实机 Win32 键鼠、原生菜单和屏幕像素。未改界面语言。"
+  },
+  "panel": "pr:panel/tools",
+  "completion": "外观实测。操作细节、键盘焦点、撤销、错误与其他内容状态另测。",
+  "layout": "无标题文字和面板菜单按钮。选择底板 #066CE7，选中图案白色，其余图案 #B0B0B0，面板 #1D1D1D，外沿 #000000。工具中心距 32。有分组的格子右下角带三角。没有常驻字号可量。",
+  "narrowControls": [
+    {
+      "label": "选择底板",
+      "rect100": [13.33, 18, 24.67, 24.67]
+    },
+    {
+      "label": "向前选择轨道",
+      "rect100": [48.67, 24, 19.33, 16.67]
+    },
+    {
+      "label": "波纹编辑",
+      "rect100": [80, 23.33, 19.33, 17.33]
+    },
+    {
+      "label": "剃刀",
+      "rect100": [114, 23.33, 15.33, 15.33]
+    },
+    {
+      "label": "外滑",
+      "rect100": [143.33, 23.33, 20.67, 17.33]
+    },
+    {
+      "label": "钢笔",
+      "rect100": [177.33, 22.67, 16, 16]
+    },
+    {
+      "label": "矩形",
+      "rect100": [209.33, 23.33, 18.67, 17.33]
+    },
+    {
+      "label": "对象蒙版",
+      "rect100": [243.33, 22.67, 16.67, 17.33]
+    },
+    {
+      "label": "手形",
+      "rect100": [274, 22, 18, 18.67]
+    },
+    {
+      "label": "文字",
+      "rect100": [18.67, 55.33, 17.33, 17.33]
+    },
+    {
+      "label": "生成式扩展边框",
+      "rect100": [46, 50.67, 23.33, 23.33]
+    }
+  ],
+  "measurements": "左上原点。rect100 和 ink100 是 x、y、宽、高。ink100 把间距不超过 8 个物理像素的亮笔画横向合并，可能并入相邻文字或图形。分隔线为起点、粗细、RGB。只统计覆盖超过 56% 的深色直线。尺寸和坐标除 physical 外均已折算到 100%。",
+  "cases": [
+    {
+      "id": "PR-TOOLS-101",
+      "covers": [
+        "pr:panel/tools",
+        "pr:menu/window.tools",
+        "pr:tool/selection",
+        "pr:tool/track-select-forward",
+        "pr:tool/track-select-backward",
+        "pr:tool/ripple-edit",
+        "pr:tool/rolling-edit",
+        "pr:tool/rate-stretch",
+        "pr:tool/remix",
+        "pr:tool/razor",
+        "pr:tool/slip",
+        "pr:tool/slide",
+        "pr:tool/pen",
+        "pr:tool/rectangle",
+        "pr:tool/ellipse",
+        "pr:tool/polygon",
+        "pr:tool/object-mask",
+        "pr:tool/ellipse-mask",
+        "pr:tool/rectangle-mask",
+        "pr:tool/pen-mask",
+        "pr:tool/hand",
+        "pr:tool/zoom",
+        "pr:tool/type",
+        "pr:tool/vertical-type",
+        "pr:tool/generative-extend"
+      ],
+      "start": "选择工具处于活动状态。工具列停靠在项目与时间轴之间。",
+      "action": "量取停靠区，含两侧黑边。",
+      "result": "由上到下是选择、向前选择轨道、波纹编辑、剃刀、外滑、钢笔、矩形、对象蒙版、手形、文字、生成式扩展。最后一个只记录外观。",
+      "sample": {
+        "file": "tools.png",
+        "size100": [
+          54,
+          625.33
+        ],
+        "physical": [
+          81,
+          938
+        ],
+        "ink100": [
+          [13.33, 18.67, 24.67, 24.67],
+          [16.67, 56.67, 17.33, 11.33],
+          [16, 88, 19.33, 14],
+          [18, 120, 15.33, 15.33],
+          [15.33, 152, 20.67, 17.33],
+          [17.33, 183.33, 16, 16],
+          [17.33, 216, 18.67, 17.33],
+          [19.33, 248, 16.67, 17.33],
+          [18, 278.67, 18, 18.67],
+          [18.67, 312, 17.33, 17.33],
+          [14, 339.33, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      }
+    },
+    {
+      "id": "PR-TOOLS-102",
+      "covers": [
+        "pr:panel/tools",
+        "pr:menu/window.tools",
+        "pr:tool/track-select-forward",
+        "pr:tool/track-select-backward",
+        "pr:tool/ripple-edit",
+        "pr:tool/rolling-edit",
+        "pr:tool/rate-stretch",
+        "pr:tool/remix",
+        "pr:tool/slip",
+        "pr:tool/slide",
+        "pr:tool/rectangle",
+        "pr:tool/ellipse",
+        "pr:tool/polygon",
+        "pr:tool/object-mask",
+        "pr:tool/ellipse-mask",
+        "pr:tool/rectangle-mask",
+        "pr:tool/pen-mask",
+        "pr:tool/hand",
+        "pr:tool/zoom",
+        "pr:tool/type",
+        "pr:tool/vertical-type"
+      ],
+      "start": "单列工具栏。",
+      "action": "分别按住带三角的按钮 650 ms。",
+      "result": "弹出七组。右键点工具栏空白处没有看到原生菜单。个别组中第二行被提示遮住，名称和键位合并参考键位表。",
+      "entries": [
+        "第 2 行，向前选择轨道工具 A、向后选择轨道工具 Shift+A。图 tools-row-2.png",
+        "第 3 行，波纹编辑工具 B、滚动编辑工具 N、比率拉伸工具 R、重新混合工具。图 tools-row-3.png",
+        "第 5 行，外滑工具 Y、内滑工具 U。图 tools-row-5.png",
+        "第 7 行，矩形工具、椭圆工具、多边形工具。图 tools-row-7.png",
+        "第 8 行，对象蒙版工具、椭圆蒙版工具、矩形蒙版工具、钢笔蒙版工具。图 tools-row-8.png",
+        "第 9 行，手形工具 H、缩放工具 Z。图 tools-row-9.png",
+        "第 10 行，文字工具 T、垂直文字工具。图 tools-row-10.png"
+      ],
+      "files": [
+        "tools-row-2.png",
+        "tools-row-3.png",
+        "tools-row-5.png",
+        "tools-row-7.png",
+        "tools-row-8.png",
+        "tools-row-9.png",
+        "tools-row-10.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-103",
+      "covers": [
+        "pr:panel/tools",
+        "pr:menu/window.tools"
+      ],
+      "start": "在停靠状态下，",
+      "action": "向右拖右边界 1427 物理像素（951.33）。",
+      "result": "11 项变为一排，首个蓝底左上约 (24, 8)。右端留空，按钮间距没有按比例增加。",
+      "sample": {
+        "file": "tools-wide.png",
+        "size100": [
+          1005.33,
+          625.33
+        ],
+        "physical": [
+          1508,
+          938
+        ],
+        "ink100": [
+          [24, 8, 24.67, 24.67],
+          [344.67, 8.67, 23.33, 23.33],
+          [188, 12.67, 16, 16],
+          [284.67, 12, 18, 18.67],
+          [59.33, 14, 17.33, 11.33],
+          [90.67, 13.33, 19.33, 14],
+          [124.67, 13.33, 15.33, 15.33],
+          [154, 13.33, 20.67, 17.33],
+          [220, 13.33, 18.67, 17.33],
+          [254, 13.33, 16.67, 17.33],
+          [317.33, 13.33, 17.33, 17.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      }
+    },
+    {
+      "id": "PR-TOOLS-104",
+      "covers": [
+        "pr:panel/tools",
+        "pr:menu/window.tools"
+      ],
+      "start": "从宽状态开始。",
+      "action": "拖分隔线使面板宽度为 320。",
+      "result": "第一行排 9 项。文字和生成式扩展折到第二行，靠左对齐。",
+      "sample": {
+        "file": "tools-narrow.png",
+        "size100": [
+          320,
+          625.33
+        ],
+        "physical": [
+          480,
+          938
+        ],
+        "ink100": [
+          [13.33, 18.67, 24.67, 24.67],
+          [274, 22.67, 18, 18.67],
+          [48.67, 24.67, 17.33, 11.33],
+          [80, 24, 19.33, 14],
+          [114, 24, 15.33, 15.33],
+          [143.33, 24, 20.67, 17.33],
+          [177.33, 23.33, 16, 16],
+          [209.33, 24, 18.67, 17.33],
+          [243.33, 24, 16.67, 17.33],
+          [46, 51.33, 23.33, 23.33],
+          [18.67, 56, 17.33, 17.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      }
+    },
+    {
+      "id": "PR-TOOLS-105",
+      "covers": [
+        "pr:panel/tools",
+        "pr:menu/window.tools"
+      ],
+      "start": "从 320 宽开始。",
+      "action": "向左拖右边界 712 物理像素（474.67），松开。",
+      "result": "停在宽 54，回到原来的一列。",
+      "sample": {
+        "file": "tools-min.png",
+        "size100": [
+          54,
+          625.33
+        ],
+        "physical": [
+          81,
+          938
+        ],
+        "ink100": [
+          [13.33, 18.67, 24.67, 24.67],
+          [16.67, 56.67, 17.33, 11.33],
+          [16, 88, 19.33, 14],
+          [18, 120, 15.33, 15.33],
+          [15.33, 152, 20.67, 17.33],
+          [17.33, 183.33, 16, 16],
+          [17.33, 216, 18.67, 17.33],
+          [19.33, 248, 16.67, 17.33],
+          [18, 278.67, 18, 18.67],
+          [18.67, 312, 17.33, 17.33],
+          [14, 339.33, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      }
+    }
+  ]
+}

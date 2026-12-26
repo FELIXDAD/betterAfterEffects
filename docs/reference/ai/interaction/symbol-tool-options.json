@@ -1,0 +1,438 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "符号工具选项（Symbolism Tools Options）",
+  "coverage": {
+    "total": 8,
+    "observed": 8,
+    "remaining": "已测喷枪页三个数值框的越界处理。其他页未试越界。各页初值和灰显状态均在未选对象时读取。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-067",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号喷枪",
+      "slot": "23",
+      "before": "未选对象",
+      "action": "在高级工具栏双击符号喷枪工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 1 页。方法灰显。紧缩、大小、旋转、滤色、染色、样式六项均为平均。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-068",
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号移位器",
+      "slot": "23.1",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 2 项。在高级工具栏双击符号移位器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 2 页。方法灰显。中央只有移位提示，没有六项下拉框。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-069",
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号紧缩器",
+      "slot": "23.2",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 3 项。在高级工具栏双击符号紧缩器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 3 页。方法可选。中央只有紧缩提示。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-070",
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号缩放器",
+      "slot": "23.3",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 4 项。在高级工具栏双击符号缩放器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 4 页。方法可选。等比缩放、调整大小影响密度均勾选。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-071",
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号旋转器",
+      "slot": "23.4",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 5 项。在高级工具栏双击符号旋转器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 5 页。方法可选。中央显示快捷键说明区，没有额外开关。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-072",
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号着色器",
+      "slot": "23.5",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 6 项。在高级工具栏双击符号着色器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 6 页。方法可选。中央显示染色提示。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-073",
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号滤色器",
+      "slot": "23.6",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 7 项。在高级工具栏双击符号滤色器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 7 页。方法可选。中央显示透明度提示。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-074",
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号样式器",
+      "slot": "23.7",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 8 项。在高级工具栏双击符号样式器工具 (55.33, 342.67)",
+      "result": "符号工具选项，第 8 页。方法可选。中央显示样式提示。",
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "符号喷枪",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-sprayer.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-shifter.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-scruncher.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-sizer.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-spinner.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-stainer.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-screener.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    },
+    {
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "size": [
+        452.0,
+        420.67
+      ],
+      "screenshot": "tool-symbol-styler.png",
+      "nativeEditBoxes": [
+        [
+          123.33,
+          54.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          116.0,
+          64.67,
+          16.0
+        ],
+        [
+          123.33,
+          147.33,
+          64.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ]
+    }
+  ],
+  "inputProbes": {
+    "0": [
+      [
+        "200 pt",
+        "99999",
+        "999 pt",
+        []
+      ],
+      [
+        "999 pt",
+        "-99",
+        "1 pt",
+        []
+      ]
+    ],
+    "1": [
+      [
+        "8",
+        "99999",
+        "10",
+        []
+      ],
+      [
+        "10",
+        "-99",
+        "1",
+        []
+      ]
+    ],
+    "2": [
+      [
+        "5",
+        "99999",
+        "10",
+        []
+      ],
+      [
+        "10",
+        "-99",
+        "1",
+        []
+      ]
+    ]
+  },
+  "defaults": {
+    "diameterPt": 200,
+    "intensity": 8,
+    "density": 5,
+    "method": "用户定义",
+    "displayBrush": true
+  }
+}

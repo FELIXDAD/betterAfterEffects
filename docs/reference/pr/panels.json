@@ -1,0 +1,643 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "display": "3840 × 2160，150%，物理像素",
+    "english": "英文为功能对照名，未切换界面语言。",
+    "method": "分别展开九个主菜单，读取 Windows 原生菜单树。子项计入父项禁用。动态文件、扩展和自定义工作区名称不列。",
+    "states": {
+      "noproject": "主页，无项目",
+      "blank": "新建本地项目，无素材和序列",
+      "sourceitem": "项目面板选中一个带音频的视频，无序列",
+      "empty": "时间轴有一段链接音视频，空白处单击后未选中片段",
+      "one": "在同一时间轴用选择工具单击 V1 片段，V1 和 A1 同时选中"
+    },
+    "disabled": "disabledIn 只列已测状态。absentIn 表示没有入口。checkedIn 为菜单勾选，不能据此判断焦点。"
+  },
+  "total": 32,
+  "unavailable": [
+    "磁带采集未见入口，排除。",
+    "未见独立的旧版标题、基本图形、参考监视器菜单。属性、图形模板、文本分列。"
+  ],
+  "panels": [
+    {
+      "id": "audio-clip-effect-editor",
+      "label": "音频剪辑效果编辑器",
+      "english": "Audio Clip Effect Editor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.audio-clip-effect-editor"
+    },
+    {
+      "id": "audio-track-effect-editor",
+      "label": "音频轨道效果编辑器",
+      "english": "Audio Track Effect Editor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject",
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.audio-track-effect-editor"
+    },
+    {
+      "id": "markers",
+      "label": "标记",
+      "english": "Markers",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.markers"
+    },
+    {
+      "id": "search",
+      "label": "搜索",
+      "english": "Search",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "menuId": "pr:menu/window.search"
+    },
+    {
+      "id": "productions",
+      "label": "作品",
+      "english": "Productions",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "menuId": "pr:menu/window.productions"
+    },
+    {
+      "id": "properties",
+      "label": "属性",
+      "english": "Properties",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.properties"
+    },
+    {
+      "id": "metadata",
+      "label": "元数据",
+      "english": "Metadata",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.metadata"
+    },
+    {
+      "id": "frame-io-v4",
+      "label": "Frame.io V4",
+      "english": "Frame.io V4",
+      "menu": [
+        "窗口",
+        "Frame.io"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行",
+      "menuId": "pr:menu/window.frame-io.frame-io-v4"
+    },
+    {
+      "id": "frame-io-legacy",
+      "label": "Frame.io（旧版）",
+      "english": "Frame.io Legacy",
+      "menu": [
+        "窗口",
+        "Frame.io"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行",
+      "menuId": "pr:menu/window.frame-io.frame-io-legacy"
+    },
+    {
+      "id": "effects",
+      "label": "效果",
+      "english": "Effects",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+7",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.effects"
+    },
+    {
+      "id": "effect-controls",
+      "label": "效果控件",
+      "english": "Effect Controls",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+5",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.effect-controls"
+    },
+    {
+      "id": "lumetri-scopes",
+      "label": "Lumetri 范围",
+      "english": "Lumetri Scopes",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.lumetri-scopes"
+    },
+    {
+      "id": "lumetri-color",
+      "label": "Lumetri 颜色",
+      "english": "Lumetri Color",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.lumetri-color"
+    },
+    {
+      "id": "project",
+      "label": "项目",
+      "english": "Projects",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+1",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "displayedShortcutByState": {
+        "blank": null,
+        "sourceitem": null,
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true,
+      "menuId": "pr:menu/window.projects"
+    },
+    {
+      "id": "learn",
+      "label": "了解",
+      "english": "Learn",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "menuId": "pr:menu/window.learn"
+    },
+    {
+      "id": "events",
+      "label": "事件",
+      "english": "Events",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.events"
+    },
+    {
+      "id": "info",
+      "label": "信息",
+      "english": "Info",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.info"
+    },
+    {
+      "id": "history",
+      "label": "历史记录",
+      "english": "History",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.history"
+    },
+    {
+      "id": "graphics-templates",
+      "label": "图形模板",
+      "english": "Graphics Templates",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.graphics-templates"
+    },
+    {
+      "id": "essential-sound",
+      "label": "基本声音",
+      "english": "Essential Sound",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.essential-sound"
+    },
+    {
+      "id": "media-browser",
+      "label": "媒体浏览器",
+      "english": "Media Browser",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+8",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.media-browser"
+    },
+    {
+      "id": "tools",
+      "label": "工具",
+      "english": "Tools",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.tools"
+    },
+    {
+      "id": "libraries",
+      "label": "库",
+      "english": "Libraries",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "excluded": "Adobe 服务或账户操作，未执行",
+      "menuId": "pr:menu/window.libraries"
+    },
+    {
+      "id": "text",
+      "label": "文本",
+      "english": "Text",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.text"
+    },
+    {
+      "id": "timecode",
+      "label": "时间码",
+      "english": "Timecode",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.timecode"
+    },
+    {
+      "id": "timeline",
+      "label": "时间轴",
+      "english": "Timelines",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+3",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true,
+      "menuId": "pr:menu/window.timelines"
+    },
+    {
+      "id": "source-monitor",
+      "label": "源监视器",
+      "english": "Source Monitor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+2",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.source-monitor"
+    },
+    {
+      "id": "program-monitor",
+      "label": "节目监视器",
+      "english": "Program Monitor",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+4",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true,
+      "menuId": "pr:menu/window.program-monitor"
+    },
+    {
+      "id": "progress",
+      "label": "进度",
+      "english": "Progress",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.progress"
+    },
+    {
+      "id": "audio-track-mixer",
+      "label": "音轨混合器",
+      "english": "Audio Track Mixer",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+6",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem"
+      ],
+      "displayedShortcutByState": {
+        "empty": null,
+        "one": null
+      },
+      "dynamic": true,
+      "menuId": "pr:menu/window.audio-track-mixer"
+    },
+    {
+      "id": "audio-clip-mixer",
+      "label": "音频剪辑混合器",
+      "english": "Audio Clip Mixer",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": "Shift+9",
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.audio-clip-mixer"
+    },
+    {
+      "id": "audio-meters",
+      "label": "音频仪表",
+      "english": "Audio Meters",
+      "menu": [
+        "窗口"
+      ],
+      "shortcut": null,
+      "disabledIn": [],
+      "absentIn": [
+        "noproject"
+      ],
+      "checkedIn": [
+        "blank",
+        "sourceitem",
+        "empty",
+        "one"
+      ],
+      "menuId": "pr:menu/window.audio-meters"
+    }
+  ]
+}

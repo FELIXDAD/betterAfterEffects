@@ -32,6 +32,22 @@ pub fn graphics_card_used() -> Option<u64> {
     None
 }
 
+/// Asks for it once on a thread of its own, for nobody: the first question of a process
+/// takes Windows 0.1 to 0.2 seconds, as it reads the names of all its counters, the ones
+/// after that a tenth of a millisecond. For while there is something else to wait for.
+pub fn ask_ahead() {
+    #[cfg(windows)]
+    {
+        static ASKED: std::sync::Once = std::sync::Once::new();
+        ASKED.call_once(|| {
+            // (Without a thread the first who asks waits for it.)
+            _ = std::thread::Builder::new()
+                .name("bae-ask-ahead".into())
+                .spawn(|| _ = platform::graphics_card_used());
+        });
+    }
+}
+
 /// [`graphics_card_used`] of the card with this LUID (DXGI's, its high and low part).
 pub fn graphics_memory_used_on(luid: (i32, u32)) -> Option<u64> {
     #[cfg(windows)]
@@ -41,6 +57,16 @@ pub fn graphics_memory_used_on(luid: (i32, u32)) -> Option<u64> {
         let _ = luid;
         None
     }
+}
+
+/// The processes that hold memory of their own of a graphics card, with the bytes, the
+/// largest first. Empty where the system does not tell. Asks for all of them: tens of
+/// milliseconds.
+pub fn graphics_card_users() -> Vec<(u32, u64)> {
+    #[cfg(windows)]
+    return platform::graphics_card_users();
+    #[cfg(not(windows))]
+    Vec::new()
 }
 
 /// [`crate::process::graphics_memory`].
@@ -214,9 +240,37 @@ mod platform {
         Some([found[0].0, found[1].0])
     }
 
+    pub(super) fn graphics_card_users() -> Vec<(u32, u64)> {
+        let found = instances(&["\\GPU Process Memory(*)\\Dedicated Usage"]);
+        let mut users: Vec<(u32, u64)> = Vec::new();
+        for (name, bytes) in found.into_iter().flatten().flatten() {
+            // pid_1234_luid_0x00000000_0x0001036F_phys_0
+            let pid = name.strip_prefix("pid_").and_then(|n| n.split('_').next());
+            let Some(pid) = pid.and_then(|p| p.parse().ok()) else {
+                continue;
+            };
+            match users.iter_mut().find(|(p, _)| *p == pid) {
+                Some((_, all)) => *all += bytes,
+                None => users.push((pid, bytes)),
+            }
+        }
+        users.sort_by_key(|&(_, bytes)| std::cmp::Reverse(bytes));
+        users
+    }
+
     /// The sum and the largest of the instances of each of Windows' counters `paths`; none
     /// where there is no such counter.
     fn counters(paths: &[&str]) -> Option<Vec<(u64, Option<u64>)>> {
+        let found = instances(paths)?.into_iter().map(|of| {
+            let values = || of.iter().map(|(_, value)| *value);
+            (values().sum(), values().max())
+        });
+        Some(found.collect())
+    }
+
+    /// The instances of each of Windows' counters `paths`, their names and values; none
+    /// where there is no such counter.
+    fn instances(paths: &[&str]) -> Option<Vec<Vec<(String, u64)>>> {
         use windows_sys::Win32::System::Performance::{
             PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_LARGE, PDH_MORE_DATA, PdhAddEnglishCounterW,
             PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
@@ -258,10 +312,15 @@ mod platform {
                 {
                     return None;
                 }
-                let values = (0..count as usize)
-                    .map(|i| (*items.add(i)).FmtValue.Anonymous.largeValue)
-                    .filter_map(|v| u64::try_from(v).ok());
-                Some(values.collect::<Vec<u64>>())
+                let values = (0..count as usize).filter_map(|i| {
+                    let item = &*items.add(i);
+                    let value = u64::try_from(item.FmtValue.Anonymous.largeValue).ok()?;
+                    // The names are in the same room and end in 0.
+                    let length = (0..).take_while(|&n| *item.szName.add(n) != 0).count();
+                    let name = std::slice::from_raw_parts(item.szName, length);
+                    Some((String::from_utf16_lossy(name), value))
+                });
+                Some(values.collect::<Vec<(String, u64)>>())
             }
         };
         let found = || {
@@ -279,9 +338,9 @@ mod platform {
             if unsafe { PdhCollectQueryData(query) } != 0 {
                 return None;
             }
-            let read = added.into_iter().map(|c| read(c).unwrap_or_default());
             Some(
-                read.map(|v| (v.iter().sum(), v.into_iter().max()))
+                (added.into_iter())
+                    .map(|c| read(c).unwrap_or_default())
                     .collect(),
             )
         };

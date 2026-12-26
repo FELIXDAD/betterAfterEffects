@@ -149,7 +149,7 @@ pub(super) fn shared(prim_type: &PrimType) -> [&'static [AttrDef]; 2] {
     ];
     if ALL.contains(&prim_type) {
         [ART, LOOK]
-    } else if *prim_type == PrimType::GRAPHIC_STYLE {
+    } else if [PrimType::GRAPHIC_STYLE, PrimType::PHOTO_LAYER].contains(prim_type) {
         [&[], LOOK]
     } else {
         [&[], &[]]
@@ -259,6 +259,12 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
         float("shape:pie_start", 0.0).doc("Degrees, of an ellipse that is a pie."),
         float("shape:pie_end", 0.0),
         boolean("guide", false),
+        choice(
+            "combine",
+            "add",
+            &["add", "subtract", "intersect", "exclude"],
+        )
+        .doc("In a path, vector mask or shape layer of a photo: what it does to those before it."),
     ],
 };
 

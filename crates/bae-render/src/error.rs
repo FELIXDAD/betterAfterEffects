@@ -73,6 +73,10 @@ pub enum RenderError {
         /// What it would take.
         bytes: u64,
     },
+    /// The graphics card has no memory left for the frame, however little of it is drawn
+    /// at a time. Nothing of it was kept.
+    #[error("the graphics card has too little free memory for this frame{0}")]
+    NoMemory(String),
     /// A GPU-layer error (device lost, readback …).
     #[error(transparent)]
     Gpu(#[from] bae_gpu::GpuError),

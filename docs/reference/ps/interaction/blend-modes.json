@@ -1,0 +1,3126 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "cases": [
+    {
+      "id": "PS-BLEND-001",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用正常。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "NORMAL",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-002",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用正常。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "NORMAL",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-003",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用正常。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "NORMAL",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-004",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用正常。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "NORMAL",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-005",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用正常。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "NORMAL",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-006",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用溶解。对比满值、半填充、半不透明度",
+      "result": "有 581 个像素不相同，通道最大绝对差为 255。",
+      "mode": "DISSOLVE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 581,
+      "maxDelta": 255.0,
+      "x": 2,
+      "y": 0,
+      "fill": [
+        32,
+        32,
+        32
+      ],
+      "opacity": [
+        0,
+        0,
+        0
+      ],
+      "fillOnly": [
+        545,
+        592
+      ],
+      "fillNeither": 0,
+      "opacityOnly": [
+        548,
+        589
+      ],
+      "opacityNeither": 0
+    },
+    {
+      "id": "PS-BLEND-007",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用溶解。对比满值、半填充、半不透明度",
+      "result": "有 581 个像素不相同，通道最大绝对差为 65535。",
+      "mode": "DISSOLVE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 581,
+      "maxDelta": 65535.0,
+      "x": 2,
+      "y": 0,
+      "fill": [
+        8192,
+        8192,
+        8192
+      ],
+      "opacity": [
+        0,
+        0,
+        0
+      ],
+      "fillOnly": [
+        545,
+        592
+      ],
+      "fillNeither": 0,
+      "opacityOnly": [
+        548,
+        589
+      ],
+      "opacityNeither": 0
+    },
+    {
+      "id": "PS-BLEND-008",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用溶解。对比满值、半填充、半不透明度",
+      "result": "有 581 个像素不相同，通道最大绝对差为 1。",
+      "mode": "DISSOLVE",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 581,
+      "maxDelta": 1.0,
+      "x": 2,
+      "y": 0,
+      "fill": [
+        0.125,
+        0.125,
+        0.125
+      ],
+      "opacity": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "fillOnly": [
+        545,
+        592
+      ],
+      "fillNeither": 0,
+      "opacityOnly": [
+        548,
+        589
+      ],
+      "opacityNeither": 0
+    },
+    {
+      "id": "PS-BLEND-009",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用溶解。对比满值、半填充、半不透明度",
+      "result": "有 582 个像素不相同，通道最大绝对差为 255。",
+      "mode": "DISSOLVE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 582,
+      "maxDelta": 255.0,
+      "x": 2,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        32
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "fillOnly": [
+        547,
+        592
+      ],
+      "fillNeither": 0,
+      "opacityOnly": [
+        549,
+        590
+      ],
+      "opacityNeither": 0
+    },
+    {
+      "id": "PS-BLEND-010",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用溶解。对比满值、半填充、半不透明度",
+      "result": "有 582 个像素不相同，通道最大绝对差为 255。",
+      "mode": "DISSOLVE",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 582,
+      "maxDelta": 255.0,
+      "x": 2,
+      "y": 0,
+      "fill": [
+        32,
+        128,
+        128
+      ],
+      "opacity": [
+        0,
+        128,
+        128
+      ],
+      "fillOnly": [
+        547,
+        592
+      ],
+      "fillNeither": 0,
+      "opacityOnly": [
+        549,
+        590
+      ],
+      "opacityNeither": 0
+    },
+    {
+      "id": "PS-BLEND-011",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用变暗。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKEN",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-012",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用变暗。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKEN",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-013",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用变暗。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKEN",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-014",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用变暗。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKEN",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-015",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用变暗。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "DARKEN",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-016",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用正片叠底。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "MULTIPLY",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-017",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用正片叠底。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "MULTIPLY",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-018",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用正片叠底。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "MULTIPLY",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-019",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用正片叠底。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "MULTIPLY",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-020",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用正片叠底。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "MULTIPLY",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-021",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用颜色加深。对比满值、半填充、半不透明度",
+      "result": "有 1031 个像素不相同，通道最大绝对差为 106。",
+      "mode": "COLORBURN",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1031,
+      "maxDelta": 106.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-022",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用颜色加深。对比满值、半填充、半不透明度",
+      "result": "有 1054 个像素不相同，通道最大绝对差为 27199。",
+      "mode": "COLORBURN",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1054,
+      "maxDelta": 27199.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        2040,
+        2040,
+        2040
+      ]
+    },
+    {
+      "id": "PS-BLEND-023",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用颜色加深。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "COLORBURN",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-024",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用颜色加深。对比满值、半填充、半不透明度",
+      "result": "有 990 个像素不相同，通道最大绝对差为 106。",
+      "mode": "COLORBURN",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 990,
+      "maxDelta": 106.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-025",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用颜色加深。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "COLORBURN",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-026",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用线性加深。对比满值、半填充、半不透明度",
+      "result": "有 782 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARBURN",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 782,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-027",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用线性加深。对比满值、半填充、半不透明度",
+      "result": "有 782 个像素不相同，通道最大绝对差为 16320。",
+      "mode": "LINEARBURN",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 782,
+      "maxDelta": 16320.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        2040,
+        2040,
+        2040
+      ]
+    },
+    {
+      "id": "PS-BLEND-028",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用线性加深。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "LINEARBURN",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-029",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用线性加深。对比满值、半填充、半不透明度",
+      "result": "有 475 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARBURN",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 475,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-030",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用线性加深。对比满值、半填充、半不透明度",
+      "result": "有 480 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARBURN",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 480,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        128,
+        128
+      ],
+      "opacity": [
+        8,
+        128,
+        128
+      ]
+    },
+    {
+      "id": "PS-BLEND-031",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用深色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKERCOLOR",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-032",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用深色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKERCOLOR",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-033",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用深色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKERCOLOR",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-034",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用深色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKERCOLOR",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-035",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用深色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DARKERCOLOR",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-036",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用变亮。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTEN",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-037",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用变亮。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTEN",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-038",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用变亮。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTEN",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-039",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用变亮。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTEN",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-040",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用变亮。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "LIGHTEN",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-041",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用滤色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SCREEN",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-042",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用滤色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SCREEN",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-043",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用滤色。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "SCREEN",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-044",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用滤色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SCREEN",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-045",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用滤色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SCREEN",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-046",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用颜色减淡。对比满值、半填充、半不透明度",
+      "result": "有 1035 个像素不相同，通道最大绝对差为 106。",
+      "mode": "COLORDODGE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1035,
+      "maxDelta": 106.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        32,
+        18,
+        16
+      ],
+      "opacity": [
+        136,
+        19,
+        16
+      ]
+    },
+    {
+      "id": "PS-BLEND-047",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用颜色减淡。对比满值、半填充、半不透明度",
+      "result": "有 1056 个像素不相同，通道最大绝对差为 27199。",
+      "mode": "COLORDODGE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1056,
+      "maxDelta": 27199.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        8224,
+        4684,
+        4096
+      ],
+      "opacity": [
+        34935,
+        4782,
+        4096
+      ]
+    },
+    {
+      "id": "PS-BLEND-048",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用颜色减淡。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "COLORDODGE",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-049",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用颜色减淡。对比满值、半填充、半不透明度",
+      "result": "有 1058 个像素不相同，通道最大绝对差为 106。",
+      "mode": "COLORDODGE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1058,
+      "maxDelta": 106.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        29
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        72
+      ]
+    },
+    {
+      "id": "PS-BLEND-050",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用颜色减淡。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "COLORDODGE",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-051",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用线性减淡。对比满值、半填充、半不透明度",
+      "result": "有 793 个像素不相同，通道最大绝对差为 63。",
+      "mode": "LINEARDODGE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 793,
+      "maxDelta": 63.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        144,
+        48,
+        16
+      ],
+      "opacity": [
+        136,
+        48,
+        16
+      ]
+    },
+    {
+      "id": "PS-BLEND-052",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用线性减淡。对比满值、半填充、半不透明度",
+      "result": "有 793 个像素不相同，通道最大绝对差为 16320。",
+      "mode": "LINEARDODGE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 793,
+      "maxDelta": 16320.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        36991,
+        12320,
+        4096
+      ],
+      "opacity": [
+        34935,
+        12320,
+        4096
+      ]
+    },
+    {
+      "id": "PS-BLEND-053",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用线性减淡。对比满值、半填充、半不透明度",
+      "result": "有 221 个像素不相同，通道最大绝对差为 1.1920929e-07。",
+      "mode": "LINEARDODGE",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 221,
+      "maxDelta": 1.1920928955078125e-07,
+      "x": 22,
+      "y": 0,
+      "fill": [
+        0.814460813999176,
+        0.4379901885986328,
+        0.3125
+      ],
+      "opacity": [
+        0.814460813999176,
+        0.4379902184009552,
+        0.3125
+      ]
+    },
+    {
+      "id": "PS-BLEND-054",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用线性减淡。对比满值、半填充、半不透明度",
+      "result": "有 919 个像素不相同，通道最大绝对差为 63。",
+      "mode": "LINEARDODGE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 919,
+      "maxDelta": 63.0,
+      "x": 20,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        160
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        152
+      ]
+    },
+    {
+      "id": "PS-BLEND-055",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用线性减淡。对比满值、半填充、半不透明度",
+      "result": "有 480 个像素不相同，通道最大绝对差为 63。",
+      "mode": "LINEARDODGE",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 480,
+      "maxDelta": 63.0,
+      "x": 15,
+      "y": 2,
+      "fill": [
+        255,
+        128,
+        128
+      ],
+      "opacity": [
+        247,
+        128,
+        128
+      ]
+    },
+    {
+      "id": "PS-BLEND-056",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用浅色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTERCOLOR",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-057",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用浅色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTERCOLOR",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-058",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用浅色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTERCOLOR",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-059",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用浅色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTERCOLOR",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-060",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用浅色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LIGHTERCOLOR",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-061",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用叠加。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "OVERLAY",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-062",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用叠加。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "OVERLAY",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-063",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用叠加。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "OVERLAY",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-064",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用叠加。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "OVERLAY",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-065",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用叠加。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "OVERLAY",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-066",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用柔光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SOFTLIGHT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-067",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用柔光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SOFTLIGHT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-068",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用柔光。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "SOFTLIGHT",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-069",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用柔光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SOFTLIGHT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-070",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用柔光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SOFTLIGHT",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-071",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用强光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HARDLIGHT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-072",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用强光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HARDLIGHT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-073",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用强光。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "HARDLIGHT",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-074",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用强光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HARDLIGHT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-075",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用强光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HARDLIGHT",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-076",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用亮光。对比满值、半填充、半不透明度",
+      "result": "有 1052 个像素不相同，通道最大绝对差为 128。",
+      "mode": "VIVIDLIGHT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1052,
+      "maxDelta": 128.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-077",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用亮光。对比满值、半填充、半不透明度",
+      "result": "有 1062 个像素不相同，通道最大绝对差为 32895。",
+      "mode": "VIVIDLIGHT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1062,
+      "maxDelta": 32895.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        2040,
+        2040,
+        2040
+      ]
+    },
+    {
+      "id": "PS-BLEND-078",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用亮光。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "VIVIDLIGHT",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-079",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用亮光。对比满值、半填充、半不透明度",
+      "result": "有 1073 个像素不相同，通道最大绝对差为 128。",
+      "mode": "VIVIDLIGHT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1073,
+      "maxDelta": 128.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-080",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用亮光。对比满值、半填充、半不透明度",
+      "result": "有 1050 个像素不相同，通道最大绝对差为 128。",
+      "mode": "VIVIDLIGHT",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1050,
+      "maxDelta": 128.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        128,
+        128
+      ],
+      "opacity": [
+        8,
+        128,
+        128
+      ]
+    },
+    {
+      "id": "PS-BLEND-081",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用线性光。对比满值、半填充、半不透明度",
+      "result": "有 986 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARLIGHT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 986,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-082",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用线性光。对比满值、半填充、半不透明度",
+      "result": "有 726 个像素不相同，通道最大绝对差为 16320。",
+      "mode": "LINEARLIGHT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 726,
+      "maxDelta": 16320.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        2040,
+        2040,
+        2040
+      ]
+    },
+    {
+      "id": "PS-BLEND-083",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用线性光。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "LINEARLIGHT",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-084",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用线性光。对比满值、半填充、半不透明度",
+      "result": "有 1053 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARLIGHT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1053,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-085",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用线性光。对比满值、半填充、半不透明度",
+      "result": "有 962 个像素不相同，通道最大绝对差为 64。",
+      "mode": "LINEARLIGHT",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 962,
+      "maxDelta": 64.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        128,
+        128
+      ],
+      "opacity": [
+        8,
+        128,
+        128
+      ]
+    },
+    {
+      "id": "PS-BLEND-086",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用点光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "PINLIGHT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-087",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用点光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "PINLIGHT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-088",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用点光。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "PINLIGHT",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-089",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用点光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "PINLIGHT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-090",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用点光。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "PINLIGHT",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-091",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用实色混合。对比满值、半填充、半不透明度",
+      "result": "有 1081 个像素不相同，通道最大绝对差为 116。",
+      "mode": "HARDMIX",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1081,
+      "maxDelta": 116.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        8,
+        8,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-092",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用实色混合。对比满值、半填充、半不透明度",
+      "result": "有 1088 个像素不相同，通道最大绝对差为 29807。",
+      "mode": "HARDMIX",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1088,
+      "maxDelta": 29807.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        0,
+        0,
+        0
+      ],
+      "opacity": [
+        2040,
+        2040,
+        2040
+      ]
+    },
+    {
+      "id": "PS-BLEND-093",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用实色混合。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "HARDMIX",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-094",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用实色混合。对比满值、半填充、半不透明度",
+      "result": "有 1084 个像素不相同，通道最大绝对差为 104。",
+      "mode": "HARDMIX",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1084,
+      "maxDelta": 104.0,
+      "x": 1,
+      "y": 0,
+      "fill": [
+        255,
+        255,
+        255,
+        0
+      ],
+      "opacity": [
+        255,
+        255,
+        255,
+        8
+      ]
+    },
+    {
+      "id": "PS-BLEND-095",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用实色混合。对比满值、半填充、半不透明度",
+      "result": "有 1156 个像素不相同，通道最大绝对差为 104。",
+      "mode": "HARDMIX",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 1156,
+      "maxDelta": 104.0,
+      "x": 0,
+      "y": 0,
+      "fill": [
+        0,
+        129,
+        129
+      ],
+      "opacity": [
+        0,
+        192,
+        192
+      ]
+    },
+    {
+      "id": "PS-BLEND-096",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用差值。对比满值、半填充、半不透明度",
+      "result": "有 793 个像素不相同，通道最大绝对差为 127。",
+      "mode": "DIFFERENCE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 793,
+      "maxDelta": 127.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        112,
+        16,
+        16
+      ],
+      "opacity": [
+        128,
+        32,
+        16
+      ]
+    },
+    {
+      "id": "PS-BLEND-097",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用差值。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIFFERENCE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-098",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用差值。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIFFERENCE",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-099",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用差值。对比满值、半填充、半不透明度",
+      "result": "有 919 个像素不相同，通道最大绝对差为 127。",
+      "mode": "DIFFERENCE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 919,
+      "maxDelta": 127.0,
+      "x": 18,
+      "y": 0,
+      "fill": [
+        127,
+        255,
+        223,
+        96
+      ],
+      "opacity": [
+        127,
+        255,
+        223,
+        112
+      ]
+    },
+    {
+      "id": "PS-BLEND-100",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用差值。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "DIFFERENCE",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-101",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用排除。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "EXCLUSION",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-102",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用排除。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "EXCLUSION",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-103",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用排除。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "EXCLUSION",
+      "format": "rgb32",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-104",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用排除。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "EXCLUSION",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-105",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用排除。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "EXCLUSION",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-106",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用减去。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SUBTRACT",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-107",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用减去。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SUBTRACT",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-108",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用减去。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SUBTRACT",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-109",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用减去。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SUBTRACT",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-110",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用减去。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "SUBTRACT",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-111",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用划分。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIVIDE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-112",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用划分。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIVIDE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-113",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用划分。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIVIDE",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-114",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用划分。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "DIVIDE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-115",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用划分。对比满值、半填充、半不透明度",
+      "result": "设模式被 Photoshop 拒绝，没有保存色值。",
+      "mode": "DIVIDE",
+      "format": "lab8",
+      "tests": []
+    },
+    {
+      "id": "PS-BLEND-116",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用色相。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HUE",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-117",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用色相。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HUE",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-118",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用色相。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HUE",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-119",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用色相。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HUE",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-120",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用色相。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "HUE",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-121",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用饱和度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SATURATION",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-122",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用饱和度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SATURATION",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-123",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用饱和度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SATURATION",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-124",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用饱和度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SATURATION",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-125",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用饱和度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "SATURATION",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-126",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用颜色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "COLORBLEND",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-127",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用颜色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "COLORBLEND",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-128",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用颜色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "COLORBLEND",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-129",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用颜色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "COLORBLEND",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-130",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用颜色。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "COLORBLEND",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-131",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb8，两层均不透明",
+      "action": "上层用明度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LUMINOSITY",
+      "format": "rgb8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-132",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb16，两层均不透明",
+      "action": "上层用明度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LUMINOSITY",
+      "format": "rgb16",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-133",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "rgb32，两层均不透明",
+      "action": "上层用明度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LUMINOSITY",
+      "format": "rgb32",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-134",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "cmyk8，两层均不透明",
+      "action": "上层用明度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LUMINOSITY",
+      "format": "cmyk8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    },
+    {
+      "id": "PS-BLEND-135",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/layer-1331"
+      ],
+      "start": "lab8，两层均不透明",
+      "action": "上层用明度。对比满值、半填充、半不透明度",
+      "result": "有 0 个像素不相同，通道最大绝对差为 0。",
+      "mode": "LUMINOSITY",
+      "format": "lab8",
+      "tests": [
+        "full",
+        "fill",
+        "opacity"
+      ],
+      "changed": 0,
+      "maxDelta": 0.0
+    }
+  ],
+  "formats": [
+    {
+      "format": "rgb8",
+      "rejected": [],
+      "opacityFillPairs": [
+        [
+          50.1960784313726,
+          100.0
+        ],
+        [
+          100.0,
+          50.1960784313726
+        ],
+        [
+          100.0,
+          100.0
+        ]
+      ]
+    },
+    {
+      "format": "rgb16",
+      "rejected": [],
+      "opacityFillPairs": [
+        [
+          50.1960784313726,
+          100.0
+        ],
+        [
+          100.0,
+          50.1960784313726
+        ],
+        [
+          100.0,
+          100.0
+        ]
+      ]
+    },
+    {
+      "format": "rgb32",
+      "rejected": [
+        [
+          "COLORBURN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "LINEARBURN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "SCREEN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "COLORDODGE",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "OVERLAY",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "SOFTLIGHT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "HARDLIGHT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "VIVIDLIGHT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "LINEARLIGHT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "PINLIGHT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "HARDMIX",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "EXCLUSION",
+          "set-error",
+          "-25920"
+        ]
+      ],
+      "opacityFillPairs": [
+        [
+          50.1960784313726,
+          100.0
+        ],
+        [
+          100.0,
+          50.1960784313726
+        ],
+        [
+          100.0,
+          100.0
+        ]
+      ]
+    },
+    {
+      "format": "cmyk8",
+      "rejected": [],
+      "opacityFillPairs": [
+        [
+          50.1960784313726,
+          100.0
+        ],
+        [
+          100.0,
+          50.1960784313726
+        ],
+        [
+          100.0,
+          100.0
+        ]
+      ]
+    },
+    {
+      "format": "lab8",
+      "rejected": [
+        [
+          "DARKEN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "COLORBURN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "LIGHTEN",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "COLORDODGE",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "DIFFERENCE",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "EXCLUSION",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "SUBTRACT",
+          "set-error",
+          "-25920"
+        ],
+        [
+          "DIVIDE",
+          "set-error",
+          "-25920"
+        ]
+      ],
+      "opacityFillPairs": [
+        [
+          50.1960784313726,
+          100.0
+        ],
+        [
+          100.0,
+          50.1960784313726
+        ],
+        [
+          100.0,
+          100.0
+        ]
+      ]
+    }
+  ]
+}

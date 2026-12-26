@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bae_app::Resources;
-use bae_edit::{Timeline, nearest_frame};
+use bae_edit::{Edge, Timeline, Trim, nearest_frame, query};
 use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 
+use crate::habits::{Habits, PREMIERE};
 use crate::play::Transport;
 
 /// The session, as a resource of the app.
@@ -15,12 +16,20 @@ use crate::play::Transport;
 pub struct SharedEdit(Arc<Mutex<EditSession>>);
 
 impl SharedEdit {
+    /// The two of a window: the program's knows the source's.
+    pub(crate) fn both() -> (Self, Self) {
+        let (program, source) = (SharedEdit::default(), SharedEdit::default());
+        source.lock().deck = Deck::Source;
+        program.lock().source = Some(source.clone());
+        (program, source)
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, EditSession> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-/// Premiere's tools, with its names inside for them.
+/// What the pointer does in the timeline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tool {
     #[default]
@@ -66,21 +75,6 @@ impl Tool {
         }
     }
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Tool::Selection => "Selection Tool",
-            Tool::TrackForward => "Track Select Forward Tool",
-            Tool::TrackBackward => "Track Select Backward Tool",
-            Tool::Ripple => "Ripple Edit Tool",
-            Tool::Roll => "Rolling Edit Tool",
-            Tool::Razor => "Razor Tool",
-            Tool::Slip => "Slip Tool",
-            Tool::Slide => "Slide Tool",
-            Tool::Hand => "Hand Tool",
-            Tool::Zoom => "Zoom Tool",
-        }
-    }
-
     pub fn of(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
@@ -118,12 +112,41 @@ impl Default for View {
     }
 }
 
+/// Ends of clips, and what trimming them does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Points {
+    pub ends: Vec<(PrimPath, Edge)>,
+    pub how: Trim,
+}
+
+/// What a session is of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Deck {
+    /// The sequences: the timeline and the program monitor.
+    #[default]
+    Program,
+    /// Whatever can be a clip, looked at by itself: the source monitor. Its in and out points
+    /// are this person's alone.
+    Source,
+}
+
+/// An in and an out point.
+pub type Marks = (Option<Time>, Option<Time>);
+
 #[derive(Debug)]
 pub struct EditSession {
+    pub deck: Deck,
+    /// What the source monitor shows, for the program's session.
+    pub source: Option<SharedEdit>,
+    own_marks: HashMap<PrimPath, Marks>,
+    /// What things are called and how they are done.
+    pub habits: &'static Habits,
     pub open: Vec<PrimPath>,
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// Edit points that are selected, instead of clips.
+    pub points: Option<Points>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -141,9 +164,14 @@ pub struct EditSession {
 impl Default for EditSession {
     fn default() -> Self {
         EditSession {
+            deck: Deck::Program,
+            source: None,
+            own_marks: HashMap::new(),
+            habits: &PREMIERE,
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            points: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -165,7 +193,11 @@ impl EditSession {
             return;
         }
         self.synced = Some(stage.revision());
-        let is = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::SEQUENCE));
+        let deck = self.deck;
+        let is = |p: &PrimPath| match deck {
+            Deck::Program => query::is_sequence(stage, p),
+            Deck::Source => query::source(stage, p).is_some(),
+        };
         self.open.retain(is);
         self.views.retain(|p, _| is(p));
         self.timelines.retain(|p, _| is(p));
@@ -173,6 +205,7 @@ impl EditSession {
             self.active = self.open.last().cloned();
         }
         if self.active.is_none()
+            && deck == Deck::Program
             && let Some(first) = stage.prims_of(&PrimType::SEQUENCE).first()
         {
             self.show(first);
@@ -187,6 +220,8 @@ impl EditSession {
             }
             if let Some(t) = self.timelines.get(&active) {
                 self.selected.retain(|c| t.clip(c).is_some());
+                let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
+                self.points = self.points.take().filter(there);
             }
         }
     }
@@ -200,6 +235,7 @@ impl EditSession {
             self.transport.stop();
             self.active = Some(sequence.clone());
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -210,6 +246,7 @@ impl EditSession {
             self.transport.stop();
             self.active = self.open.last().cloned();
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -272,9 +309,32 @@ impl EditSession {
     /// Between the in and the out point; all of it where neither is.
     pub fn marked(&self) -> Option<TimeRange> {
         let t = self.timeline()?;
-        let from = t.sequence.mark_in.unwrap_or(Time::ZERO);
-        let to = t.sequence.mark_out.unwrap_or_else(|| t.duration());
+        let (from, to) = self.marks();
+        let from = from.unwrap_or(Time::ZERO);
+        let to = to.unwrap_or_else(|| t.duration());
         Some(TimeRange::new(from, to.max(from)))
+    }
+
+    /// The in and the out point there are.
+    pub fn marks(&self) -> Marks {
+        match (self.deck, &self.active) {
+            (Deck::Source, Some(item)) => self.marks_of(item),
+            _ => self
+                .timeline()
+                .map_or((None, None), |t| (t.sequence.mark_in, t.sequence.mark_out)),
+        }
+    }
+
+    /// Those an item was given in the source monitor.
+    pub fn marks_of(&self, item: &PrimPath) -> Marks {
+        self.own_marks.get(item).copied().unwrap_or_default()
+    }
+
+    /// Gives the item in the source monitor others.
+    pub fn mark(&mut self, marks: Marks) {
+        if let Some(item) = &self.active {
+            self.own_marks.insert(item.clone(), marks);
+        }
     }
 
     /// While it plays: the playhead is where the sound is. Every panel that shows it says so
@@ -328,6 +388,12 @@ impl EditSession {
         }
     }
 
+    /// The playhead to `t`, also of what is not laid out yet.
+    pub(crate) fn look_at(&mut self, t: Time) {
+        self.transport.stop();
+        self.put_playhead(t.max(Time::ZERO));
+    }
+
     pub fn step(&mut self, frames: i64) {
         if let Some(rate) = self.timeline().map(|t| t.sequence.frame_rate) {
             self.go_to(self.playhead() + Time(rate.frame_duration().0 * frames));
@@ -353,6 +419,7 @@ impl EditSession {
             true => t.linked(clip).iter().map(|(_, c)| c.path.clone()).collect(),
             false => vec![clip.clone()],
         };
+        self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {
             (true, true) => self.selected.retain(|c| !group.contains(c)),

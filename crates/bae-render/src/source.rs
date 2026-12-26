@@ -569,6 +569,20 @@ pub trait LayerSource: Send + Sync {
         false
     }
 
+    /// The size of that texture, if it is of the whole source whatever part is asked for.
+    fn whole_texture(&self, request: &SourceRequest) -> Option<[u32; 2]> {
+        let _ = request;
+        None
+    }
+
+    /// What is the same for all requests that take the same such texture: the layers of a
+    /// frame that show it share one. A hundred layers of one 4K picture in a project of 32
+    /// bits with a working space took 13 GB, one for each.
+    fn shared_as(&self, request: &SourceRequest) -> Option<u64> {
+        let _ = request;
+        None
+    }
+
     /// Whether an effect that reads its image takes a texture for all of it
     /// ([`GpuImage::kept`]), as long as it draws.
     fn hands_out_kept(&self) -> bool {

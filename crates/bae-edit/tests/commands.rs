@@ -3,10 +3,11 @@
 
 mod common;
 
-use bae_edit::{Draft, Edge, Timeline, Trim, Way};
+use bae_edit::{Draft, Edge, Move, Timeline, Trim, Way};
 use bae_model::{AuthorId, PrimType, Stage, Time, Value};
 use common::{
-    SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
+    SEQUENCE, clip, create, edit, names, p, picture, place, project, read, run, s, set, transition,
+    try_run,
 };
 use serde_json::json;
 
@@ -226,6 +227,84 @@ fn moving() {
             .unwrap_err()
             .contains("no track")
     );
+}
+
+/// As in Premiere 26.0.2, measured there in frames of a 25th of a second: a clip dragged up a
+/// track, with room made for it, and as a copy; and one deleted with its gap.
+#[test]
+fn as_it_was_measured() {
+    let f = |frames: i64| frames as f64 / 25.0;
+    let start = || {
+        let mut stage = film(&[(0.0, f(395)), (f(395), f(793)), (f(793), f(1188))]);
+        edit(&mut stage, |tx| {
+            create(tx, &format!("{SEQUENCE}/v3"), PrimType::TRACK, &[]);
+            place(tx, "v2/over", f(328), f(1135));
+        });
+        stage
+    };
+    let frames = |t: &Timeline, track: &str| -> Vec<(i64, i64)> {
+        let mut all = t.tracks.iter();
+        let own = all.find(|t| t.info.path.name() == track).unwrap();
+        let at = |t: Time| t.0 / FRAME;
+        let clips = own.clips().iter();
+        clips
+            .map(|c| (at(c.place.start()), at(c.place.end())))
+            .collect()
+    };
+    let both = |t: &Timeline| {
+        assert_eq!(frames(t, "v1"), frames(t, "a1"));
+        frames(t, "v1")
+    };
+    let whole = [(0, 395), (395, 793), (793, 1188)];
+
+    // From V1 to V3: its sound stays where it is, and is still linked with it.
+    let mut stage = start();
+    let up = json!({"clips": [clip("v1/v1_1")], "up": 2, "up_only": "video"});
+    run(&mut stage, "clip.move", up);
+    let t = read(&stage);
+    assert_eq!(frames(&t, "v3"), [(395, 793)]);
+    assert_eq!(frames(&t, "a1"), whole);
+    assert_eq!(t.linked(&p(&clip("v3/v1_1"))).len(), 2);
+
+    let lock = |stage: &mut Stage, on: bool| {
+        let params = json!({"track": format!("{SEQUENCE}/v2"), "sync_lock": on});
+        run(stage, "track.set", params);
+    };
+    for in_step in [true, false] {
+        // Inserted at 793: where it was a gap stays; what lies over that is cut and moves
+        // too, unless its track is not in step.
+        let mut stage = start();
+        lock(&mut stage, in_step);
+        let insert = json!({"clips": [clip("v1/v1_0")], "by": s(f(793)), "mode": "insert"});
+        run(&mut stage, "clip.move", insert);
+        let t = read(&stage);
+        assert_eq!(both(&t), [(395, 793), (793, 1188), (1188, 1583)]);
+        let over = frames(&t, "v2");
+        match in_step {
+            true => assert_eq!(over, [(328, 793), (1188, 1530)]),
+            false => assert_eq!(over, [(328, 1135)]),
+        }
+
+        // Deleted with its gap: what lies over all of it is not cut and does not move.
+        let mut stage = start();
+        lock(&mut stage, in_step);
+        let delete = json!({"clips": [clip("v1/v1_1")], "ripple": true});
+        run(&mut stage, "clip.delete", delete);
+        let t = read(&stage);
+        assert_eq!(both(&t), [(0, 395), (395, 790)]);
+        assert_eq!(frames(&t, "v2"), [(328, 1135)]);
+    }
+
+    // A copy covers what is there; the first one stays, and no other track moves.
+    let mut stage = start();
+    let copy = json!({"clips": [clip("v1/v1_0")], "by": s(f(793)), "copy": true});
+    run(&mut stage, "clip.move", copy);
+    let t = read(&stage);
+    assert_eq!(both(&t), whole);
+    assert_eq!(frames(&t, "v2"), [(328, 1135)]);
+    let there = names(&t, "v1");
+    assert_eq!(t.linked(&p(&there[2])).len(), 2);
+    assert_eq!(t.linked(&p(&clip("v1/v1_0"))).len(), 2);
 }
 
 #[test]
@@ -498,6 +577,36 @@ fn in_and_out() {
     assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
 }
 
+/// Three points say where the fourth is.
+#[test]
+fn three_points_are_enough() {
+    let long = Some(s(10.0));
+    let go = |source: [Option<f64>; 2], sequence: [Option<f64>; 2]| {
+        let pair = |[a, b]: [Option<f64>; 2]| (a.map(s), b.map(s));
+        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0)).ok()?;
+        Some([p.at, p.source_in, p.source_out].map(Time::as_seconds))
+    };
+    let none = [None, None];
+    assert_eq!(go(none, none), Some([3.0, 0.0, 10.0]));
+    assert_eq!(go([Some(2.0), Some(5.0)], none), Some([3.0, 2.0, 5.0]));
+    assert_eq!(
+        go([Some(2.0), Some(5.0)], [Some(1.0), None]),
+        Some([1.0, 2.0, 5.0])
+    );
+    // Back from where it is to end.
+    assert_eq!(
+        go([Some(2.0), Some(5.0)], [None, Some(8.0)]),
+        Some([5.0, 2.0, 5.0])
+    );
+    // As long as the sequence says.
+    let marked = [Some(1.0), Some(3.0)];
+    assert_eq!(go([Some(2.0), None], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go([None, Some(5.0)], marked), Some([1.0, 3.0, 5.0]));
+    assert_eq!(go([Some(2.0), Some(9.0)], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go(none, marked), Some([1.0, 0.0, 2.0]));
+    assert_eq!(go([Some(5.0), Some(2.0)], none), None);
+}
+
 #[test]
 fn sliding() {
     let start = [(0.0, 3.0), (3.0, 5.0), (5.0, 8.0)];
@@ -673,7 +782,15 @@ fn what_is_shown_is_what_is_written() {
                     draft.put_source(&put, way, sync).map(|_| ())
                 }
                 1 => draft
-                    .move_clips(&one, linked, by, next(3) as i32 - 1, way, next(4) == 0)
+                    .move_clips(&Move {
+                        clips: &one,
+                        linked,
+                        by,
+                        up: next(3) as i32 - 1,
+                        of: None,
+                        way,
+                        copies: next(4) == 0,
+                    })
                     .map(|_| ()),
                 2 | 3 => draft
                     .trim(&[(one[0].clone(), edge)], linked, by, trims, sync)

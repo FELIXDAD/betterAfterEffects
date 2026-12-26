@@ -1,0 +1,4 @@
+# Premiere 26.0.2 between two pictures of two colours, at eight places of frames 6, 12 and 18 of 25: match name, settings, colours. (bridges/pr/effects)
+AE_Impact_Blur_To_Color||c44c7ec44c7ec44c7e6c75836c75836c75836c75836c7583|8f66a88f66a88f66a88f66a88f66a88f66a88f66a88f66a8|749c8d9357ad9357ad9357ad749c8d749c8d9357ad9357ad
+AE_Impact_Blur_dissolve||e71a33e71a33e51f3433804d33804d33804d33804d33804d|be893fce267bb44a7d8f60802ca34d4d92655e80756b6c81|1acd4d9933b39933b39933b31acd4d31c8579935b39933b3
+ADBE Non-Additive Dissolve||1acd4d9933b39933b333804d1acd4d1acd4d33804d33804d|1acd4d9933b39933b333804d1acd4d1acd4d33804d33804d|1acd4d9933b39933b333804d1acd4d1acd4d33804d33804d

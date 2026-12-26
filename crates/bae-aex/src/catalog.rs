@@ -707,12 +707,20 @@ const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 /// Plug-ins' effects BAE draws itself where the plug-in is installed: alike to the eye, and
 /// much faster than a plug-in can be made (docs/spec/aex-compat.md §3.17 says when one may be
 /// here). The project keeps the plug-in's effect, with its parameters and its own data.
-pub const REPLACEMENTS: &[Replacement] = &[Replacement {
-    name: "Deep Glow",
-    is: is_deep_glow,
-    by: bae_render::effect::DEEP_GLOW_ID,
-    setting: "previews.deep_glow_by_bae",
-}];
+pub const REPLACEMENTS: &[Replacement] = &[
+    Replacement {
+        name: "Deep Glow",
+        is: is_deep_glow,
+        by: bae_render::effect::DEEP_GLOW_ID,
+        setting: "previews.deep_glow_by_bae",
+    },
+    Replacement {
+        name: "LaForge Crates Long Shadow",
+        is: |effect| effect.match_name == "PC_CratesLongShadow",
+        by: bae_render::effect::LONG_SHADOW_ID,
+        setting: "previews.laforge_by_bae",
+    },
+];
 
 /// One of [`REPLACEMENTS`].
 pub struct Replacement {
@@ -724,7 +732,7 @@ pub struct Replacement {
     /// which of the plug-in's ([`bae_render::Effect::stand_in`]) and what it does not draw,
     /// which the plug-in does then ([`bae_render::Effect::resolve_alias_by_keys`]).
     by: &'static str,
-    /// The setting that leaves it to the plug-in when it is off.
+    /// The setting that leaves it to the plug-in when it is off; one for a maker's effects.
     pub setting: &'static str,
 }
 
@@ -755,7 +763,7 @@ pub fn draw(replacement: &Replacement, on: bool) {
         false => off.push(replacement.setting),
     }
     for effect in crate::effect::dialog::all() {
-        if (replacement.is)(&effect.def)
+        if self::replacement(&effect.def).is_some_and(|r| r.setting == replacement.setting)
             && let Some(registries) = &effect.registries
         {
             effect.again(drawn_by_bae(registries, &effect.def, &off));

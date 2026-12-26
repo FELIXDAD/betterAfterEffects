@@ -660,6 +660,15 @@ impl AvWriterEncoder {
                 return Err(writer_error(&this.writer, "cannot finish the movie"));
             }
         }
+        if matches!(this.settings.codec, VideoCodec::ProRes(p) if p.supports_alpha()) {
+            let path = &this.settings.path;
+            let found =
+                crate::mp4::one_description(path).map_err(|e| MediaError::write(path, e))?;
+            if found == crate::mp4::Descriptions::Differ {
+                let message = "the frames differ in more than their alpha channel".to_owned();
+                return Err(platform_error(None, Some(path.to_owned()), message));
+            }
+        }
         Ok(EncodeOutput {
             files: vec![this.settings.path.clone()],
             frames: this.frames,

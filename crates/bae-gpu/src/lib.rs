@@ -62,6 +62,6 @@ pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
-pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
+pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory, small_memory_blocks};
 pub use wgsl_pack::{Pack, Wgsl};
 pub use writes::{LaterWrites, Writes};

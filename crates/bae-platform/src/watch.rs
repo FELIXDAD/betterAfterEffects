@@ -246,6 +246,7 @@ mod system {
     use std::collections::HashMap;
     use std::os::windows::ffi::OsStrExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::time::Instant;
     use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OVERLAPPED, FILE_LIST_DIRECTORY,
@@ -253,8 +254,8 @@ mod system {
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING, ReadDirectoryChangesW,
     };
     use windows_sys::Win32::System::IO::{
-        CancelIoEx, CreateIoCompletionPort, GetOverlappedResult, GetQueuedCompletionStatus,
-        OVERLAPPED, PostQueuedCompletionStatus,
+        CancelIoEx, CreateIoCompletionPort, GetQueuedCompletionStatus, OVERLAPPED,
+        PostQueuedCompletionStatus,
     };
 
     #[derive(Debug)]
@@ -285,8 +286,14 @@ mod system {
         }
 
         /// The key of the next folder something happened in, and the length of
-        /// what it says; `None` after `limit` milliseconds.
-        fn next(&self, limit: u32) -> Option<(usize, u32)> {
+        /// what it says; `None` when it is `end`.
+        fn next(&self, end: Option<Instant>) -> Option<(usize, u32)> {
+            const FOREVER: u32 = u32::MAX;
+            let limit = end.map_or(FOREVER, |end| {
+                let left = end.saturating_duration_since(Instant::now());
+                let left = u32::try_from(left.as_micros().div_ceil(1000)).unwrap_or(FOREVER);
+                left.min(FOREVER - 1)
+            });
             let (mut length, mut key) = (0, WOKEN);
             let mut of: *mut OVERLAPPED = std::ptr::null_mut();
             // SAFETY: the port is open, all three can be written to.
@@ -301,23 +308,19 @@ mod system {
     /// Room for what happened in a folder between two looks.
     const ROOM: usize = 16 << 10;
 
-    #[derive(Debug)]
-    struct Folder {
-        handle: OwnedHandle,
-        said: Box<Said>,
-    }
+    /// As long a [`Watch`] that goes waits for what the system still writes to.
+    const LAST: Duration = Duration::from_millis(200);
 
-    /// What the system writes to while a folder is watched: it stays where it is.
+    /// What the system writes to while it looks at a folder: it stays where it is.
     #[repr(C, align(8))]
     struct Said {
         text: [u8; ROOM],
         of: OVERLAPPED,
     }
 
-    // SAFETY: the pointers in its `OVERLAPPED` are the system's. It is in a `Box`
-    // and stays where it is while the folder is watched, wherever the `Folder` is
-    // moved; only the thread that has the `Watch` reads it or starts another call,
-    // and `Folder::drop` cancels the last one and waits for its end before it goes.
+    // SAFETY: the pointers in its `OVERLAPPED` are the system's. It is in a `Box`,
+    // and `Watch::said` keeps that, wherever the `Watch` is moved, until the port
+    // has brought the call it was given to; only then somebody reads it.
     unsafe impl Send for Said {}
 
     impl std::fmt::Debug for Said {
@@ -326,67 +329,13 @@ mod system {
         }
     }
 
-    impl Folder {
-        fn open(path: &Path, queue: &Queue, key: usize) -> Option<Self> {
-            let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-            // SAFETY: `name` is a NUL-terminated path; the rest are flags.
-            let handle = unsafe {
-                CreateFileW(
-                    name.as_ptr(),
-                    FILE_LIST_DIRECTORY,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    std::ptr::null(),
-                    OPEN_EXISTING,
-                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
-                    std::ptr::null_mut(),
-                )
-            };
-            if handle == INVALID_HANDLE_VALUE {
-                return None;
-            }
-            // SAFETY: just opened, and nobody else's.
-            let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-            // SAFETY: both are open.
-            let port =
-                unsafe { CreateIoCompletionPort(handle.as_raw_handle(), queue.raw(), key, 0) };
-            if port.is_null() {
-                return None;
-            }
-            // SAFETY: bytes and an `OVERLAPPED`, for both of which 0 is a value.
-            let said = Box::new(unsafe { std::mem::zeroed::<Said>() });
-            let mut folder = Self { handle, said };
-            folder.listen().then_some(folder)
-        }
-
-        /// The system writes down what happens next.
-        fn listen(&mut self) -> bool {
-            // SAFETY: as in `open`.
-            self.said.of = unsafe { std::mem::zeroed() };
-            // SAFETY: the folder is open; the text and the `OVERLAPPED` stay
-            // where they are until `drop` has waited for the system.
-            let ok = unsafe {
-                ReadDirectoryChangesW(
-                    self.handle.as_raw_handle(),
-                    self.said.text.as_mut_ptr().cast(),
-                    ROOM as u32,
-                    0,
-                    FILE_NOTIFY_CHANGE_FILE_NAME
-                        | FILE_NOTIFY_CHANGE_LAST_WRITE
-                        | FILE_NOTIFY_CHANGE_SIZE,
-                    std::ptr::null_mut(),
-                    &mut self.said.of,
-                    None,
-                )
-            };
-            ok != 0
-        }
-
-        /// The names in the first `length` bytes of what was said; `None` when
-        /// there was no room for them all.
+    impl Said {
+        /// The names in its first `length` bytes; `None` when there was no room
+        /// for them all.
         fn names(&self, length: u32) -> Option<Vec<String>> {
             // NextEntryOffset, Action, FileNameLength, FileName.
             const NAME: usize = 12;
-            let mut text = self.said.text.get(..length as usize)?;
+            let mut text = self.text.get(..length as usize)?;
             let mut names = Vec::new();
             loop {
                 let number = |at: usize| {
@@ -404,24 +353,47 @@ mod system {
         }
     }
 
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let (handle, mut length) = (self.handle.as_raw_handle(), 0);
-            // SAFETY: the folder is open. Once the second call is back the system
-            // does not write to `said` any more.
-            unsafe {
-                if CancelIoEx(handle, &self.said.of) != 0 {
-                    GetOverlappedResult(handle, &self.said.of, &mut length, 1);
-                }
-            }
+    /// The folder at `path`, whose calls come to `queue` with `key`.
+    fn open(path: &Path, queue: &Queue, key: usize) -> Option<OwnedHandle> {
+        let name: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: `name` is a NUL-terminated path; the rest are flags.
+        let handle = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                FILE_LIST_DIRECTORY,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return None;
         }
+        // SAFETY: just opened, and nobody else's.
+        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        // SAFETY: both are open.
+        let port = unsafe { CreateIoCompletionPort(handle.as_raw_handle(), queue.raw(), key, 0) };
+        (!port.is_null()).then_some(handle)
+    }
+
+    /// Ends what the system does for a folder. Nobody waits here until that is
+    /// over: it never would be, as the system notes the end of a call only when
+    /// it is taken from the port, and nobody else than the one who waits takes it.
+    fn let_go(folder: OwnedHandle) {
+        // SAFETY: the folder is open; none of its calls is read here.
+        unsafe { CancelIoEx(folder.as_raw_handle(), std::ptr::null()) };
     }
 
     #[derive(Debug)]
     pub struct Watch {
         queue: Arc<Queue>,
         /// By their keys, which are never used twice.
-        open: HashMap<usize, (PathBuf, Folder)>,
+        open: HashMap<usize, (PathBuf, OwnedHandle)>,
+        /// What the system may write to now, by the keys of the folders: those
+        /// that were let go stay until the port has brought their last call.
+        said: HashMap<usize, Box<Said>>,
         last: usize,
     }
 
@@ -430,49 +402,113 @@ mod system {
             Self {
                 queue,
                 open: HashMap::new(),
+                said: HashMap::new(),
                 last: WOKEN,
             }
         }
 
         pub fn set(&mut self, files: &BTreeSet<PathBuf>) {
             let folders = folders(files);
-            (self.open).retain(|_, (path, _)| folders.contains(path.as_path()));
+            let gone = |_: &usize, (path, _): &mut (PathBuf, _)| !folders.contains(path.as_path());
+            for (_, (_, folder)) in self.open.extract_if(gone) {
+                let_go(folder);
+            }
             for path in folders {
                 if self.open.values().any(|(p, _)| p == path) {
                     continue;
                 }
                 self.last += 1;
-                if let Some(folder) = Folder::open(path, &self.queue, self.last) {
+                if let Some(folder) = open(path, &self.queue, self.last) {
                     self.open.insert(self.last, (path.to_owned(), folder));
+                    // SAFETY: bytes and an `OVERLAPPED`, for both of which 0 is a value.
+                    let said = Box::new(unsafe { std::mem::zeroed::<Said>() });
+                    self.listen(self.last, said);
                 }
             }
         }
 
-        pub fn wait(&mut self, files: &BTreeSet<PathBuf>, limit: Option<Duration>) -> Vec<PathBuf> {
-            const FOREVER: u32 = u32::MAX;
-            let limit = limit.map_or(FOREVER, |l| {
-                let l = u32::try_from(l.as_micros().div_ceil(1000)).unwrap_or(FOREVER);
-                l.min(FOREVER - 1)
-            });
-            let Some((key, length)) = self.queue.next(limit) else {
-                return Vec::new();
+        /// The system writes down what happens next in the folder `key`; one it
+        /// cannot do that for is not watched any more.
+        fn listen(&mut self, key: usize, said: Box<Said>) {
+            let Some((_, folder)) = self.open.get(&key) else {
+                return;
             };
-            // One that was let go may still have something to say.
-            let Some((path, folder)) = self.open.get_mut(&key) else {
-                return Vec::new();
+            let said = self.said.entry(key).insert_entry(said).into_mut();
+            // SAFETY: as in `set`.
+            said.of = unsafe { std::mem::zeroed() };
+            // SAFETY: the folder is open; the text and the `OVERLAPPED` stay where
+            // they are, in `self.said`, until the port has brought this call.
+            let ok = unsafe {
+                ReadDirectoryChangesW(
+                    folder.as_raw_handle(),
+                    said.text.as_mut_ptr().cast(),
+                    ROOM as u32,
+                    0,
+                    FILE_NOTIFY_CHANGE_FILE_NAME
+                        | FILE_NOTIFY_CHANGE_LAST_WRITE
+                        | FILE_NOTIFY_CHANGE_SIZE,
+                    std::ptr::null_mut(),
+                    &mut said.of,
+                    None,
+                )
             };
-            let names = folder.names(length);
-            let named = |file: &Path| {
-                let name = file.file_name().unwrap_or_default().to_string_lossy();
-                let same = |n: &String| n.to_lowercase() == name.to_lowercase();
-                names.as_ref().is_none_or(|n| n.iter().any(same))
-            };
-            let changed = |f: &&PathBuf| super::folder(f) == Some(path) && named(f);
-            let changed = files.iter().filter(changed).cloned().collect();
-            if !folder.listen() {
+            // (The port hears nothing of a call that did not begin.)
+            if ok == 0 {
+                self.said.remove(&key);
                 self.open.remove(&key);
             }
-            changed
+        }
+
+        pub fn wait(&mut self, files: &BTreeSet<PathBuf>, limit: Option<Duration>) -> Vec<PathBuf> {
+            let end = limit.and_then(|l| Instant::now().checked_add(l));
+            loop {
+                let Some((key, length)) = self.queue.next(end) else {
+                    return Vec::new();
+                };
+                if key == WOKEN {
+                    return Vec::new();
+                }
+                // It is ours again; that of a folder that was let go ends here.
+                let said = self.said.remove(&key);
+                let (Some(said), Some((path, _))) = (said, self.open.get(&key)) else {
+                    continue;
+                };
+                let names = said.names(length);
+                let named = |file: &Path| {
+                    let name = file.file_name().unwrap_or_default().to_string_lossy();
+                    let same = |n: &String| n.to_lowercase() == name.to_lowercase();
+                    names.as_ref().is_none_or(|n| n.iter().any(same))
+                };
+                let changed = |f: &&PathBuf| super::folder(f) == Some(path) && named(f);
+                let changed = files.iter().filter(changed).cloned().collect();
+                self.listen(key, said);
+                return changed;
+            }
+        }
+
+        /// How many folders the system may still write of.
+        #[cfg(test)]
+        pub fn busy(&self) -> usize {
+            self.said.len()
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            for (_, (_, folder)) in self.open.drain() {
+                let_go(folder);
+            }
+            let end = Instant::now() + LAST;
+            while !self.said.is_empty() {
+                let Some((key, _)) = self.queue.next(Some(end)) else {
+                    break;
+                };
+                self.said.remove(&key);
+            }
+            // Better lost than written to when it is somebody else's.
+            for (_, said) in self.said.drain() {
+                Box::leak(said);
+            }
         }
     }
 }
@@ -512,7 +548,24 @@ mod system {
 #[cfg(all(test, any(target_os = "macos", windows)))]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
     use std::time::Instant;
+
+    /// Every test here is in one of these: what waits for something that never
+    /// comes fails then, and does not hold up the whole run.
+    fn within(limit: Duration, test: impl FnOnce() + Send + 'static) {
+        let (over, done) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            test();
+            let _ = over.send(());
+        });
+        // (One that panics ends it too.)
+        let done = done.recv_timeout(limit);
+        assert_ne!(done, Err(mpsc::RecvTimeoutError::Timeout), "not over yet");
+        if let Err(panic) = thread.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
 
     /// All that is heard until nothing is for a while.
     fn heard(watch: &mut Watch) -> BTreeSet<PathBuf> {
@@ -530,65 +583,102 @@ mod tests {
 
     #[test]
     fn saved_files_are_heard_of_however_they_are_written() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = |name: &str| dir.path().join(name);
-        let (art, late, other) = (path("art.ai"), path("late.ai"), path("other.ai"));
-        for file in [&art, &other] {
-            std::fs::write(file, "1").unwrap();
-        }
-        let (mut watch, waker) = Watch::new().unwrap();
-        watch.set([art.clone(), late.clone(), PathBuf::from("no/whole/path.ai")]);
-        // (What happened before is no news. macOS may still say it.)
-        heard(&mut watch);
-        // Another one put in its place, twice: what has the name then is
-        // another file.
-        for text in ["22", "333"] {
-            std::fs::write(path("art.tmp"), text).unwrap();
-            std::fs::rename(path("art.tmp"), &art).unwrap();
-            assert!(heard(&mut watch).contains(&art), "{text}");
-        }
-        // Written into.
-        std::fs::write(&art, "4444").unwrap();
-        assert!(heard(&mut watch).contains(&art));
-        // One that was not there.
-        std::fs::write(&late, "1").unwrap();
-        assert!(heard(&mut watch).contains(&late));
-        // Nobody asked for this one.
-        watch.set([other.clone()]);
-        heard(&mut watch);
-        std::fs::write(&art, "55555").unwrap();
-        assert!(!heard(&mut watch).contains(&art));
-        std::fs::write(&other, "22").unwrap();
-        assert_eq!(heard(&mut watch), BTreeSet::from([other]));
+        within(Duration::from_secs(30), || {
+            let dir = tempfile::tempdir().unwrap();
+            let path = |name: &str| dir.path().join(name);
+            let (art, late, other) = (path("art.ai"), path("late.ai"), path("other.ai"));
+            for file in [&art, &other] {
+                std::fs::write(file, "1").unwrap();
+            }
+            let (mut watch, waker) = Watch::new().unwrap();
+            watch.set([art.clone(), late.clone(), PathBuf::from("no/whole/path.ai")]);
+            // (What happened before is no news. macOS may still say it.)
+            heard(&mut watch);
+            // Another one put in its place, twice: what has the name then is
+            // another file.
+            for text in ["22", "333"] {
+                std::fs::write(path("art.tmp"), text).unwrap();
+                std::fs::rename(path("art.tmp"), &art).unwrap();
+                assert!(heard(&mut watch).contains(&art), "{text}");
+            }
+            // Written into.
+            std::fs::write(&art, "4444").unwrap();
+            assert!(heard(&mut watch).contains(&art));
+            // One that was not there.
+            std::fs::write(&late, "1").unwrap();
+            assert!(heard(&mut watch).contains(&late));
+            // Nobody asked for this one.
+            watch.set([other.clone()]);
+            heard(&mut watch);
+            std::fs::write(&art, "55555").unwrap();
+            assert!(!heard(&mut watch).contains(&art));
+            std::fs::write(&other, "22").unwrap();
+            assert_eq!(heard(&mut watch), BTreeSet::from([other]));
 
-        let started = Instant::now();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            waker.wake();
+            let started = Instant::now();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(30));
+                waker.wake();
+            });
+            assert_eq!(watch.wait(None), Vec::<PathBuf>::new());
+            assert!(started.elapsed() >= Duration::from_millis(30));
         });
-        assert_eq!(watch.wait(None), Vec::<PathBuf>::new());
-        assert!(started.elapsed() >= Duration::from_millis(30));
     }
 
     /// A folder that is renamed, and one of its name made again.
     #[test]
     fn a_folder_that_is_another_one_is_heard_of() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("art");
-        std::fs::create_dir(&folder).unwrap();
-        let file = folder.join("a.ai");
-        std::fs::write(&file, "1").unwrap();
-        let (mut watch, _) = Watch::new().unwrap();
-        watch.set([file.clone()]);
-        std::fs::remove_file(&file).unwrap();
-        assert!(heard(&mut watch).contains(&file));
-        if cfg!(windows) {
-            return;
-        }
-        std::fs::rename(&folder, dir.path().join("old")).unwrap();
-        std::fs::create_dir(&folder).unwrap();
-        heard(&mut watch);
-        std::fs::write(&file, "2").unwrap();
-        assert!(heard(&mut watch).contains(&file));
+        within(Duration::from_secs(30), || {
+            let dir = tempfile::tempdir().unwrap();
+            let folder = dir.path().join("art");
+            std::fs::create_dir(&folder).unwrap();
+            let file = folder.join("a.ai");
+            std::fs::write(&file, "1").unwrap();
+            let (mut watch, _) = Watch::new().unwrap();
+            watch.set([file.clone()]);
+            std::fs::remove_file(&file).unwrap();
+            assert!(heard(&mut watch).contains(&file));
+            if cfg!(windows) {
+                return;
+            }
+            std::fs::rename(&folder, dir.path().join("old")).unwrap();
+            std::fs::create_dir(&folder).unwrap();
+            heard(&mut watch);
+            std::fs::write(&file, "2").unwrap();
+            assert!(heard(&mut watch).contains(&file));
+        });
+    }
+
+    /// Another folder again and again, as when footage is replaced, and in the
+    /// end none: nobody waits for one that is let go.
+    #[test]
+    fn folders_are_let_go_at_once() {
+        within(Duration::from_secs(10), || {
+            let dir = tempfile::tempdir().unwrap();
+            let files = ["a", "b", "c", "d"].map(|n| dir.path().join(n).join("art.ai"));
+            for file in &files {
+                std::fs::create_dir(folder(file).unwrap()).unwrap();
+                std::fs::write(file, "1").unwrap();
+            }
+            let (mut watch, _) = Watch::new().unwrap();
+            for i in 0..200 {
+                let file = &files[i % files.len()];
+                watch.set([file.clone()]);
+                // Something was said of half of them.
+                if i % 2 == 0 {
+                    std::fs::write(file, i.to_string()).unwrap();
+                }
+            }
+            let last = &files[files.len() - 1];
+            std::fs::write(last, "2").unwrap();
+            assert!(heard(&mut watch).contains(last));
+            // All that the others had is given back.
+            #[cfg(windows)]
+            assert_eq!(watch.system.busy(), 1);
+            let started = Instant::now();
+            watch.set([]);
+            drop(watch);
+            assert!(started.elapsed() < Duration::from_secs(1));
+        });
     }
 }
