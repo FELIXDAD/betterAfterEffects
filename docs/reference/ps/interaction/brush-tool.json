@@ -1,0 +1,663 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "1280 × 900 px 白底 RGB 8 位，100% 视图，系统缩放 150%。画布有焦点，鼠标在图内，无文字插入点。普通圆笔，模式正常，初始直径 100 px、硬度 50%、间距 25%。输入前已查占用，字母数字区发键。未测文本输入焦点、数位板和其他缩放比。",
+  "cases": [
+    {
+      "id": "PS-BRUSHTOOL-001",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/tools-079"
+      ],
+      "start": "直径 100 px",
+      "action": "按 ]",
+      "result": "直径变为 125 px。硬度仍是 50%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 125.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-002",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/tools-078"
+      ],
+      "start": "直径 125 px",
+      "action": "按 [",
+      "result": "直径变为 100 px。硬度仍是 50%。",
+      "before": {
+        "size": 125.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-003",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/tools-080"
+      ],
+      "start": "硬度 50%",
+      "action": "按 Shift+[",
+      "result": "硬度变为 25%。大小仍是 100 px。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "000000",
+        "steps": 17,
+        "event": "取消选择"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 25.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "000000",
+        "steps": 17,
+        "event": "取消选择"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-004",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/tools-081"
+      ],
+      "start": "硬度 25%",
+      "action": "按 Shift+]",
+      "result": "硬度变为 50%。大小仍是 100 px。",
+      "before": {
+        "size": 100.0,
+        "hard": 25.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "000000",
+        "steps": 17,
+        "event": "取消选择"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "000000",
+        "steps": 17,
+        "event": "取消选择"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-005",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-opacity"
+      ],
+      "start": "不透明度 100%，流量 100%",
+      "action": "按 1",
+      "result": "不透明度 10%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 10,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-006",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-opacity"
+      ],
+      "start": "不透明度 10%，流量 100%",
+      "action": "按 0",
+      "result": "不透明度 100%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 10,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-007",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-opacity"
+      ],
+      "start": "不透明度 100%，流量 100%",
+      "action": "按 3",
+      "result": "不透明度 30%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 30,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-008",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-opacity"
+      ],
+      "start": "不透明度 30%，流量 100%",
+      "action": "连续按 00，两键间约 82 ms",
+      "result": "不透明度 100%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 30,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-009",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-opacity"
+      ],
+      "start": "不透明度 100%，流量 100%",
+      "action": "连续按 27，两键间约 82 ms",
+      "result": "不透明度 27%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 27,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-010",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-flow"
+      ],
+      "start": "不透明度 100%，流量 100%",
+      "action": "按 Shift+4",
+      "result": "不透明度 100%，流量 40%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 40,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-011",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-flow"
+      ],
+      "start": "不透明度 100%，流量 40%",
+      "action": "按 Shift+0",
+      "result": "不透明度 100%，流量 100%。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 40,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-012",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-sample"
+      ],
+      "start": "前景 #000000。图左上有实色块",
+      "action": "按住 Alt，左键单击图内 (100, 100)，先松左键再松 Alt",
+      "result": "前景变成 #3669AD，无新历史记录。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "000000",
+        "steps": 17,
+        "event": "取消选择"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 17,
+        "event": "取消选择"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-013",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-line"
+      ],
+      "start": "前景 #3669AD。12 个开关全关。测试条带为白色",
+      "action": "左键单击 (200, 290)",
+      "result": "添加一步画笔工具。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 20,
+        "event": "画笔工具"
+      }
+    },
+    {
+      "id": "PS-BRUSHTOOL-014",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-line"
+      ],
+      "start": "上一点在 (200, 290)",
+      "action": "按住 Shift，单击 (1080, 290)，先松左键再松 Shift",
+      "result": "连成横线，增加一步画笔工具。从起点到终点含两端，881 个中心像素均为 #3669AD。条带内非白像素 126658 个。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 20,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 21,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-shift-clean.png",
+      "nonwhite": 126658,
+      "boundsInclusive": [
+        134,
+        224,
+        1141,
+        354
+      ]
+    },
+    {
+      "id": "PS-BRUSHTOOL-015",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:menu/edit-101"
+      ],
+      "start": "刚画完横线",
+      "action": "按 Ctrl+Z",
+      "result": "只剩下起点的圆印。条带内非白像素 13339 个。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 21,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 21,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-undo-9.png",
+      "nonwhite": 13339,
+      "boundsInclusive": [
+        134,
+        224,
+        265,
+        354
+      ]
+    },
+    {
+      "id": "PS-BRUSHTOOL-016",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:menu/edit-101"
+      ],
+      "start": "只剩起点",
+      "action": "再按 Ctrl+Z",
+      "result": "起点也消失，条带全白。条带内非白像素 0 个。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 21,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 21,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-undo-10.png",
+      "nonwhite": 0,
+      "boundsInclusive": null
+    },
+    {
+      "id": "PS-BRUSHTOOL-017",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-diameter"
+      ],
+      "start": "直径 100 px，硬度 50%",
+      "action": "从 (620, 590) 按 Alt+右键拖动 (80, 0) 物理像素，先松右键再松 Alt",
+      "result": "直径 206.666667 px，硬度 50%。无新历史记录。",
+      "before": {
+        "size": 100.0,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 206.66666666666788,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-alt-right.png",
+      "physicalDelta": [
+        80,
+        0
+      ]
+    },
+    {
+      "id": "PS-BRUSHTOOL-018",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-diameter"
+      ],
+      "start": "直径 206.666667 px，硬度 50%",
+      "action": "从 (620, 590) 按 Alt+右键拖动 (-40, 0) 物理像素，先松右键再松 Alt",
+      "result": "直径 153.333333 px，硬度 50%。无新历史记录。",
+      "before": {
+        "size": 206.66666666666788,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 153.33333333333573,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-alt-left.png",
+      "physicalDelta": [
+        -40,
+        0
+      ]
+    },
+    {
+      "id": "PS-BRUSHTOOL-019",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-hardness"
+      ],
+      "start": "直径 153.333333 px，硬度 50%",
+      "action": "从 (620, 590) 按 Alt+右键拖动 (0, 60) 物理像素，先松右键再松 Alt",
+      "result": "直径 153.333333 px，硬度 60%。无新历史记录。",
+      "before": {
+        "size": 153.33333333333573,
+        "hard": 50.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 153.33333333333573,
+        "hard": 60.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-alt-down.png",
+      "physicalDelta": [
+        0,
+        60
+      ]
+    },
+    {
+      "id": "PS-BRUSHTOOL-020",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:shortcut/brush-hardness"
+      ],
+      "start": "直径 153.333333 px，硬度 60%",
+      "action": "从 (620, 590) 按 Alt+右键拖动 (0, -40) 物理像素，先松右键再松 Alt",
+      "result": "直径 153.333333 px，硬度 53%。无新历史记录。",
+      "before": {
+        "size": 153.33333333333573,
+        "hard": 60.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "after": {
+        "size": 153.33333333333573,
+        "hard": 53.0,
+        "opacity": 100,
+        "flow": 100,
+        "spacing": 25.0,
+        "color": "3669AD",
+        "steps": 19,
+        "event": "画笔工具"
+      },
+      "screenshot": "brush-alt-up.png",
+      "physicalDelta": [
+        0,
+        -40
+      ]
+    }
+  ],
+  "zoom": 1,
+  "dpi": 144,
+  "canvasSize": [
+    1280,
+    900
+  ],
+  "sampleRect": [
+    0,
+    200,
+    1280,
+    190
+  ]
+}
