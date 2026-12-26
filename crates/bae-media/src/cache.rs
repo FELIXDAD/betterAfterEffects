@@ -64,6 +64,8 @@ pub fn source_id_for(path: &Path) -> u64 {
 
 struct Entry {
     frame: GpuFrame,
+    /// Always release exactly the charge included in the cache total.
+    bytes: u64,
     tick: u64,
     /// One frame of a movie or a sequence: of no use once it was shown.
     passes: bool,
@@ -130,7 +132,7 @@ impl Inner {
     fn remove(&mut self, key: &FrameKey) {
         if let Some(entry) = self.entries.remove(key) {
             self.order.remove(&entry.tick);
-            self.bytes -= entry.frame.byte_size();
+            self.bytes -= entry.bytes;
         }
     }
 
@@ -173,7 +175,7 @@ impl Inner {
     /// everything together `most`: movie frames that were shown first, then the
     /// least recently used.
     fn evict_to(&mut self, spare: u64, most: u64) {
-        let here = |key: &FrameKey| self.entries.get(key).map_or(0, |e| e.frame.byte_size());
+        let here = |key: &FrameKey| self.entries.get(key).map_or(0, |e| e.bytes);
         let keys: HashSet<&FrameKey> = (self.needs.iter())
             .flat_map(|need| need.keys.keys())
             .collect();
@@ -402,6 +404,7 @@ impl FrameCache {
         inner.entries.insert(
             key,
             Entry {
+                bytes: size,
                 frame,
                 tick,
                 passes,

@@ -130,6 +130,29 @@ fn exr_uploads_without_clamping() {
 }
 
 #[test]
+fn lazy_exr_channels_are_charged_and_released_once() {
+    let Some(ctx) = gpu() else { return };
+    let media = MediaGpu::new(ctx);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("lazy.exr");
+    exr_fixture(&path);
+    let mut source = MediaFormats::builtin()
+        .open(&path, &OpenOptions::default())
+        .unwrap();
+    let request = FrameRequest::new(0);
+    let key = bae_media::FrameKey::new(source_id_for(&path), &request);
+    let frame = source.decode_gpu(&request, &media).unwrap();
+    let base = frame.byte_size();
+    let cache = FrameCache::new(base * 3);
+    cache.insert(key, frame.clone(), true);
+    let channels = frame.channels.as_ref().unwrap();
+    channels.planes(&[0]).unwrap();
+    assert!(frame.byte_size() > base);
+    cache.remove_source(key.source);
+    assert_eq!(cache.stats().bytes, 0);
+}
+
+#[test]
 fn frame_cache_serves_repeats() {
     let Some(ctx) = gpu() else { return };
     let media = MediaGpu::new(ctx);
