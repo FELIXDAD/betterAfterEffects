@@ -1300,9 +1300,14 @@ version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-edit",
+ "bae-gpu",
+ "bae-media",
+ "bae-model",
+ "bae-render",
  "bae-ui",
  "egui",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

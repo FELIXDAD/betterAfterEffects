@@ -24,6 +24,7 @@ pub mod clicks;
 pub mod color_picker;
 pub mod dialog;
 pub mod dock;
+pub mod drag;
 pub use bae_actions::files;
 pub mod form;
 pub mod history;

@@ -49,6 +49,9 @@ pub struct Put<'a> {
     pub audio: Option<&'a PrimPath>,
 }
 
+/// Of what has no length of its own (a still), when nobody says: Premiere's.
+pub(crate) const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
+
 impl Draft<'_> {
     /// Puts a part of a source on the tracks, its picture and its sound linked.
     /// The paths of the new clips.

@@ -4,7 +4,7 @@ mod common;
 
 use bae_effects::{Standalone, transitions};
 use bae_gpu::wgpu;
-use bae_model::EffectRegistry;
+use bae_model::{EffectRegistry, Value};
 use bae_render::effect::{LayerDependency, TransitionAt, TransitionSides};
 use bae_render::{EffectLibrary, EffectParams, IRect, ImageAlpha};
 use common::*;
@@ -37,19 +37,30 @@ impl Given {
 /// `name` at `progress` between two pictures of a sequence of `SIZE`.
 fn between(
     name: &str,
-    [goes, comes]: [Option<&Given>; 2],
+    pictures: [Option<&Given>; 2],
     progress: f64,
     format: wgpu::TextureFormat,
 ) -> Option<Pixels> {
+    between_with(name, Vec::new(), pictures, (progress, 0.04), format, SIZE)
+}
+
+fn between_with(
+    name: &str,
+    params: Vec<(u32, Value)>,
+    [goes, comes]: [Option<&Given>; 2],
+    (progress, step): (f64, f64),
+    format: wgpu::TextureFormat,
+    frame: IRect,
+) -> Option<Pixels> {
     let gpu = context()?;
     let fx = transitions::get(name).unwrap();
-    let inst = instance(name, Vec::new());
+    let inst = instance(name, params);
     let p = EffectParams {
         float: format == F32,
-        layer_bounds: SIZE,
+        layer_bounds: frame,
         transition: Some(TransitionAt {
             progress,
-            step: 0.04,
+            step,
             sides: match (goes, comes) {
                 (Some(_), None) => TransitionSides::Goes,
                 (None, Some(_)) => TransitionSides::Comes,
@@ -59,7 +70,7 @@ fn between(
         ..EffectParams::new(&inst)
     };
     let mut target = Standalone::new(gpu.clone(), format);
-    let nothing = Given::new(Pixels::new(SIZE, |_, _| [0.0; 4]));
+    let nothing = Given::new(Pixels::new(frame, |_, _| [0.0; 4]));
     let given = |g: &Given| {
         let mut image = g.picture.upload(&gpu, format);
         image.alpha = g.alpha;
@@ -77,7 +88,7 @@ fn between(
     if let Some(comes) = comes {
         target.set_effect_inputs(vec![(LayerDependency::comes(), given(comes))], Vec::new());
     }
-    let out = fx.render(&mut target, &p, &input, SIZE).unwrap();
+    let out = fx.render(&mut target, &p, &input, frame).unwrap();
     target.finish().unwrap();
     Some(Pixels::download(&gpu, &out))
 }
@@ -107,6 +118,242 @@ fn a_dissolve_is_evenly_one_and_the_other() {
         };
         let want = mixed(&a.picture, &b.picture, t as f32);
         assert_close(&got, &want, SIZE, 1e-6, &format!("at {t}"));
+    }
+}
+
+/// Premiere 26.0.2's own frames 6, 12 and 18 of 25: grey `GOES` to grey `COMES`, the numbers of
+/// its pictures.
+const GOES: [u8; 4] = [51, 205, 128, 205];
+const COMES: [u8; 4] = [65, 65, 194, 215];
+#[rustfmt::skip]
+const PREMIERE: [(&str, [[u8; 4]; 3]); 11] = [
+    ("AE_Impact_Dissolve", [[53, 183, 138, 206], [58, 139, 159, 210], [62, 92, 181, 213]]),
+    ("ADBE Cross Dissolve New", [[54, 171, 144, 207], [58, 137, 160, 210], [61, 104, 175, 212]]),
+    ("ADBE Cross Dissolve", [[54, 171, 144, 207], [58, 137, 160, 210], [61, 104, 175, 212]]),
+    ("Impact_Film_Dissolve", [[54, 192, 141, 206], [58, 161, 164, 210], [62, 115, 183, 213]]),
+    ("ADBE Film Dissolve", [[55, 184, 148, 207], [58, 160, 164, 210], [61, 128, 179, 212]]),
+    ("Impact_Additive_Dissolve", [[67, 220, 177, 255], [92, 220, 255, 255], [81, 133, 235, 255]]),
+    ("ADBE Additive Dissolve", [[82, 236, 221, 255], [113, 255, 255, 255], [93, 179, 255, 255]]),
+    ("AE_Impact_Dip_To_Black", [[39, 157, 99, 157], [5, 19, 15, 21], [44, 44, 133, 148]]),
+    ("ADBE Dip To Black", [[27, 106, 67, 106], [2, 8, 5, 8], [28, 28, 85, 95]]),
+    ("AE_Impact_Dip_To_White", [[188, 230, 202, 230], [255; 4], [207, 207, 233, 240]]),
+    ("ADBE Dip To White", [[149, 229, 189, 229], [247, 253, 250, 253], [171, 171, 228, 237]]),
+];
+
+#[test]
+fn they_are_premieres_to_a_level() {
+    let grey = |of: [u8; 4]| {
+        Given::new(Pixels::new(SIZE, |x, _| {
+            let v = f32::from(of[(x / 12) as usize]) / 255.0;
+            [v, v, v, 1.0]
+        }))
+    };
+    let (a, b) = (grey(GOES), grey(COMES));
+    for (name, frames) in PREMIERE {
+        for (i, want) in frames.into_iter().enumerate() {
+            let k = 6 * (i + 1);
+            let Some(got) = between(name, [Some(&a), Some(&b)], k as f64 / 25.0, F16) else {
+                return;
+            };
+            for (at, want) in want.into_iter().enumerate() {
+                let [v, _, _, alpha] = unpremultiply(got.get(12 * at as i32 + 6, 16));
+                let off = v * 255.0 - f32::from(want);
+                assert!(off.abs() < 1.5, "{name}, {k}: {off} from {want}");
+                // (The new Additive Dissolve is not whole in between.)
+                let whole = match name {
+                    "Impact_Additive_Dissolve" => [252, 239, 249][i],
+                    _ => 255,
+                };
+                let off = alpha * 255.0 - whole as f32;
+                assert!(off.abs() < 1.0, "{name}, {k}: alpha {off} from {whole}");
+            }
+        }
+    }
+}
+
+/// The option of the side a transition comes from.
+const SIDE: u32 = 8;
+const MOVES: &str = include_str!("transitions/moves.txt");
+const PLACES: [(i32, i32); 8] = [
+    (40, 20),
+    (150, 20),
+    (280, 30),
+    (90, 88),
+    (230, 95),
+    (30, 150),
+    (170, 140),
+    (300, 165),
+];
+/// The size those pictures have.
+const LARGE: IRect = IRect {
+    x0: 0,
+    y0: 0,
+    x1: 320,
+    y1: 180,
+};
+
+/// Red and green say where a pixel is, blue of which picture.
+fn places(blue: f32) -> Given {
+    let level = |v: f32| (v * 255.0).round() / 255.0;
+    Given::new(Pixels::new(LARGE, |x, y| {
+        let at = |i: i32, n: f32| level(0.2 + 0.6 * i as f32 / n);
+        [at(x, 319.0), at(y, 179.0), blue, 1.0]
+    }))
+}
+
+#[test]
+fn pictures_move_as_in_premiere() {
+    let (a, b) = (places(0.2), places(0.8));
+    let (mut wrong, mut seen) = (Vec::new(), Vec::new());
+    for line in MOVES.lines().filter(|l| !l.starts_with('#')) {
+        let of: Vec<_> = line.split('|').collect();
+        let name = of[0];
+        let option: i64 = of[1].parse().unwrap();
+        seen.push(name);
+        let params = match option {
+            0 => Vec::new(),
+            i => vec![(SIDE, Value::Int(i))],
+        };
+        for (k, want) in [6.0, 12.0, 18.0].into_iter().zip(&of[2..]) {
+            let at = (k / 25.0, 0.04);
+            let two = [Some(&a), Some(&b)];
+            let Some(got) = between_with(name, params.clone(), two, at, F16, LARGE) else {
+                return;
+            };
+            for (i, (x, y)) in PLACES.into_iter().enumerate() {
+                let want: [i32; 3] = std::array::from_fn(|c| {
+                    i32::from_str_radix(&want[6 * i + 2 * c..][..2], 16).unwrap()
+                });
+                let got = got.get(x, y);
+                let got: [i32; 3] = std::array::from_fn(|c| (got[c] * 255.0).round() as i32);
+                if (0..3).any(|c| (got[c] - want[c]).abs() > 2) {
+                    let place = format!("{name} {option}, frame {k}, {x} {y}");
+                    wrong.push(format!("{place}: {got:?}, not {want:?}"));
+                }
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} places:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+    // Every transition is measured, here or above.
+    seen.extend(PREMIERE.iter().map(|(name, _)| *name));
+    for t in transitions::all() {
+        let name = t.info.match_name.as_str();
+        assert!(seen.contains(&name), "{name} is not compared with Premiere");
+    }
+}
+
+/// Backwards the two change places and time runs the other way: Premiere's Wipe reversed has
+/// its edge as far from the other side.
+#[test]
+fn a_wipe_counts_its_frames_backwards_too() {
+    let (a, b) = (places(0.2), places(0.8));
+    let edge = |at, two| {
+        let got = between_with("ADBE Wipe", Vec::new(), two, at, F16, LARGE)?;
+        let blue: f32 = (0..320).map(|x| got.get(x, 90)[2]).sum();
+        // How much of the row is of the picture with more of it.
+        Some((blue - 0.2 * 320.0) / 0.6)
+    };
+    let want = 320.0 * 7.0 / 26.0;
+    let Some(there) = edge((6.0 / 25.0, 0.04), [Some(&a), Some(&b)]) else {
+        return;
+    };
+    assert!((there - want).abs() < 0.2, "{there}");
+    let back = edge((19.0 / 25.0, -0.04), [Some(&b), Some(&a)]).unwrap();
+    assert!((back - want).abs() < 0.2, "{back}");
+}
+
+/// One picture alone, (128, 129, 51) and whole: what Premiere has of it at frames 6, 12, 18 and
+/// 24 where it comes, and where it goes. (A colour that is not there at all is black here.)
+#[rustfmt::skip]
+const ALONE: [(&str, [[[u8; 4]; 4]; 2]); 7] = [
+    ("ADBE Cross Dissolve", [
+        [[128, 129, 51, 61], [128, 129, 51, 122], [128, 129, 51, 184], [128, 129, 51, 245]],
+        [[128, 129, 51, 194], [128, 129, 51, 133], [128, 129, 51, 71], [128, 129, 51, 10]],
+    ]),
+    ("ADBE Film Dissolve", [
+        [[128, 129, 51, 61], [128, 129, 51, 122], [128, 129, 51, 184], [128, 129, 51, 245]],
+        [[128, 129, 51, 194], [128, 129, 51, 133], [128, 129, 51, 71], [128, 129, 51, 10]],
+    ]),
+    ("ADBE Additive Dissolve", [
+        [[0, 0, 0, 0], [0, 0, 0, 0], [128, 129, 51, 112], [128, 129, 51, 235]],
+        [[128, 129, 51, 133], [128, 129, 51, 10], [0, 0, 0, 0], [0, 0, 0, 0]],
+    ]),
+    ("Impact_Additive_Dissolve", [
+        [[128, 129, 51, 64], [128, 129, 51, 183], [128, 129, 51, 247], [128, 129, 51, 255]],
+        [[128, 129, 51, 250], [128, 129, 51, 199], [128, 129, 51, 84], [128, 129, 51, 1]],
+    ]),
+    ("ADBE Dip To White", [
+        [[255, 255, 255, 122], [255, 255, 255, 245], [199, 199, 165, 255], [139, 139, 67, 255]],
+        [[189, 189, 149, 255], [250, 250, 247, 255], [255, 255, 255, 143], [255, 255, 255, 20]],
+    ]),
+    ("AE_Impact_Dip_To_Black", [
+        [[56, 56, 22, 255], [94, 94, 37, 255], [118, 118, 47, 255], [128, 128, 51, 255]],
+        [[121, 121, 48, 255], [99, 99, 39, 255], [63, 63, 25, 255], [13, 13, 5, 90]],
+    ]),
+    ("AE_Impact_Dip_To_White", [
+        [[243, 243, 240, 255], [209, 209, 197, 255], [162, 163, 130, 255], [129, 129, 55, 255]],
+        [[155, 155, 117, 255], [202, 202, 188, 255], [239, 239, 235, 255], [255, 255, 255, 90]],
+    ]),
+];
+
+#[test]
+fn one_picture_alone_is_premieres_too() {
+    let one = Given::new(Pixels::new(SIZE, |_, _| {
+        [128.0 / 255.0, 129.0 / 255.0, 51.0 / 255.0, 1.0]
+    }));
+    for (name, sides) in ALONE {
+        for (comes, frames) in [true, false].into_iter().zip(sides) {
+            for (i, want) in frames.into_iter().enumerate() {
+                let k = 6 * (i + 1);
+                let two = if comes {
+                    [None, Some(&one)]
+                } else {
+                    [Some(&one), None]
+                };
+                let Some(got) = between(name, two, k as f64 / 25.0, F16) else {
+                    return;
+                };
+                let got = got.get(20, 10);
+                let alpha = f32::from(want[3]) / 255.0;
+                for (c, want) in want.into_iter().enumerate() {
+                    // (Seen with its alpha: where there is next to nothing its colour is not
+                    // known.)
+                    let part = if c == 3 { 1.0 } else { alpha };
+                    let off = got[c] * 255.0 - f32::from(want) * part;
+                    assert!(
+                        off.abs() < 1.3,
+                        "{name}, comes {comes}, {k}: {got:?}, {want}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Pictures smaller than the frame: Premiere's older dip turns all of it white, the newer only
+/// where they are.
+#[test]
+fn a_dip_of_two_smaller_pictures() {
+    let part = IRect::new(8, 4, 40, 20);
+    let small = Given::new(Pixels::new(part, |_, _| [0.4, 0.4, 0.4, 1.0]));
+    for (name, around) in [("ADBE Dip To White", 0.96), ("AE_Impact_Dip_To_White", 0.0)] {
+        let two = [Some(&small), Some(&small)];
+        let Some(got) = between(name, two, 0.48, F32) else {
+            return;
+        };
+        let [v, _, _, alpha] = got.get(2, 2);
+        let off = (v - around).abs().max((alpha - around).abs());
+        assert!(off < 1e-5, "{name}: {v}, {alpha}");
+        let [v, _, _, alpha] = got.get(20, 10);
+        assert!(
+            v > 0.95 && (alpha - 1.0).abs() < 1e-5,
+            "{name}: {v}, {alpha}"
+        );
     }
 }
 

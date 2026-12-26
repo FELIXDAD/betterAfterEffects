@@ -41,6 +41,7 @@ pub mod project;
 pub mod proposal_meta;
 pub mod psd;
 pub mod schema;
+mod snapshot;
 mod stage;
 pub mod stroke;
 mod sublayer;
@@ -74,6 +75,7 @@ pub use project::{
     BaezAsset, OpenOptions, Project, ProjectContents, ProjectError, ProjectManifest, SideDocs,
     WriteJob, export_flattened_json, export_prim_json, export_sublayer_json, extract_baez,
 };
+pub use snapshot::StageSnapshot;
 pub use stage::{
     AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,
     editable_on_locked_layer,

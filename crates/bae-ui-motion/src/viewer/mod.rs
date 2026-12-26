@@ -15,7 +15,7 @@ use serde_json::json;
 
 use crate::common::{self, EvalCache};
 use crate::gpu_preview::{GpuPreview, PreviewImage};
-use crate::project::{DropPlacement, ItemDrag};
+use crate::project::{AsLayers as _, DropPlacement, ItemDrag};
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};

@@ -1,8 +1,23 @@
 //! BPR's workspace (docs/packs.md): monitors, timeline, tools and panels for editing. The commands
 //! behind it are in `bae-edit`.
 //!
-//! So far an empty workspace: panels register themselves as `PanelKind` under the ids
-//! the layout below uses, menu items and shortcuts as in `docs/spec/ui-shell.md`.
+//! The panels share a session ([`SharedEdit`]): the sequence in front, the playhead, what is
+//! selected, the tool. Those that are not there yet are placeholders under the ids of the
+//! layout below.
+
+mod actions;
+mod meters;
+mod monitor;
+mod play;
+mod session;
+#[cfg(test)]
+mod tests;
+mod timecode;
+mod timeline;
+mod tools;
+mod zh;
+
+pub use session::{EditSession, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::action::ids;
@@ -26,9 +41,46 @@ impl AppModule for EditUiModule {
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_edit::EditModule);
         bae_ui::i18n::register(ZH);
+        bae_ui::i18n::register(zh::ZH);
+        let session = SharedEdit::default();
+        app.insert_resource(session.clone());
+        actions::register(app);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
+        let kit = monitor::Kit {
+            sources: app.registry::<dyn bae_render::SourceProvider>(),
+            effects: app.registry::<dyn bae_render::Effect>(),
+        };
         for (id, title) in PANELS {
-            if let Err(error) = app.register(*id, PanelKind::placeholder(*title)) {
+            let (session, kit) = (session.clone(), kit.clone());
+            let kind = match *id {
+                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
+                // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
+                // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
+                // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
+                "edit_timeline" => PanelKind::new(*title, move |_| {
+                    Box::new(timeline::TimelinePanel::new(session.clone()))
+                })
+                .edits_project(),
+                "edit_tools" => PanelKind::new(*title, move |_| {
+                    Box::new(tools::ToolsPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
+                // Covers in part: `pr:PR-MON-005`: no sound but at once, no slow ones
+                // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
+                // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
+                "edit_program" => PanelKind::new(*title, move |_| {
+                    Box::new(monitor::ProgramPanel::new(session.clone(), kit.clone()))
+                }),
+                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
+                "edit_meters" => PanelKind::new(*title, move |_| {
+                    Box::new(meters::MetersPanel::new(session.clone()))
+                }),
+                _ => PanelKind::placeholder(*title),
+            };
+            if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
             }
         }
@@ -85,6 +137,7 @@ fn workspace() -> WorkspacePreset {
 
 fn keymap() -> Keymap {
     let mut keys = bae_ui::basics::bindings();
+    keys.extend(actions::bindings());
     keys.extend([
         Binding::new("Cmd+Alt+N", ids::NEW_PROJECT),
         Binding::new("Cmd+Alt+S", ids::SAVE_A_COPY),
@@ -102,7 +155,7 @@ const ZH: &[(&str, &str)] = &[
 ];
 
 #[cfg(test)]
-mod tests {
+mod layout_tests {
     use super::*;
 
     #[test]
