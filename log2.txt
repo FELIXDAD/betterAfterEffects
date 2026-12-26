@@ -1,0 +1,9 @@
+   Compiling bae-effects v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+    Finished `test` profile [unoptimized] target(s) in 14.66s
+     Running unittests src\lib.rs (target\debug\build\bae-effects/7e84fed4d786b864\out\bae_effects-7e84fed4d786b864.exe)
+
+running 1 test
+test module::tests::registers_every_builtin ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 99 filtered out; finished in 0.29s
+
