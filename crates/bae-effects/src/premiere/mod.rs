@@ -341,8 +341,8 @@ impl Rule {
                 told(Kind::Crop, [[left, top, right, bottom], how, none, none])
             }
             Rule::EdgeFeather => {
-                // (Measured in a frame 320 pixels wide.)
-                let wide = (v.f(1) * 4.0 / 3.0 + 0.5) * width / 320.0;
+                // (Pixels, whatever the size of the frame.)
+                let wide = (v.f(1) * 4.0 / 3.0 + 0.5) * v.p.scale;
                 told(Kind::Feather, [none, [wide, -0.1, 0.0, 0.0], none, none])
             }
             Rule::BlackAndWhite => {
@@ -369,18 +369,17 @@ impl Rule {
                 told(Kind::Alpha, [how, none, none, none])
             }
             Rule::LumaKey => {
-                // Clear below the cutoff; all there at the threshold and what the cutoff is of
-                // the way to it more. (The other way round it goes the other way, evenly
-                // around the cutoff.)
+                // Clear below the cutoff, and there and at the threshold as much as the cutoff
+                // is of all there is more than evenly. With the two the other way round what is
+                // dark stays: all of it up to the cutoff's share from white, none from the
+                // threshold's on.
                 let (threshold, cutoff) = (part(1), part(2));
-                let slope = 1.0
-                    / match threshold - cutoff {
-                        d if d.abs() < 1e-3 => 1e-3,
-                        d => d,
-                    };
-                let how = match threshold >= cutoff {
-                    true => [slope, cutoff - cutoff * slope, cutoff, 0.0],
-                    false => [slope, 0.5 - cutoff * slope, 0.0, 0.0],
+                let how = match threshold - cutoff {
+                    d if d >= 0.0 => {
+                        let slope = 1.0 / d.max(1e-3);
+                        [slope, cutoff - cutoff * slope, cutoff, 0.0]
+                    }
+                    d => [1.0 / d, (threshold - 1.0) / d, 0.0, 0.0],
                 };
                 told(Kind::Luma, [how, none, none, none])
             }
