@@ -29,7 +29,7 @@ pub(crate) use plugin_ui::color_picker as plugin_color_picker;
 
 use bae_model::{EffectDef, EffectParamDef, PrimPath, PrimType, Stage};
 use bae_render::effect::registry_id;
-use bae_ui::i18n::{self, Lang};
+use bae_ui::i18n;
 use bae_ui::menu::{MenuItemSpec, MenuPos};
 use bae_ui::{ActionHandler, Invocation, PanelContext};
 use serde_json::json;
@@ -78,15 +78,12 @@ pub(crate) fn register_i18n() {
     )]);
 }
 
+use bae_effects::registries::chinese;
 use bae_effects::registries::global;
 pub use bae_effects::registries::{
-    EffectRegistries, ae_params, definition, param_position, registries,
+    EffectRegistries, ae_params, definition, param_label, param_label_of, param_position,
+    registries,
 };
-
-/// Whether the UI shows Chinese.
-fn chinese() -> bool {
-    i18n::lang() == Lang::Zh
-}
 
 /// Localized effect name of `match_name` (AE directory, then the definition).
 pub(crate) fn effect_name(match_name: &str, def: Option<&EffectDef>) -> String {
@@ -209,17 +206,6 @@ pub(crate) fn instance_name(stage: &bae_model::Stage, effect: &bae_model::PrimPa
     }
 }
 
-/// Localized label of `param` of effect `match_name`.
-pub(crate) fn param_label(match_name: &str, param: &EffectParamDef) -> String {
-    if chinese()
-        && let Some(info) = global().and_then(|r| r.info(match_name))
-        && let Some((_, zh)) = info.param_names_zh.iter().find(|(id, _)| *id == param.id)
-    {
-        return zh.clone();
-    }
-    i18n::tr(&param.name).to_owned()
-}
-
 /// The edits (`attr.set_many`) that follow the user's since revision `before`
 /// ([`bae_aex::effect::dialog::before`]), as in AE: a color picked for an effect
 /// BAE draws sets the sliders it stands for ([`bae_effects::picked_sliders`]).
@@ -259,14 +245,6 @@ pub fn picked_colors(
         }));
     }
     edits
-}
-
-/// Localized label of parameter `id` of the effect at `effect` (the
-/// timeline's property names); `None` when the effect is unknown.
-pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {
-    let def = global()?.def(match_name)?;
-    let param = def.param(id)?;
-    Some(param_label(match_name, param))
 }
 
 /// Localized popup options of `param` of effect `match_name`.

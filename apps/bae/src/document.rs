@@ -50,6 +50,8 @@ use std::time::{Instant, SystemTime};
 pub use stored::StorageNotice;
 
 use anyhow::Context as _;
+pub use bae_host::files::project_path;
+pub(crate) use bae_host::files::{is_baez, same_path};
 use bae_model::asset::Place;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, CommandError, CommandRegistry, Project, Stage, SublayerId};
@@ -92,9 +94,8 @@ pub const READ_ONLY_SHARED: &str = bae_ui::read_only::READ_ONLY;
 
 /// File name inside a `.bae` folder that identifies it (open dialogs that cannot
 /// pick folders let the user choose this file instead).
+#[cfg(test)]
 const MANIFEST: &str = "project.json";
-/// Extension of the single-file package.
-const BAEZ: &str = bae_model::project::BAEZ_EXTENSION;
 
 /// The open project (an untitled one until a file is opened or saved).
 pub struct Document {
@@ -1010,7 +1011,7 @@ impl Document {
 
     /// The active AE project, if any.
     pub fn origin(&self) -> Option<&Path> {
-        self.aep.as_ref().map(|s| s.path.as_path())
+        self.aep.as_ref().map(AepSource::path)
     }
 
     /// Window title: project name, with AE's `*` after it while there are unsaved
@@ -1885,16 +1886,8 @@ impl Document {
     /// before anything is asked or discarded). `path` is its file, a `.bae`
     /// folder, or the `project.json` inside one.
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
+        let opened = bae_host::files::load(path)?;
         let path = project_path(path);
-        let opened = bae_package::open_project(&path).map_err(|error| {
-            // Name the file unless the error already does.
-            let shown = path.display().to_string();
-            if error.to_string().contains(&shown) {
-                anyhow::Error::new(error)
-            } else {
-                anyhow::Error::new(error).context(shown)
-            }
-        })?;
         if path.is_dir() {
             crate::file_association::mark_project_folder(&path);
         }
@@ -3576,32 +3569,6 @@ impl CrashSnapshot {
     pub fn save(self, target: &Path) -> anyhow::Result<()> {
         self.job()?.write(target)
     }
-}
-
-/// The project a path names: the folder of a `project.json` picked inside a `.bae`
-/// folder, otherwise the path itself.
-pub fn project_path(path: &Path) -> PathBuf {
-    match path.parent() {
-        Some(dir) if path.file_name().is_some_and(|n| n == MANIFEST) && path.is_file() => {
-            dir.to_owned()
-        }
-        _ => path.to_owned(),
-    }
-}
-
-/// Whether `path` names a single-file package (the model's rule: exactly the
-/// `.baez` extension; `files` lower-cases chosen extensions first).
-pub(crate) fn is_baez(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e == BAEZ)
-}
-
-/// Two paths name the same file or folder (symlinks and `..` resolved).
-pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
-    a == b
-        || matches!(
-            (fs::canonicalize(a), fs::canonicalize(b)),
-            (Ok(a), Ok(b)) if a == b
-        )
 }
 
 /// Puts the complete file `tmp` at `target`, in one rename. A folder there

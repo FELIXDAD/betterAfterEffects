@@ -316,6 +316,7 @@ crates/
   bae-storyboard/        分镜/设计领域命令
   bae-edit/              剪辑领域命令
   bae-catalog/           AE 的菜单命令、快捷键和效果清单，各对应哪个动作
+  bae-host/              打开和存盘、出错时怎么说；有没有窗口的程序都用它
   bae-i18n/              中英文对照表，有没有界面都用它
   bae-ui/                界面外壳、主题、通用控件、快捷键
   bae-ui-motion/ bae-ui-design/ bae-ui-edit/   三个工作区的界面

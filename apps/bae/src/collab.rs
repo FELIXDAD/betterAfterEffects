@@ -11,6 +11,7 @@
 //! edits show up on the other machines within about a second. A `.bae`
 //! folder of an earlier version has the logs in itself.
 
+pub use bae_host::files::{others_edit, read_shared, was_shared};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -58,12 +59,6 @@ pub fn is_command(id: &str) -> bool {
     )
 }
 
-/// A folder that has been shared: the logs of the people editing it
-/// (`Document::share` makes the folder for them).
-pub fn was_shared(project: &Path) -> bool {
-    project.join("updates").is_dir()
-}
-
 /// Whoever opens a BAE project edits it together with the others who have
 /// it open: there is nothing to share or join (a `.bae` folder saved before
 /// that, without `updates/`, becomes one the first time it is opened). An
@@ -73,13 +68,6 @@ pub fn is_team_project(location: &Path) -> bool {
     !location
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
-}
-
-/// Somebody has the project at `location` open, or it is a `.bae` folder
-/// with edits of others since its last save: it may not be replaced by
-/// another project. Touches the disk.
-pub fn others_edit(location: &Path) -> bool {
-    was_shared(location) || bae_sync::is_open(location)
 }
 
 /// The open project joins the others editing it ([`is_team_project`])
@@ -113,58 +101,6 @@ pub struct SoloView {
 pub const SAVE_AS_FOLDER_TO_SHARE: &str = "Save it as .bae or .baez to edit it together with others at the same time; when it is done, save it as an AE project for those who use AE.";
 
 pub use bae_platform::disk::on_network_volume;
-
-/// Merge into `stage` (and `history`) the edits of everyone sharing the
-/// project at `path` since its last save: they are in the logs next to it
-/// (`bae_sync::read_logs`, sync spec 4.9). For reading a
-/// project without joining its sharing: `bae render`, `bae export-json`,
-/// `bae mcp`, `bae pack`, `bae --headless`. The folder is only read, so
-/// whoever shares it does not notice. Nothing to do for a project that is
-/// not a shared folder. Blocks while the folder is read. Without `history`
-/// the folder's is read all the same: it says where the sublayers made while
-/// shared go (sync spec 2.5).
-pub fn read_shared(
-    path: &Path,
-    stage: &mut bae_model::Stage,
-    history: Option<&mut bae_sync::History>,
-) -> Result<(), bae_sync::SyncError> {
-    let folder = crate::document::project_path(path);
-    let mut own = None;
-    let history = match history {
-        Some(history) => Some(history),
-        None if was_shared(&folder) || folder.is_file() => Some(own.insert(
-            bae_sync::History::load(&folder).unwrap_or_else(|error| {
-                tracing::warn!("{}: {error}", folder.display());
-                bae_sync::History::new()
-            }),
-        )),
-        None => None,
-    };
-    let read = bae_sync::read_logs(&folder, stage, history, None)?;
-    if !read.incomplete.is_empty() {
-        tracing::warn!(
-            "{}: some edits are in no file of the shared folder (a log was deleted or cut              short after others read it): {:?} lack them",
-            folder.display(),
-            read.incomplete
-        );
-    }
-    if !read.skipped.is_empty() {
-        tracing::warn!(
-            "{}: files left out because they are damaged: {:?}",
-            folder.display(),
-            read.skipped
-        );
-    }
-    for (layer, existing) in &read.not_added {
-        tracing::warn!(
-            "{}: sublayer {layer} left out: its name differs from {existing}'s only in case or \
-             Unicode form, so the two would share their files (spec sync 4.1); its edits are not \
-             in what is read",
-            folder.display()
-        );
-    }
-    Ok(())
-}
 
 /// This installation's ID in shared folders, kept in the state folder so
 /// every launch writes the same log (`BAE_HOME` gives a second BAE on the

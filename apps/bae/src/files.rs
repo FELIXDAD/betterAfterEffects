@@ -15,6 +15,10 @@ use bae_ui::action::ids;
 
 use crate::document::{AeRefused, Document};
 use crate::i18n::tr;
+pub use bae_host::files::{
+    SHARED_TARGET, is_ae_project, is_bae_project_dir, is_foreign_folder, left_out_text, open_error,
+    opens_as_ae, place_for_script, save_error, save_target, with_project_extension,
+};
 
 /// The answer to "Save changes before closing?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,12 +57,6 @@ pub const STOP_RENDERING: &str = "Stop Rendering";
 /// Quit although a link is still writing.
 pub const QUIT_ANYWAY: &str = "Quit Anyway";
 
-/// Why Save As does not replace a shared project's folder (`{file}`: it).
-pub const SHARED_TARGET: &str = "“{file}” is a shared project. Replacing it would delete the changes and versions your collaborators keep in it. Choose another name.";
-
-/// Saving a project whose file held footage and is not there any more.
-pub const FILES_GONE: &str = "“{file}” was moved or deleted, and it holds footage of this project. Put it back and save again, or use Save As to save the project without that footage.";
-
 /// The status bar while a save runs: how much of a file full of footage it
 /// has copied (`progress`: bytes, of bytes).
 pub fn saving_text(progress: Option<(u64, u64)>) -> String {
@@ -83,9 +81,6 @@ fn size_text(bytes: u64) -> String {
         b => format!("{:.0} KB", (b / 1000.0).ceil()),
     }
 }
-
-/// Why a project is not saved where it was opened from (`{file}`: there).
-pub const REPLACED_MEANWHILE: &str = "“{file}” was replaced by another project since it was opened. Save this project under another name.";
 
 /// How long a shared project's link gets to finish writing before the
 /// project goes away (and, together, every other link before quitting).
@@ -809,28 +804,6 @@ pub fn read_project(
     }
 }
 
-/// The alert text when `path` does not open.
-pub fn open_error(path: &Path, error: &anyhow::Error) -> String {
-    format!(
-        "{}\n\n{}",
-        tr("Could not open the project."),
-        crate::file_error::describe_open(path, error)
-    )
-}
-
-/// An After Effects project file.
-pub fn is_ae_project(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
-        && !path.is_dir()
-}
-
-/// An After Effects project, or a Motion Graphics template with one in it
-/// (opened only; never a place to save to).
-pub fn opens_as_ae(path: &Path) -> bool {
-    is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
-}
-
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
     let path = prefs.str("project.project_template");
     (prefs.bool("project.new_project_loads_template") && !path.is_empty()).then(|| Path::new(path))
@@ -1150,73 +1123,6 @@ pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome 
     }
 }
 
-/// Where Save As writes `picked`: the outermost `.bae` project folder it lies
-/// in, or `picked` itself.
-pub fn save_target(picked: &Path) -> PathBuf {
-    let mut chain: Vec<&Path> = picked.ancestors().collect();
-    chain.reverse(); // root first
-    chain
-        .into_iter()
-        .find(|p| is_bae_project_dir(p))
-        .unwrap_or(picked)
-        .to_owned()
-}
-
-/// Where a script's `project.save(new File(picked))` writes when there is no window:
-/// nobody is asked, so no project folder is replaced, and none others have open.
-/// `here`: where the project is.
-pub fn place_for_script(picked: PathBuf, here: Option<&Path>) -> Result<PathBuf, String> {
-    let picked = with_project_extension(picked);
-    let path = save_target(&picked);
-    let is_open = here.is_some_and(|h| crate::document::same_path(h, &path));
-    let refused = if !is_open && !is_ae_project(&path) && crate::collab::others_edit(&path) {
-        SHARED_TARGET
-    } else if path != picked || is_bae_project_dir(&path) && !is_open {
-        "“{file}” already exists. Choose another name."
-    } else if is_foreign_folder(&path) {
-        "“{file}” is a folder but not a BAE project. Choose another name."
-    } else {
-        return Ok(path);
-    };
-    Err(tr(refused).replace("{file}", &path.display().to_string()))
-}
-
-/// A `.bae` folder holding a project.
-pub fn is_bae_project_dir(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("bae"))
-        && path.join("project.json").is_file()
-}
-
-/// A non-empty folder named like a project that is not one (writing there
-/// would mix the project into someone else's files).
-fn is_foreign_folder(path: &Path) -> bool {
-    path.is_dir()
-        && !is_bae_project_dir(path)
-        && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
-}
-
-/// `MyFilm` → `MyFilm.bae`; `.bae` and `.baez` names are kept (the extension
-/// lower-cased: the model recognizes exactly `.baez`).
-fn with_project_extension(path: PathBuf) -> PathBuf {
-    if is_ae_project(&path) {
-        return path;
-    }
-    let known = path.extension().and_then(|e| e.to_str()).and_then(|e| {
-        ["bae", "baez"]
-            .into_iter()
-            .find(|k| e.eq_ignore_ascii_case(k))
-    });
-    match known {
-        Some(ext) => path.with_extension(ext),
-        None => {
-            let mut name = path.into_os_string();
-            name.push(".bae");
-            PathBuf::from(name)
-        }
-    }
-}
-
 /// Runs `save` to `path`. When an AE project cannot have all of it the user is
 /// told what, and can save without.
 fn saved_to(
@@ -1249,94 +1155,8 @@ fn saved_to(
     }
 }
 
-/// Under the list of what an AE project cannot have.
-pub const WITHOUT_QUESTION: &str =
-    "Save anyway, without these? They stay in the open project until it is closed.";
-/// Under the list of what BAE did not read of an AE project.
-pub const UNREAD_QUESTION: &str = "Save anyway, without these?";
-
 fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow::Error) {
     dialogs.error(&save_error(path, error));
-}
-
-/// The alert text when the project could not be saved to `path`.
-pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
-    // The alert says it in the user's words; the log keeps what went wrong.
-    tracing::warn!("{} was not saved: {error:#}", path.display());
-    let mut reason = crate::file_error::describe_save(path, error);
-    // "Save as AE project" refused: what and where, as it says.
-    let refused = error.downcast_ref::<AeRefused>();
-    let replaced = error.chain().any(|e| {
-        matches!(
-            e.downcast_ref::<bae_model::ProjectError>(),
-            Some(bae_model::ProjectError::OtherProject(_))
-        )
-    });
-    let files_gone = error.chain().any(|e| {
-        matches!(
-            e.downcast_ref::<bae_model::ProjectError>(),
-            Some(bae_model::ProjectError::FilesGone(_))
-        )
-    });
-    if let Some(refused) = refused {
-        reason = refused.text.clone();
-    } else if files_gone {
-        reason = tr(FILES_GONE).replace("{file}", &path.display().to_string());
-    } else if replaced {
-        reason = tr(REPLACED_MEANWHILE).replace("{file}", &path.display().to_string());
-    } else if is_ae_project(path) {
-        match error.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
-            Some(std::io::ErrorKind::AlreadyExists) => reason=tr("The file changed on disk. Save as a different file to keep both versions.").to_owned(),
-            None => reason=tr("This edit cannot be saved in an After Effects project. Save as a BAE project to keep it.").to_owned(),
-            _=>{}
-        }
-    }
-    format!("{}\n\n{}", tr("Could not save the project."), reason)
-}
-
-/// What a project that carries its footage was saved without.
-pub fn left_out_text(target: &Path, left_out: &bae_package::LeftOut) -> String {
-    const SHOWN: usize = 10;
-    let mut text = tr(
-        "“{file}” is saved, but these are not in it. It may look different on another computer.",
-    )
-    .replace(
-        "{file}",
-        &target.file_name().unwrap_or_default().to_string_lossy(),
-    );
-    let mut list = |title: &str, lines: Vec<String>| {
-        if lines.is_empty() {
-            return;
-        }
-        text.push_str("\n\n");
-        text.push_str(tr(title));
-        for line in lines.iter().take(SHOWN) {
-            text.push_str("\n• ");
-            text.push_str(line);
-        }
-        if lines.len() > SHOWN {
-            text.push('\n');
-            text.push_str(&tr("and {n} more").replace("{n}", &(lines.len() - SHOWN).to_string()));
-        }
-    };
-    list(
-        "Footage that is missing:",
-        left_out
-            .missing
-            .iter()
-            .map(|(name, place)| format!("{name}  ({place})"))
-            .collect(),
-    );
-    list(
-        "Fonts that are not installed on this computer:",
-        left_out.missing_fonts.clone(),
-    );
-    list(
-        "Fonts of the system, or whose license does not allow it:",
-        left_out.fonts.clone(),
-    );
-    list("Other projects it refers to:", left_out.projects.clone());
-    text
 }
 
 #[cfg(test)]

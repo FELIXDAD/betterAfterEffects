@@ -14,7 +14,7 @@ use std::path::Path;
 use bae_model::{ModelError, ProjectError};
 use bae_package::PackageError;
 
-use crate::i18n::tr;
+use bae_i18n::tr;
 
 /// What is wrong with a project that did not open.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,8 +237,10 @@ fn saved_copy(path: &Path, problem: &Problem) -> Option<std::path::PathBuf> {
             | Problem::Incomplete(_)
             | Problem::DamagedLayers
     );
-    let slots = crate::autosave::Slots::of(Some(path), "", &Default::default(), None)?;
-    damaged.then(|| slots.copies().pop())?
+    let prefs = Default::default();
+    let folder = crate::copies::folder(Some(path), &prefs)?;
+    let name = crate::copies::copy_name(Some(path), "", &prefs);
+    damaged.then(|| crate::copies::copies(&folder, &name).pop())?
 }
 
 /// Why a save failed: the classification the Render Queue uses for the files
@@ -353,10 +355,9 @@ mod tests {
     use std::fs;
 
     use super::*;
-    use crate::document::Document;
 
     fn problem_of(path: &Path) -> Problem {
-        let error = Document::load(path).expect_err("should not open");
+        let error = crate::files::load(path).expect_err("should not open");
         classify(path, &error)
     }
 
@@ -440,7 +441,7 @@ mod tests {
         let problem = |bytes: Vec<u8>| {
             let path = dir.path().join("Title.mogrt");
             fs::write(&path, bytes).unwrap();
-            let error = Document::load_ae(&path, &|_| None)
+            let error = crate::aep::load_ae(&path, &|_| None)
                 .err()
                 .expect("no project");
             classify(&path, &error)
@@ -481,7 +482,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("坏的 文件.baez");
         fs::write(&path, b"PK\x03\x04 not really a zip").unwrap();
-        let error = Document::load(&path).err().unwrap();
+        let error = crate::files::load(&path).err().unwrap();
         let message = describe_open(&path, &error);
         assert!(!message.contains('\n'), "one sentence: {message}");
         assert!(message.contains(&path.display().to_string()), "{message}");
@@ -490,7 +491,7 @@ mod tests {
             assert!(!message.contains(raw), "raw cause {raw:?} shown: {message}");
         }
         // With an auto-saved copy the user is told where it is.
-        let copies = dir.path().join(crate::autosave::FOLDER);
+        let copies = dir.path().join(crate::copies::FOLDER);
         fs::create_dir_all(&copies).unwrap();
         let copy = copies.join("坏的 文件.baez auto-save 2.bae");
         bae_model::Project::new().save_as(&copy).unwrap();
@@ -520,7 +521,7 @@ mod tests {
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o000)).unwrap();
         let file_problem = problem_of(&file);
         let folder_problem = problem_of(&folder);
-        let message = describe_open(&file, &Document::load(&file).unwrap_err());
+        let message = describe_open(&file, &crate::files::load(&file).unwrap_err());
         fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
         fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
         if nix_root() {
@@ -630,7 +631,7 @@ mod tests {
 
     #[test]
     fn every_sentence_has_chinese() {
-        crate::i18n::register_tables();
+        bae_i18n::register(crate::ZH);
         let keys = [
             "“{file}” does not exist.",
             "“{file}” is a folder but not a BAE project: it has no project.json.",
@@ -662,7 +663,7 @@ mod tests {
         ];
         let missing: Vec<_> = keys
             .iter()
-            .filter(|k| !bae_ui::i18n::has_translation(k))
+            .filter(|k| !bae_i18n::has_translation(k))
             .collect();
         assert!(missing.is_empty(), "no Chinese for {missing:?}");
     }

@@ -209,3 +209,27 @@ pub fn ae_effect_lookup(
         Some((*def).clone())
     }
 }
+
+/// Whether the UI shows Chinese.
+pub fn chinese() -> bool {
+    bae_i18n::lang() == bae_i18n::Lang::Zh
+}
+
+/// Localized label of `param` of effect `match_name`.
+pub fn param_label(match_name: &str, param: &EffectParamDef) -> String {
+    if chinese()
+        && let Some(info) = global().and_then(|r| r.info(match_name))
+        && let Some((_, zh)) = info.param_names_zh.iter().find(|(id, _)| *id == param.id)
+    {
+        return zh.clone();
+    }
+    bae_i18n::tr(&param.name).to_owned()
+}
+
+/// Localized label of parameter `id` of the effect at `effect` (the
+/// timeline's property names); `None` when the effect is unknown.
+pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {
+    let def = global()?.def(match_name)?;
+    let param = def.param(id)?;
+    Some(param_label(match_name, param))
+}
