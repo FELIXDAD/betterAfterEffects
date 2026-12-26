@@ -5,7 +5,7 @@
 //! Straight chosen, Guess, and OK / Cancel. OK imports the file so
 //! interpreted; Cancel leaves it out.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bae_media::AlphaMode;

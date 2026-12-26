@@ -22,11 +22,13 @@ pub(crate) use verify::FrameChecks;
 
 use crate::actions::ids;
 pub use bae_import::{ImportDefaults, Probed, UnlabeledAlpha, probe, sequence_name};
+use bae_import::{
+    file_name, is_photoshop, is_vector, probe_file, probe_selected, settle_unlabeled,
+};
 pub(crate) use bae_import::{footage as script_footage, formats, guess_alpha};
-use bae_import::{is_photoshop, probe_selected, settle_unlabeled};
 use bae_media::SequenceMode;
 use bae_model::PrimPath;
-use bae_motion::{ImportFile, query};
+use bae_motion::query;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::{PanelContext, tr};
 use serde_json::json;

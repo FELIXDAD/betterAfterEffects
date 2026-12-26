@@ -157,7 +157,7 @@ impl ImportDefaults {
 }
 
 /// Probe one file (or the sequence it belongs to when `sequences`).
-fn probe_file(
+pub fn probe_file(
     path: &Path,
     folder: Option<&str>,
     sequence: SequenceMode,
