@@ -108,6 +108,7 @@ BAE 有的，两个都有：多人同时编辑、历史和版本、撤销、MCP 
 ```
 
 - 反引号里是清单里的 ID。`Covers in part` 必须写还差什么。同一条在几个地方标，只要有一处是“一部分”，就算一部分。
+- 标“做完”的那个 PR，描述里要写和原软件怎么对过：量了什么数、哪个测试在看着。领导审的时候按这个查。没和原软件对过的，只能标“一部分”，差的那句写“还没对过”。
 - ID 从 `python3 tools/packs/progress.py --all ai:menu` 查，还没人做的用 `--open ai:menu`。清单有 `ai:menu`、`ai:tool`、`ai:panel`、`ai:effect`、`ai:property`、`ai:method`、`pr:feature`；`pr:menu`、`pr:tool`、`pr:panel` 等 `docs/reference/pr/menus.json`、`tools.json`、`panels.json` 采好了自动出现，每个文件要有 `menus`（或 `tools`、`panels`）数组，每项有 `id` 和 `label`。
 - 不做的写进 `tools/packs/left_out.txt`，一行一条，写明原因。
 - 写错 ID、“一部分”没说差什么、不做的又标了做完，每个 PR 的快速检查都会报错。测试里的注释不算。
