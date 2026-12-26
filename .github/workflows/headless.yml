@@ -62,7 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: bae-cli-${{ matrix.name }}
-          path: out/BAE-cli.zip
+          path: out/BAE-CLI-*.zip
           compression-level: 0
           retention-days: 7
       - name: The full version to compare with
@@ -97,7 +97,7 @@ jobs:
         run: |
           py="$(command -v python3 || command -v python)"
           exe=; [[ "$RUNNER_OS" == Windows ]] && exe=.exe
-          "$py" tools/tiny/compare.py --live full/bae$exe out/BAE-cli/bae-cli$exe > results/${{ matrix.name }}-compare.md 2>&1 || true
+          "$py" tools/tiny/compare.py --live full/bae$exe out/BAE-CLI/bae-cli$exe > results/${{ matrix.name }}-compare.md 2>&1 || true
           tail -50 results/${{ matrix.name }}-compare.md
       - uses: actions/upload-artifact@v4
         if: always()
