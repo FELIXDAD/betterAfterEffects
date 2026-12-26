@@ -1,0 +1,159 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DUPLICATEIMAGE-001",
+      "covers": [
+        "ps:menu/image-1134"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 复制",
+      "result": "窗口 691 × 248 物理像素，折算 460.67 × 165.33 px。第一行显示当前文档，第二行选中拟用名称，名称包含拷贝后缀。只复制合并图层灰显。",
+      "screenshot": "duplicate-image.png"
+    },
+    {
+      "id": "PS-DUPLICATEIMAGE-002",
+      "covers": [
+        "ps:menu/image-1134"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        691,
+        248
+      ],
+      "size": [
+        460.67,
+        165.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "新图像名称",
+          "rect": [
+            75.33,
+            83.33,
+            244.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0078D4",
+        "#0F64D2",
+        "#B7B7B7",
+        "#B6B6B6"
+      ],
+      "ink": [
+        {
+          "label": "来源",
+          "rect": [
+            30.67,
+            52.67,
+            90.67,
+            12.0
+          ]
+        },
+        {
+          "label": "名称框",
+          "rect": [
+            65.33,
+            76.67,
+            264.0,
+            26.67
+          ]
+        },
+        {
+          "label": "合并副本",
+          "rect": [
+            27.33,
+            120.0,
+            148.67,
+            13.33
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            340.0,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            340.67,
+            86.0,
+            92.67,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "duplicate-image.png",
+      "fields": [
+        {
+          "label": "新图像名称",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 102716
+        },
+        {
+          "color": "#292929",
+          "pixels": 9827
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1931
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1752
+        },
+        {
+          "color": "#214B82",
+          "pixels": 772
+        },
+        {
+          "color": "#1C467D",
+          "pixels": 768
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 457
+        },
+        {
+          "color": "#737373",
+          "pixels": 260
+        }
+      ]
+    }
+  ]
+}
