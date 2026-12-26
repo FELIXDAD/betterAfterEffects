@@ -12,7 +12,7 @@ function same(what, got, wanted) {
 }
 const here = fs.mkdtempSync(path.join(os.tmpdir(), 'bae-pr-'));
 const file = (name) => { const f = path.join(here, name); fs.writeFileSync(f, name); return f; };
-const a = file('a "1".mov'), b = file('b \u4e8c.mov');
+const a = file("a '1' \u4e00.mov"), b = file('b \u4e8c.mov');
 const pr = premiere();
 pr.run(path.join(__dirname, '..', 'panel', 'host.jsx'));
 const raw = (name, arg) => pr.eval(`BAEPremiere.call(${JSON.stringify(name)}, ${JSON.stringify(arg || {})})`);

@@ -1,5 +1,6 @@
 ﻿# Runs the check in Premiere on its own: starts it, watches it, writes down what it says, ends it.
 # 说明见 README.md。只结束自己打开的 Premiere 和 After Effects；它们已经开着时不开始。
+# (PowerShell takes curly quotes for quotes: none in here.)
 param(
     [string]$Premiere,
     [string]$AfterEffects,
@@ -203,7 +204,7 @@ try {
             }
             if ($ours.HasExited) {
                 if (-not $step) { Finish 2 "停了：Premiere 打开后自己退出了（退出码 $($ours.ExitCode)），一步都没开始。" }
-                Say "Premiere 在“$($step.step)”这一步自己退出了。"
+                Say "Premiere 在「$($step.step)」这一步自己退出了。"
                 Write-Step $step.step 'Premiere 自己退出了' $windows
                 break
             }
@@ -211,17 +212,17 @@ try {
                 if (((Get-Date) - $began).TotalMinutes -gt $StartMinutes) {
                     Picture 'not-started'
                     if ($starts -ge 2) {
-                        Finish 2 "停了：Premiere 开着，但里面的检查没有启动。看截图里是不是有窗口在等人（登录、更新、欢迎页）。没有的话，在 Premiere 里点“窗口 > 扩展 > BAE check”，会从头跑。"
+                        Finish 2 "停了：Premiere 开着，但里面的检查没有启动。看截图里是不是有窗口在等人（登录、更新、欢迎页）。没有的话，在 Premiere 里点「窗口 > 扩展 > BAE check」，会从头跑。"
                     }
                     Say '检查没有启动，换一种方式再开一次。'
                     break
                 }
                 continue
             }
-            $minutes = ((Get-Date).ToUniversalTime() - (New-Object DateTime 1970, 1, 1, 0, 0, 0, Utc).AddMilliseconds($step.began)).TotalMinutes
+            $minutes = ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $step.began) / 60000
             if ($minutes -gt $step.minutes * $Patience -and -not (Test-Path (Join-Path $steps ($step.step + '.json')))) {
                 Picture $step.step
-                Say "“$($step.step)”过了 $($step.minutes) 分钟没有做完。"
+                Say "「$($step.step)」过了 $($step.minutes) 分钟没有做完。"
                 Write-Step $step.step "过了 $($step.minutes) 分钟没有做完，多半是有窗口在等人，看截图" $windows
                 break
             }
