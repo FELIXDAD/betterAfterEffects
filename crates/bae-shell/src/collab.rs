@@ -166,10 +166,25 @@ pub fn read_shared(
     Ok(())
 }
 
-/// This installation's ID in shared folders, kept in the state folder so
+/// This program's ID in shared folders: the installation's
+/// ([`installation_id`]), with the program's name after it in BAI and BPR.
+/// The same project can be open in two of them, which are two at work there.
+pub fn client_id(state: Option<&Path>) -> ClientId {
+    let id = installation_id(state);
+    let product = bae_platform::product();
+    if *product == bae_platform::BAE {
+        return id;
+    }
+    ClientId::new(&format!("{id}{PROGRAM}{}", product.binary)).unwrap_or(id)
+}
+
+/// Between an installation's ID and the program's name.
+const PROGRAM: &str = "-in-";
+
+/// This installation's ID, kept in the common state folder so
 /// every launch writes the same log (`BAE_HOME` gives a second BAE on the
 /// same machine its own).
-pub fn client_id(state: Option<&Path>) -> ClientId {
+fn installation_id(state: Option<&Path>) -> ClientId {
     let file = state.map(|dir| dir.join("collab-client-id"));
     if let Some(id) = file
         .as_ref()
@@ -444,11 +459,12 @@ pub fn version_error(error: &anyhow::Error) -> String {
 }
 
 /// This installation's color for the others: one of the label colors,
-/// picked by its client ID, so it stays the same.
+/// picked by its ID, so it stays the same, in each of our programs.
 pub fn color_of(client: &ClientId) -> Color32 {
+    let id = client.as_str();
+    let installation = id.split_once(PROGRAM).map_or(id, |(id, _)| id);
     // FNV-1a: stable across runs and platforms.
-    let hash = client
-        .as_str()
+    let hash = installation
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
             (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -1863,6 +1879,17 @@ mod tests {
     /// The name someone goes by: the history's, else their presence's
     /// while online, else none (their account name shows); agents keep
     /// theirs (#1158).
+    /// One person in two of our programs: two clients, in one color.
+    #[test]
+    fn a_person_has_one_color_in_every_program() {
+        let id = |s: &str| ClientId::new(s).unwrap();
+        let installation = id("0123456789abcdef");
+        let color = color_of(&installation);
+        assert_eq!(color_of(&id("0123456789abcdef-in-bpr")), color);
+        let others = (0..16).map(|n| color_of(&id(&format!("{n}-other"))));
+        assert!(others.into_iter().any(|c| c != color));
+    }
+
     #[test]
     fn names_come_from_the_history_then_the_presence() {
         let author = |a: &str| bae_model::AuthorId::new(a).unwrap();

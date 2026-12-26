@@ -1747,10 +1747,26 @@ impl Shell {
         self.publish_sync();
     }
 
+    /// Another of our programs, open next to this one, may have changed what they have in
+    /// common: the language, the user's name.
+    fn refresh_common_settings(&self) {
+        let (prefs, proxy) = (self.prefs.clone(), self.proxy.clone());
+        let _ = std::thread::Builder::new()
+            .name("bae-common-settings".into())
+            .spawn(move || {
+                let before = prefs.generation();
+                prefs.refresh_common();
+                if prefs.generation() != before {
+                    let _ = proxy.send_event(UserEvent::Sync);
+                }
+            });
+    }
+
     /// This installation's client ID and what wakes the event loop for a
     /// link.
     fn link_parts(&mut self) -> (bae_sync::ClientId, Arc<dyn Fn() + Send + Sync>) {
-        let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
+        let dirs = self.app.resource::<AppDirs>();
+        let state = dirs.map(|d| d.common_state.clone());
         let client = self
             .collab_client
             .get_or_insert_with(|| crate::collab::client_id(state.as_deref()))
@@ -4787,6 +4803,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::Focused(true) => {
                 self.workspace.window_focused();
                 view.window.request_redraw();
+                self.refresh_common_settings();
             }
             _ => {}
         }

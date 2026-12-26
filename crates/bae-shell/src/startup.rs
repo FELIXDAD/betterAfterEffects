@@ -96,7 +96,8 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         if status == bae_platform::settings::LoadStatus::Missing {
             crate::ae_prefs::import_scripting(&store);
         }
-        store
+        // The name, the language, the fonts … are the same in all our programs.
+        store.with_common(&dirs.common_config)
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
