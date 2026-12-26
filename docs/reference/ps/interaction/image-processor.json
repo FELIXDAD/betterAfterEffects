@@ -1,0 +1,614 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-IMAGEPROCESSOR-001",
+      "covers": [
+        "ps:menu/file-d737"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 脚本 → 图像处理器",
+      "result": "窗口 969 × 940 物理像素，折算 646.0 × 626.67 px。四区分别设置源、存储位置、文件类型和首选项。源选文件夹，存储在相同位置。仅 JPEG 已勾，品质 5。PSD、TIFF 和三个调整尺寸选项未勾，灰显的宽高均显示 1。运行动作关，包含 ICC 配置文件开。没有选取文件夹或运行动作。",
+      "screenshot": "image-processor.png"
+    },
+    {
+      "id": "PS-IMAGEPROCESSOR-002",
+      "covers": [
+        "ps:menu/file-d737"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        969,
+        940
+      ],
+      "size": [
+        646.0,
+        626.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "使用打开的图像",
+          "rect": [
+            72.67,
+            65.33,
+            124.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含所有子文件夹",
+          "rect": [
+            207.33,
+            65.33,
+            123.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "源文件夹单选",
+          "rect": [
+            72.67,
+            91.33,
+            26.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "用第一张图像设置参数",
+          "rect": [
+            87.33,
+            117.33,
+            201.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "在相同位置存储",
+          "rect": [
+            72.67,
+            160.0,
+            126.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "保持文件夹结构",
+          "rect": [
+            209.33,
+            160.0,
+            111.33,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "新位置单选",
+          "rect": [
+            72.67,
+            186.0,
+            26.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储为 JPEG",
+          "rect": [
+            72.67,
+            233.33,
+            226.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "JPEG品质 5",
+          "rect": [
+            135.33,
+            262.0,
+            26.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "转换为sRGB",
+          "rect": [
+            87.33,
+            294.0,
+            171.33,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "调整大小以适合",
+          "rect": [
+            308.67,
+            233.33,
+            126.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "JPEG宽度 1",
+          "rect": [
+            348.67,
+            262.0,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "JPEG高度 1",
+          "rect": [
+            348.67,
+            294.0,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储为 PSD",
+          "rect": [
+            72.67,
+            324.0,
+            148.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "最大兼容",
+          "rect": [
+            87.33,
+            353.33,
+            93.33,
+            16.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "调整大小以适合",
+          "rect": [
+            308.67,
+            324.0,
+            126.67,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "PSD宽度 1",
+          "rect": [
+            348.67,
+            353.33,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "PSD高度 1",
+          "rect": [
+            348.67,
+            385.33,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储为 TIFF",
+          "rect": [
+            72.67,
+            415.33,
+            152.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "LZW 压缩",
+          "rect": [
+            87.33,
+            444.0,
+            98.0,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "调整大小以适合",
+          "rect": [
+            308.67,
+            415.33,
+            126.67,
+            16.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "TIFF宽度 1",
+          "rect": [
+            348.67,
+            444.0,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "TIFF高度 1",
+          "rect": [
+            348.67,
+            476.0,
+            36.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "运行动作",
+          "rect": [
+            49.33,
+            530.0,
+            96.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "版权信息",
+          "rect": [
+            179.33,
+            557.33,
+            336.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含 ICC 配置文件",
+          "rect": [
+            49.33,
+            587.33,
+            143.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#282828",
+        "#474747",
+        "#262626",
+        "#D6D6D6"
+      ],
+      "ink": [
+        {
+          "label": "源文件夹",
+          "rect": [
+            109.33,
+            87.33,
+            126.0,
+            24.67
+          ]
+        },
+        {
+          "label": "存储文件夹",
+          "rect": [
+            109.33,
+            182.0,
+            126.67,
+            24.67
+          ]
+        },
+        {
+          "label": "动作组",
+          "rect": [
+            178.0,
+            528.67,
+            139.33,
+            21.33
+          ]
+        },
+        {
+          "label": "动作",
+          "rect": [
+            328.0,
+            528.67,
+            189.33,
+            21.33
+          ]
+        },
+        {
+          "label": "运行",
+          "rect": [
+            538.0,
+            46.0,
+            81.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            538.0,
+            80.67,
+            81.33,
+            24.0
+          ]
+        },
+        {
+          "label": "载入",
+          "rect": [
+            538.0,
+            142.0,
+            81.33,
+            24.0
+          ]
+        },
+        {
+          "label": "存储",
+          "rect": [
+            538.0,
+            176.67,
+            81.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "image-processor.png",
+      "fields": [
+        {
+          "label": "JPEG品质",
+          "display": "5"
+        },
+        {
+          "label": "JPEG宽度",
+          "display": "1"
+        },
+        {
+          "label": "JPEG高度",
+          "display": "1"
+        },
+        {
+          "label": "PSD宽度",
+          "display": "1"
+        },
+        {
+          "label": "PSD高度",
+          "display": "1"
+        },
+        {
+          "label": "TIFF宽度",
+          "display": "1"
+        },
+        {
+          "label": "TIFF高度",
+          "display": "1"
+        },
+        {
+          "label": "版权信息",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 726232
+        },
+        {
+          "color": "#292929",
+          "pixels": 42408
+        },
+        {
+          "color": "#282828",
+          "pixels": 7423
+        },
+        {
+          "color": "#474747",
+          "pixels": 3550
+        },
+        {
+          "color": "#262626",
+          "pixels": 3316
+        },
+        {
+          "color": "#D6D6D6",
+          "pixels": 1755
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1219
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 1151
+        }
+      ]
+    }
+  ]
+}
