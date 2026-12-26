@@ -1,0 +1,171 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DEFINEBRUSH-001",
+      "covers": [
+        "ps:menu/edit-1029"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 定义画笔预设",
+      "result": "窗口 887 × 197 物理像素，折算 591.33 × 131.33 px。左侧预览由图像内容生成，下方显示 895。名称框预填测试文档名并全选。确定和取消上下排列。",
+      "screenshot": "define-brush.png"
+    },
+    {
+      "id": "PS-DEFINEBRUSH-002",
+      "covers": [
+        "ps:menu/edit-1029"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        887,
+        197
+      ],
+      "size": [
+        591.33,
+        131.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            96.0,
+            48.67,
+            54.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            157.33,
+            48.67,
+            316.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            485.33,
+            44.67,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            485.33,
+            80.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#0078D4",
+        "#0F64D2",
+        "#B9B9B9"
+      ],
+      "ink": [
+        {
+          "label": "笔尖和尺寸",
+          "rect": [
+            22.0,
+            44.67,
+            64.0,
+            64.0
+          ]
+        }
+      ],
+      "screenshot": "define-brush.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 96443
+        },
+        {
+          "color": "#292929",
+          "pixels": 12939
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1203
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1023
+        },
+        {
+          "color": "#C8C8C8",
+          "pixels": 495
+        },
+        {
+          "color": "#262626",
+          "pixels": 379
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 185
+        },
+        {
+          "color": "#616161",
+          "pixels": 185
+        }
+      ]
+    }
+  ]
+}
