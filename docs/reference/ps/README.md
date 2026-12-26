@@ -42,6 +42,16 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 
 例如 `ps:menu/layer-1166` 在单个可见像素层上显示“向下合并”，多选时显示“合并图层”。单独选中隐藏或全锁的 A 时该项变灰。选中矩形后，图像调整里的色调均化会多出省略号。
 
+## 外观记录
+
+每份记录的 `cases` 按操作编号排列，`covers` 反查清单。外观数据在 `layout` 数组里。每项 `screenshot` 对应本机中文界面截图的文件名，仓库只含测量数据。
+
+- `sizePx` 是实际截图宽高，`originPx` 是有记录时的屏幕物理坐标。
+- `size` 和 `rect` 都已按 144 DPI 折算为 100% 像素。矩形次序为左、上、宽、高。原点取截图左上角。不同尺寸分别量取，不能只按比例拉伸。
+- `controls` 为系统控件，`ink` 为可见图文边界。工具选项栏按工具另存 `native` 和 `options`。可见边界、命中范围、勾选状态和系统的启用状态是不同数据。
+
+运行 `python tools/ps/check_layouts.py docs/reference/ps` 核对外观记录的尺寸和编号。加上 `--shots <截图目录>` 会在本机逐张核对原图像素尺寸。
+
 ## 复采
 
 用 [snapshot.jsx](../../../tools/ps/snapshot.jsx) 的 `snapshot(outputFile)` 从 COM 读取动作管理器。按上表分别保存七份同名 JSON。把快捷键窗口导出的摘要命名为 `bindings.html`。原始文件只留在本机私有临时目录。执行 `python tools/ps/inventory.py <输入目录> <新建的审核目录>`，逐项检查动态名称、用户信息和数量后再提交。工作区副本里的设置和截图不随仓库发布。

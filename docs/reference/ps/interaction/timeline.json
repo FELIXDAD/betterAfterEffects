@@ -178,7 +178,8 @@
           0.67,
           "#212121"
         ]
-      ]
+      ],
+      "screenshot": "timeline.png"
     },
     {
       "sizePx": [
@@ -293,7 +294,8 @@
           0.67,
           "#212121"
         ]
-      ]
+      ],
+      "screenshot": "timeline-min.png"
     },
     {
       "sizePx": [
@@ -408,7 +410,8 @@
           0.67,
           "#212121"
         ]
-      ]
+      ],
+      "screenshot": "timeline-wide.png"
     }
   ],
   "menuGroups": [

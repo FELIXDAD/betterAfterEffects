@@ -155,7 +155,8 @@
           0.67,
           "#262626"
         ]
-      ]
+      ],
+      "screenshot": "measurement-log.png"
     },
     {
       "sizePx": [
@@ -247,7 +248,8 @@
           0.67,
           "#262626"
         ]
-      ]
+      ],
+      "screenshot": "measurement-log-min.png"
     },
     {
       "sizePx": [
@@ -339,7 +341,8 @@
           0.67,
           "#262626"
         ]
-      ]
+      ],
+      "screenshot": "measurement-log-wide.png"
     }
   ],
   "menuGroups": [

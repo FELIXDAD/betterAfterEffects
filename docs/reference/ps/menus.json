@@ -405,6 +405,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "open"
       ]
     },
     {
@@ -453,6 +456,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "open-as"
       ]
     },
     {
@@ -475,6 +481,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "open-smart-object"
       ]
     },
     {
@@ -674,6 +683,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "save-as"
       ]
     },
     {
@@ -698,6 +710,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "save-copy"
       ]
     },
     {
@@ -821,6 +836,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "export-as"
       ]
     },
     {
@@ -1184,6 +1202,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "place-embedded"
       ]
     },
     {
@@ -1206,6 +1227,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "place-linked"
       ]
     },
     {
@@ -1740,6 +1764,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "browse-scripts"
       ]
     },
     {
@@ -1788,6 +1815,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "import-video"
       ]
     },
     {
@@ -8549,6 +8579,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-video-layer"
       ]
     },
     {

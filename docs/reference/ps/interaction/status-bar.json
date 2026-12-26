@@ -33,13 +33,13 @@
       "state": "常规",
       "screenshot": "status-bar.png",
       "sizePx": [
-        232.0,
-        16.0
+        348,
+        24
       ],
       "ink": [
         {
           "label": "缩放值",
-          "rectPx": [
+          "rect": [
             8.67,
             4.0,
             31.33,
@@ -48,7 +48,7 @@
         },
         {
           "label": "文档尺寸文本",
-          "rectPx": [
+          "rect": [
             58.67,
             2.0,
             149.33,
@@ -57,7 +57,7 @@
         },
         {
           "label": "箭头",
-          "rectPx": [
+          "rect": [
             222.67,
             4.0,
             3.33,
@@ -68,7 +68,7 @@
       "controls": [
         {
           "label": "缩放框",
-          "rectPx": [
+          "rect": [
             0.67,
             0.67,
             46.0,
@@ -77,186 +77,194 @@
         },
         {
           "label": "文档信息底色",
-          "rectPx": [
+          "rect": [
             48.0,
             0.0,
             170.0,
             15.33
           ]
         }
+      ],
+      "size": [
+        232.0,
+        16.0
       ]
     },
     {
       "state": "菜单",
       "screenshot": "status-bar-menu.png",
       "sizePx": [
-        107.33,
-        293.33
+        161,
+        440
       ],
       "ink": [
         {
           "label": "文档大小",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             5.33,
             48.0,
             12.0
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "文档配置文件",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             26.67,
             72.0,
             12.0
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "文档尺寸",
-          "rectPx": [
+          "checked": true,
+          "enabled": true,
+          "rect": [
             19.33,
             47.33,
             48.0,
             12.0
-          ],
-          "checked": true,
-          "enabled": true
+          ]
         },
         {
           "label": "GPU模式",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             68.0,
             50.0,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "合成模式",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             89.33,
             48.0,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "测量比例",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             110.0,
             47.33,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "暂存盘大小",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             129.33,
             60.0,
             12.0
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "效率",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             150.67,
             24.0,
             12.0
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "计时",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             172.0,
             24.0,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "当前工具",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             20.0,
             192.0,
             47.33,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "32位曝光",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             20.0,
             213.33,
             52.0,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "存储进度",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             234.0,
             48.0,
             11.33
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "智能对象",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             19.33,
             253.33,
             48.0,
             12.67
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "图层计数",
-          "rectPx": [
+          "checked": false,
+          "enabled": true,
+          "rect": [
             20.0,
             275.33,
             47.33,
             12.0
-          ],
-          "checked": false,
-          "enabled": true
+          ]
         },
         {
           "label": "文档尺寸勾号",
-          "rectPx": [
+          "rect": [
             7.33,
             49.33,
             6.67,
             7.33
           ]
         }
+      ],
+      "size": [
+        107.33,
+        293.33
       ]
     }
   ],
