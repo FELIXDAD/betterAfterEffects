@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use bae_interop_ae::{EntryKind, ImportReport};
 use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
-use bae_model::{AuthorId, CommandRegistry, FrameRate, PrimPath, Stage, Time, Value};
+use bae_model::{
+    AuthorId, CommandRegistry, FrameRate, Interpolation, PrimPath, Stage, Time, Value,
+};
 
 fn golden(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -2876,6 +2878,129 @@ fn an_essential_property_edit_goes_into_aes_file() {
     }
 }
 
+/// What BAE cannot read of an `.aep` is noted on its comp and layer, so that the
+/// user is told what, and where, before the project is saved as another. Here a
+/// comp publishes a property of a comp that is not there, and a layer gives it
+/// a value.
+#[test]
+fn what_was_not_read_is_listed_before_another_file_is_written() {
+    use bae_interop_ae::aep::{NotWritable, UNREAD, Unwritable, encode, unread, unwritable};
+    let mut bytes = fixture_bytes("essential_nested");
+    let mut at = 0;
+    while let Some(i) = bytes[at..].windows(4).position(|w| w == b"CCId") {
+        at += i + 8;
+        bytes[at..at + 4].copy_from_slice(&9999u32.to_be_bytes());
+    }
+    let dir = tempdir();
+    let file = dir.join("essential_nested.aep");
+    std::fs::write(&file, &bytes).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&file);
+    std::fs::remove_dir_all(&dir).ok();
+    let noted = |place: &str| {
+        let comp = report.comps[0].parent().unwrap();
+        r.value(&format!("{comp}/{place}"), UNREAD)
+    };
+    let names = |n: &str| Some(Value::String(n.into()));
+    assert_eq!(noted("Middle"), names("Level\nColor\nSpot\nWords"));
+    assert_eq!(noted("Middle/layers/inner_layer"), names("Level"));
+    assert_eq!(
+        noted("Outer/layers/middle_layer"),
+        names("Level\nColor\nSpot\nWords")
+    );
+    assert_eq!(noted("Deep"), None);
+
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let listed = unread(&doc);
+    let level = |place: &str| NotWritable {
+        place: place.into(),
+        what: Unwritable::NotRead("Level".into()),
+    };
+    for place in [
+        "Inner",
+        "Middle",
+        "Middle › inner layer",
+        "Outer › middle layer",
+    ] {
+        assert!(listed.contains(&level(place)), "{place}: {listed:?}");
+    }
+    assert_eq!(listed.len(), 1 + 4 + 1 + 4, "{listed:?}");
+    // It can be written all the same, without them.
+    let defs = ae_defs(&bytes);
+    assert_eq!(unwritable(&doc, &defs), []);
+    encode(&doc, &defs).unwrap();
+}
+
+/// build_essential_nested.jsx (issue 2192): what a comp publishes can be in a
+/// comp further in. It is found there, the layers' values for it come in with
+/// their keys, and all of it goes into a new `.aep` and back.
+#[test]
+fn properties_of_comps_further_in_are_published() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "essential_nested");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    let comp = |name: &str| {
+        let named = |c: &&PrimPath| c.name() == name;
+        report.comps.iter().find(named).unwrap().clone()
+    };
+    let listed = |name: &str| {
+        let list = bae_model::essential::properties(&r.stage, &comp(name));
+        let row = |p: &bae_model::essential::Property| {
+            let deep = comp("Deep");
+            let target = p.target.as_str().strip_prefix(deep.as_str()).unwrap();
+            format!("{}: {target} {}", p.name, p.attr)
+        };
+        list.iter().map(row).collect::<Vec<_>>()
+    };
+    let level = "Level: /layers/box/effects/Amount param:0001";
+    assert_eq!(listed("Inner"), [level]);
+    let middle = [
+        level,
+        "Color: /layers/box/effects/填充 param:0002",
+        "Spot: /layers/box/effects/点控制 param:0001",
+        "Words: /layers/words text:source",
+    ];
+    assert_eq!(listed("Middle"), middle);
+    let layer = |of: &str, name: &str| comp(of).child("layers").unwrap().child(name).unwrap();
+    let keys = |layer: PrimPath| -> Vec<(f64, Option<f64>)> {
+        let view = r.stage.prim(&layer).unwrap();
+        let keys = &view.attr("essential:Property_1").unwrap().keyframes;
+        let row = |(t, k): (&Time, &bae_model::Keyframe)| (t.as_seconds(), k.value.as_f64());
+        keys.iter().map(row).collect()
+    };
+    let inner = keys(layer("Middle", "inner_layer"));
+    assert_eq!(inner, [(0.4, Some(20.0)), (2.0, Some(60.0))]);
+    let outer = layer("Outer", "middle_layer");
+    assert_eq!(keys(outer.clone()), [(1.0, Some(30.0)), (3.0, Some(90.0))]);
+    // Made Bezier by the script alone: no influence, in AE too.
+    let first = r.stage.prim(&layer("Middle", "inner_layer")).unwrap();
+    let first = first
+        .attr("essential:Property_1")
+        .unwrap()
+        .keyframes
+        .values()
+        .next();
+    let ease = first.unwrap();
+    assert_eq!(
+        (ease.interp_out, ease.ease_out[0].influence),
+        (Interpolation::Bezier, 0.0)
+    );
+    assert!((ease.ease_in[0].influence - 100.0 / 6.0).abs() < 1e-9);
+    let given = |entry: &str| r.value(outer.as_str(), entry).unwrap();
+    assert_eq!(
+        given("essential:Property_2"),
+        Value::Color([1.0, 0.0, 0.5, 1.0])
+    );
+    // In the pixels of the comp the point is in.
+    assert_eq!(given("essential:Property_3"), Value::Vec2([25.0, 40.0]));
+    let Value::TextDocument(text) = given("essential:Property_4") else {
+        panic!("{:?}", given("essential:Property_4"));
+    };
+    assert_eq!(text.text, "other");
+    assert_fresh_aep_round_trip("essential_nested");
+}
+
 /// Groups (with what is in them) and comments of the list go into AE's own
 /// file and into a new one, and come back in their places; the values the
 /// layers give the properties stay with them.
@@ -5590,6 +5715,40 @@ fn stroke_dashes_import_animate_and_round_trip() {
     assert_fresh_aep_round_trip("t37");
 }
 
+/// Issue 2191: of a Photoshop and a TIFF file AE records the size of the picture,
+/// one layer's for each layer, where it has the length of other files. By that
+/// every layer of an unchanged file had changed. The file's time tells.
+#[test]
+fn unchanged_photoshop_and_tiff_files_are_not_found_changed() {
+    let dir = tempdir();
+    for (fixture, name, items, modified) in [
+        ("t29", "layers.psd", 7, 1_797_742_033),
+        ("formats", "still.tif", 1, 1_797_956_520),
+    ] {
+        let project = dir.join("project.aep");
+        std::fs::write(&project, fixture_bytes(fixture)).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, b"another length").unwrap();
+        for later in [0, 60] {
+            let time = std::time::UNIX_EPOCH + std::time::Duration::from_millis(500);
+            let time = time + std::time::Duration::from_secs(modified + later);
+            let open = std::fs::File::options().write(true).open(&file).unwrap();
+            open.set_modified(time).unwrap();
+            let mut r = Run::new();
+            let report = r.import(&project);
+            assert_eq!(report.counts.footage_found, items, "{name}");
+            let changed = if later == 0 { 0 } else { items };
+            assert_eq!(report.changed_footage.len(), changed, "{name} {later}");
+            // One that changed keeps the time the project knew.
+            for item in &report.changed_footage {
+                let known = r.value(item.as_str(), "file:mtime");
+                assert_eq!(known, Some(Value::Int(modified as i64 * 1000)));
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
 /// cropped to the layer, a grouped layer among them) is read as BAE's
 /// layer of the file (by its index, as AE finds it) and comes back from
@@ -5630,6 +5789,26 @@ fn psd_layers_are_read_and_round_trip_through_a_new_aep() {
     want.sort_by_key(|s| format!("{s:?}"));
     assert_eq!(seen, want);
     assert_fresh_aep_round_trip("t29");
+}
+
+/// The project's settings can be in an agent's sublayer (it set one of them): an
+/// AE project imported by a person brings what BAE keeps of it all the same.
+#[test]
+fn an_import_after_an_agent_touched_the_project_settings() {
+    let mut r = Run::new();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    r.stage.create_sublayer(agent.clone(), 0).unwrap();
+    r.stage.set_edit_target(&agent).unwrap();
+    let by = AuthorId::new("agent:claude").unwrap();
+    let project = serde_json::json!({"path": "/project", "prim_type": "Project"});
+    r.reg
+        .execute(&mut r.stage, &by, "prim.create", project)
+        .unwrap();
+    let root = bae_model::SublayerId::root();
+    r.stage.set_edit_target(&root).unwrap();
+    import_aep(&mut r, "settings");
+    let gamma = r.value("/project", "ae:workingGamma");
+    assert_eq!(gamma, Some(Value::Float(2.2)));
 }
 
 /// build_t38.jsx: motion trackers of every type, with their options and

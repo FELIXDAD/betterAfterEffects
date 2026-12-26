@@ -23,7 +23,7 @@ jobs:
         with:
           shared-key: x86_64-pc-windows-msvc-build
           save-if: false
-      - run: cargo build -p bae --bin bae -p bae-aex-runner --locked ${{ matrix.args }}
+      - run: cargo build -p bae -p bae-aex-runner --bin bae --bin bae-aex-runner --locked ${{ matrix.args }}
       - run: ls -la target/${{ matrix.out }}/*.exe && mkdir up && cp target/${{ matrix.out }}/bae.exe up/bae-${{ matrix.name }}.exe && cp target/${{ matrix.out }}/bae-aex-runner.exe up/
       - uses: actions/upload-artifact@v4
         with:

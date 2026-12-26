@@ -647,6 +647,22 @@ const ZH: &[(&str, &str)] = &[
         "仍然保存（这些内容不写进去）吗？关闭项目之前，它们还在打开的项目里。",
     ),
     ("Save Anyway", "仍然保存"),
+    (
+        "BAE did not read these from the AE project. They will not be in the saved project, only in the .aep file:",
+        "以下内容 BAE 没能从 AE 项目里读出来。存下来的项目里不会有，只在原来的 .aep 文件里：",
+    ),
+    (
+        "Saved. BAE did not read these from the AE project, they are only in the .aep file:",
+        "已保存。以下内容 BAE 没能从 AE 项目里读出来，只在原来的 .aep 文件里：",
+    ),
+    (
+        "“{what}”, which BAE did not read from the AE project it is from",
+        "“{what}”（从原来的 AE 项目里没能读出来）",
+    ),
+    (
+        crate::files::UNREAD_QUESTION,
+        "仍然保存（不包含这些内容）吗？",
+    ),
     ("comps", "合成"),
     ("layers", "图层"),
     ("effects", "效果"),

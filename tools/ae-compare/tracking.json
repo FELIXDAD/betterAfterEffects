@@ -3,10 +3,24 @@
  "counted": "seconds from adding the effect until its result is there: analysis, solution and all; both programs at their own settings",
  "machine": "Apple M6, 16 GB, macOS 27.0",
  "date": "2026-12-24",
- "note": "one round each, while other programs were at work on the computer",
+ "note": "one round each, while other programs were at work on the computer; BAE 0.2.4: the numbers of 0.2.3, as After Effects' are of that day, too. With nobody at the computer (2026-12-25) BAE 0.2.3 took 0.354 and 0.239 s, 0.2.4 took 0.178 and 0.219 s",
  "seconds": {
-  "After Effects 26.2.1": {"stabilizer": 8.392, "camera": 6.64},
-  "BAE 0.2.3": {"stabilizer": 0.529, "camera": 0.494}
+  "After Effects 26.2.1": {
+   "stabilizer": 8.392,
+   "camera": 6.64
+  },
+  "BAE 0.2.3": {
+   "stabilizer": 0.529,
+   "camera": 0.494
+  },
+  "BAE 0.2.4": {
+   "stabilizer": 0.529,
+   "camera": 0.494
+  }
  },
- "average_error_of_the_camera_in_pixels": {"After Effects 26.2.1": 0.45, "BAE 0.2.3": 0.28}
+ "average_error_of_the_camera_in_pixels": {
+  "After Effects 26.2.1": 0.45,
+  "BAE 0.2.3": 0.28,
+  "BAE 0.2.4": 0.28
+ }
 }

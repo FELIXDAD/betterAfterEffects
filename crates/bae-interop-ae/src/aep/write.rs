@@ -25,7 +25,7 @@ mod text;
 
 use definitions::Definitions;
 
-pub use check::{NotWritable, Unwritable, unwritable};
+pub use check::{NotWritable, Unwritable, unread, unwritable};
 pub use effects::{EffectDefs, missing_ae_params};
 pub(super) use effects::{new_state, on_own_layer, with_aes_kind};
 pub use leave_out::without_unwritable;
@@ -1852,9 +1852,9 @@ struct PsdLayer {
     canvas: bool,
 }
 
-/// The index of a PSD layer that cannot be found (the file is missing, or the
-/// layer gone): of no layer. AE goes by the name when the index is wrong.
-const NO_LAYER: u32 = 9999;
+/// For a PSD layer that cannot be found (the file is missing, or the layer
+/// gone): AE goes by the name when the index is wrong.
+use bae_model::psd::NO_LAYER;
 
 /// The layer of the PSD at `path` an asset is (`bae_model::psd`), with its
 /// name as the file has it now (else as BAE kept it). One BAE keys by

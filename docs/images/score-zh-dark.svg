@@ -1,23 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 262" width="960" height="262" role="img" aria-label="总分：BAE 251,918，After Effects 28,090" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 262" width="960" height="262" role="img" aria-label="总分：BAE 302,976，After Effects 28,090" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif">
 <rect x="0" y="12" width="14" height="14" rx="3" fill="#338ced"/>
-<text x="22" y="25" font-size="17" fill="#efefef" font-weight="600">BAE 0.2.3 <tspan fill="#9c9c9c" font-weight="400">总分</tspan></text>
-<text x="-3" y="118" font-size="92" fill="#efefef" font-weight="700" letter-spacing="-2">251,918</text>
+<text x="22" y="25" font-size="17" fill="#efefef" font-weight="600">BAE 0.2.4 <tspan fill="#9c9c9c" font-weight="400">总分</tspan></text>
+<text x="-3" y="118" font-size="92" fill="#efefef" font-weight="700" letter-spacing="-2">302,976</text>
 <rect x="520" y="12" width="14" height="14" rx="3" fill="#7d7d7d"/>
 <text x="542" y="25" font-size="17" fill="#efefef" font-weight="600">After Effects 26.2.1 <tspan fill="#9c9c9c" font-weight="400">总分</tspan></text>
 <text x="517" y="118" font-size="92" fill="#9c9c9c" font-weight="700" letter-spacing="-2">28,090</text>
 <path d="M0 154.5H960" stroke="#3a3a3a"/>
 <text x="0" y="184" font-size="15" fill="#9c9c9c" font-weight="600">2D</text>
 <rect x="0" y="200" width="4" height="25" rx="2" fill="#338ced"/>
-<text x="13" y="224" font-size="32" fill="#efefef" font-weight="700">2,936</text>
+<text x="13" y="224" font-size="32" fill="#efefef" font-weight="700">3,408</text>
 <rect x="122" y="200" width="4" height="25" rx="2" fill="#7d7d7d"/>
 <text x="135" y="224" font-size="32" fill="#9c9c9c" font-weight="700">409</text>
-<text x="13" y="250" font-size="13" fill="#9c9c9c">AE 的 7.2 倍</text>
+<text x="13" y="250" font-size="13" fill="#9c9c9c">AE 的 8.3 倍</text>
 <text x="340" y="184" font-size="15" fill="#9c9c9c" font-weight="600">3D</text>
 <rect x="340" y="200" width="4" height="25" rx="2" fill="#338ced"/>
-<text x="353" y="224" font-size="32" fill="#efefef" font-weight="700">2,784</text>
+<text x="353" y="224" font-size="32" fill="#efefef" font-weight="700">4,172</text>
 <rect x="462" y="200" width="4" height="25" rx="2" fill="#7d7d7d"/>
 <text x="475" y="224" font-size="32" fill="#9c9c9c" font-weight="700">404</text>
-<text x="353" y="250" font-size="13" fill="#9c9c9c">AE 的 6.9 倍</text>
+<text x="353" y="250" font-size="13" fill="#9c9c9c">AE 的 10 倍</text>
 <text x="680" y="184" font-size="15" fill="#9c9c9c" font-weight="600">跟踪</text>
 <rect x="680" y="200" width="4" height="25" rx="2" fill="#338ced"/>
 <text x="693" y="224" font-size="32" fill="#efefef" font-weight="700">1,956</text>

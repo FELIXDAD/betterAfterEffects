@@ -347,7 +347,7 @@ pub struct TextSource {
     layout: Arc<TextLayout>,
     bounds: IRect,
     hash: u64,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
@@ -448,7 +448,7 @@ impl TextSource {
         Self {
             bounds: pixel_bounds(&layout),
             hash: layout.content_hash(),
-            memo: RenderMemo::default(),
+            memo: Arc::default(),
             placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
             fragment: Arc::default(),
@@ -834,6 +834,22 @@ impl LayerSource for TextSource {
         });
         *cached = Some(text.clone());
         Some(text)
+    }
+
+    /// As a shape in space ([`ShapeSource`]): drawn at the size it has from the camera,
+    /// with the frame's other vector rasters.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        if !self.layout.blurs().is_empty() {
+            return;
+        }
+        let gpu = batches.gpu().clone();
+        batches.get::<VectorBatch>().add(
+            &gpu,
+            self.layout.clone(),
+            &self.memo,
+            request.roi.intersect(&self.bounds),
+            request.scale,
+        );
     }
 
     fn render(

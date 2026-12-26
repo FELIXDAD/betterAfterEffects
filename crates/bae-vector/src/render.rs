@@ -660,7 +660,7 @@ pub struct ShapeSource {
     scene: Arc<VectorScene>,
     bounds: IRect,
     hash: u64,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
     /// Rasters of [`LayerSource::placed`] copies by their transform to the
@@ -843,20 +843,42 @@ impl<T> SourceCache<T> {
     }
 }
 
-/// The last image a vector source rendered, reused while the request is the
+/// What a raster is of: layer pixels, and texels per pixel (bits).
+type RasterKey = (IRect, u64);
+
+/// The images a vector source rendered, reused while the request is the
 /// same: layers that only move, turn or fade are rasterized once, not every
-/// frame (the image is only ever read).
+/// frame (the images are only ever read).
 #[derive(Debug, Default)]
 pub struct RenderMemo {
-    entry: Mutex<Weak<MemoEntry>>,
-    /// A raster handed out to this frame's sources without being kept: a
-    /// part of the frame's vector atlas ([`crate::batch::VectorBatch`]), and
-    /// how many more sources take it.
-    once: Mutex<Option<(IRect, u64, GpuImage, u32)>>,
-    /// Whether it was drawn before: a layer drawn again at the same
+    entries: Mutex<Entries>,
+    /// Rasters handed out to this frame's sources without being kept: parts of the
+    /// frame's vector atlas ([`crate::batch::VectorBatch`]), and how many more sources
+    /// take each. Layers that show the same shape in space, each at its own distance,
+    /// need it at as many scales in one frame.
+    once: Mutex<Once>,
+    /// Those it was drawn at before: a layer drawn again at the same
     /// transform is likely to stay there, so that raster is kept.
-    drawn: std::sync::atomic::AtomicBool,
+    drawn: Mutex<rustc_hash::FxHashSet<RasterKey>>,
 }
+
+/// The remembered rasters of one [`RenderMemo`].
+#[derive(Debug, Default)]
+struct Entries {
+    of: FxHashMap<RasterKey, Weak<MemoEntry>>,
+    /// As many until those are looked for that are gone.
+    sweep: usize,
+}
+
+#[derive(Debug, Default)]
+struct Once {
+    /// The frame that gave them ([`RenderMemo::give_once`]).
+    turn: u64,
+    images: FxHashMap<RasterKey, (GpuImage, u32)>,
+}
+
+/// As many different rasters of one drawing are known to have been drawn.
+const DRAWN_KEYS: usize = 4096;
 
 // Hundreds of content versions can survive a source-cache sweep. Keep the
 // rasters separately so an animated shape or text layer cannot pin a full
@@ -890,7 +912,11 @@ impl Rasters {
 
 impl Drop for RenderMemo {
     fn drop(&mut self) {
-        RASTERS.lock().forget(self.entry.get_mut());
+        let entries = std::mem::take(&mut self.entries.get_mut().of);
+        if entries.values().any(|entry| entry.strong_count() > 0) {
+            let mut rasters = RASTERS.lock();
+            entries.values().for_each(|entry| rasters.forget(entry));
+        }
     }
 }
 
@@ -901,8 +927,6 @@ struct MemoEntry {
     /// image may be missing after another.
     stopped: u64,
     _charge: bae_render::cache::RetainedGpuBytes,
-    roi: IRect,
-    scale: u64,
     image: GpuImage,
 }
 
@@ -919,48 +943,60 @@ impl RenderMemo {
             return Ok(image);
         }
         let image = render()?;
+        // Rendered by itself, maybe at another size each frame: the one before is not
+        // needed any more.
+        let before = std::mem::take(&mut self.entries.lock().of);
+        if !before.is_empty() {
+            let mut rasters = RASTERS.lock();
+            before.values().for_each(|entry| rasters.forget(entry));
+        }
         self.remember(gpu, roi, scale, &image);
         Ok(image)
     }
 
-    /// The remembered image for `roi` at `scale` on `gpu` (or the one handed
+    /// The remembered image for `roi` at `scale` on `gpu` (or one handed
     /// out once, which it gives up).
     pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
-        let mut once = self.once.lock();
-        if let Some((r, s, image, uses)) = once.as_mut()
-            && *r == roi
-            && *s == scale.to_bits()
-        {
+        use std::collections::hash_map::Entry;
+        if let Entry::Occupied(mut once) = self.once.lock().images.entry((roi, scale.to_bits())) {
+            let (image, uses) = once.get_mut();
             if *uses > 1 {
                 *uses -= 1;
                 return Some(image.clone());
             }
-            return once.take().map(|(_, _, image, _)| image);
+            return Some(once.remove().0);
         }
-        drop(once);
         self.kept(gpu, roi, scale)
     }
 
     /// Hands `image` out for `roi` at `scale` to the next `uses`
-    /// [`RenderMemo::get`]s, without keeping it.
-    pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
-        *self.once.lock() = Some((roi, scale.to_bits(), image, uses.max(1)));
+    /// [`RenderMemo::get`]s, without keeping it. Those of another `turn` that nobody
+    /// took are given up.
+    pub fn give_once(&self, turn: u64, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
+        let mut once = self.once.lock();
+        if std::mem::replace(&mut once.turn, turn) != turn {
+            once.images.clear();
+        }
+        let key = (roi, scale.to_bits());
+        once.images.insert(key, (image, uses.max(1)));
     }
 
-    /// Marks it drawn; whether it was drawn before.
-    pub fn drawn_again(&self) -> bool {
-        self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
+    /// Marks it drawn for `roi` at `scale`; whether it was drawn so before.
+    pub fn drawn_again(&self, roi: IRect, scale: f64) -> bool {
+        let mut drawn = self.drawn.lock();
+        if drawn.len() >= DRAWN_KEYS {
+            drawn.clear();
+        }
+        !drawn.insert((roi, scale.to_bits()))
     }
 
     /// The remembered image for `roi` at `scale` on `gpu`.
     pub(crate) fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
-        let e = self.entry.lock().upgrade()?;
+        let e = (self.entries.lock().of.get(&(roi, scale.to_bits())))?.upgrade()?;
         (e.gpu.ptr_eq(&gpu)
             && e.stopped == bae_gpu::stopped_submissions()
-            && e.roi == roi
-            && e.scale == scale.to_bits()
             && RetainedGpuBytes::within_budget())
         .then(|| e.image.clone())
     }
@@ -973,9 +1009,12 @@ impl RenderMemo {
         // Small in tests: a frame of small rasters is more than it holds.
         const RASTER_LIMIT: u64 = if cfg!(test) { 256 << 10 } else { 128 << 20 };
         if bytes <= RASTER_LIMIT {
+            let key = (roi, scale.to_bits());
             let mut rasters = RASTERS.lock();
-            let mut remembered = self.entry.lock();
-            rasters.forget(&remembered);
+            let mut remembered = self.entries.lock();
+            if let Some(entry) = remembered.of.remove(&key) {
+                rasters.forget(&entry);
+            }
             while rasters.bytes + bytes > RASTER_LIMIT {
                 rasters.remove(0);
             }
@@ -984,12 +1023,14 @@ impl RenderMemo {
                     let entry = Arc::new(MemoEntry {
                         gpu,
                         stopped: bae_gpu::stopped_submissions(),
-                        roi,
-                        scale: scale.to_bits(),
                         image: image.clone(),
                         _charge: charge,
                     });
-                    *remembered = Arc::downgrade(&entry);
+                    if remembered.of.len() >= remembered.sweep {
+                        remembered.of.retain(|_, entry| entry.strong_count() > 0);
+                        remembered.sweep = (2 * remembered.of.len()).max(16);
+                    }
+                    remembered.of.insert(key, Arc::downgrade(&entry));
                     rasters.bytes += bytes;
                     rasters.entries.push_back(entry);
                     break;
@@ -1010,7 +1051,7 @@ impl ShapeSource {
             bounds: pixel_bounds(&scene),
             hash: scene.content_hash(),
             scene,
-            memo: RenderMemo::default(),
+            memo: Arc::default(),
             #[cfg(any(windows, target_os = "macos"))]
             shared: None,
             placed: Mutex::default(),
@@ -1022,6 +1063,15 @@ impl ShapeSource {
         &self.scene
     }
 
+    /// Where the frame's batch puts its rasters: equal drawings share them.
+    fn batched(&self) -> &Arc<RenderMemo> {
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(shared) = &self.shared {
+            return &shared.memo;
+        }
+        &self.memo
+    }
+
     /// Renders `roi` at `scale` on `gpu` with the shared Vello renderer.
     pub fn render_on(
         &self,
@@ -1030,6 +1080,10 @@ impl ShapeSource {
         scale: f64,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&self.bounds);
+        // Drawn with the frame's other rasters.
+        if let Some(image) = self.batched().get(gpu, roi, scale) {
+            return Ok(image);
+        }
         self.memo.get_or_render(gpu, roi, scale, || {
             let draw = || VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, &*self.scene);
             // The per-layer memo above still holds this layer's own scale and
@@ -1083,6 +1137,24 @@ impl LayerSource for ShapeSource {
 
     fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
         Some(self.placed_within(matrix, bounds, None))
+    }
+
+    /// A layer in space is drawn at the size it has from the camera, and one with motion
+    /// blur at its largest, so both are drawn again as they move: with the frame's other
+    /// vector rasters, in one pass. (A thousand moving shapes in space, one by one, took
+    /// 220 ms a frame, twenty times what they take together.)
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        if self.scene.needs_passes() {
+            return;
+        }
+        let gpu = batches.gpu().clone();
+        batches.get::<crate::batch::VectorBatch>().add(
+            &gpu,
+            self.scene.clone(),
+            self.batched(),
+            request.roi.intersect(&self.bounds),
+            request.scale,
+        );
     }
 
     fn render(
@@ -1148,7 +1220,7 @@ impl ShapeSource {
 #[derive(Debug)]
 struct SharedDrawing {
     scene: Arc<VectorScene>,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     /// Placed rasters, as [`ShapeSource`]'s own: equal drawings at the same
     /// sub-texel transform share one (one texture, one composite draw).
     placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
@@ -1177,7 +1249,7 @@ impl SharedDrawings {
             }
             let drawing = Arc::new(SharedDrawing {
                 scene: source.scene.clone(),
-                memo: RenderMemo::default(),
+                memo: Arc::default(),
                 placed: Mutex::default(),
             });
             self.by_hash.insert(source.hash, Arc::downgrade(&drawing));
