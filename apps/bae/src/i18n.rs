@@ -861,8 +861,6 @@ mod tests {
             strings.extend(texts.map(String::from));
             let all = bae_interop_ai::Difference::ALL;
             strings.extend(all.iter().map(|d| d.text().to_owned()));
-            let became = bae_interop_ai::Became::ALL;
-            strings.extend(became.iter().map(|b| b.text().to_owned()));
         }
         let missing: Vec<_> = strings
             .iter()

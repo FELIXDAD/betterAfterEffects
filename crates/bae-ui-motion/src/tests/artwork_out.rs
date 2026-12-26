@@ -164,3 +164,13 @@ fn a_frame_is_a_pdf_and_an_svg() {
     let svg = String::from_utf8(svg).unwrap();
     assert!(svg.contains("data-name=\"Card (1)\""), "{svg}");
 }
+
+#[test]
+fn what_layers_became_is_said_in_chinese() {
+    let known = |s: &str| {
+        bae_ui::i18n::has_translation(s) || crate::i18n::all().iter().any(|(en, _)| *en == s)
+    };
+    let said = bae_interop_ai::Became::ALL.iter().map(|b| b.text());
+    let missing: Vec<_> = said.filter(|s| !known(s)).collect();
+    assert!(missing.is_empty(), "no Chinese for {missing:?}");
+}
