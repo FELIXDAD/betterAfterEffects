@@ -294,7 +294,7 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 3. **其余参数**：编号一样，342 个数字和开关的初始值也一样，只有 VR 效果的“自动 VR 属性”（10 个）不同：Premiere 开着，AE 关着。点的坐标 Premiere 存成画面的几分之几（0–1）。
 4. **过渡和效果会重名**：`AE.ADBE Radial Wipe` 是过渡，AE 的 `ADBE Radial Wipe` 是效果。BAE 里过渡单独一张表（`EffectLibrary::transition`）。
 
-### D.1 和 AE 是同一个（57 个），去掉 `AE.` 就能用
+**D.1 和 AE 是同一个（57 个），去掉 `AE.` 就能用**
 
 逐个核对过参数编号：BAE 一个不缺，除了变形稳定器的 302（分析进度，不影响画面）。
 
@@ -358,7 +358,7 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 | VR 锐化 | `Mettle SkyBox Sharpen` | 5 | 自动 VR 属性 |
 | 波形变形 | `ADBE Wave Warp` | 8 |  |
 
-### D.2 Premiere 自己的
+**D.2 Premiere 自己的**
 
 **BAE 已经有同样的东西，导入时换过去**
 
@@ -422,7 +422,7 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 
 不做：MXF/ARRIRAW 开发设置、ARRIRAW 开发设置、Canon Cinema RAW Light 源设置、CinemaDNG 源设置、Cineon 源设置、Sony 原始源设置、MPEG 源设置、PRORES RAW 源设置、RED 源设置、Sony RAW MXF 源设置（素材自己的解码设置，跟着素材走）。
 
-### D.3 Film Impact（26 起自带，29 个效果）
+**D.3 Film Impact（26 起自带，29 个效果）**
 
 算法要从画面里量，参数都不一样。“接近的”是 BAE 里能借来起步的。
 
@@ -458,7 +458,7 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 | Wiggle | `Impact_Wiggle_FX` | 50 | `ADBE CM` 预设的摆动 |
 | Wonder Glow | `Impact_Wonder_Glow_FX` | 30 |  |
 
-### D.4 过渡（148 个）
+**D.4 过渡（148 个）**
 
 过渡给两张图和一个进度（`bae_render::effect::TransitionAt`）。
 
