@@ -56,7 +56,7 @@ impl Project {
         bytes: &[u8],
         defs: &std::sync::Arc<std::collections::HashMap<String, EffectDef>>,
     ) -> Self {
-        // Nothing of the footage is there, wherever this runs.
+        // Nothing is beside it, wherever this runs (`forget_files`).
         let path = Path::new("/nonexistent/x.aep");
         let doc = aep::read_aep(bytes, "x.aep").unwrap();
         let mut stage = Stage::new();
@@ -786,9 +786,21 @@ fn all_fixtures() -> Vec<(String, Vec<u8>)> {
             let mut bytes = vec![];
             let mut gz = flate2::read::GzDecoder::new(std::fs::File::open(e.path()).ok()?);
             std::io::Read::read_to_end(&mut gz, &mut bytes).ok()?;
+            forget_files(&mut bytes);
             Some((name, bytes))
         })
         .collect()
+}
+
+/// The footage of `project` where no computer has any, the one the project
+/// was made on neither: a PSD that is there names its layers itself.
+fn forget_files(project: &mut [u8]) {
+    const PATH: &[u8] = b"\"fullpath\":\"/";
+    for at in 0..project.len() - PATH.len() {
+        if project[at] == PATH[0] && project[at..].starts_with(PATH) {
+            project[at + PATH.len()] = b'-';
+        }
+    }
 }
 
 #[test]
@@ -860,6 +872,62 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
         failures.join("\n\n")
     );
     assert!(checked > 0);
+}
+
+/// AE names a PSD's layer after the layer and the file while the item has no
+/// name of its own. Another layer's name, or no layer, went into the file and
+/// the item was called after that when it was opened again.
+#[test]
+fn a_psd_layer_keeps_the_items_name_when_it_is_another_layer() {
+    let original = fixtures()
+        .into_iter()
+        .find(|(name, _)| name == "psd_styles");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let text = |project: &Project, path: &PrimPath, attr: &str| {
+        let value = project.stage.prim(path).unwrap().value(attr).cloned();
+        value.and_then(|v| v.as_str().map(str::to_owned))
+    };
+    for (attr, value) in [
+        ("psd:layer_name", Some(Value::String("another".into()))),
+        (bae_model::psd::LayerImage::KEY, None),
+        // Its file's name, given by hand.
+        ("name", Some(Value::String("styles.psd".into()))),
+    ] {
+        let mut project = Project::open(&original, &defs);
+        let before = project.export();
+        let is = |p: &PrimPath| text(&project, p, "name").as_deref() == Some("stroke/styles.psd");
+        let item = project.prims().into_iter().find(is).unwrap();
+        let id = |project: &Project, p: &PrimPath| {
+            let prim = project.stage.prim(p).unwrap();
+            prim.value(bae_model::AE_ID).cloned()
+        };
+        let author = project.author.clone();
+        let set = Op::SetValue {
+            path: item.clone(),
+            attr: attr.into(),
+            value,
+        };
+        project
+            .stage
+            .transact(&author, "Change", |tx| tx.apply(set))
+            .unwrap();
+        let (edited, _) = check(&name, &original, &before, &project).unwrap().unwrap();
+        let again = Project::open(&edited, &defs);
+        // Its path goes by its name.
+        let same = |p: &PrimPath| id(&again, p) == id(&project, &item);
+        let now = again.prims().into_iter().find(same).unwrap();
+        for kept in ["name", "psd:layer_name"] {
+            // No layer has no name.
+            if attr == bae_model::psd::LayerImage::KEY && kept != "name" {
+                continue;
+            }
+            let (now, was) = (text(&again, &now, kept), text(&project, &item, kept));
+            assert_eq!(now, was, "{attr}: {kept}");
+        }
+    }
 }
 
 /// The folder BAE makes comps in has an id only in the file. A comp made after

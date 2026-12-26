@@ -214,6 +214,20 @@ fn sequence_name(t: &PrimTree) -> Option<String> {
         part,
     ))
 }
+/// Whether `t` has the name AE gives footage by itself: its file's, a
+/// sequence's frames (`frame_[0010-0019].png`), or a PSD's layer and the
+/// file (`layer/file.psd`). That one follows the layer: once it is another
+/// layer, the name has to be written for the item to keep it.
+fn named_after_file(t: &PrimTree) -> bool {
+    let Some(path) = string(t, "file:original") else {
+        return sequence_name(t).as_deref() == Some(name(t));
+    };
+    let file = split_path(path).1;
+    match psd_layer(t, path).filter(|l| !l.name.is_empty()) {
+        Some(layer) => name(t) == format!("{}/{file}", layer.name),
+        None => file == name(t) || sequence_name(t).as_deref() == Some(name(t)),
+    }
+}
 /// How many frames the numbered sequence `t` has.
 fn sequence_length(t: &PrimTree) -> i64 {
     let (_, rate) = timing_of(t);
@@ -721,12 +735,9 @@ impl<'a> Index<'a> {
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
             item.leaf(b"idta", &header);
-            // Footage named after its file has no name of its own in AE
-            // (AE names a sequence after its frames: `frame_[0010-0019].png`).
-            let file_name = string(t, "file:original").map(|p| split_path(p).1);
-            let frames = sequence_name(t);
-            let given = file_name == Some(name(t)) || frames.as_deref() == Some(name(t));
-            item.text(if ty == 7 && given { "" } else { name(t) });
+            // Footage named after its file has no name of its own in AE.
+            let given = ty == 7 && named_after_file(t);
+            item.text(if given { "" } else { name(t) });
             item.comment(t);
             match ty {
                 1 => {
@@ -1859,11 +1870,15 @@ use bae_model::psd::NO_LAYER;
 
 /// The layer of the PSD at `path` an asset is (`bae_model::psd`), with its
 /// name as the file has it now (else as BAE kept it). One BAE keys by
-/// Photoshop's id is looked up in the file for its index.
+/// Photoshop's id is looked up in the file for its index. `None` for what AE
+/// does not open as a PSD.
 fn psd_layer(t: &PrimTree, path: &str) -> Option<PsdLayer> {
     let Some(Value::Int(key)) = value(t, bae_model::psd::LayerImage::KEY) else {
         return None;
     };
+    if &Importer::of_asset(t, split_path(path).1).code != b"8BPS" {
+        return None;
+    }
     let canvas = flag(t, bae_model::psd::LayerImage::CANVAS, false);
     let layers = psd_layers(path);
     let (index, id) = match u32::try_from(*key) {
@@ -2045,7 +2060,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         // One layer of a PSD: its index in the importer's options (AE finds
         // the layer by it and fills in the rest: Photoshop's id, the bounds,
         // the name), and Photoshop's id when BAE has it.
-        if let Some(layer) = psd_layer(t, path).filter(|_| &codec == b"8BPS") {
+        if let Some(layer) = psd_layer(t, path) {
             put(&mut opt, 14, (layer.index as i32).to_be_bytes());
             if let Some(id) = layer.id {
                 put(&mut opt, 340, id.to_le_bytes());
