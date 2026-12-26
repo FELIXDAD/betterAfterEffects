@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use bae_ui::{Icon, icons};
-use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2};
+use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, Vec2, pos2};
 
 /// The square a drawing is in.
 const SIDE: f32 = 36.0;
@@ -12,6 +12,8 @@ const SIDE: f32 = 36.0;
 const LINE: f32 = 2.2;
 /// How much of the square an icon has that something is drawn on.
 const BASE: f32 = 0.78;
+/// How large letters are in the square.
+const LETTERS: f32 = 0.72;
 /// Straight pieces of a curve.
 const PIECES: usize = 10;
 
@@ -22,12 +24,13 @@ pub enum Picture {
     Drawn(Arc<Drawing>),
 }
 
-/// Lines, outlines that are filled, and the icon they are drawn on.
+/// Lines, outlines that are filled, the icon they are drawn on, and letters.
 #[derive(Debug, Default)]
 pub struct Drawing {
     lines: Vec<Contour>,
     filled: Vec<Contour>,
     on: Option<Icon>,
+    text: &'static str,
 }
 
 #[derive(Debug, Default)]
@@ -47,7 +50,12 @@ impl Picture {
 
 impl Drawing {
     /// `lines` and `filled` as SVG writes a path, with `M`, `L`, `C` and `Z` alone.
-    pub(super) fn read(lines: &str, filled: &str, on: Option<Icon>) -> Result<Self, String> {
+    pub(super) fn read(
+        lines: &str,
+        filled: &str,
+        on: Option<Icon>,
+        text: &'static str,
+    ) -> Result<Self, String> {
         let filled = contours(filled)?;
         if !filled.iter().all(Contour::bulges) {
             return Err("an outline that is filled may have no dent".into());
@@ -56,6 +64,7 @@ impl Drawing {
             lines: contours(lines)?,
             filled,
             on,
+            text,
         })
     }
 
@@ -65,6 +74,10 @@ impl Drawing {
         if let Some(icon) = self.on {
             let base = Rect::from_min_size(from, Vec2::splat(side * BASE));
             icons::paint(painter, base, icon, ink);
+        }
+        if !self.text.is_empty() {
+            let font = egui::FontId::proportional(side * LETTERS);
+            painter.text(rect.center(), Align2::CENTER_CENTER, self.text, font, ink);
         }
         let scale = side / SIDE;
         let place = |c: &Contour| -> Vec<Pos2> {
