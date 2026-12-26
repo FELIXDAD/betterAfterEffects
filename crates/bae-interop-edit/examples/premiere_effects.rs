@@ -22,6 +22,10 @@ const PICTURES: [&str; 5] = ["place_a", "place_b", "tone_a", "tone_b", "grey"];
 /// own: `CASES` clips of a second.
 const INPUTS: [&str; 6] = ["chart", "rgb-cube", "ramp", "step", "line", "lineg"];
 const CASES: usize = 120;
+/// The two of the first pictures, twice as large: what is measured in pixels and what in parts
+/// of the frame. And colours, for what a transition takes from a picture.
+const LARGER: [&str; 2] = ["large_a", "large_b"];
+const COLORS: [&str; 4] = ["color_a", "color_b", "halves_a", "halves_b"];
 
 fn t(seconds: f64) -> Time {
     Time::from_seconds(seconds)
@@ -33,8 +37,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out = args.next().ok_or("where to?")?;
     let pictures = PICTURES.iter().map(|name| (*name, (320, 180)));
     let inputs = INPUTS.iter().map(|name| (*name, (256, 128)));
+    let larger = LARGER.iter().map(|name| (*name, (640, 360)));
+    let colors = COLORS.iter().map(|name| (*name, (320, 180)));
     let sources: Vec<Source> = pictures
         .chain(inputs)
+        .chain(larger)
+        .chain(colors)
         .map(|(name, size)| Source {
             name: format!("{name}.mov"),
             path: Some(format!("{footage}/{name}.mov")),
@@ -117,6 +125,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sequence("Mixed", vec![below, mixed]),
     ];
     sequences.extend(compared);
+    let first = PICTURES.len() + INPUTS.len();
+    sequences.push(Sequence {
+        size: (640, 360),
+        ..sequence("Large", vec![pairs(first, first + 1)])
+    });
+    sequences.push(sequence("Colors", vec![pairs(first + 2, first + 3)]));
+    sequences.push(sequence("Halves", vec![pairs(first + 4, first + 5)]));
     let timeline = Timeline {
         name: "Effects".into(),
         sequences,
