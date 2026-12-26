@@ -8,6 +8,7 @@ mod premiere;
 pub use premiere::PREMIERE;
 
 use bae_ui::dock::Node;
+use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
 use egui::{Color32, Modifiers};
 use serde_json::Value;
@@ -33,6 +34,11 @@ pub struct Habits {
     pub variants: &'static [(Doing, &'static str)],
     pub keys: &'static [(&'static str, Doing)],
     pub zh: &'static [(&'static str, &'static str)],
+    /// The buttons under the monitors: all there are, in the order of the Button Editor.
+    pub buttons: &'static [Button],
+    /// Which of them are there, by their ids, from left to right (empty: a space); for the
+    /// program's monitor and for the source's.
+    pub under: (&'static [&'static str], &'static [&'static str]),
     pub colors: Colors,
     pub ends: Ends,
     pub held: Held,
@@ -41,6 +47,49 @@ pub struct Habits {
     /// Dragged up or down the picture alone changes its track, not its sound (and the other way
     /// round).
     pub tracks_apart: bool,
+}
+
+/// A button under a monitor. Without something to do it is not made yet.
+#[derive(Clone, Copy, Debug)]
+pub struct Button {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub face: Face,
+    pub does: Option<Doing>,
+    pub of: Monitors,
+}
+
+/// Which monitors have it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Monitors {
+    Both,
+    Program,
+    Source,
+}
+
+/// What a button shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Face {
+    Icon(Icon),
+    /// A brace, with an arrow to it or a line through it.
+    Brace {
+        left: bool,
+        mark: Mark,
+    },
+    /// Frames of a film with an arrow into or out of them, and a gap that stays or closes.
+    Film {
+        out: bool,
+        closes: bool,
+    },
+    /// Two or three letters.
+    Text(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    None,
+    Arrow,
+    Off,
 }
 
 /// Panels beside and below each other, by their share.
@@ -112,7 +161,7 @@ pub struct Held {
     pub zoom: Hold,
 }
 
-fn params(json: &str) -> Value {
+pub(crate) fn params(json: &str) -> Value {
     match json {
         "" => Value::Null,
         json => serde_json::from_str(json).expect("the data of the habits"),

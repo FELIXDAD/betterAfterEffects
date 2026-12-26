@@ -3,12 +3,14 @@
 //! what is selected.
 
 use bae_app::AppBuilder;
+use bae_edit::query::TrackKind;
+use bae_edit::three_points;
 use bae_model::Time;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
 use crate::habits::Habits;
-use crate::session::{SharedEdit, Tool};
+use crate::session::{Deck, EditSession, SharedEdit, Tool};
 use crate::timeline::{fit, zoom};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -20,6 +22,8 @@ const PLAY_MARKED: &str = "edit.play_in_to_out";
 pub(crate) const LOOP: &str = "edit.loop";
 pub(crate) const MARK: &str = "edit.mark";
 const CLEAR_MARKS: &str = "edit.clear_marks";
+pub(crate) const INSERT: &str = "edit.insert";
+pub(crate) const OVERWRITE: &str = "edit.overwrite";
 const ZOOM_IN: &str = "edit.zoom_in";
 const ZOOM_OUT: &str = "edit.zoom_out";
 const ZOOM_FIT: &str = "edit.zoom_fit";
@@ -164,8 +168,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         PLAY_MARKED => session.play_marked(),
         LOOP => session.repeat = !session.repeat,
         MARK | CLEAR_MARKS => {
-            let t = session.timeline();
-            let (from, to) = t.map_or((None, None), |t| (t.sequence.mark_in, t.sequence.mark_out));
+            let (from, to) = session.marks();
             let now = session.playhead();
             let after = now + frame.unwrap_or_default();
             let what = word("what");
@@ -178,6 +181,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 (false, Some("out")) => (from, None),
                 (false, _) => (None, None),
             };
+            if session.deck == Deck::Source {
+                session.mark(new);
+                return true;
+            }
             let params = json!({"sequence": sequence, "from": new.0, "to": new.1});
             cx.invoke_with("sequence.mark", params);
         }
@@ -213,6 +220,13 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let all = session.timeline().into_iter().flat_map(|t| t.clips());
             let here = all.filter(|(_, c)| c.place.contains(now));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
+        }
+        INSERT | OVERWRITE => {
+            let mode = match action.id == INSERT {
+                true => "insert",
+                false => "overwrite",
+            };
+            place(&mut session, mode, cx);
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
@@ -254,4 +268,58 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// Those that move through time and mark it: a source monitor has its own.
+const OWN: [&str; 8] = [
+    GO,
+    STEP,
+    PLAY,
+    SHUTTLE,
+    PLAY_MARKED,
+    LOOP,
+    MARK,
+    CLEAR_MARKS,
+];
+
+/// [`run`] where the source monitor is in front.
+pub(crate) fn run_in_source(
+    source: &SharedEdit,
+    program: &SharedEdit,
+    action: &Invocation,
+    cx: &mut PanelContext<'_>,
+) -> bool {
+    let own = OWN.contains(&action.id.as_str());
+    run(if own { source } else { program }, action, cx)
+}
+
+/// Puts what the source monitor shows into the sequence, by the in and out points of both.
+fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
+    let Some(source) = session.source.clone() else {
+        return;
+    };
+    let mut source = source.lock();
+    source.sync(cx.stage);
+    let (Some(item), Some(t)) = (source.active.clone(), session.timeline()) else {
+        cx.notice("Nothing is open in the source monitor.");
+        return;
+    };
+    let long = source.timeline().map(|t| t.duration());
+    let points = three_points(source.marks(), long, session.marks(), session.playhead());
+    let points = match points {
+        Ok(points) => points,
+        Err(why) => return cx.notice(&why.0),
+    };
+    let first = |kind: TrackKind| {
+        let track = t.tracks.iter().find(|t| t.info.kind == kind);
+        track.map(|t| t.info.path.clone())
+    };
+    let params = json!({
+        "source": item, "source_in": points.source_in, "source_out": points.source_out,
+        "at": points.at, "mode": mode,
+        "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
+    });
+    cx.invoke_with("clip.place", params);
+    // On to where it ends, for the next one.
+    session.go_to(points.at + points.source_out - points.source_in);
 }
