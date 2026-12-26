@@ -62,11 +62,13 @@ pub(super) fn run(
                 Command::Seek { epoch, at, range } => {
                     let first = time_to_sample(range.start, rate);
                     let end = time_to_sample(range.end, rate).max(first);
+                    let next = time_to_sample(at, rate).clamp(first, end);
+                    mix.wait_at(next, rate);
                     cursor = Some(Cursor {
                         epoch,
                         first,
                         end,
-                        next: time_to_sample(at, rate).clamp(first, end),
+                        next,
                     });
                 }
                 Command::Stop => cursor = None,

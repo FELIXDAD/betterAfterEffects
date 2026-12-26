@@ -656,7 +656,7 @@ impl RenderLayer {
             nested.hash_content(h, effects);
         }
         if let Some(t) = &self.transition {
-            (t.at.progress.to_bits(), t.at.sides).hash(h);
+            (t.at.progress.to_bits(), t.at.step.to_bits(), t.at.sides).hash(h);
             if let Some(comes) = &t.comes {
                 comes.hash_content(h, effects);
             }

@@ -17,7 +17,10 @@ pub mod place;
 pub mod query;
 pub mod shape;
 
-pub use commands::{DrawModule, register_commands};
+pub use commands::{
+    ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewKind, NewMask, build,
+    register_commands,
+};
 
 /// Where new drawings go. (They can be in any folder.)
 pub const DRAWINGS: &str = "/drawings";
