@@ -55,7 +55,11 @@ impl WarmUp for BakeRenderer {
 /// The warmed-up renderer for layer-space frames on a worker (Auto-trace
 /// uses it too).
 pub(crate) fn renderer(cx: &PanelContext<'_>) -> Result<Arc<Mutex<Renderer>>, String> {
-    cx.resources
+    renderer_of(cx.resources)
+}
+
+pub(crate) fn renderer_of(resources: &bae_app::Resources) -> Result<Arc<Mutex<Renderer>>, String> {
+    resources
         .get::<Arc<BakeRenderer>>()
         .and_then(|r| r.0.lock().ok()?.clone())
         .ok_or_else(|| tr("The sequence renderer is warming up.").to_owned())

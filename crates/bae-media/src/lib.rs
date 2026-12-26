@@ -75,6 +75,7 @@ pub mod quicktime;
 pub mod sequence;
 mod share;
 mod source;
+mod splice;
 mod staging;
 pub mod still;
 pub mod time;
@@ -107,6 +108,7 @@ pub use mp4::picture_size;
 pub use orientation::Orientation;
 pub use sequence::{ImageSequence, ImageSequenceSource, detect_sequence};
 pub use source::{MediaError, MediaFormat, MediaFormats, MediaSource, OpenOptions, SequenceMode};
+pub use splice::splice;
 pub use time::{FrameRate, Time, Timecode};
 
 pub use audio::{AudioBuffer, AudioSource, FileAudio, MemoryAudio, Waveform};
