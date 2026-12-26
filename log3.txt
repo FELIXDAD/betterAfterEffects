@@ -1,0 +1,6 @@
+PowerShell 5.1.26100.34029: 0 syntax errors
+msi of 29784 KB: 282 files in its table, stream cab1.cab, cab 29756538 bytes begins MSCF, 282 files out, 282 of them in the table
+msi of 29360 KB: 288 files in its table, stream cab1.cab, cab 29179496 bytes begins MSCF, 288 files out, 288 of them in the table
+msi of 29356 KB: 287 files in its table, stream cab1.cab, cab 29175335 bytes begins MSCF, 287 files out, 287 of them in the table
+msi of 28832 KB: 54 files in its table, stream WinFab.cab, cab 28683387 bytes begins MSCF, 54 files out, 54 of them in the table
+checked 4
