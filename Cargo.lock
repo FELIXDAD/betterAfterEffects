@@ -917,6 +917,7 @@ version = "0.2.4"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-edit",
  "bae-gpu",
  "bae-interop-psd",
  "bae-model",

@@ -23,4 +23,4 @@ pub use commands::{EditModule, register_commands};
 pub use draft::{Draft, Edge, Plan, Refused, Step};
 pub use edits::{Put, Trim, Way, part_of};
 pub use place::{Place, nearest_frame, source_frame};
-pub use timeline::{Frame, Item, Mix, Timeline, Track};
+pub use timeline::{Between, Frame, Item, Mix, Stretch, Timeline, Track};
