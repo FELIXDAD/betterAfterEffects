@@ -1,0 +1,329 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "主窗口 150% 缩放。对话框含阴影 1289 × 1056 px，折算 859.33 × 704 px。窗口有粗边框样式。最小宽度、拉宽和折叠没看清。未测改键、搜索和冲突提示。",
+  "cases": [
+    {
+      "id": "PS-KEYS-001",
+      "covers": [
+        "ps:menu/edit-5980"
+      ],
+      "start": "无文档，主屏幕",
+      "action": "编辑 → 键盘快捷键",
+      "result": "打开键盘快捷键和菜单，首个标签激活，右侧另有菜单标签。11 个一级菜单均折叠。两个旧版选项和区分大小写均未勾选。"
+    },
+    {
+      "id": "PS-KEYS-002",
+      "covers": [
+        "ps:menu/edit-5980"
+      ],
+      "start": "默认组，命令未选中",
+      "action": "单击摘要，文件另存到临时目录",
+      "result": "摘要包括应用程序菜单、面板菜单、工具和任务空间四张表。编辑命令的五个按钮仍灰显。"
+    },
+    {
+      "id": "PS-KEYS-003",
+      "covers": [
+        "ps:menu/edit-5980"
+      ],
+      "start": "摘要已写出，焦点回到键盘快捷键窗口",
+      "action": "按 Esc",
+      "result": "返回主屏幕。没有提交键表改动。"
+    }
+  ],
+  "layout": {
+    "sizePx": [
+      1289,
+      1056
+    ],
+    "size": [
+      859.33,
+      704.0
+    ],
+    "controls": [
+      {
+        "kind": "Static",
+        "label": "快捷键用于",
+        "rect": [
+          35.33,
+          78.0,
+          94.67,
+          14.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "ComboBox",
+        "label": "应用程序菜单",
+        "rect": [
+          138.0,
+          74.67,
+          194.67,
+          21.33
+        ],
+        "enabled": true
+      },
+      {
+        "kind": "Static",
+        "label": "组",
+        "rect": [
+          486.67,
+          78.0,
+          38.67,
+          14.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "ComboBox",
+        "label": "Photoshop 默认值",
+        "rect": [
+          534.0,
+          74.67,
+          194.67,
+          21.33
+        ],
+        "enabled": true
+      },
+      {
+        "kind": "Button",
+        "label": "使用旧版还原快捷键",
+        "rect": [
+          35.33,
+          103.33,
+          150.67,
+          18.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "使用旧版通道快捷键",
+        "rect": [
+          35.33,
+          129.33,
+          150.67,
+          18.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Edit",
+        "label": "搜索",
+        "rect": [
+          66.0,
+          160.0,
+          244.0,
+          14.67
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "区分大小写",
+        "rect": [
+          321.33,
+          158.67,
+          96.0,
+          18.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "ScrollBar",
+        "label": "命令树",
+        "rect": [
+          598.0,
+          239.33,
+          16.0,
+          252.0
+        ],
+        "enabled": false
+      },
+      {
+        "kind": "Button",
+        "label": "接受",
+        "rect": [
+          623.33,
+          187.33,
+          120.0,
+          26.0
+        ],
+        "enabled": false,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "还原",
+        "rect": [
+          623.33,
+          221.33,
+          120.0,
+          26.0
+        ],
+        "enabled": false,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "使用默认值",
+        "rect": [
+          623.33,
+          256.0,
+          120.0,
+          26.0
+        ],
+        "enabled": false,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "添加快捷键",
+        "rect": [
+          623.33,
+          325.33,
+          120.0,
+          26.0
+        ],
+        "enabled": false,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "删除快捷键",
+        "rect": [
+          623.33,
+          359.33,
+          120.0,
+          26.0
+        ],
+        "enabled": false,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "摘要",
+        "rect": [
+          623.33,
+          428.67,
+          120.0,
+          26.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "ScrollBar",
+        "label": "帮助区",
+        "rect": [
+          716.67,
+          513.33,
+          16.0,
+          115.33
+        ],
+        "enabled": false
+      },
+      {
+        "kind": "Button",
+        "label": "确定",
+        "rect": [
+          789.33,
+          40.0,
+          52.67,
+          26.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      },
+      {
+        "kind": "Button",
+        "label": "取消",
+        "rect": [
+          789.33,
+          74.0,
+          52.67,
+          26.0
+        ],
+        "enabled": true,
+        "font": {
+          "face": "Tahoma",
+          "lfHeight": -18,
+          "px": 12.0
+        }
+      }
+    ],
+    "frequentColors": [
+      "#323232",
+      "#292929",
+      "#F3F3F3",
+      "#262626",
+      "#2F2F2F",
+      "#161616",
+      "#191919"
+    ]
+  },
+  "screenshot": "keyboard-shortcuts.png"
+}
