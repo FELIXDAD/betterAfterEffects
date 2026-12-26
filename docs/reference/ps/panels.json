@@ -747,7 +747,8 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
-        "materials"
+        "materials",
+        "parametric-properties"
       ]
     },
     {
@@ -762,7 +763,10 @@
       "label": "参数属性",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "parametric-properties"
+      ]
     },
     {
       "id": "static.create",

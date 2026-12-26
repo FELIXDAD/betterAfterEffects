@@ -1,0 +1,322 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "从材质面板打开参数属性。实测空状态、菜单、拉宽、最窄和折叠。当前像素层没有参数滤镜，提示选择有对应滤镜的图层。此时没有参数输入框。参数滤镜主菜单在本次清单的七个状态均隐藏，已有滤镜的状态没测。",
+  "cases": [
+    {
+      "id": "PS-PARAMETRICPROPERTIES-001",
+      "covers": [
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel"
+      ],
+      "start": "未应用参数滤镜的普通像素图层",
+      "action": "材质面板菜单 → 显示参数属性，单击菜单内 (64, 108) 物理像素",
+      "result": "面板组 453 × 797 物理像素，折算 [302.0, 531.33] px。提示占 2 行。",
+      "screenshot": "parametric-properties.png"
+    },
+    {
+      "id": "PS-PARAMETRICPROPERTIES-002",
+      "covers": [
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel"
+      ],
+      "start": "面板普通宽度",
+      "action": "单击距面板右边 18、距顶部 22 物理像素处，查看后按 Esc",
+      "result": "菜单尺寸 [107.33, 45.33] px。只有关闭、关闭选项卡组，均可用。按 Esc 只收起菜单。",
+      "screenshot": "parametric-properties-menu.png"
+    },
+    {
+      "id": "PS-PARAMETRICPROPERTIES-003",
+      "covers": [
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel"
+      ],
+      "start": "面板菜单已关闭",
+      "action": "向左拖左边框 324 物理像素",
+      "result": "面板组 780 × 797 物理像素，折算 [520.0, 531.33] px。提示占 1 行。",
+      "screenshot": "parametric-properties-wide.png"
+    },
+    {
+      "id": "PS-PARAMETRICPROPERTIES-004",
+      "covers": [
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel"
+      ],
+      "start": "宽状态",
+      "action": "向右拖左边框 671 物理像素至最窄",
+      "result": "面板组 453 × 797 物理像素，折算 [302.0, 531.33] px。提示占 2 行。",
+      "screenshot": "parametric-properties-min.png"
+    },
+    {
+      "id": "PS-PARAMETRICPROPERTIES-005",
+      "covers": [
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
+        "ps:panel/dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel"
+      ],
+      "start": "已缩回最窄状态",
+      "action": "单击距面板右边 61、距顶部 22 物理像素处的双箭头",
+      "result": "参数属性弹出面板收起，原本展开的属性面板仍在。"
+    }
+  ],
+  "dpi": 144,
+  "layout": [
+    {
+      "sizePx": [
+        453,
+        797
+      ],
+      "size": [
+        302.0,
+        531.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            286.0,
+            515.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#FFFFFF",
+        "#282828",
+        "#8A8A8A",
+        "#E1E1E1"
+      ],
+      "screenshot": "parametric-properties.png",
+      "ink": [
+        {
+          "label": "面板名",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ]
+        },
+        {
+          "label": "收起",
+          "rect": [
+            256.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            285.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "提示第1行",
+          "rect": [
+            14.0,
+            182.67,
+            269.33,
+            15.33
+          ]
+        },
+        {
+          "label": "提示第2行",
+          "rect": [
+            128.67,
+            203.33,
+            35.33,
+            14.67
+          ]
+        }
+      ],
+      "body": [
+        0.67,
+        30.0,
+        300.0,
+        500.0
+      ]
+    },
+    {
+      "sizePx": [
+        780,
+        797
+      ],
+      "size": [
+        520.0,
+        531.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            504.0,
+            515.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#FFFFFF",
+        "#292929",
+        "#272727",
+        "#232323"
+      ],
+      "screenshot": "parametric-properties-wide.png",
+      "ink": [
+        {
+          "label": "面板名",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ]
+        },
+        {
+          "label": "收起",
+          "rect": [
+            474.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            503.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "提示第1行",
+          "rect": [
+            103.33,
+            291.33,
+            304.67,
+            15.33
+          ]
+        }
+      ],
+      "body": [
+        0.67,
+        30.0,
+        518.0,
+        500.0
+      ]
+    },
+    {
+      "sizePx": [
+        453,
+        797
+      ],
+      "size": [
+        302.0,
+        531.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            286.0,
+            515.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#FFFFFF",
+        "#282828",
+        "#8A8A8A",
+        "#E1E1E1"
+      ],
+      "screenshot": "parametric-properties-min.png",
+      "ink": [
+        {
+          "label": "面板名",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ]
+        },
+        {
+          "label": "收起",
+          "rect": [
+            256.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            285.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "提示第1行",
+          "rect": [
+            14.0,
+            182.67,
+            269.33,
+            15.33
+          ]
+        },
+        {
+          "label": "提示第2行",
+          "rect": [
+            128.67,
+            203.33,
+            35.33,
+            14.67
+          ]
+        }
+      ],
+      "body": [
+        0.67,
+        30.0,
+        300.0,
+        500.0
+      ]
+    }
+  ],
+  "menu": [
+    "关闭",
+    "关闭选项卡组"
+  ]
+}
