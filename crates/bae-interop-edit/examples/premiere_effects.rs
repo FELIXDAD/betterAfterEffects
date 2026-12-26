@@ -18,6 +18,10 @@ const TRANSITIONS: usize = 150;
 /// A pair of clips and the gap after it, in seconds.
 const PAIR: f64 = 5.0;
 const PICTURES: [&str; 5] = ["place_a", "place_b", "tone_a", "tone_b", "grey"];
+/// Those `bae-effects` compares its effects with After Effects on, each in a sequence of its
+/// own: `CASES` clips of a second.
+const INPUTS: [&str; 6] = ["chart", "rgb-cube", "ramp", "step", "line", "lineg"];
+const CASES: usize = 120;
 
 fn t(seconds: f64) -> Time {
     Time::from_seconds(seconds)
@@ -27,12 +31,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let footage = args.next().ok_or("footage?")?;
     let out = args.next().ok_or("where to?")?;
-    let sources: Vec<Source> = PICTURES
-        .iter()
-        .map(|name| Source {
+    let pictures = PICTURES.iter().map(|name| (*name, (320, 180)));
+    let inputs = INPUTS.iter().map(|name| (*name, (256, 128)));
+    let sources: Vec<Source> = pictures
+        .chain(inputs)
+        .map(|(name, size)| Source {
             name: format!("{name}.mov"),
             path: Some(format!("{footage}/{name}.mov")),
-            size: Some((320, 180)),
+            size: Some(size),
             frame_rate: Some(FrameRate::FPS_25),
             duration: Some(t(10.0)),
             has_video: true,
@@ -42,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // (Every clip has seconds of its source before and after it: a script's transition is
     // cut to what there is.)
     let clip = |source: usize, start: f64, length: f64| Clip {
-        name: PICTURES[source].into(),
+        name: sources[source].name.clone(),
         source: Some(source),
         start: t(start),
         end: t(start + length),
@@ -95,16 +101,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             two
         })
         .collect();
+    let compared = INPUTS.iter().enumerate().map(|(i, name)| Sequence {
+        size: (256, 128),
+        ..sequence(
+            name,
+            vec![(0..CASES).map(|k| clip(5 + i, k as f64, 1.0)).collect()],
+        )
+    });
     let below = (0..5).map(|i| clip(4, i as f64 * 4.0, 4.0)).collect();
+    let mut sequences = vec![
+        sequence("Effects", vec![effects]),
+        sequence("Places", vec![pairs(0, 1)]),
+        sequence("Tones", vec![pairs(2, 3)]),
+        sequence("Alone", vec![alone]),
+        sequence("Mixed", vec![below, mixed]),
+    ];
+    sequences.extend(compared);
     let timeline = Timeline {
         name: "Effects".into(),
-        sequences: vec![
-            sequence("Effects", vec![effects]),
-            sequence("Places", vec![pairs(0, 1)]),
-            sequence("Tones", vec![pairs(2, 3)]),
-            sequence("Alone", vec![alone]),
-            sequence("Mixed", vec![below, mixed]),
-        ],
+        sequences,
         sources,
         ..Timeline::default()
     };

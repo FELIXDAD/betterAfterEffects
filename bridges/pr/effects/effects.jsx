@@ -157,13 +157,30 @@
             r.missing = missing;
             return r;
         }
+        // An effect on the clip of a slot, its values by where they are in the list.
+        function effect(p) {
+            var s = show(p.sequence), q = qe.project.getActiveSequence().getVideoTrackAt(0), r = {tag: p.tag}, all, c, k, v, wrong = [];
+            r.said = attempt(function () { return String(clipAt(q, p.slot).addVideoEffect(qe.project.getVideoEffectByName(p.effect))); });
+            all = s.videoTracks[0].clips[p.slot].components;
+            c = all[all.numItems - 1];
+            r.is = c.matchName;
+            for (k = 0; k < p.values.length; k += 1) {
+                v = p.values[k];
+                try {
+                    if (v.length > 2) { c.properties[v[0]].setColorValue(255, v[1], v[2], v[3], true); } else { c.properties[v[0]].setValue(v[1], true); }
+                } catch (e) { wrong.push([v[0], say(e)]); }
+            }
+            r.wrong = wrong;
+            r.missing = frame(s, p.slot * RATE + 12, p.tag) ? [] : [12];
+            return r;
+        }
         folder(OUT + "/frames");
         if (part.project) {
             app.openDocument(onDisk(ROOT + "/" + part.project), true, true, true, true);
             wait(3000);
             app.enableQE();
         }
-        for (i = 0; i < part.look.length; i += 1) { out.push(attempt(function () { return one(part.look[i]); })); }
+        for (i = 0; i < part.look.length; i += 1) { out.push(attempt(function () { return part.look[i].effect ? effect(part.look[i]) : one(part.look[i]); })); }
         return {looked: out, transitions: all.length};
     }
 
