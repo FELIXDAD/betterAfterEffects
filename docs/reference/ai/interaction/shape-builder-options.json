@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "形状生成器工具选项（Shape Builder）",
+  "coverage": {
+    "total": 9,
+    "observed": 9,
+    "remaining": "实测间隙预设、自定输入界限及拾色菜单。未测合并和减去图形。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-055",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "形状生成器",
+      "slot": "16",
+      "before": "未选对象",
+      "action": "在高级工具栏双击形状生成器工具 (25.33, 270.67)",
+      "result": "形状生成器工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+M",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-shape-builder-before.png",
+      "dialogTitle": "形状生成器工具选项",
+      "evidence": [
+        "tool-shape-builder.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-GAP-001",
+      "tool": "形状生成器",
+      "dialog": "形状生成器工具选项",
+      "field": "自定间隙长度",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "before": "自定间隙长度 为 12 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "72 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "3 pt"
+    },
+    {
+      "id": "AI-GAP-002",
+      "tool": "形状生成器",
+      "dialog": "形状生成器工具选项",
+      "field": "自定间隙长度",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "before": "自定间隙长度 为 72 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.01 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "3 pt"
+    },
+    {
+      "id": "AI-GAPMODE-001",
+      "before": "间隙检测关。",
+      "action": "单击间隙检测。",
+      "result": "间隙长度下拉框亮，3 pt 数值框仍灰。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GAPMODE-002",
+      "before": "间隙检测开。",
+      "action": "打开间隙长度菜单。",
+      "result": "弹出 68 × 88.67 的四项菜单，小有勾。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GAPMODE-003",
+      "before": "间隙长度为小。",
+      "action": "选择中。",
+      "result": "数值框显示 6 pt。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GAPMODE-004",
+      "before": "间隙长度为中。",
+      "action": "改选大。",
+      "result": "数值框显示 12 pt。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GAPMODE-005",
+      "before": "间隙长度为大。",
+      "action": "改选自定。",
+      "result": "数值仍是 12 pt，步进按钮亮。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GAPMODE-006",
+      "before": "拾色来源为颜色色板。",
+      "action": "展开拾色来源。",
+      "result": "两项从上到下是图稿和颜色色板，菜单 90 × 44.67。",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool"
+      ],
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "形状生成器",
+      "dialog": "形状生成器工具选项",
+      "size": [
+        384.67,
+        626.67
+      ],
+      "screenshot": "tool-shape-builder.png",
+      "nativeEditBoxes": [
+        [
+          215.33,
+          79.33,
+          72.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#393939",
+        "#2E2E2E",
+        "#282828"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "间隙检测",
+      "body": [
+        "标题区高约 30、底 #F3F3F3，正文 #323232，组框左约 22.67、宽 339.33。首组从 y≈59.33 到 112.67。间隙检测方框 (33.33,53.33,12,12) 未勾，初始获焦。",
+        "间隙长度下拉框 (117.33,77.33,68,20.67) 和数值框 (195.33,77.33,96,20.67) 都灰，显示小和 3 pt。勾间隙检测后，只解锁下拉框。菜单分四行，小、中、大、自定。小中大分别显示 3、6、12 pt。先选大再选自定，数值保留 12 pt 并可编辑，失焦限于 0.01–72 pt。"
+      ]
+    },
+    {
+      "heading": "选项与高光",
+      "body": [
+        "中组从 y≈135.33 至 340。把开放的填色路径当成闭合路径已勾，单击描边分割路径未勾。勾选框左 33.33，顶约 154 和 179.33，边长 12。",
+        "拾色来源框 (117.33,203.33,90,20.67)，下拉项是图稿、颜色色板，后者已选。光标色板预览框 (118.67,235.33,12,12) 未勾。所选对象有直线和任意形状两项，单选中心 (125,292.67)、(125,317.33)，任意形状选中。",
+        "高光组从 y≈362.67 至 466。填充、可编辑时突出显示描边都已勾，方框左 33.33，顶 381.33、406。下方颜色框 (109.33,430,130,21.33)，淡红色。独立色块 (249.33,430,21.33,21.33)，内部 #FF4F4F。",
+        "下方约 (22.67,481.33,339.33,59.33) 是信息框，提示 Alt 删除、Shift 切换框选。这里只记录提示含义。重置、确定、取消三个按钮顶约 563.33，左约 22.67、173.33、270.67，大小约 92 × 26。",
+        "本机状态截图按 tool-shape-builder- 加 gap、lengths、medium、large、custom、pick 和 .png 对应。"
+      ]
+    }
+  ]
+}
