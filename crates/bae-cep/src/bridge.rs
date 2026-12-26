@@ -1,7 +1,9 @@
 //! The page side of a panel: the script that gives it `window.__adobe_cep__`
 //! ([`bootstrap`], run before the page's own scripts), what the page asks
-//! BAE ([`Message`], posted through `window.ipc`), and the calls back into
+//! BAE ([`Message`], posted to [`PageConstants::host_origin`]), and the calls back into
 //! the page ([`reply`], [`dispatch`], [`set_environment`]).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,7 +45,8 @@ pub struct PageConstants {
     pub title: String,
     /// Background listeners start hidden.
     pub visible: bool,
-    /// Where the page's synchronous calls go (`bae-cep://localhost`).
+    /// Where the page's synchronous calls go (`bae-cep://localhost`); the page itself is a
+    /// `file:` page, as in CEP.
     pub host_origin: String,
     /// The manifest asks for Node (`--enable-nodejs`): `require`, `module`,
     /// `process`, `Buffer` and the built-in modules' stand-ins (`node.js`).
@@ -114,6 +117,13 @@ pub struct Event {
 /// The theme changed (`CSInterface.THEME_COLOR_CHANGED_EVENT`).
 pub const THEME_COLOR_CHANGED: &str = "com.adobe.csxs.events.ThemeColorChanged";
 
+/// The page of [`PageConstants::host_origin`] that posts [`Message::Stored`].
+pub const STORED_PAGE: &str = r#"<!doctype html><script>
+var items = {};
+try { for (var i = 0; i < localStorage.length; i++) items[localStorage.key(i)] = localStorage.getItem(localStorage.key(i)); } catch (error) {}
+window.ipc.postMessage(JSON.stringify({op: "stored", items: items}));
+</script>"#;
+
 /// What a page asks BAE.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
@@ -125,6 +135,9 @@ pub enum Message {
     Event { event: Event },
     /// `requestOpenExtension(id, params)`.
     Open { extension: String, params: String },
+    /// What pages kept in the storage of [`PageConstants::host_origin`], where they were up
+    /// to 0.2.4 ([`STORED_PAGE`]).
+    Stored { items: BTreeMap<String, String> },
     /// `closeExtension()`.
     Close,
     /// `setWindowTitle(title)`.
