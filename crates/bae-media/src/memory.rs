@@ -92,6 +92,17 @@ fn room_on_card(used: u64, card: OnTheCard) -> u64 {
 #[cfg_attr(not(windows), allow(dead_code))]
 const LEAST_ON_CARD: u64 = 1 << 30;
 
+/// In how many of the watcher's looks in a row Windows had memory of BAE's moved away.
+static AWAY: AtomicU32 = AtomicU32::new(0);
+
+/// Windows moved memory of BAE's out of the graphics card, and leaves it there: it does so
+/// also when there is room on the card again. All that is drawn with it is drawn a hundred
+/// times slower. What BAE asks for anew is on the card, so nothing is kept from one frame
+/// to the next, and only one is under way.
+pub fn moved_away() -> bool {
+    AWAY.load(Ordering::Relaxed) >= 2
+}
+
 /// Looks what other programs leave of the graphics card.
 fn look_at_the_card() {
     #[cfg(windows)]
@@ -99,7 +110,10 @@ fn look_at_the_card() {
         let used = gpu_memory().map(|memory| memory.used);
         let card = crate::media_foundation::on_the_card();
         let room = used.zip(card).map_or(0, |(used, card)| {
-            if card.away >= 256 << 20 {
+            let away = card.away >= 256 << 20;
+            let looks = if away { AWAY.load(Ordering::Relaxed) + 1 } else { 0 };
+            AWAY.store(looks, Ordering::Relaxed);
+            if away {
                 tracing::debug!(
                     used_mib = used >> 20,
                     away_mib = card.away >> 20,
@@ -109,6 +123,9 @@ fn look_at_the_card() {
             }
             room_on_card(used, card)
         });
+        if card.is_none() {
+            AWAY.store(0, Ordering::Relaxed);
+        }
         ROOM_ON_CARD.store(room, Ordering::Relaxed);
     }
 }
