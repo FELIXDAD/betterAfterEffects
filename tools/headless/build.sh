@@ -5,7 +5,6 @@
 #
 #   plain   as every release is built
 #   std     the standard library compiled with the program
-#   serde   serde and its derive macros with tables instead of code (from exp/tiny-opus)
 #   hot     everything for size but the functions the time goes to (tools/tiny/hot.txt). Their
 #           names are taken from a build without it, which is left in <output folder>/before
 #
@@ -27,18 +26,7 @@ if has std; then
   export RUSTC_BOOTSTRAP=1
   args+=(-Zbuild-std=std,panic_abort)
 fi
-if has serde; then
-  git fetch -q --depth 1 origin exp/tiny-opus
-  git checkout FETCH_HEAD -- vendor/serde vendor/serde_derive
-  "$py" - <<'P'
-s = open("Cargo.toml", encoding="utf-8").read()
-s = s.replace('    "vendor/vello_common",\n', '    "vendor/serde",\n    "vendor/serde_derive",\n    "vendor/vello_common",\n', 1)
-s = s.replace('[patch.crates-io]\n', '[patch.crates-io]\nserde = { path = "vendor/serde" }\nserde_derive = { path = "vendor/serde_derive" }\n', 1)
-open("Cargo.toml", "w", encoding="utf-8", newline="\n").write(s)
-P
-else
-  args+=(--locked)
-fi
+args+=(--locked)
 
 build() { # <more flags> <folder>
   mkdir -p "$2"; touch "$2/began"

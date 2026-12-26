@@ -18,9 +18,27 @@
 | --- | --- | --- |
 | `apps/bae/src/cli_main.rs`、`apps/bae/Cargo.toml` 的第二个程序 | 第 1 步的最小程序，和 `bae` 共用源文件 | 临时的，第 2 步搬完换成 `apps/bae-cli` |
 | `bae_ui_motion::WindowlessModule` | 只登记脚本服务和效果目录，不登记面板 | 同上 |
-| `.github/workflows/headless.yml`、`tools/headless/` | 在 GitHub 上按发布的编法编两个程序，打包、比较 | 只有这条分支用 |
+| `vendor/serde`、`vendor/serde_derive`、`Cargo.toml` 的两行 | 结构体读写改成一张表加一份循环。程序小 1.8%，插件助手小 8.8%；打开大工程、连着一百次命令、渲染都量不出差别 | 要自己维护两个第三方库，完整版不值得 |
+| `.github/workflows/headless.yml`、`headless-try.yml`、`tools/headless/` | 在 GitHub 上按发布的编法编两个程序，打包、比较 | 只有这条分支用 |
 | `tools/tiny/`、`docs/experiments/tiny/` | 体积实验留下的对比工具和记录 | 同上 |
+
+## 体积，每一步
+
+Mac（arm64），GitHub 机器，发布编法。1 MB 是一百万字节，“下载”是 zip。
+
+| 做了什么 | 程序 | 机器码 | 插件助手 | 下载 | 代价 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 完整版 | 43.5 | 37.2 | 2.6 | 23.4 | |
+| 去掉界面 | 30.8 | 25.9 | 2.6 | 17.0 | 没有窗口 |
+| 改过的 serde | 30.2 | 25.2 | 2.4 | 16.4 | 多维护两个库 |
+
+## 发布前的检查
+
+- **和完整版做得一样**：`python3 tools/tiny/compare.py --live <bae> <bae-cli>`，没有差别就返回 0。比命令行、MCP 工具、脚本接口、效果，再让两边各做 172 件 agent 常做的事（`tools/tiny/same.py`）。
+- **不比完整版慢**：`python3 tools/headless/speed.py <bae> <bae-cli>`，每样三遍，轮流跑。先确认机器空着。
 
 ## 量体积
 
-改一下 `tools/headless/measure.txt` 再推上去，GitHub 就在 Mac 和 Windows 上各编一次完整版和无头版，结果放到分支 `tmp/headless-<提交>`。源代码行数用 `python3 tools/headless/lines.py`。
+改一下 `tools/headless/measure.txt` 再推上去，GitHub 就在 Mac 和 Windows 上各编一次完整版和无头版，结果放到分支 `tmp/headless-<提交>`。改 `tools/headless/tries.txt` 则按里面写的编法各编一次无头版，结果在 `tmp/headless-try-<提交>`。脚本改过以后先在本机跑 `tools/headless/selftest.sh hot`，几秒钟就知道通不通。
+
+源代码行数用 `python3 tools/headless/lines.py`。

@@ -5,8 +5,7 @@
 #   tools/headless/selftest.sh <options of build.sh>
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
-options=$(echo "$1" | tr , '\n' | grep -v '^serde$' | paste -sd, - || true)
-[ -n "$options" ] || options=plain
+options=$1
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p tools/tiny apps/bae/src crates/bae-aex-runner/src
