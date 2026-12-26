@@ -1,0 +1,235 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-BRIGHTNESSCONTRAST-001",
+      "covers": [
+        "ps:menu/image-1803",
+        "ps:filter/image-1803"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 亮度/对比度",
+      "result": "窗口 600 × 317 物理像素，折算 400.0 × 211.33 px。亮度和对比度均为 0。使用旧版未勾，预览勾选。右侧按钮自上而下为确定、取消、自动。",
+      "screenshot": "brightness-contrast.png"
+    },
+    {
+      "id": "PS-BRIGHTNESSCONTRAST-002",
+      "covers": [
+        "ps:menu/image-1803",
+        "ps:filter/image-1803"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        600,
+        317
+      ],
+      "size": [
+        400.0,
+        211.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "对比度 0",
+          "rect": [
+            218.67,
+            110.0,
+            39.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "亮度 0",
+          "rect": [
+            218.67,
+            55.33,
+            39.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#595959",
+        "#E1E1E1",
+        "#B7B7B7",
+        "#464646"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            279.33,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            279.33,
+            86.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "自动",
+          "rect": [
+            279.33,
+            122.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "预览",
+          "rect": [
+            279.33,
+            164.0,
+            63.33,
+            13.33
+          ]
+        },
+        {
+          "label": "亮度标签",
+          "rect": [
+            28.0,
+            56.67,
+            26.67,
+            12.0
+          ]
+        },
+        {
+          "label": "亮度输入框",
+          "rect": [
+            208.0,
+            48.67,
+            60.67,
+            26.67
+          ]
+        },
+        {
+          "label": "亮度滑轨与手柄",
+          "rect": [
+            27.33,
+            79.33,
+            240.0,
+            13.33
+          ]
+        },
+        {
+          "label": "对比度标签",
+          "rect": [
+            28.0,
+            112.0,
+            40.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对比度输入框",
+          "rect": [
+            209.33,
+            104.67,
+            58.0,
+            24.67
+          ]
+        },
+        {
+          "label": "对比度滑轨与手柄",
+          "rect": [
+            27.33,
+            134.67,
+            240.0,
+            12.67
+          ]
+        },
+        {
+          "label": "使用旧版",
+          "rect": [
+            27.33,
+            166.0,
+            90.0,
+            13.33
+          ]
+        }
+      ],
+      "screenshot": "brightness-contrast.png",
+      "fields": [
+        {
+          "label": "亮度",
+          "display": "0"
+        },
+        {
+          "label": "对比度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 130507
+        },
+        {
+          "color": "#292929",
+          "pixels": 5088
+        },
+        {
+          "color": "#595959",
+          "pixels": 1625
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 724
+        },
+        {
+          "color": "#464646",
+          "pixels": 689
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 475
+        },
+        {
+          "color": "#505050",
+          "pixels": 444
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 442
+        }
+      ]
+    }
+  ]
+}
