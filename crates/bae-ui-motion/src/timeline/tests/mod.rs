@@ -28,6 +28,8 @@ struct H {
     /// Tessellate each frame too (the perf probe measures the full CPU cost).
     tessellate: bool,
     painted_text: Option<Vec<(String, Rect)>>,
+    /// The lines painted down, if [`Self::painted_text`] is wanted.
+    painted_lines: Vec<(Rect, egui::Color32)>,
 }
 
 impl H {
@@ -49,6 +51,7 @@ impl H {
             layer: PrimPath::new("/x").unwrap(),
             tessellate: false,
             painted_text: None,
+            painted_lines: Vec::new(),
         };
         h.comp = path(
             &h.run(
@@ -137,6 +140,17 @@ impl H {
                     _ => {}
                 }
             }
+            fn down(shape: &egui::Shape, lines: &mut Vec<(Rect, egui::Color32)>) {
+                match shape {
+                    egui::Shape::LineSegment { points, stroke } if points[0].x == points[1].x => {
+                        lines.push((Rect::from_two_pos(points[0], points[1]), stroke.color));
+                    }
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| down(s, lines)),
+                    _ => {}
+                }
+            }
+            self.painted_lines.clear();
+            (out.shapes.iter()).for_each(|s| down(&s.shape, &mut self.painted_lines));
             text.clear();
             for s in &out.shapes {
                 collect(&s.shape, text);
@@ -460,6 +474,7 @@ mod markers;
 mod marquee;
 mod multi_edit;
 mod outline;
+mod preview;
 mod search;
 mod switches;
 mod system_menus;

@@ -707,7 +707,7 @@ impl TimelinePanel {
                 && ruler_resp.dragged_by(egui::PointerButton::Primary)
                 && s.held_viewer_time.is_none()
             {
-                s.held_viewer_time = Some((info.path.clone(), now));
+                s.held_viewer_time = Some((info.path.clone(), s.time(&info.path)));
             }
             s.scrub_to(cx, info, t, sound);
             self.drag = Some(Drag::Cti);
