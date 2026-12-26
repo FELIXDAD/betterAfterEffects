@@ -708,7 +708,12 @@ dependencies = [
 name = "bae-draw"
 version = "0.2.4"
 dependencies = [
+ "bae-app",
  "bae-model",
+ "bae-vector",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1266,6 +1271,8 @@ name = "bae-ui-draw"
 version = "0.2.4"
 dependencies = [
  "bae-app",
+ "bae-draw",
+ "bae-model",
  "bae-ui",
  "egui",
  "serde_json",
