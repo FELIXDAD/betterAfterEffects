@@ -99,6 +99,7 @@ function premiere(options = {}) {
                 }
                 return true;
             },
+            save() { return true; },
             saveAs(to) { fs.writeFileSync(to, 'project'); p.path = to; return true; },
         };
         return p;
@@ -113,6 +114,7 @@ function premiere(options = {}) {
             return true;
         },
         newProject(file) { app.project = project(file, []); return true; },
+        openFCPXML(file, to) { app.project = project(to, [sequence('Main', MAIN)]); return true; },
     };
     const named = (names) => (n) => (names.includes(n) ? { name: n } : { name: '' });
     const EFFECTS = ['Crop', 'Levels', 'Gaussian Blur', 'Gaussian Blur (Legacy)', 'Transform', 'Lumetri Color'];

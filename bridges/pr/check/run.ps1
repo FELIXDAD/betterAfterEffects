@@ -6,6 +6,10 @@ param(
     [string]$AfterEffects,
     [switch]$NoAfterEffects,
     [int]$Restarts = 3,
+    # Only these steps, by name.
+    [string[]]$Only,
+    # After how long a window that waits for somebody is closed.
+    [double]$WindowSeconds = 20,
     [double]$StartMinutes = 6,
     [double]$AfterEffectsMinutes = 15,
     # A slow computer: 2 waits twice as long for every step.
@@ -58,6 +62,23 @@ public static class BaeWindows {
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     // Whether keys go to this process now. (Windows may refuse to bring a window forward.)
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, Each each, IntPtr more);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr a, StringBuilder text, uint flags, uint wait, out IntPtr result);
+    // What is written in the windows that are not the program's own.
+    public static string Texts(int process, string main) {
+        var all = new StringBuilder();
+        Look(process, (window, title, kind) => {
+            if (title.StartsWith(main)) return;
+            all.Append("[" + title + "]\r\n");
+            EnumChildWindows(window, delegate(IntPtr child, IntPtr more) {
+                var text = new StringBuilder(8000); IntPtr result;
+                SendMessageTimeout(child, 0x0D, new IntPtr(8000), text, 2, 500, out result);
+                if (text.Length > 0) all.Append("  " + text.ToString().Replace("\r", "").Replace("\n", "\r\n  ") + "\r\n");
+                return true;
+            }, IntPtr.Zero);
+        });
+        return all.ToString();
+    }
     public static bool HasKeys(int process) {
         uint owner; GetWindowThreadProcessId(GetForegroundWindow(), out owner);
         return owner == (uint)process;
@@ -116,7 +137,8 @@ function Tend($process, $windows, [string]$at, [double]$patience) {
     if ($script:asked -gt 3) { return }
     Picture "$at-window"
     Say "「$at」时有窗口挡着，关掉它（第 $($script:asked) 次）：$now"
-    [IO.File]::AppendAllText((Join-Path $results 'windows.txt'), "$at`t$now`r`n", $plain)
+    $text = try { [BaeWindows]::Texts($process.Id, 'Adobe Premiere') } catch { $_.Exception.Message }
+    [IO.File]::AppendAllText((Join-Path $results 'windows.txt'), "$at`t$now`r`n$text`r`n", $plain)
     try {
         if ($script:asked -eq 1) { [BaeWindows]::Close($process.Id, 'Adobe Premiere', $false); return }
         [BaeWindows]::Close($process.Id, 'Adobe Premiere', $true)
@@ -188,6 +210,7 @@ function Newest([string]$pattern, [string]$exe) {
 
 if (Test-Path $results) { Rename-Item $results ('results-{0:MMdd-HHmmss}' -f (Get-Date)) }
 [void](New-Item -ItemType Directory -Force $steps)
+if ($Only) { [IO.File]::WriteAllText((Join-Path $results 'only.json'), (ConvertTo-Json @($Only)), $plain) }
 if (-not $Premiere) { $Premiere = Newest 'Adobe Premiere Pro*' 'Adobe Premiere Pro.exe' }
 if (-not $Premiere) { Finish 3 '没有找到 Premiere。用 -Premiere 指出它的 .exe。' }
 if (-not $Rehearsal) {
@@ -269,7 +292,7 @@ try {
             }
             # (A movie that is written has a window of its own with how far it is.)
             $writes = $step -and $step.step -match '^(movie|sound)_'
-            Tend $ours $windows $(if ($step) { $step.step } else { 'start' }) $(if ($writes) { 240 } else { 20 })
+            Tend $ours $windows $(if ($step) { $step.step } else { 'start' }) $(if ($writes) { 240 } else { $WindowSeconds })
             if ($ours.HasExited) {
                 if (-not $step) { Finish 2 "停了：Premiere 打开后自己退出了（退出码 $($ours.ExitCode)），一步都没开始。" }
                 Say "Premiere 在「$($step.step)」这一步自己退出了。"
@@ -300,6 +323,9 @@ try {
     }
 
     # --- After Effects ---------------------------------------------------------------------
+    # (With -Only: the project of an earlier run, put into files.)
+    $given = Join-Path $root 'files\check.prproj'
+    if (-not (Test-Path (Join-Path $results 'check.prproj')) -and (Test-Path $given)) { Copy-Item $given $results }
     if (-not $NoAfterEffects -and (Test-Path (Join-Path $results 'check.prproj'))) {
         if (-not $AfterEffects) { $AfterEffects = Newest 'Adobe After Effects*' 'AfterFX.exe' }
         if (-not $AfterEffects) { Say '没有找到 After Effects，跳过。' }
@@ -307,7 +333,8 @@ try {
         else {
             $run = Join-Path $results 'ae_run.jsx'
             $slashes = $root -replace '\\', '/'
-            [IO.File]::WriteAllText($run, "`$.global.BAECheckRoot = `"$slashes`"; `$.evalFile(new File(`"$slashes/ae.jsx`"));", $plain)
+            $first = "var f = new File(`"$slashes/results/ae0.txt`"); f.open(`"w`"); f.write(`"started`"); f.close();"
+            [IO.File]::WriteAllText($run, "$first `$.global.BAECheckRoot = `"$slashes`"; `$.evalFile(new File(`"$slashes/ae.jsx`"));", $plain)
             Say "打开 After Effects：$AfterEffects"
             $ours = Start-Process $AfterEffects -ArgumentList '-r', ('"' + $run + '"') -PassThru
             $began = Get-Date
@@ -315,6 +342,11 @@ try {
             if (-not $ours.HasExited) {
                 Picture 'after-effects'
                 Say ('After Effects 没有做完，窗口：' + (@(Windows $ours) -join '|'))
+            } else {
+                Say "After Effects 自己退出了，退出码 $($ours.ExitCode)，开了 $([int]((Get-Date) - $began).TotalSeconds) 秒。"
+            }
+            if (-not (Test-Path (Join-Path $results 'ae.txt'))) {
+                Say "After Effects 没有写下任何结果。脚本开始跑了没有：$(Test-Path (Join-Path $results 'ae0.txt'))"
             }
             End-Ours
         }

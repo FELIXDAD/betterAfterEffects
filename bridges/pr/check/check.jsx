@@ -163,7 +163,11 @@
         return out;
     }
 
+    /* What is open is a copy in the results: saved, so that nothing asks. */
+    function settle() { attempt(function () { if (app.project && app.project.path) { app.project.save(); } }); }
+
     function openProject(file) {
+        settle();
         var before = app.project ? app.project.path : "";
         var said = app.openDocument(onDisk(file), true, true, true, true), k;
         for (k = 0; k < 100 && (!app.project || app.project.path === before); k += 1) { wait(200); }
@@ -181,6 +185,7 @@
     /* A new project of Premiere's own. */
     function fresh(name) {
         var file = onDisk(OUT + "/" + name + ".prproj"), k;
+        settle();
         app.newProject(file);
         for (k = 0; k < 50 && !same(app.project.path, file); k += 1) { wait(200); }
         if (!same(app.project.path, file)) { throw new Error("no new project; open now: " + app.project.path); }
@@ -192,6 +197,14 @@
         for (k = 0; k < 50 && app.project.sequences.numSequences === before; k += 1) { wait(200); }
         if (app.project.sequences.numSequences === before) { throw new Error("no sequence came (" + said + ")"); }
         return {said: String(said), sequences: app.project.sequences.numSequences - before};
+    }
+
+    function variant(name) {
+        fresh("x-" + name);
+        var out = importFile(ROOT + "/files/" + name + ".xml"), all = app.project.sequences, i;
+        out.names = [];
+        for (i = 0; i < all.numSequences; i += 1) { out.names.push([all[i].name, all[i].videoTracks.numTracks, all[i].audioTracks.numTracks]); }
+        return out;
     }
 
     /* BAE's project; where it does not open, the same as XML: the rest is worth knowing all
@@ -384,6 +397,20 @@
         },
         describe_otio: function () { return sequence(show("Main")); },
         movie_otio: function () { return render(show("Main"), "otio", "movie"); },
+
+        // Why an XML does not come in: one thing less in each, and one of Premiere's own.
+        xml_premiere: function () { return variant("premiere"); },
+        xml_base: function () { return variant("base"); },
+        xml_flat: function () { return variant("Main-flat"); },
+        xml_unmarked: function () { return variant("Main-unmarked"); },
+        xml_unlinked: function () { return variant("Main-unlinked"); },
+        xml_bare: function () { return variant("Main-bare"); },
+        xml_named: function () { return variant("Main-named"); },
+        xml_document: function () {
+            var said = attempt(function () { return app.openFCPXML(onDisk(ROOT + "/files/Main.xml"), onDisk(OUT + "/from_document.prproj")); });
+            wait(3000);
+            return {said: said, project: app.project.path, sequences: app.project.sequences.numSequences};
+        },
 
         // The same with the versions of Premiere 25: does a newer one take it, or ask to convert it?
         open_older: function () { return openProject(ROOT + "/files/base25.prproj"); },

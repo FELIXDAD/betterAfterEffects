@@ -7,10 +7,11 @@
 --base     what `cargo run -p bae-interop-edit --example premiere_check` wrote
 --comp     where BAE exported Main.prproj, Main.xml and Main.otio to, with their folders
 --ae       a project After Effects exported, with /footage for the footage's folder
+--premiere-xml  one that Premiere itself exported in an earlier run
 
 The files in it say @ROOT@ where a path of this computer was; run.ps1 puts its own there.
 """
-import argparse, gzip, os, re, shutil, subprocess, sys, zipfile
+import argparse, gzip, os, re, shutil, subprocess, sys, uuid, zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -44,12 +45,53 @@ def older(text):
     return text
 
 
+def variants(text):
+    """An XML with one thing less each, to find what Premiere does not take."""
+    def without(t, *names):
+        for n in names:
+            t = re.sub(rf"[ \t]*<{n}(?: [^>]*)?(?:/>|>.*?</{n}>)\n?", "", t, flags=re.S)
+        return t
+
+    def flat(t):
+        # (The clips that show a sequence, with all that is in it.)
+        out, at = [], 0
+        while True:
+            start = t.find("<clipitem", at)
+            if start < 0:
+                return "".join(out) + t[at:]
+            depth, i = 0, start
+            while True:
+                m = re.compile(r"<(/?)clipitem[ >]").search(t, i)
+                depth += -1 if m[1] else 1
+                i = m.end()
+                if depth == 0:
+                    break
+            clip = t[start:i]
+            out.append(t[at:start] + ("" if "<sequence id" in clip else clip))
+            at = i
+
+    def named(t):
+        n = 0
+
+        def master(m):
+            nonlocal n
+            n += 1
+            return f"{m[0]}<masterclipid>masterclip-{n}</masterclipid>"
+
+        t = re.sub(r"<clipitem [^>]*>", master, t)
+        return re.sub(r'(<sequence id="[^"]*">)', lambda m: f"{m[1]}<uuid>{uuid.uuid4()}</uuid>", t)
+
+    return {"flat": flat(text), "unmarked": without(text, "marker"), "unlinked": without(text, "link"),
+            "bare": without(text, "compositemode", "stillframe", "pproTicksIn", "pproTicksOut", "alphatype"), "named": named(text)}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out", type=Path)
     for name in ("footage", "base", "comp"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--ae", type=Path)
+    p.add_argument("--premiere-xml", type=Path)
     a = p.parse_args()
     out = a.out
     if out.exists():
@@ -84,8 +126,15 @@ def main():
         if left:
             sys.exit(f"{f}: still names {sorted(set(left))[:3]}")
         (files / (name + ".template")).write_bytes(text.encode("utf-8"))
+        if f.name == "Main.xml":
+            for name, other in variants(text).items():
+                (files / f"Main-{name}.xml.template").write_bytes(other.encode("utf-8"))
         if f.name == "base.prproj":
             (files / "base25.prproj.template").write_bytes(older(text).encode("utf-8"))
+    if a.premiere_xml:
+        text = a.premiere_xml.read_text(encoding="utf-8-sig")
+        text = re.sub(r"file://localhost/[^<]*?/files/", "file://localhost/@ROOTURL@/files/", text)
+        (files / "premiere.xml.template").write_bytes(text.encode("utf-8"))
     # The panel's: something with transparency, and the same in another color.
     for name, color in (("a", "red"), ("b", "lime")):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",
