@@ -52,6 +52,12 @@ pub fn drawing_info(stage: &Stage, drawing: &PrimPath) -> Option<DrawingInfo> {
     })
 }
 
+/// What its rulers and panels count in: `pt`, `mm` …
+pub fn units(stage: &Stage, drawing: &PrimPath) -> String {
+    let units = stage.prim(drawing).and_then(|v| string(&v, "units"));
+    units.unwrap_or_else(|| "pt".to_owned())
+}
+
 /// The artboards in the order of the Artboards panel.
 pub fn artboards(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
     all(stage, drawing, ARTBOARDS, &PrimType::ARTBOARD)

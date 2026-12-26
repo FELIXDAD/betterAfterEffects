@@ -5,20 +5,22 @@
 use std::collections::HashSet;
 
 use bae_edit::query::{Clip, TrackKind, Transition};
-use bae_edit::{Timeline, Track};
+use bae_edit::{Edge, Timeline, Track, Trim};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::scale::{ROW, Scale, step};
+use crate::habits::Colors;
+use crate::session::Points;
 use crate::timecode::timecode;
 
-/// Premiere's own for picture and for sound, as numbers of the labels.
-const PICTURE: usize = 8;
-const SOUND: usize = 14;
-
-fn shade(kind: TrackKind, enabled: bool, selected: bool) -> Color32 {
-    let color = theme::label_color(plain(kind));
+fn shade(own: &Colors, kind: TrackKind, enabled: bool, selected: bool) -> Color32 {
+    let label = match kind {
+        TrackKind::Audio => own.sound,
+        _ => own.picture,
+    };
+    let color = theme::label_color(label);
     match (enabled, selected) {
         (_, true) => theme::brighten(color, 60),
         (false, _) => theme::lerp(color, colors::ROW, 0.7),
@@ -31,6 +33,7 @@ pub(super) struct Look<'a> {
     pub selected: &'a HashSet<PrimPath>,
     pub scale: Scale,
     pub down: f32,
+    pub colors: &'a Colors,
 }
 
 impl Look<'_> {
@@ -60,11 +63,41 @@ impl Look<'_> {
         }
     }
 
+    /// Brackets at the ends that are selected; in another colour where the rest moves along.
+    pub fn points(&self, p: &Painter, t: &Timeline, rows: &[(usize, f32)], points: &Points) {
+        let color = match points.how {
+            Trim::Ripple => self.colors.ripple,
+            _ => self.colors.end,
+        };
+        for (clip, edge) in &points.ends {
+            let Some((track, clip)) = t.clip(clip) else {
+                continue;
+            };
+            let Some((_, y)) = rows.iter().find(|(i, _)| *i == track) else {
+                continue;
+            };
+            let row = self.row(*y).shrink2(vec2(0.0, 1.0));
+            // (Its arms point into the clip.)
+            let (x, into) = match edge {
+                Edge::In => (self.scale.x(clip.place.start()), 1.0),
+                Edge::Out => (self.scale.x(clip.place.end()), -1.0),
+            };
+            let bar = |long: f32, y: std::ops::RangeInclusive<f32>| {
+                let rect =
+                    Rect::from_x_y_ranges(x.min(x + long * into)..=x.max(x + long * into), y);
+                p.rect_filled(rect, 0.0, color);
+            };
+            bar(2.5, row.y_range().into());
+            bar(6.0, row.top()..=row.top() + 2.5);
+            bar(6.0, row.bottom() - 2.5..=row.bottom());
+        }
+    }
+
     /// The colour of a clip's waveform.
     pub fn sound(&self, clip: &Clip) -> Color32 {
         let on = self.selected.contains(&clip.path);
         theme::lerp(
-            shade(TrackKind::Audio, clip.enabled, on),
+            shade(self.colors, TrackKind::Audio, clip.enabled, on),
             Color32::BLACK,
             0.6,
         )
@@ -80,7 +113,7 @@ impl Look<'_> {
         // (Selected or not: a block is all of one.)
         let mut thin: Option<(Rect, bool)> = None;
         let block = |(rect, on): (Rect, bool)| {
-            p.rect_filled(rect, 0.0, shade(kind, true, on));
+            p.rect_filled(rect, 0.0, shade(self.colors, kind, true, on));
         };
         for clip in shown.take_while(|c| c.place.start() < until) {
             let x = |t: Time| self.scale.x(t);
@@ -107,7 +140,7 @@ impl Look<'_> {
         let kind = track.info.kind;
         let selected = self.selected.contains(&clip.path);
         let body = rect.shrink2(vec2(0.5, 1.0));
-        let color = shade(kind, clip.enabled, selected);
+        let color = shade(self.colors, kind, clip.enabled, selected);
         if body.width() < 8.0 {
             // (No room for more than its colour.)
             p.rect_filled(body, 0.0, color);
@@ -176,7 +209,7 @@ impl Look<'_> {
         if rect.width() < 2.0 {
             return;
         }
-        p.rect_filled(rect, 1.0, Color32::from_rgb(0xc6, 0xae, 0x8a));
+        p.rect_filled(rect, 1.0, self.colors.transition);
         let line = Stroke::new(1.0, Color32::from_black_alpha(140));
         p.line_segment([rect.left_bottom(), rect.right_top()], line);
         p.rect_stroke(rect, 1.0, line, StrokeKind::Inside);
@@ -252,14 +285,6 @@ impl Look<'_> {
             Stroke::new(1.0, colors::ACCENT),
             StrokeKind::Inside,
         );
-    }
-}
-
-fn plain(kind: TrackKind) -> usize {
-    if kind == TrackKind::Audio {
-        SOUND
-    } else {
-        PICTURE
     }
 }
 

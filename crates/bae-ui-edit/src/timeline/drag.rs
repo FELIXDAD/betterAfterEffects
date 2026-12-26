@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bae_edit::query::Clip;
-use bae_edit::{Draft, Edge, Timeline, Trim, Way};
+use bae_edit::query::{Clip, TrackKind};
+use bae_edit::{Draft, Edge, Guest, Move, Timeline, Trim, Way};
 use bae_model::{PrimPath, Stage, Time};
 use egui::Pos2;
 use serde_json::{Value, json};
@@ -33,6 +33,8 @@ pub(crate) enum Drag {
         before: HashSet<PrimPath>,
         more: bool,
     },
+    /// Something from elsewhere, one behind the other.
+    Guests(Vec<Guest>),
     Playhead,
     Pan {
         from: Time,
@@ -49,6 +51,10 @@ pub(crate) struct Held {
     pub insert: bool,
     pub copy: bool,
     pub linked: bool,
+    /// Pictures and sounds do not change their tracks together.
+    pub apart: bool,
+    /// Of guests: the tracks for the picture and for the sound.
+    pub onto: [Option<usize>; 2],
 }
 
 /// Something held, from the press on: what it needs to know of the other clips is worked
@@ -92,6 +98,16 @@ impl Grip {
                     None => edges.extend(ends),
                 }
             }
+        }
+        if let Drag::Guests(all) = &drag {
+            // (Theirs begin at nothing: `by` says when they come.)
+            let mut end = Time::ZERO;
+            own.push(end);
+            for guest in all {
+                end += guest.duration;
+                own.push(end);
+            }
+            edges.extend((t.clips()).flat_map(|(_, c)| [c.place.start(), c.place.end()]));
         }
         for list in [&mut own, &mut edges] {
             list.sort_unstable();
@@ -191,6 +207,17 @@ fn slipped(t: &Timeline, clip: &PrimPath, by: Time) -> Option<Time> {
     Some(Time((-by.0 as f64 * speed).round() as i64))
 }
 
+/// Where the sound of a picture stays on its track up and down only those go that are like
+/// the one held.
+fn kind(t: &Timeline, track: usize, held: Held) -> Option<TrackKind> {
+    let own = t.tracks.get(track).filter(|_| held.apart);
+    own.map(|t| t.info.kind)
+}
+
+fn paths(t: &Timeline, onto: [Option<usize>; 2]) -> [Option<&PrimPath>; 2] {
+    onto.map(|track| Some(&t.tracks.get(track?)?.info.path))
+}
+
 impl Drag {
     /// Whether Escape takes it back.
     pub fn edits(&self) -> bool {
@@ -198,20 +225,33 @@ impl Drag {
     }
 
     fn draft(&self, stage: &Stage, t: &Timeline, held: Held) -> Option<Timeline> {
-        if held.by == Time::ZERO && held.up == 0 {
+        let comes = matches!(self, Drag::Guests(_));
+        if held.by == Time::ZERO && held.up == 0 && !comes {
             return None;
         }
         let mut draft = Draft::new(stage, t);
         let (by, linked) = (held.by, held.linked);
+        let way = match held.insert {
+            true => Way::Insert,
+            false => Way::Overwrite,
+        };
         let done = match self {
-            Drag::Move { clips, .. } => {
-                let way = match held.insert {
-                    true => Way::Insert,
-                    false => Way::Overwrite,
+            Drag::Guests(all) if all.is_empty() => return None,
+            Drag::Guests(all) => {
+                let onto = paths(t, held.onto);
+                draft.put_in_turn(all, by, onto, way, true).map(drop)
+            }
+            Drag::Move { clips, track } => {
+                let goes = Move {
+                    clips,
+                    linked,
+                    by,
+                    up: held.up,
+                    of: kind(t, *track, held),
+                    way,
+                    copies: held.copy,
                 };
-                draft
-                    .move_clips(clips, linked, by, held.up, way, held.copy)
-                    .map(drop)
+                draft.move_clips(&goes).map(drop)
             }
             Drag::Trim { ends, how } => draft.trim(ends, linked, by, *how, true).map(drop),
             Drag::Slip { clip } => {
@@ -227,11 +267,28 @@ impl Drag {
 
     fn command(&self, t: &Timeline, held: Held) -> Option<(&'static str, Value)> {
         let (by, linked) = (held.by, held.linked);
+        let mode = if held.insert { "insert" } else { "overwrite" };
         Some(match self {
-            Drag::Move { clips, .. } => {
-                let mode = if held.insert { "insert" } else { "overwrite" };
+            Drag::Guests(all) => {
+                let part = |g: &Guest| {
+                    let out = g.source_in + g.duration;
+                    json!({"source": g.source, "source_in": g.source_in, "source_out": out})
+                };
+                let (first, then) = all.split_first()?;
+                let then: Vec<_> = then.iter().map(part).collect();
+                let [video, audio] = paths(t, held.onto);
                 let params = json!({
-                    "clips": clips, "by": by, "up": held.up, "mode": mode,
+                    "source": first.source, "source_in": first.source_in,
+                    "source_out": first.source_in + first.duration,
+                    "then": then, "at": by, "mode": mode,
+                    "video": video, "audio": audio,
+                });
+                ("clip.place", params)
+            }
+            Drag::Move { clips, track } => {
+                let of = kind(t, *track, held).map(TrackKind::as_str);
+                let params = json!({
+                    "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
                     "copy": held.copy, "linked": linked,
                 });
                 ("clip.move", params)

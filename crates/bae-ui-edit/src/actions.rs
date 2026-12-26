@@ -3,14 +3,17 @@
 //! what is selected.
 
 use bae_app::AppBuilder;
+use bae_edit::query::TrackKind;
+use bae_edit::three_points;
 use bae_model::Time;
-use bae_ui::{ActionInfo, Binding, CommandVariant, Invocation, PanelContext};
+use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
-use crate::session::{SharedEdit, Tool};
+use crate::habits::Habits;
+use crate::session::{Deck, EditSession, SharedEdit, Tool};
 use crate::timeline::{fit, zoom};
 
-const TOOL: &str = "edit.tool";
+pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
 pub(crate) const STEP: &str = "edit.step";
 pub(crate) const PLAY: &str = "edit.play";
@@ -19,6 +22,8 @@ const PLAY_MARKED: &str = "edit.play_in_to_out";
 pub(crate) const LOOP: &str = "edit.loop";
 pub(crate) const MARK: &str = "edit.mark";
 const CLEAR_MARKS: &str = "edit.clear_marks";
+pub(crate) const INSERT: &str = "edit.insert";
+pub(crate) const OVERWRITE: &str = "edit.overwrite";
 const ZOOM_IN: &str = "edit.zoom_in";
 const ZOOM_OUT: &str = "edit.zoom_out";
 const ZOOM_FIT: &str = "edit.zoom_fit";
@@ -33,154 +38,16 @@ const LINK: &str = "edit.link";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
 
-/// What `edit.*` says of itself, for the shortcut window.
-const ACTIONS: &[(&str, &str)] = &[
-    (TOOL, "Tool"),
-    (GO, "Go to"),
-    (STEP, "Step"),
-    (PLAY, "Play-Stop Toggle"),
-    (SHUTTLE, "Shuttle"),
-    (PLAY_MARKED, "Play In to Out"),
-    (LOOP, "Loop"),
-    (MARK, "Mark"),
-    (CLEAR_MARKS, "Clear In and Out"),
-    (ZOOM_IN, "Zoom In"),
-    (ZOOM_OUT, "Zoom Out"),
-    (ZOOM_FIT, "Zoom to Sequence"),
-    (SNAP, "Snap in Timeline"),
-    (SELECT_ALL, "Select All"),
-    (DESELECT, "Deselect All"),
-    (SELECT_HERE, "Select Clip at Playhead"),
-    (CLEAR, "Clear"),
-    (RIPPLE_DELETE, "Ripple Delete"),
-    (ADD_EDIT, "Add Edit"),
-    (LINK, "Link"),
-    (NUDGE, "Nudge Clip Selection"),
-    (NEST, "Nest..."),
-];
-
-/// Of the actions that do several things: which, and what that is called.
-fn variants() -> Vec<(&'static str, Value, &'static str)> {
-    let mut out: Vec<_> = Tool::ALL
-        .into_iter()
-        .map(|t| (TOOL, json!({"tool": t.id()}), t.title()))
-        .collect();
-    out.extend([
-        (GO, json!({"to": "start"}), "Go to Sequence Start"),
-        (GO, json!({"to": "end"}), "Go to Sequence End"),
-        (GO, json!({"to": "previous"}), "Go to Previous Edit Point"),
-        (GO, json!({"to": "next"}), "Go to Next Edit Point"),
-        (GO, json!({"to": "in"}), "Go to In"),
-        (GO, json!({"to": "out"}), "Go to Out"),
-        (SHUTTLE, json!({"by": -1}), "Shuttle Left"),
-        (SHUTTLE, json!({"by": 0}), "Shuttle Stop"),
-        (SHUTTLE, json!({"by": 1}), "Shuttle Right"),
-        (MARK, json!({"what": "in"}), "Mark In"),
-        (MARK, json!({"what": "out"}), "Mark Out"),
-        (CLEAR_MARKS, json!({"what": "in"}), "Clear In"),
-        (CLEAR_MARKS, json!({"what": "out"}), "Clear Out"),
-        (STEP, json!({"frames": -1}), "Step Back 1 Frame"),
-        (STEP, json!({"frames": 1}), "Step Forward 1 Frame"),
-        (STEP, json!({"frames": -5}), "Step Back Five Frames"),
-        (STEP, json!({"frames": 5}), "Step Forward Five Frames"),
-        (ADD_EDIT, json!({"all": true}), "Add Edit to All Tracks"),
-        (
-            NUDGE,
-            json!({"frames": -1}),
-            "Nudge Clip Selection Left One Frame",
-        ),
-        (
-            NUDGE,
-            json!({"frames": 1}),
-            "Nudge Clip Selection Right One Frame",
-        ),
-        (
-            NUDGE,
-            json!({"frames": -5}),
-            "Nudge Clip Selection Left Five Frames",
-        ),
-        (
-            NUDGE,
-            json!({"frames": 5}),
-            "Nudge Clip Selection Right Five Frames",
-        ),
-        (NUDGE, json!({"up": 1}), "Nudge Clip Selection Up"),
-        (NUDGE, json!({"up": -1}), "Nudge Clip Selection Down"),
-    ]);
-    out
-}
-
-/// Premiere's keys for them.
-pub(crate) fn bindings() -> Vec<Binding> {
-    let keys = [
-        ("V", TOOL, json!({"tool": "selection"})),
-        ("A", TOOL, json!({"tool": "track_select_forward"})),
-        ("Shift+A", TOOL, json!({"tool": "track_select_backward"})),
-        ("B", TOOL, json!({"tool": "ripple"})),
-        ("N", TOOL, json!({"tool": "roll"})),
-        ("C", TOOL, json!({"tool": "razor"})),
-        ("Y", TOOL, json!({"tool": "slip"})),
-        ("U", TOOL, json!({"tool": "slide"})),
-        ("H", TOOL, json!({"tool": "hand"})),
-        ("Z", TOOL, json!({"tool": "zoom"})),
-        ("Home", GO, json!({"to": "start"})),
-        ("End", GO, json!({"to": "end"})),
-        ("Up", GO, json!({"to": "previous"})),
-        ("Down", GO, json!({"to": "next"})),
-        ("Space", PLAY, Value::Null),
-        ("J", SHUTTLE, json!({"by": -1})),
-        ("K", SHUTTLE, json!({"by": 0})),
-        ("L", SHUTTLE, json!({"by": 1})),
-        ("I", MARK, json!({"what": "in"})),
-        ("O", MARK, json!({"what": "out"})),
-        ("Shift+I", GO, json!({"to": "in"})),
-        ("Shift+O", GO, json!({"to": "out"})),
-        ("Cmd+Shift+I", CLEAR_MARKS, json!({"what": "in"})),
-        ("Cmd+Shift+O", CLEAR_MARKS, json!({"what": "out"})),
-        ("Cmd+Shift+X", CLEAR_MARKS, Value::Null),
-        ("Cmd+Shift+Space", PLAY_MARKED, Value::Null),
-        ("Left", STEP, json!({"frames": -1})),
-        ("Right", STEP, json!({"frames": 1})),
-        ("Shift+Left", STEP, json!({"frames": -5})),
-        ("Shift+Right", STEP, json!({"frames": 5})),
-        ("=", ZOOM_IN, Value::Null),
-        ("-", ZOOM_OUT, Value::Null),
-        ("\\", ZOOM_FIT, Value::Null),
-        ("S", SNAP, Value::Null),
-        ("Cmd+A", SELECT_ALL, Value::Null),
-        ("Shift+Cmd+A", DESELECT, Value::Null),
-        ("D", SELECT_HERE, Value::Null),
-        ("Backspace", CLEAR, Value::Null),
-        ("Delete", CLEAR, Value::Null),
-        ("Shift+Delete", RIPPLE_DELETE, Value::Null),
-        ("Alt+Backspace", RIPPLE_DELETE, Value::Null),
-        ("Cmd+K", ADD_EDIT, Value::Null),
-        ("Shift+Cmd+K", ADD_EDIT, json!({"all": true})),
-        ("Cmd+L", LINK, Value::Null),
-        ("Alt+Left", NUDGE, json!({"frames": -1})),
-        ("Alt+Right", NUDGE, json!({"frames": 1})),
-        ("Alt+Shift+Left", NUDGE, json!({"frames": -5})),
-        ("Alt+Shift+Right", NUDGE, json!({"frames": 5})),
-        ("Alt+Up", NUDGE, json!({"up": 1})),
-        ("Alt+Down", NUDGE, json!({"up": -1})),
-    ];
-    let binding = |(chord, action, params): (&str, &str, Value)| match params {
-        Value::Null => Binding::new(chord, action),
-        params => Binding::new(chord, action).params(params),
-    };
-    keys.into_iter().map(binding).collect()
-}
-
-pub(crate) fn register(app: &mut AppBuilder) {
+pub(crate) fn register(app: &mut AppBuilder, habits: &Habits) {
     let owner = app.current_owner();
     app.registry::<ActionInfo>().batch(|tx| {
-        for (id, title) in ACTIONS {
+        for (id, title) in habits.actions {
             let known = tx.register(owner.clone(), *id, ActionInfo::new(*title));
             debug_assert!(known.is_ok(), "{id}");
         }
     });
     app.registry::<CommandVariant>().batch(|tx| {
-        for (n, (command, params, title)) in variants().into_iter().enumerate() {
+        for (n, (command, params, title)) in habits.doings().enumerate() {
             let id = format!("{command}.{n}");
             let known = tx.register(
                 owner.clone(),
@@ -213,13 +80,31 @@ pub(crate) fn flush(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     }
 }
 
-/// Does `action` if it is one of these: every panel of the workspace hands them here, as
-/// Premiere's keys do the same wherever one is. `false`: it is not.
+/// The same wherever one is: also in panels that know nothing of these.
+pub(crate) struct Everywhere(pub SharedEdit);
+
+impl ActionHandler for Everywhere {
+    fn actions(&self) -> Vec<String> {
+        let all = self.0.lock().habits.actions;
+        all.iter().map(|(id, _)| (*id).to_owned()).collect()
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(self.0.lock().habits.workspace.0)
+    }
+
+    fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        run(&self.0, action, cx)
+    }
+}
+
+/// Does `action` if it is one of these. `false`: it is not.
 pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-    if !ACTIONS.iter().any(|(id, _)| *id == action.id) {
+    let mut session = shared.lock();
+    let habits = session.habits;
+    if !habits.actions.iter().any(|(id, _)| *id == action.id) {
         return false;
     }
-    let mut session = shared.lock();
     session.sync(cx.stage);
     let params = &action.params;
     let word = |key: &str| params.get(key).and_then(Value::as_str);
@@ -261,15 +146,18 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             None => session.play(1.0),
         },
         SHUTTLE => {
-            const SPEEDS: [f64; 8] = [-8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0];
-            let known = |s| SPEEDS.iter().position(|x| *x == s);
+            // Each press one step further that way; back through once against it.
+            let back = habits.shuttle.iter().rev().map(|s| -s);
+            let speeds: Vec<f64> = back.chain(habits.shuttle.iter().copied()).collect();
+            let known = |s| speeds.iter().position(|x| *x == s);
             let (by, now) = (number("by"), session.plays().and_then(known));
             let to = match (by, now) {
                 (0, _) => None,
                 (_, None) => Some(if by > 0 { 1.0 } else { -1.0 }),
-                (_, Some(i)) => SPEEDS
-                    .get(i.saturating_add_signed(by.signum() as isize))
-                    .copied(),
+                (_, Some(i)) => {
+                    let next = i.saturating_add_signed(by.signum() as isize);
+                    speeds.get(next).copied()
+                }
             };
             match to.or_else(|| session.plays().filter(|_| by != 0)) {
                 Some(speed) if Some(speed) != session.plays() => session.play(speed),
@@ -280,8 +168,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         PLAY_MARKED => session.play_marked(),
         LOOP => session.repeat = !session.repeat,
         MARK | CLEAR_MARKS => {
-            let t = session.timeline();
-            let (from, to) = t.map_or((None, None), |t| (t.sequence.mark_in, t.sequence.mark_out));
+            let (from, to) = session.marks();
             let now = session.playhead();
             let after = now + frame.unwrap_or_default();
             let what = word("what");
@@ -294,6 +181,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 (false, Some("out")) => (from, None),
                 (false, _) => (None, None),
             };
+            if session.deck == Deck::Source {
+                session.mark(new);
+                return true;
+            }
             let params = json!({"sequence": sequence, "from": new.0, "to": new.1});
             cx.invoke_with("sequence.mark", params);
         }
@@ -320,12 +211,22 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let all = session.timeline().into_iter().flat_map(|t| t.clips());
             session.selected = all.map(|(_, c)| c.path.clone()).collect();
         }
-        DESELECT => session.selected.clear(),
+        DESELECT => {
+            session.selected.clear();
+            session.points = None;
+        }
         SELECT_HERE => {
             let now = session.playhead();
             let all = session.timeline().into_iter().flat_map(|t| t.clips());
             let here = all.filter(|(_, c)| c.place.contains(now));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
+        }
+        INSERT | OVERWRITE => {
+            let mode = match action.id == INSERT {
+                true => "insert",
+                false => "overwrite",
+            };
+            place(&mut session, mode, cx);
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
@@ -367,4 +268,58 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// Those that move through time and mark it: a source monitor has its own.
+const OWN: [&str; 8] = [
+    GO,
+    STEP,
+    PLAY,
+    SHUTTLE,
+    PLAY_MARKED,
+    LOOP,
+    MARK,
+    CLEAR_MARKS,
+];
+
+/// [`run`] where the source monitor is in front.
+pub(crate) fn run_in_source(
+    source: &SharedEdit,
+    program: &SharedEdit,
+    action: &Invocation,
+    cx: &mut PanelContext<'_>,
+) -> bool {
+    let own = OWN.contains(&action.id.as_str());
+    run(if own { source } else { program }, action, cx)
+}
+
+/// Puts what the source monitor shows into the sequence, by the in and out points of both.
+fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
+    let Some(source) = session.source.clone() else {
+        return;
+    };
+    let mut source = source.lock();
+    source.sync(cx.stage);
+    let (Some(item), Some(t)) = (source.active.clone(), session.timeline()) else {
+        cx.notice("Nothing is open in the source monitor.");
+        return;
+    };
+    let long = source.timeline().map(|t| t.duration());
+    let points = three_points(source.marks(), long, session.marks(), session.playhead());
+    let points = match points {
+        Ok(points) => points,
+        Err(why) => return cx.notice(&why.0),
+    };
+    let first = |kind: TrackKind| {
+        let track = t.tracks.iter().find(|t| t.info.kind == kind);
+        track.map(|t| t.info.path.clone())
+    };
+    let params = json!({
+        "source": item, "source_in": points.source_in, "source_out": points.source_out,
+        "at": points.at, "mode": mode,
+        "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
+    });
+    cx.invoke_with("clip.place", params);
+    // On to where it ends, for the next one.
+    session.go_to(points.at + points.source_out - points.source_in);
 }
