@@ -1,0 +1,282 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FILL-001",
+      "covers": [
+        "ps:menu/edit-1042"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 填充",
+      "result": "窗口 530 × 452 物理像素，折算 353.33 × 301.33 px。内容为前景色。颜色适应灰显，混合模式正常，不透明度 100%，保留透明区域灰显。",
+      "screenshot": "fill.png"
+    },
+    {
+      "id": "PS-FILL-002",
+      "covers": [
+        "ps:menu/edit-1042"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        530,
+        452
+      ],
+      "size": [
+        353.33,
+        301.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "内容",
+          "rect": [
+            55.33,
+            42.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "前景色",
+          "rect": [
+            121.33,
+            40.0,
+            146.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "颜色适应",
+          "rect": [
+            27.33,
+            138.0,
+            231.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "模式",
+          "rect": [
+            54.67,
+            199.33,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "正常",
+          "rect": [
+            121.33,
+            196.67,
+            136.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度",
+          "rect": [
+            27.33,
+            229.33,
+            90.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度 100",
+          "rect": [
+            124.0,
+            229.33,
+            46.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            181.33,
+            229.33,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "保留透明区域",
+          "rect": [
+            27.33,
+            256.0,
+            231.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            283.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            283.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#171717",
+        "#3C3C3C",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "选项组",
+          "rect": [
+            18.0,
+            109.33,
+            250.0,
+            57.33
+          ]
+        },
+        {
+          "label": "混合组",
+          "rect": [
+            18.0,
+            176.0,
+            250.0,
+            108.0
+          ]
+        }
+      ],
+      "screenshot": "fill.png",
+      "fields": [
+        {
+          "label": "不透明度",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 170458
+        },
+        {
+          "color": "#292929",
+          "pixels": 12999
+        },
+        {
+          "color": "#262626",
+          "pixels": 1828
+        },
+        {
+          "color": "#313131",
+          "pixels": 479
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 467
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 464
+        },
+        {
+          "color": "#474747",
+          "pixels": 455
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 431
+        }
+      ]
+    }
+  ]
+}
