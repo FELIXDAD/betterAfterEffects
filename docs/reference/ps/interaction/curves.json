@@ -1,0 +1,484 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CURVES-001",
+      "covers": [
+        "ps:menu/image-1802",
+        "ps:filter/image-1802"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 曲线",
+      "result": "窗口 1033 × 679 物理像素，折算 688.67 × 452.67 px。默认值预设，RGB，左下到右上为直线。选中曲线编辑、光 0 到 255 和粗网格。通道叠加、直方图、基线、交叉线、预览都已勾选，显示修剪未勾选。没有选中点，输入和输出值未显示，平滑灰显。",
+      "screenshot": "curves.png"
+    },
+    {
+      "id": "PS-CURVES-002",
+      "covers": [
+        "ps:menu/image-1802",
+        "ps:filter/image-1802"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1033,
+        679
+      ],
+      "size": [
+        688.67,
+        452.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            50.67,
+            53.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "默认值",
+          "rect": [
+            76.0,
+            47.33,
+            290.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "通道",
+          "rect": [
+            38.0,
+            80.67,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "RGB",
+          "rect": [
+            102.67,
+            78.0,
+            108.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "输出",
+          "rect": [
+            27.33,
+            328.67,
+            54.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            27.33,
+            347.33,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "输入",
+          "rect": [
+            102.0,
+            383.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            102.0,
+            403.33,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示修剪",
+          "rect": [
+            277.33,
+            401.33,
+            111.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "光 (0-255)",
+          "rect": [
+            424.67,
+            62.0,
+            113.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜料/油墨 %",
+          "rect": [
+            424.67,
+            95.33,
+            132.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "通道叠加",
+          "rect": [
+            424.67,
+            239.33,
+            108.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "直方图",
+          "rect": [
+            424.67,
+            266.0,
+            95.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "基线",
+          "rect": [
+            424.67,
+            292.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "交叉线",
+          "rect": [
+            424.67,
+            319.33,
+            95.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            581.33,
+            46.0,
+            89.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            581.33,
+            80.0,
+            89.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "平滑",
+          "rect": [
+            581.33,
+            121.33,
+            89.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "自动",
+          "rect": [
+            581.33,
+            163.33,
+            89.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选项...",
+          "rect": [
+            581.33,
+            197.33,
+            89.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            581.33,
+            239.33,
+            89.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#474747",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#161616",
+        "#5B5B5B"
+      ],
+      "ink": [
+        {
+          "label": "曲线模式",
+          "rect": [
+            28.0,
+            109.33,
+            29.33,
+            25.33
+          ]
+        },
+        {
+          "label": "铅笔",
+          "rect": [
+            64.0,
+            113.33,
+            16.67,
+            16.67
+          ]
+        },
+        {
+          "label": "网格与直方图",
+          "rect": [
+            102.0,
+            108.67,
+            258.0,
+            257.33
+          ]
+        },
+        {
+          "label": "粗网格",
+          "rect": [
+            425.33,
+            167.33,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "细网格",
+          "rect": [
+            457.33,
+            173.33,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "三支吸管",
+          "rect": [
+            186.67,
+            403.33,
+            76.67,
+            16.0
+          ]
+        },
+        {
+          "label": "在图上调整",
+          "rect": [
+            33.33,
+            406.0,
+            18.0,
+            14.67
+          ]
+        }
+      ],
+      "screenshot": "curves.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 421543
+        },
+        {
+          "color": "#474747",
+          "pixels": 136914
+        },
+        {
+          "color": "#292929",
+          "pixels": 14847
+        },
+        {
+          "color": "#262626",
+          "pixels": 3742
+        },
+        {
+          "color": "#5B5B5B",
+          "pixels": 2898
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2272
+        },
+        {
+          "color": "#656565",
+          "pixels": 2258
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 2241
+        }
+      ]
+    }
+  ]
+}
