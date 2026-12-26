@@ -620,16 +620,17 @@ impl Command for SetWorkArea {
         let mut end = p.end.map_or(info.work_area.end, snap);
         start = start.clamp(Time::ZERO, info.duration);
         end = end.clamp(Time::ZERO, info.duration);
-        // AE: moving the start past the end drags the end along (and vice versa).
+        // AE 26.2.1 (B, N): a start at the end or after it takes everything up to the
+        // comp's end, an end at the start or before it everything from 0.
         if end <= start {
             if p.start.is_some() && p.end.is_none() {
-                end = (start + frame).min(info.duration);
-                start = start.min(end - frame);
+                end = info.duration;
             } else {
-                start = (end - frame).max(Time::ZERO);
-                end = end.max(start + frame);
+                start = Time::ZERO;
             }
         }
+        start = start.min(info.duration - frame).max(Time::ZERO);
+        end = end.max(start + frame);
         set(tx, &p.comp, "work_area_start", Value::Time(start))?;
         set(tx, &p.comp, "work_area_duration", Value::Time(end - start))?;
         Ok(())

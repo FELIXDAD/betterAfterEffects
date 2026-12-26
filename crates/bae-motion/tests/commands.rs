@@ -604,17 +604,27 @@ fn work_area_and_trim_comp() {
         (info.work_area.start, info.work_area.end),
         (Time(2 * SEC), Time(6 * SEC))
     );
-    // Start past the end drags the end along.
-    fx.run(
-        "comp.set_work_area",
-        json!({"comp": comp, "start": 7 * SEC}),
-    );
-    let info = query::comp_info(&fx.stage, &comp).unwrap();
-    assert_eq!(info.work_area.start, Time(7 * SEC));
-    assert_eq!(
-        info.work_area.end,
-        Time(7 * SEC) + FrameRate::FPS_30.frame_duration()
-    );
+    // B and N where the other end is (AE 26.2.1): B at the end or after it goes on to
+    // the comp's end, N before the start begins at 0. (In frames.)
+    let frame = FrameRate::FPS_30.frame_duration().0;
+    let duration = info.duration.0 / frame;
+    for (key, at, now) in [
+        ("start", 210, (210, duration)),
+        ("start", 180, (180, duration)),
+        ("start", 179, (179, 180)),
+        ("start", duration - 1, (duration - 1, duration)),
+        ("end", 61, (60, 61)),
+        ("end", 60, (0, 60)),
+        ("end", 16, (0, 16)),
+        ("end", 1, (0, 1)),
+    ] {
+        let area = json!({"comp": comp, "start": 2 * SEC, "end": 6 * SEC});
+        fx.run("comp.set_work_area", area);
+        fx.run("comp.set_work_area", json!({"comp": comp, key: at * frame}));
+        let area = query::comp_info(&fx.stage, &comp).unwrap().work_area;
+        let got = (area.start.0 / frame, area.end.0 / frame);
+        assert_eq!(got, now, "{key} at {at}");
+    }
     fx.run(
         "comp.set_work_area",
         json!({"comp": comp, "start": 2 * SEC, "end": 6 * SEC}),
