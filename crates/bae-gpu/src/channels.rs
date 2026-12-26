@@ -2,7 +2,10 @@
 use crate::wgpu;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 /// How a channel's samples are stored.
@@ -109,6 +112,9 @@ type Loader = Box<dyn Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync>;
 pub struct FootageChannels {
     pub info: Arc<ChannelInfo>,
     planes: Mutex<Option<Arc<ChannelPlanes>>>,
+    // Cache accounting must not wait for EXR file I/O under the planes lock.
+    plane_bytes: AtomicU64,
+    on_resize: Mutex<Vec<Weak<dyn Fn() + Send + Sync>>>,
     load: Loader,
 }
 
@@ -129,8 +135,18 @@ impl FootageChannels {
         Self {
             info,
             planes: Mutex::new(None),
+            plane_bytes: AtomicU64::new(0),
+            on_resize: Mutex::default(),
             load: Box::new(load),
         }
+    }
+
+    /// A frame can be held under multiple cache keys. Dropping an entry
+    /// ends its subscription without taking any channel locks.
+    pub fn on_resize(&self, update: Weak<dyn Fn() + Send + Sync>) {
+        let mut updates = self.on_resize.lock().unwrap();
+        updates.retain(|u| u.strong_count() != 0);
+        updates.push(update);
     }
 
     /// Reuse the current allocation while it contains every requested channel.
@@ -146,12 +162,26 @@ impl FootageChannels {
         if let Some(planes) = cached.as_ref() {
             required.extend(planes.indices.keys().copied());
         }
-        let planes = Arc::new((self.load)(&required)?);
-        *cached = Some(planes.clone());
-        Some(planes)
+        let before = self.byte_size();
+        let loaded = (self.load)(&required).map(Arc::new);
+        if let Some(planes) = &loaded {
+            *cached = Some(planes.clone());
+            self.plane_bytes.store(planes.bytes, Ordering::Release);
+        }
+        // Even a failed upload may have populated a Cryptomatte pick table.
+        let changed = self.byte_size() != before;
+        drop(cached);
+        if changed {
+            // Never call into a cache while holding a channel lock.
+            let updates = self.on_resize.lock().unwrap().clone();
+            for update in updates.iter().filter_map(Weak::upgrade) {
+                update();
+            }
+        }
+        loaded
     }
 
     pub fn byte_size(&self) -> u64 {
-        self.info.pick_bytes() + self.planes.lock().unwrap().as_ref().map_or(0, |p| p.bytes)
+        self.plane_bytes.load(Ordering::Acquire) + self.info.pick_bytes()
     }
 }
