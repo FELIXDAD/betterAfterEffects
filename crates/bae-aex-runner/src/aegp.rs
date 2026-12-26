@@ -873,11 +873,13 @@ mod layers;
 mod masks;
 mod places;
 mod project;
+mod register;
 pub(crate) mod render;
 mod script;
 mod streams;
 mod text;
 
+pub use register::over;
 pub use script::{Script, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 
 /// Function `name` of `suite` at `version`, as a plug-in gets it.
@@ -942,7 +944,13 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPUtilitySuite => utility_suite(version)?,
         n if n == ae::kAEGPRegisterSuite && v(ae::kAEGPRegisterSuiteVersion5) => {
-            (&raw const *REGISTER_SUITE5).cast()
+            (&raw const *register::REGISTER_SUITE5).cast()
+        }
+        n if n == ae::kAEGPCommandSuite && v(ae::kAEGPCommandSuiteVersion1) => {
+            (&raw const *register::COMMAND_SUITE1).cast()
+        }
+        b"AEGP Workspace Panel Suite\0" if version == 1 => {
+            (&raw const register::PANEL_SUITE1).cast()
         }
         n if n == ae::kPFAppSuite => app_suite(version)?,
         n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion1) => {
@@ -1471,6 +1479,64 @@ unsafe extern "C" fn installed_name<const WHICH: usize>(
     ok()
 }
 
+/// AEGP_GetNumInstalledEffects.
+unsafe extern "C" fn num_installed(count: *mut ae::A_long) -> ae::A_Err {
+    let all = every_installed();
+    // SAFETY: the plug-in's out value.
+    match unsafe { count.as_mut() } {
+        Some(out) => {
+            *out = all.len() as ae::A_long;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// AEGP_GetNextInstalledEffect: after 0 the first, after the last 0.
+unsafe extern "C" fn next_installed(
+    key: ae::AEGP_InstalledEffectKey,
+    next: *mut ae::AEGP_InstalledEffectKey,
+) -> ae::A_Err {
+    let all = every_installed();
+    let there = usize::try_from(key).is_ok_and(|key| key <= all.len());
+    // SAFETY: the plug-in's out value.
+    match unsafe { next.as_mut() } {
+        Some(out) if there => {
+            *out = match key as usize == all.len() {
+                true => 0,
+                false => key + 1,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The effects of the plug-in file served here: BAE may not know them yet.
+pub(crate) fn installed_here(effects: &[bae_aex_host::pipl::PluginDescriptor]) {
+    let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+    for e in effects {
+        let match_name = e.match_name.as_str();
+        if e.kind == bae_aex_host::pipl::PluginKind::Effect
+            && all.iter().all(|n| n[0] != match_name)
+        {
+            all.push([match_name.to_owned(), e.name.clone(), e.category.clone()]);
+        }
+    }
+}
+
+/// [`INSTALLED`] with every effect BAE has; those that have a key keep it.
+fn every_installed() -> std::sync::MutexGuard<'static, Vec<[String; 3]>> {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        let every = crate::general::effects();
+        let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+        let known: std::collections::HashSet<String> = all.iter().map(|n| n[0].clone()).collect();
+        all.extend(every.into_iter().filter(|n| !known.contains(&n[0])));
+    });
+    INSTALLED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// AEGP_GetEffectFlags: BAE sends the effects that are on.
 unsafe extern "C" fn effect_flags(
     effect: ae::AEGP_EffectRefH,
@@ -1644,6 +1710,23 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
             (
                 "AEGP_GetInstalledKeyFromLayerEffect",
                 slot!(installed_key, Key),
+            ),
+            (
+                "AEGP_GetNumInstalledEffects",
+                slot!(
+                    num_installed,
+                    unsafe extern "C" fn(*mut ae::A_long) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetNextInstalledEffect",
+                slot!(
+                    next_installed,
+                    unsafe extern "C" fn(
+                        ae::AEGP_InstalledEffectKey,
+                        *mut ae::AEGP_InstalledEffectKey,
+                    ) -> ae::A_Err
+                ),
             ),
             ("AEGP_GetEffectMatchName", slot!(installed_name::<0>, Name)),
             ("AEGP_GetEffectName", slot!(installed_name::<1>, Name)),
@@ -2546,7 +2629,7 @@ unsafe extern "C" fn end_undo_group() -> ae::A_Err {
     ok()
 }
 
-/// AEGP_RegisterWithAEGP: one plug-in per runner, id 1.
+/// AEGP_RegisterWithAEGP: another number each time.
 unsafe extern "C" fn register_with_aegp(
     refcon: ae::AEGP_GlobalRefcon,
     _: *const std::ffi::c_char,
@@ -2555,10 +2638,7 @@ unsafe extern "C" fn register_with_aegp(
     // SAFETY: `id` is the plug-in's out value.
     match unsafe { id.as_mut() } {
         Some(out) => {
-            *out = 1;
-            *script::GLOBAL_REFCON
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = refcon as usize;
+            *out = crate::general::number_effect(refcon as usize);
             ok()
         }
         None => bad(),
@@ -2641,25 +2721,35 @@ fn utility_suite(version: i32) -> Option<*const c_void> {
                 "AEGP_ExecuteScript",
                 slot!(script::execute_script, ExecuteScript),
             ),
+            (
+                "AEGP_GetPluginPaths",
+                slot!(
+                    register::plugin_paths,
+                    unsafe extern "C" fn(
+                        ae::AEGP_PluginID,
+                        ae::AEGP_GetPathTypes,
+                        *mut ae::AEGP_MemHandle,
+                    ) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetPluginPlatformRef",
+                slot!(
+                    register::platform_ref,
+                    unsafe extern "C" fn(ae::AEGP_PluginID, *mut *mut c_void) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetSuppressInteractiveUI",
+                slot!(
+                    register::no_windows,
+                    unsafe extern "C" fn(*mut ae::A_Boolean) -> ae::A_Err
+                ),
+            ),
         ],
         &UTILITY_TABLES,
     )
 }
-
-// ---------------------------------------------------------------- register
-
-/// Slots of AEGP_RegisterSuite5 (version 6).
-static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    type Idle = unsafe extern "C" fn(
-        ae::AEGP_PluginID,
-        ae::AEGP_IdleHook,
-        ae::AEGP_IdleRefcon,
-    ) -> ae::A_Err;
-    table(
-        stubs_of(ae::kAEGPRegisterSuite),
-        &[(8, slot!(script::register_idle_hook, Idle))],
-    )
-});
 
 // ---------------------------------------------------------------- application
 

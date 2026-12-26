@@ -20,11 +20,11 @@ use bae_aex_host::ipc::{
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
-use bae_aex_runner::eprintln;
 use bae_aex_runner::host::{
     Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
     read_plugin,
 };
+use bae_aex_runner::{eprintln, general};
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
 
@@ -99,8 +99,9 @@ fn main() {
         }
     };
     // Effects that were only described are still there, and may be using it.
-    #[cfg(windows)]
     if !DESCRIBED.load(std::sync::atomic::Ordering::Relaxed) {
+        bae_aex_runner::over();
+        #[cfg(windows)]
         drop(std::mem::ManuallyDrop::into_inner(gdiplus));
     }
     end(code)
@@ -663,6 +664,7 @@ fn scan_cli() -> u8 {
         effects: found,
         skipped,
         unread,
+        general,
     } = bae_aex_host::scan::scan(&folders);
     for f in &folders {
         println!("folder {}", f.display());
@@ -690,6 +692,9 @@ fn scan_cli() -> u8 {
     }
     for (f, _) in &unread {
         println!("says itself {}", f.display());
+    }
+    for f in &general {
+        println!("general plug-in {}", f.display());
     }
     for s in &skipped {
         println!("skipped {s}");
@@ -764,6 +769,7 @@ impl State {
             Request::Dialog { .. } | Request::DialogPixels { .. } | Request::Picked(_) => {
                 Reply::Failed("unexpected dialog request".into())
             }
+            Request::Answer(_) => Reply::Failed("an answer to no question".into()),
             Request::Render {
                 instance,
                 at,
@@ -1014,10 +1020,16 @@ fn serve() -> u8 {
     let mut editors = Editors::default();
     let mut kept = AllKept::default();
     let _last = SetDown;
+    let mut turn = general::turn();
+    if let (Ok(output), Ok(input)) = (output.try_clone(), input.try_clone()) {
+        turn.through(output, input);
+    }
+    drop(turn);
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
         };
+        general::turn().works(true);
         let mut request: Request = match serde_json::from_slice(&bytes) {
             Ok(r) => r,
             Err(e) => {
@@ -1058,7 +1070,7 @@ fn serve() -> u8 {
                     match loaded {
                         Ok(module) => quiet.push(module),
                         Err(e) => {
-                            let failed = write_message(&mut output, &failure(e)).is_err();
+                            let failed = send(&mut output, &failure(e)).is_err();
                             if failed {
                                 return 0;
                             }
@@ -1106,6 +1118,7 @@ fn serve() -> u8 {
                 let mut mapping: Option<Mapping> = None;
                 let frames = move |at, scale| {
                     let mut line = line.lock().ok()?;
+                    let _turn = general::turn();
                     let (pipe, input) = &mut *line;
                     write_message(pipe, &Reply::DialogFrame(at, scale)).ok()?;
                     let bytes = read_message(input).ok()?;
@@ -1129,7 +1142,7 @@ fn serve() -> u8 {
                 };
                 let module = match Module::for_dialog(&plugin, effect as usize, dialog.owner) {
                     Ok(module) => module,
-                    Err(e) => return u8::from(write_message(&mut output, &failure(e)).is_err()),
+                    Err(e) => return u8::from(send(&mut output, &failure(e)).is_err()),
                 };
                 let answer =
                     bae_aex_runner::with_scripts(&mut script, || module.answer(*dialog, asks));
@@ -1139,7 +1152,7 @@ fn serve() -> u8 {
                 };
                 // Before the plug-in is set down: when it crashes in that, what the user
                 // did in its window is not lost.
-                let written = write_message(&mut output, &reply);
+                let written = send(&mut output, &reply);
                 bae_aex_runner::ending();
                 return u8::from(written.is_err());
             }
@@ -1151,10 +1164,18 @@ fn serve() -> u8 {
             }
             request => state.handle(request),
         };
-        if write_message(&mut output, &reply).is_err() {
+        if send(&mut output, &reply).is_err() {
             return 0;
         }
     }
+}
+
+/// Writes the reply to a request: what the plug-in's threads ask BAE after it goes
+/// unanswered.
+fn send(output: &mut impl io::Write, reply: &Reply) -> io::Result<()> {
+    let mut turn = general::turn();
+    turn.works(false);
+    write_message(output, reply)
 }
 
 /// Has BAE run `source`: its result as text, or its error.
@@ -1166,6 +1187,7 @@ fn run_in_bae(
     let ask = Reply::Script {
         source: source.to_owned(),
     };
+    let _turn = general::turn();
     write_message(output, &ask).map_err(|e| e.to_string())?;
     let bytes = read_message(input).map_err(|e| e.to_string())?;
     match serde_json::from_slice::<Request>(&bytes) {
@@ -1202,6 +1224,7 @@ fn pick_through(
         let mut line = line.lock().ok()?;
         let (pipe, input) = &mut *line;
         let title = title.to_owned();
+        let _turn = general::turn();
         write_message(pipe, &Reply::PickColor { title, color }).ok()?;
         match serde_json::from_slice(&read_message(input).ok()?).ok()? {
             Request::Picked(color) => color,
