@@ -185,6 +185,8 @@ impl Reader {
                         outgoing: false,
                         incoming: false,
                         ease: (0.0, 0.0),
+                        percent: (0.0, 100.0),
+                        reverse: false,
                     });
                 }
                 "Clip" | "Stack" | "Track" => {
