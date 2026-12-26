@@ -138,7 +138,8 @@ impl TimelinePanel {
             fit(view, t.duration(), view.wide);
         }
         self.bars(ui, view, &t, (whole, tracks));
-        wheel(ui, view, &Rows::of(&t, view, tracks), tracks, larger);
+        let before = Rows::of(&t, view, tracks);
+        wheel(ui, view, &before, tracks, larger);
         let rows = Rows::of(&t, view, tracks);
         let playhead = view.playhead;
         let scale = Scale {
