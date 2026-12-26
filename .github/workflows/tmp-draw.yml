@@ -1,0 +1,43 @@
+name: tmp draw
+on: { push: { branches: ['tmp/draw-*'] } }
+permissions: { contents: read, actions: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 'false', CARGO_PROFILE_DEV_OPT_LEVEL: 1 }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: 'tmp-draw-winbae' }
+      - run: |
+          mkdir exe
+          cargo build --locked -p bae
+          cp target/debug/bae.exe exe/new.exe
+          git show 7fb5fcac8cbcd0bd60081139da250775175e23c1:crates/bae-platform/src/watch.rs > crates/bae-platform/src/watch.rs
+          cargo build --locked -p bae
+          cp target/debug/bae.exe exe/old.exe
+          ls -la exe
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: exe, retention-days: 2 }
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { exe: [new, old] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: exe, path: exe }
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          python tools/windows/run_all.py exe/${{ matrix.exe }}.exe out saved_art
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pics-${{ matrix.exe }}", path: "out/**/*.png\nout/**/*.txt", if-no-files-found: ignore }
