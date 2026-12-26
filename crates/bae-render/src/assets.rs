@@ -28,7 +28,12 @@ pub struct AssetFiles {
     locator: AssetLocator,
     cache_dir: PathBuf,
     preview: Option<Arc<HashMap<PrimPath, PathBuf>>>,
+    /// How the files of `preview` were when they were looked at.
+    stamps: Arc<FileStamps>,
 }
+
+/// How long a file is and when it was written, by where it is.
+pub type FileStamps = HashMap<PathBuf, (u64, Option<std::time::SystemTime>)>;
 
 impl AssetFiles {
     /// Files relative to `base_dir` (no package).
@@ -81,6 +86,7 @@ impl AssetFiles {
             locator,
             cache_dir,
             preview: None,
+            stamps: Arc::default(),
         }
     }
 
@@ -103,8 +109,18 @@ impl AssetFiles {
 
     /// Install the complete set of paths resolved for a preview scene. A
     /// missing key means offline, including for proxies and effect inputs.
-    pub(crate) fn set_preview_files(&mut self, files: Arc<HashMap<PrimPath, PathBuf>>) {
-        self.preview = Some(files);
+    pub(crate) fn set_preview_files(
+        &mut self,
+        files: Arc<HashMap<PrimPath, PathBuf>>,
+        stamps: Arc<FileStamps>,
+    ) {
+        (self.preview, self.stamps) = (Some(files), stamps);
+    }
+
+    /// How `file` was when it was looked at, in a preview: another drawing of
+    /// it is of another file.
+    pub(crate) fn stamp(&self, file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+        self.stamps.get(file).copied()
     }
 
     /// Resolve and, if packaged, extract a reference on a file worker.

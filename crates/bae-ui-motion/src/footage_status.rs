@@ -8,6 +8,7 @@ use bae_app::Resources;
 use bae_model::ColdSort as _;
 use bae_model::asset::FolderLook;
 use bae_model::{AssetFile, PrimPath, PrimType, Stage};
+use bae_render::FileStamps;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -39,7 +40,6 @@ impl Unavailable {
 }
 
 pub(crate) type Items = Arc<HashMap<PrimPath, Unavailable>>;
-type Stamp = (u64, Option<std::time::SystemTime>);
 
 /// The files of the footage for who has no [`egui::Context`] at hand (the
 /// sound of the previews): what [`FootageStatus`] found last.
@@ -59,7 +59,7 @@ pub(crate) fn found(resources: &Resources) -> Arc<Snapshot> {
 #[derive(Default)]
 pub(crate) struct Snapshot {
     pub files: Arc<HashMap<PrimPath, PathBuf>>,
-    pub stamps: HashMap<PathBuf, Stamp>,
+    pub stamps: Arc<FileStamps>,
     pub generation: u64,
     items: Items,
 }
@@ -78,7 +78,7 @@ impl Snapshot {
     /// The graph can be gone by the time a change is spotted. Its shared
     /// decoder survives, including a failed open or a cached sequence member.
     fn invalidate_changes(&self, next: &Self, library: &bae_media::MediaLibrary) {
-        for (path, old) in &self.stamps {
+        for (path, old) in &*self.stamps {
             if next.stamps.get(path) != Some(old) {
                 library.invalidate(path);
             }
@@ -149,6 +149,15 @@ impl FootageStatus {
     pub fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
         self.snapshot(stage, resources, ctx)
             .map_or_else(Items::default, |s| s.items.clone())
+    }
+
+    /// The files are looked at again at the next chance: one was saved.
+    pub fn look_soon(&self) {
+        let mut state = self.state.lock().unwrap();
+        // (Never as if it had not looked yet: a viewer would wait for it.)
+        if let Some(at) = state.checked {
+            state.checked = at.checked_sub(RECHECK).or(Some(at));
+        }
     }
 
     /// What was found last.
@@ -393,7 +402,7 @@ fn check(
     Snapshot {
         files: Arc::new(all.files),
         items: Arc::new(all.items),
-        stamps: all.stamps,
+        stamps: Arc::new(all.stamps),
         generation: 0,
     }
 }
@@ -403,16 +412,12 @@ fn check(
 struct Scan {
     files: HashMap<PrimPath, PathBuf>,
     items: HashMap<PrimPath, Unavailable>,
-    stamps: HashMap<PathBuf, Stamp>,
+    stamps: FileStamps,
 }
 
 /// Only members of this sequence affect its preview. On Windows the
 /// directory entries already contain file sizes and modification times.
-fn sequence_stamps(
-    first: &std::path::Path,
-    alphabetical: bool,
-    stamps: &mut HashMap<PathBuf, Stamp>,
-) {
+fn sequence_stamps(first: &std::path::Path, alphabetical: bool, stamps: &mut FileStamps) {
     use bae_media::sequence::{parse_numbered_name, same_sequence};
     let Some(dir) = first.parent() else { return };
     let Ok(entries) = std::fs::read_dir(dir) else {

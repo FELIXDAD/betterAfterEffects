@@ -6761,14 +6761,14 @@ fn previews_draw_proxies_at_the_item_size() {
         (proxy.clone(), small.clone()),
         (item.clone(), clip.clone()),
     ]);
-    preview.set_preview_files(std::sync::Arc::new(files.clone()));
+    preview.set_preview_files(std::sync::Arc::new(files.clone()), Default::default());
     std::fs::remove_file(&small).unwrap();
     assert!(
         footage(&mut preview, &h.stage).1,
         "preview only reads its snapshot"
     );
     files.remove(&proxy);
-    preview.set_preview_files(std::sync::Arc::new(files));
+    preview.set_preview_files(std::sync::Arc::new(files), Default::default());
     assert!(
         !footage(&mut preview, &h.stage).1,
         "the next snapshot takes the proxy offline"
