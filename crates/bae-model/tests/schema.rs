@@ -295,3 +295,42 @@ fn creating_a_text_animator_is_one_undoable_command() {
     let bad = json!({"path": group,"attr": "animator:position","value":Value::Float(10.0)});
     assert!(exec(&reg, &mut s, "attr.set", bad).is_err());
 }
+
+/// The names an edit is made of (docs/spec/pr/edit-model.md, 13): to change one
+/// means to convert the projects that have it.
+#[test]
+fn the_parts_of_an_edit() {
+    use bae_model::schema::{DefaultValue, attr_defs};
+    use bae_model::{PrimType, ValueType};
+    let has = |t: &PrimType, name: &str| {
+        let found = attr_defs(t).into_iter().find(|a| a.name == name);
+        found.unwrap_or_else(|| panic!("{t}.{name}"))
+    };
+    for name in ["anchor", "anchor_source", "head", "tail"] {
+        let a = has(&PrimType::CLIP, name);
+        assert_eq!((a.value_type, a.animatable), (ValueType::Time, false));
+    }
+    // One place for each time: not the three it once had.
+    for old in ["start", "source_in", "duration"] {
+        assert!(attr_defs(&PrimType::CLIP).iter().all(|a| a.name != old));
+    }
+    // A new clip begins at its anchor and is one second long.
+    let second = DefaultValue::Time(Time::FLICKS_PER_SECOND);
+    assert_eq!(has(&PrimType::CLIP, "tail").default, second);
+    assert_eq!(has(&PrimType::CLIP, "head").default, DefaultValue::Time(0));
+    for name in [
+        "transform:position",
+        "transform:opacity",
+        "audio:level",
+        "crop:left",
+        "time:remap",
+    ] {
+        assert!(has(&PrimType::CLIP, name).animatable, "{name}");
+    }
+    // Speed is one number for a clip; what changes on the way is `time:remap`.
+    assert!(!has(&PrimType::CLIP, "speed").animatable);
+    assert_eq!(has(&PrimType::TRANSITION, "sides").options, ["both", "own"]);
+    let kinds = has(&PrimType::TRACK, "track_kind").options;
+    assert_eq!(kinds, ["video", "audio", "caption", "submix", "master"]);
+    assert_eq!(PrimType::parse("Transition"), PrimType::TRANSITION);
+}
