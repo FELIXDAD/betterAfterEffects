@@ -1,0 +1,291 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "画板选项（Artboard Options）",
+  "coverage": {
+    "total": 11,
+    "observed": 11,
+    "remaining": "已测宽高下限及四个字段的越界回退。未确证最大画板尺寸、可移动范围和提交后的撤销。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-084",
+      "covers": [
+        "ai:tool/Adobe Crop Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "画板",
+      "slot": "25",
+      "before": "未选对象",
+      "action": "在高级工具栏双击画板工具 (55.33, 366.67)",
+      "result": "画板选项，画板名称被全选。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+O",
+      "button": [
+        55.33,
+        366.67
+      ],
+      "statusBar": "tool-crop-before.png",
+      "dialogTitle": "画板选项",
+      "evidence": [
+        "tool-crop.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-001",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "宽度 为 1200 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "画布边界警告，回到 1200 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "1200 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-002",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "宽度 为 1200 pt",
+      "action": "全选并键入 0，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "0",
+      "initial": "1200 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-003",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "X",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "X 为 600 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "画布边界警告，回到 600 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "600 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-004",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "X",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "X 为 600 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "两次警告，回到 600 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "600 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-005",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "高度 为 720 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "画布边界警告，回到 720 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "720 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-006",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "高度 为 720 pt",
+      "action": "全选并键入 0，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "0",
+      "initial": "720 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-007",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "Y",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "Y 为 -360 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "画布边界警告，回到 -360 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "-360 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-008",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "Y",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "Y 为 -360 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "两次警告，回到 -360 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "-360 pt"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-009",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "视频标尺像素长宽比",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "视频标尺像素长宽比 为 1",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "initial": "1"
+    },
+    {
+      "id": "AI-ARTBOARDFIELDS-010",
+      "tool": "画板",
+      "dialog": "画板选项",
+      "field": "视频标尺像素长宽比",
+      "covers": [
+        "ai:tool/Adobe Crop Tool"
+      ],
+      "before": "视频标尺像素长宽比 为 100",
+      "action": "全选并键入 0，按 Tab",
+      "result": "0.01",
+      "status": "实测",
+      "input": "0",
+      "initial": "1"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "画板",
+      "dialog": "画板选项",
+      "size": [
+        418.0,
+        647.33
+      ],
+      "screenshot": "tool-crop.png",
+      "nativeEditBoxes": [
+        [
+          95.33,
+          54.0,
+          298.0,
+          16.0
+        ],
+        [
+          94.67,
+          121.33,
+          77.33,
+          15.33
+        ],
+        [
+          305.33,
+          121.33,
+          78.0,
+          15.33
+        ],
+        [
+          94.67,
+          152.0,
+          77.33,
+          16.0
+        ],
+        [
+          305.33,
+          152.0,
+          78.0,
+          16.0
+        ],
+        [
+          185.33,
+          337.33,
+          78.0,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#262626",
+        "#FCFCFC",
+        "#2E2E2E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "名称与预设",
+      "body": [
+        "标题条高约 30、底色 #F3F3F3。正文 #323232，组边 #2A2A2A，输入框 #262626，标签实际字高约 12。名称外框约 (91.33,52,304.67,21.33)。画板 1 初始全选。预设下拉 (91.33,88,290,21.33)，当前自定。",
+        "首组从 (22.67,98) 到 (396,220)。宽高框左 91.33，X、Y 框左 302.67，顶 119.33、150.67，大小约 84 × 20.67。宽 1200 pt、高 720 pt，比例链断开。中部九点参考框 (237.33,134.67,19.33,19.33) 中心填实，X = 600 pt、Y = −360 pt。这里保留窗口显示的符号。",
+        "方向按钮组约 (91.33,181.33,48.67,24)，横向选中。填充下拉 (263.33,181.33,94.67,20.67)，文字以透明开头，后面被裁。右边的色块有红斜线。"
+      ]
+    },
+    {
+      "heading": "显示、全局和按钮",
+      "body": [
+        "显示组 y≈242.67–370.67。显示中心标记、显示十字线、显示视频安全区域均未勾。方框 x=33.33，顶约 260.67、286、311.33，各约 12 × 12。视频标尺像素长宽比 (182.67,335.33,83.33,20.67) 为 1，失焦限制 0.01–100。",
+        "全局组 y≈393.33–466。渐隐画板之外的区域 (33.33,412) 已勾，拖动时更新 (53.33,437.33) 缩进一级也已勾。下方信息框标明画板号 1，并提示 Alt 拖动可复制。",
+        "底栏三个按钮左约 100、207.33、304，顶 584，约 92 × 26。单画板时删除灰，确定外框加粗，取消亮。"
+      ]
+    },
+    {
+      "heading": "越界和退出",
+      "body": [
+        "每项在单画板状态下测。宽、高分别输入 0 后均变 1 pt。录完下限即写回原值，再测下一项。99999 输入宽、高、X、Y，出现画布边界警告，关闭警告后该项回原值。",
+        "X、Y 各输入 −99999，先提示图形会被移出绘图区域，再提示画板越过画布边界。关完两次后恢复原坐标。这两项依赖文档内的图形与画布边界。",
+        "本机警告截图为 tool-crop-range1max.png 至 tool-crop-range4max.png，负向移动时首个提示为 tool-crop-range2min.png 和 tool-crop-range4min.png。Esc 离开后画板仍为 1200 × 720 pt，测试矩形的几何边界不变。"
+      ]
+    }
+  ]
+}
