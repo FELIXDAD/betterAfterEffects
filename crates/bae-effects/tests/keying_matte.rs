@@ -527,6 +527,55 @@ fn cell_pattern_statistics_match_ae() {
     assert!(off.is_empty(), "{}", off.join("\n"));
 }
 
+/// Plates run into each other over 1 / (10 + 4.5 x slider / 100) of a cell (AE
+/// 26.2.1; the slider is their sharpness): pattern, slider, and how alike
+/// neighbours are in AE's frame of 960 x 540 with cells of 24 px, which is 0.979
+/// whatever the slider where the edges do not follow it.
+#[test]
+fn plates_are_sharper_the_higher_the_slider() {
+    let Some(gpu) = context() else { return };
+    let (w, h) = (960_usize, 540_usize);
+    let rect = IRect::from_size(960, 540);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let mut off = Vec::new();
+    for (pattern, slider, alike) in [
+        (3, 0., 0.985),
+        (3, 1200., 0.960),
+        (4, 25., 0.983),
+        (4, 1200., 0.960),
+        (9, 1200., 0.958),
+        (10, 0., 0.984),
+        (10, 300., 0.971),
+        (10, 1200., 0.959),
+    ] {
+        let params = vec![
+            (1, Value::Int(pattern)),
+            (3, Value::Float(slider)),
+            (6, Value::Float(24.)),
+        ];
+        let cells = builtin("ADBE Cell Pattern");
+        let image = run(&gpu, Rgba32Float, cells, params, &input, rect, 1.);
+        let gray: Vec<f64> = image.data.iter().map(|p| f64::from(p[0])).collect();
+        let mean = gray.iter().sum::<f64>() / gray.len() as f64;
+        let spread = gray.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / gray.len() as f64;
+        let across = (0..h).flat_map(|y| (1..w).map(move |x| (y * w + x, 1)));
+        let down = (1..h).flat_map(|y| (0..w).map(move |x| (y * w + x, w)));
+        let (mut sum, mut count) = (0., 0.);
+        for (at, by) in across.chain(down) {
+            sum += (gray[at] - mean) * (gray[at - by] - mean);
+            count += 1.;
+        }
+        let ours = sum / count / spread;
+        eprintln!("pattern {pattern} at {slider}: {ours:.4}, AE {alike}");
+        if (ours - alike).abs() > 0.004 {
+            off.push(format!(
+                "pattern {pattern} at {slider}: {ours:.4}, AE {alike}"
+            ));
+        }
+    }
+    assert!(off.is_empty(), "{}", off.join("\n"));
+}
+
 #[test]
 fn screen_colour_removes_green_and_preserves_red() {
     let Some(gpu) = context() else { return };

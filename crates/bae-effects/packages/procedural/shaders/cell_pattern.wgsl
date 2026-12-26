@@ -129,8 +129,8 @@ fn cell_pattern(@builtin(global_invocation_id) id: vec3<u32>) {
         }
     }
     let contrast = params.context_slider/100.0;
-    // Where two cells meet they run into each other.
-    let blend = 0.5*saturate(1.0-edge/0.07);
+    // Where two cells meet they run into each other, the less the higher the slider.
+    let blend = 0.5*saturate(1.0-edge*(10.0+4.5*max(contrast,0.0)));
     var out: vec4<f32>;
     if pattern==5u || pattern==11u {
         let color = mix(cell_color(near),cell_color(other),blend);
