@@ -294,69 +294,71 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 3. **其余参数**：编号一样，342 个数字和开关的初始值也一样，只有 VR 效果的“自动 VR 属性”（10 个）不同：Premiere 开着，AE 关着。点的坐标 Premiere 存成画面的几分之几（0–1）。
 4. **过渡和效果会重名**：`AE.ADBE Radial Wipe` 是过渡，AE 的 `ADBE Radial Wipe` 是效果。BAE 里过渡单独一张表（`EffectLibrary::transition`）。
 
-**D.1 和 AE 是同一个（57 个），去掉 `AE.` 就能用**
+**D.1 和 AE 是同一个（57 个），标识去掉 `AE.` 就能用**
 
 逐个核对过参数编号：BAE 一个不缺，除了变形稳定器的 302（分析进度，不影响画面）。
 
-| 效果 | 标识（去掉 `AE.`） | 参数 | 初始值不同的 |
-|---|---|---|---|
-| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 2 |  |
-| 基本 3D | `ADBE Basic 3D` | 5 |  |
-| 块溶解 | `ADBE Block Dissolve` | 5 |  |
-| 广播颜色 | `ADBE Broadcast Colors` | 3 |  |
-| 画笔描边 | `ADBE Brush Strokes` | 7 |  |
-| Cineon 转换器 | `ADBE Cineon Converter` | 7 | 转换类型 |
-| 彩色浮雕 | `ADBE Color Emboss` | 4 |  |
-| 颜色平衡 (HLS) | `ADBE Color Balance (HLS)` | 3 |  |
-| 颜色键 | `ADBE Color Key` | 4 |  |
-| 四色渐变 | `ADBE 4ColorGradient` | 14 |  |
-| 边角定位 | `ADBE Corner Pin` | 4 |  |
-| 视频限制器 | `ADBE DigitalVideoLimiter` | 4 |  |
-| 定向模糊（旧版） | `ADBE Motion Blur` | 2 |  |
-| 投影 | `ADBE Drop Shadow` | 6 |  |
-| 残影 | `ADBE Echo` | 5 |  |
-| 快速模糊 | `ADBE Fast Blur` | 3 |  |
-| 减少交错闪烁 | `ADBE Reduce Interlace Flicker` | 1 |  |
-| 查找边缘 | `ADBE Find Edges` | 2 |  |
-| 高斯模糊（旧版） | `ADBE Gaussian Blur 2` | 3 |  |
-| 渐变擦除 | `ADBE Gradient Wipe` | 5 |  |
-| 反转 | `ADBE Invert` | 2 |  |
-| 镜头光晕 | `ADBE Lens Flare` | 4 |  |
-| 闪电 | `ADBE Lightning` | 25 |  |
-| 线性擦除（旧版） | `ADBE Linear Wipe` | 3 |  |
-| Lumetri 颜色 | `ADBE Lumetri` | 130 |  |
-| 放大（旧版） | `ADBE Magnify` | 10 |  |
-| 镜像 | `ADBE Mirror` | 2 |  |
-| 马赛克（旧版） | `ADBE Mosaic` | 3 |  |
-| 杂色 | `ADBE Noise2` | 3 |  |
-| 偏移 | `ADBE Offset` | 2 |  |
-| 色调分离 | `ADBE Posterize` | 1 |  |
-| 抽帧 | `ADBE Posterize Time` | 1 |  |
-| 渐变 | `ADBE Ramp` | 7 |  |
-| 像素运动模糊 | `ADBE OFMotionBlur` | 4 |  |
-| 果冻效应修复 | `ADBE Rolling Shutter` | 7 |  |
-| 时间扭曲 | `ADBE Timewarp` | 38 |  |
-| 粗糙边缘 | `ADBE Roughen Edges` | 15 |  |
-| 锐化 | `ADBE Sharpen` | 1 |  |
-| 球面化 | `ADBE Spherize` | 2 |  |
-| 变形稳定器 | `ADBE SubspaceStabilizer` | 32 |  |
-| 闪光灯 | `ADBE Strobe` | 8 |  |
-| 色彩 | `ADBE Tint` | 3 |  |
-| 变换 | `ADBE Geometry` | 12 |  |
-| 湍流置换 | `ADBE Turbulent Displace` | 14 |  |
-| 旋转扭曲 | `ADBE Twirl` | 3 |  |
-| 钝化蒙版 | `ADBE Unsharp Mask` | 4 |  |
-| VR 色差 | `Mettle SkyBox Chromatic Aberrations` | 10 | 自动 VR 属性；AE 里截成 31 个字母，BAE 认得 |
-| VR 颜色渐变 | `Mettle SkyBox Color Gradients` | 27 | 自动 VR 属性 |
-| VR 降噪 | `Mettle SkyBox Denoise` | 6 | 自动 VR 属性 |
-| VR 数字故障 | `Mettle SkyBox Digital Glitch` | 38 | 自动 VR 属性 |
-| VR 分形杂色 | `Mettle SkyBox Fractal Noise` | 26 | 自动 VR 属性 |
-| VR 模糊 | `Mettle SkyBox Blur` | 5 | 自动 VR 属性 |
-| VR 发光 | `Mettle SkyBox Glow` | 10 | 自动 VR 属性 |
-| VR 平面到球面 | `Mettle SkyBox Project 2D` | 17 | 自动 VR 属性 |
-| VR 旋转球面 | `Mettle SkyBox Rotate Sphere` | 8 | 自动 VR 属性 |
-| VR 锐化 | `Mettle SkyBox Sharpen` | 5 | 自动 VR 属性 |
-| 波形变形 | `ADBE Wave Warp` | 8 |  |
+最后一列是把 Premiere 导出的帧和 AE 的参考图直接比（`crates/bae-effects/tests/ae` 里现成的输入和设置，99% 的像素差 3 级以内算一样，255 级）。
+
+| 效果 | 标识（去掉 `AE.`） | 参数 | 初始值不同的 | 画面 |
+|---|---|---|---|---|
+| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 2 |  | **不同**：Premiere 永远是 AE“使用旧版”的算法 |
+| 基本 3D | `ADBE Basic 3D` | 5 |  | 没比过 |
+| 块溶解 | `ADBE Block Dissolve` | 5 |  | 随机的图案不同 |
+| 广播颜色 | `ADBE Broadcast Colors` | 3 |  | 一样 |
+| 画笔描边 | `ADBE Brush Strokes` | 7 |  | 没比过 |
+| Cineon 转换器 | `ADBE Cineon Converter` | 7 | 转换类型 | 没比过 |
+| 彩色浮雕 | `ADBE Color Emboss` | 4 |  | 没比过 |
+| 颜色平衡 (HLS) | `ADBE Color Balance (HLS)` | 3 |  | 一样 |
+| 颜色键 | `ADBE Color Key` | 4 |  | 没比过 |
+| 四色渐变 | `ADBE 4ColorGradient` | 14 |  | 一样 |
+| 边角定位 | `ADBE Corner Pin` | 4 |  | 一样 |
+| 视频限制器 | `ADBE DigitalVideoLimiter` | 4 |  | 没比过 |
+| 定向模糊（旧版） | `ADBE Motion Blur` | 2 |  | **不同**：模糊的形状不一样，Premiere 的更宽 |
+| 投影 | `ADBE Drop Shadow` | 6 |  | 一样 |
+| 残影 | `ADBE Echo` | 5 |  | 没比过 |
+| 快速模糊 | `ADBE Fast Blur` | 3 |  | 没比过 |
+| 减少交错闪烁 | `ADBE Reduce Interlace Flicker` | 1 |  | 没比过 |
+| 查找边缘 | `ADBE Find Edges` | 2 |  | 一样 |
+| 高斯模糊（旧版） | `ADBE Gaussian Blur 2` | 3 |  | 一样 |
+| 渐变擦除 | `ADBE Gradient Wipe` | 5 |  | 一样 |
+| 反转 | `ADBE Invert` | 2 |  | 一样 |
+| 镜头光晕 | `ADBE Lens Flare` | 4 |  | 没比过 |
+| 闪电 | `ADBE Lightning` | 25 |  | 没比过 |
+| 线性擦除（旧版） | `ADBE Linear Wipe` | 3 |  | 羽化 0 时一样；羽化 30 时 Premiere 的边还是硬的，**不同** |
+| Lumetri 颜色 | `ADBE Lumetri` | 130 |  | 一样，组合也是（25 组）；HSL 辅助 4 组和“六项一起”没在 Premiere 里比过 |
+| 放大（旧版） | `ADBE Magnify` | 10 |  | 一样 |
+| 镜像 | `ADBE Mirror` | 2 |  | 一样 |
+| 马赛克（旧版） | `ADBE Mosaic` | 3 |  | 取平均时一样；勾上“锐化颜色”**不同**，取样的位置不一样 |
+| 杂色 | `ADBE Noise2` | 3 |  | 随机的图案不同 |
+| 偏移 | `ADBE Offset` | 2 |  | 一样 |
+| 色调分离 | `ADBE Posterize` | 1 |  | 一样 |
+| 抽帧 | `ADBE Posterize Time` | 1 |  | 没比过 |
+| 渐变 | `ADBE Ramp` | 7 |  | 一样 |
+| 像素运动模糊 | `ADBE OFMotionBlur` | 4 |  | 没比过 |
+| 果冻效应修复 | `ADBE Rolling Shutter` | 7 |  | 没比过 |
+| 时间扭曲 | `ADBE Timewarp` | 38 |  | 没比过 |
+| 粗糙边缘 | `ADBE Roughen Edges` | 15 |  | 没比过 |
+| 锐化 | `ADBE Sharpen` | 1 |  | 一样 |
+| 球面化 | `ADBE Spherize` | 2 |  | 一样 |
+| 变形稳定器 | `ADBE SubspaceStabilizer` | 32 |  | 没比过 |
+| 闪光灯 | `ADBE Strobe` | 8 |  | 没比过 |
+| 色彩 | `ADBE Tint` | 3 |  | 一样 |
+| 变换 | `ADBE Geometry` | 12 |  | 没比过 |
+| 湍流置换 | `ADBE Turbulent Displace` | 14 |  | 一样 |
+| 旋转扭曲 | `ADBE Twirl` | 3 |  | 一样，转得多的地方插值差几级 |
+| 钝化蒙版 | `ADBE Unsharp Mask` | 4 |  | 没比过 |
+| VR 色差 | `Mettle SkyBox Chromatic Aberrations` | 10 | 自动 VR 属性；AE 里截成 31 个字母，BAE 认得 | 没比过 |
+| VR 颜色渐变 | `Mettle SkyBox Color Gradients` | 27 | 自动 VR 属性 | 没比过 |
+| VR 降噪 | `Mettle SkyBox Denoise` | 6 | 自动 VR 属性 | 没比过 |
+| VR 数字故障 | `Mettle SkyBox Digital Glitch` | 38 | 自动 VR 属性 | 没比过 |
+| VR 分形杂色 | `Mettle SkyBox Fractal Noise` | 26 | 自动 VR 属性 | 没比过 |
+| VR 模糊 | `Mettle SkyBox Blur` | 5 | 自动 VR 属性 | 没比过 |
+| VR 发光 | `Mettle SkyBox Glow` | 10 | 自动 VR 属性 | 没比过 |
+| VR 平面到球面 | `Mettle SkyBox Project 2D` | 17 | 自动 VR 属性 | 没比过 |
+| VR 旋转球面 | `Mettle SkyBox Rotate Sphere` | 8 | 自动 VR 属性 | 没比过 |
+| VR 锐化 | `Mettle SkyBox Sharpen` | 5 | 自动 VR 属性 | 没比过 |
+| 波形变形 | `ADBE Wave Warp` | 8 |  | 没比过 |
 
 **D.2 Premiere 自己的**
 
