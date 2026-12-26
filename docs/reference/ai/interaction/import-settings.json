@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "导入设置",
+  "english": "Import Settings",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "仅看警告与取消。为保留原设置，未继续导入。",
+  "states": {
+    "normal": {
+      "label": "导入前警告",
+      "screenshot": "import-settings.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [508.67, 137.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#46A0F5",
+        "#F4C500",
+        "#B7B7B7",
+        "#B8B8B8"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [23.33, 45.33, 30.67, 30.0],
+        [74.67, 50.0, 148.0, 12.0],
+        [230.67, 50.0, 68.67, 12.0],
+        [308.67, 51.33, 71.33, 9.33],
+        [386.0, 50.0, 84.0, 12.0],
+        [316.0, 94.0, 80.67, 21.33],
+        [406.0, 94.0, 80.67, 21.33]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "警告",
+      "rect": [23.33, 45.33, 30.0, 30.0]
+    },
+    {
+      "label": "确定",
+      "rect": [316.0, 94.0, 80.67, 21.33]
+    },
+    {
+      "label": "取消",
+      "rect": [406.0, 94.0, 80.67, 21.33]
+    }
+  ],
+  "cases": [
+    {
+      "id": "AI-IMPORTPREFS-001",
+      "covers": [
+        "ai:menu/#340"
+      ],
+      "before": "RGB，1200 × 720 pt，画布 47.06%。选中无描边的红色矩形，160 × 100 pt",
+      "action": "点编辑 ▸ 我的设置 ▸ 导入设置",
+      "result": "先出现警告，说明导入会覆盖当前设置并要求应用重启。确定为蓝色。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-IMPORTPREFS-002",
+      "covers": [
+        "ai:menu/#340"
+      ],
+      "before": "警告打开",
+      "action": "按 Esc",
+      "result": "警告关闭，原文档仍在。未进入文件选择器。",
+      "status": "实测"
+    }
+  ]
+}
