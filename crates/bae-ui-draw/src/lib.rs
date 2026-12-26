@@ -89,7 +89,7 @@ impl AppModule for DrawUiModule {
 /// Illustrator's name for the workspace it starts with.
 const TITLE: &str = "Essentials";
 
-/// The panels of the layout, until each is there.
+/// The panels: those that are not there yet are placeholders in the Window menu.
 const PANELS: &[(&str, &str)] = &[
     ("draw_tools", "Tools"),
     ("canvas", "Canvas"),
@@ -126,16 +126,15 @@ impl ActionHandler for Views {
     }
 }
 
-/// Illustrator's Essentials workspace.
+/// Illustrator's Essentials workspace, with those of its panels that are there: the tools go on
+/// the left and the properties before the layers once they are more than a placeholder.
 fn workspace() -> WorkspacePreset {
     WorkspacePreset::new(
         TITLE,
         KEYMAP,
         Node::row(vec![
-            (40.0, Node::tabs(&["draw_tools"])),
-            (1402.0, Node::tabs(&["canvas"])),
-            // (Illustrator has Properties first: once there is something in it.)
-            (280.0, Node::tabs(&["draw_layers", "draw_properties"])),
+            (1442.0, Node::tabs(&["canvas"])),
+            (280.0, Node::tabs(&["draw_layers"])),
         ]),
     )
     .order(0)

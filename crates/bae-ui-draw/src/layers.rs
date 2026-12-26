@@ -47,6 +47,8 @@ struct Row {
     /// What it is in is hidden, or locked.
     off: [bool; 2],
     color: Color32,
+    /// What of it is not as it is in Illustrator, or cannot be edited.
+    lacks: Option<String>,
 }
 
 pub struct Layers {
@@ -187,7 +189,25 @@ impl Layers {
                 }
             }
         }
-        let rest = Rect::from_min_max(pos2(x + 2.0, at.min.y), at.max);
+        let mut rest = Rect::from_min_max(pos2(x + 2.0, at.min.y), at.max);
+        if let Some(lacks) = &row.lacks {
+            let mark = Rect::from_min_max(pos2(at.max.x - 22.0, at.min.y), at.max);
+            rest.max.x = mark.min.x;
+            let id = ui.id().with(("lacks", row.path.as_str()));
+            let response = ui.interact(mark, id, Sense::hover()).on_hover_text(lacks);
+            let color = if response.hovered() {
+                color::TEXT_STRONG
+            } else {
+                color::ICON_DIM
+            };
+            icons::paint(
+                &p,
+                Rect::from_center_size(mark.center(), Vec2::splat(13.0)),
+                Icon::Info,
+                color,
+            );
+            response.labeled(egui::WidgetType::Label, &format!("{} · {lacks}", row.name));
+        }
         if self
             .naming
             .as_ref()
@@ -359,11 +379,44 @@ fn add(
             locked,
             off,
             color,
+            lacks: lacks(&view),
         });
         if is_open {
             let off = [off[0] || !visible, off[1] || locked];
             add(stage, &inside, open, depth + 1, off, color, out);
         }
+    }
+}
+
+/// What is said of an object that BAI shows in another way than Illustrator, or only shows.
+fn lacks(view: &bae_model::PrimView<'_>) -> Option<String> {
+    let mut not_drawn = Vec::new();
+    let is = |attr: &str, value: &str| view.value(attr).and_then(Value::as_str) == Some(value);
+    let items = bae_draw::look::items(view);
+    let mut kinds = items.iter().map(|item| bae_draw::look::attr(item, "kind"));
+    if kinds.any(|kind| is(&kind, "pattern")) {
+        not_drawn.push("patterns");
+    }
+    if view.is_a(&PrimType::ART_IMAGE) {
+        not_drawn.push("placed pictures");
+    }
+    if is("text:kind", "path") {
+        not_drawn.push("type on a path");
+    }
+    let only_shown = match view.value("live:kind").and_then(Value::as_str) {
+        Some("blend") => Some("blends"),
+        Some("envelope") => Some("envelopes"),
+        Some("live_paint") => Some("live paint groups"),
+        Some("none") | None => None,
+        Some(_) => Some("effects, brushes, styles"),
+    };
+    let list = |all: Vec<&'static str>| all.into_iter().map(tr).collect::<Vec<_>>().join(tr(", "));
+    match (not_drawn.is_empty(), only_shown) {
+        (false, _) => Some(tr("Not supported yet: {list}").replace("{list}", &list(not_drawn))),
+        (true, Some(what)) => {
+            Some(tr("Shown, not editable yet: {list}").replace("{list}", tr(what)))
+        }
+        (true, None) => None,
     }
 }
 
@@ -455,4 +508,14 @@ pub const ZH: &[(&str, &str)] = &[
     ("<Guide>", "<参考线>"),
     ("<Clipping Path>", "<剪切路径>"),
     ("<Path>", "<路径>"),
+    (", ", "、"),
+    ("Not supported yet: {list}", "还不支持：{list}"),
+    ("Shown, not editable yet: {list}", "能看，还不能改：{list}"),
+    ("patterns", "图案"),
+    ("placed pictures", "置入的图"),
+    ("type on a path", "路径文字"),
+    ("blends", "混合"),
+    ("envelopes", "封套"),
+    ("live paint groups", "实时上色"),
+    ("effects, brushes, styles", "效果、画笔、图形样式"),
 ];
