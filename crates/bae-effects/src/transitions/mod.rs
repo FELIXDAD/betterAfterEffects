@@ -6,11 +6,12 @@
 
 mod mix;
 mod moves;
+mod newer;
 
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::{GpuContext, wgpu};
-use bae_model::EffectDef;
+use bae_model::{EffectDef, ParamKind, Value};
 use bae_render::effect::{TransitionAt, TransitionSides};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
@@ -22,6 +23,7 @@ use crate::target::{EffectTarget, TargetEffect, in_texel_space, on_texels};
 use crate::{Builtin, rust_builtin};
 use mix::{Mix, ease};
 use moves::{Move, Side};
+use newer::{Along, Newer, Push, Wipe, eased};
 
 /// A transition as lists and commands know it.
 #[derive(Clone, Debug, PartialEq)]
@@ -48,7 +50,8 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
 pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     let rt = gpu::runtime(gpu);
     mix::kernel(&rt, format)?;
-    moves::kernel(&rt, format).map(drop)
+    moves::kernel(&rt, format)?;
+    newer::kernel(&rt, format).map(drop)
 }
 
 /// How a transition gets from one picture to the other.
@@ -71,7 +74,62 @@ enum Way {
     From(Sides, usize, fn(Side) -> Move),
     /// From left to right, or from top to bottom (8), as a new one does or not.
     Along(bool, fn(bool) -> Move),
+    /// Premiere 26's wipes, with parameters each numbers its own way.
+    Wipes(&'static WipeIds),
+    /// Its push.
+    Pushes,
+    /// Its roll: a push that goes on.
+    Rolls,
 }
+
+/// Which parameter of a wipe is what, and as a new one has it.
+#[derive(Debug)]
+struct WipeIds {
+    along: Along,
+    ease: [f64; 2],
+    angle: (u32, f64),
+    backwards: u32,
+    center: u32,
+    both_ends: u32,
+    count: (u32, [f64; 2]),
+    feather: (u32, f64),
+    /// How round and how deep, of a round one.
+    round: Option<(u32, u32)>,
+}
+
+const LINEAR: WipeIds = WipeIds {
+    along: Along::Line,
+    ease: [24.0, 24.0],
+    angle: (2, 60.0),
+    backwards: 3,
+    center: 4,
+    both_ends: 5,
+    count: (8, [0.0, 64.0]),
+    feather: (6, 5.0),
+    round: None,
+};
+const CLOCK: WipeIds = WipeIds {
+    along: Along::Clock,
+    ease: [24.0, 24.0],
+    angle: (2, 0.0),
+    backwards: 3,
+    center: 4,
+    both_ends: 5,
+    count: (8, [1.0, 64.0]),
+    feather: (6, 10.0),
+    round: None,
+};
+const RADIAL: WipeIds = WipeIds {
+    along: Along::Round,
+    ease: [20.0, 40.0],
+    angle: (1, 0.0),
+    backwards: 7,
+    center: 8,
+    both_ends: 10,
+    count: (9, [1.0, 32.0]),
+    feather: (11, 0.0),
+    round: Some((5, 27)),
+};
 
 /// The sides one can come from, in the order Premiere has them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +176,7 @@ enum Eased {
 struct Listed(&'static str, &'static str, &'static str, &'static str, Way);
 
 #[rustfmt::skip]
-const LIST: [Listed; 28] = [
+const LIST: [Listed; 33] = [
     Listed("AE_Impact_Dissolve", "cross-dissolve", "Cross Dissolve", "交叉溶解", Way::Eased(Eased::Dissolve, 34.0)),
     Listed("ADBE Cross Dissolve New", "cross-dissolve-legacy", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
     Listed("ADBE Cross Dissolve", "cross-dissolve-native", "Cross Dissolve (Legacy)", "交叉溶解（旧版）", Way::Dissolve),
@@ -130,6 +188,11 @@ const LIST: [Listed; 28] = [
     Listed("ADBE Dip To Black", "dip-to-black-native", "Dip to Black (Legacy)", "渐隐为黑色（旧版）", Way::Dip(0.0)),
     Listed("AE_Impact_Dip_To_White", "dip-to-white", "Dip to White", "渐隐为白色", Way::SoftDip(1.0)),
     Listed("ADBE Dip To White", "dip-to-white-native", "Dip to White (Legacy)", "渐隐为白色（旧版）", Way::Dip(1.0)),
+    Listed("AE_Impact_Push", "push", "Push", "推", Way::Pushes),
+    Listed("AE_Impact_Roll", "roll", "Roll", "滚动", Way::Rolls),
+    Listed("AE_Impact_Linear_Wipe", "linear-wipe", "Linear Wipe", "线性擦除", Way::Wipes(&LINEAR)),
+    Listed("Impact_Radial_Wipe", "radial-wipe", "Radial Wipe", "径向擦除", Way::Wipes(&RADIAL)),
+    Listed("AE_Impact_Clock_Wipe", "clock-wipe", "Clock Wipe", "时钟式擦除", Way::Wipes(&CLOCK)),
     Listed("ADBE Push", "push-native", "Push (Legacy)", "推动（旧版）", Way::From(Sides::Edges, 3, Move::Push)),
     Listed("ADBE Slide", "slide-native", "Slide (Legacy)", "幻灯片（旧版）", Way::From(Sides::Edges, 3, Move::Slide)),
     Listed("ADBE Wipe", "wipe-native", "Wipe", "划出", Way::From(Sides::All, 3, Move::Wipe)),
@@ -156,6 +219,16 @@ const DISSOLVE_TIME: u32 = 7060;
 /// each side, from the top on, in the order of [`Sides::All`]. Here all have the ones that some
 /// of them have.
 const DIRECTION: u32 = 8;
+const WIPE_EASE: [u32; 2] = [7020, 7021];
+const PUSH_EASE: [u32; 2] = [29, 30];
+const PUSH_TO: u32 = 5;
+const PUSH_BLUR: u32 = 6;
+const PUSH_SLIDES: u32 = 43;
+const ROLL_EASE: [u32; 2] = [30, 31];
+const ROLLS: u32 = 7;
+/// How wide the blur of a push and of a roll is at 100 %, in a frame 320 wide.
+const PUSH_WIDTH: f64 = 8.85;
+const ROLL_WIDTH: f64 = 4.9;
 
 impl Listed {
     fn builtin(&self) -> Builtin {
@@ -164,12 +237,22 @@ impl Listed {
         let category = match way {
             _ if id.ends_with("-native") => "Obsolete",
             Way::Moves(Move::Quarters) | Way::Along(..) if name.contains("Split") => "Slide",
-            Way::Moves(_) | Way::From(..) | Way::Along(..) => "Wipe",
+            Way::Pushes | Way::Rolls => "Slide",
+            Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Wipes(_) => "Wipe",
             _ => "Dissolve",
         };
         let b = DefBuilder::new(match_name, name, category);
         let whole = [0.0, 100.0];
         let mut sides: Vec<(&str, &str)> = Vec::new();
+        let mut options_zh: Vec<(u32, &[&str])> = Vec::new();
+        let easing = |b: DefBuilder, [first, last]: [u32; 2], start: [f64; 2]| {
+            b.slider(
+                first, "Ease In", "缓入", start[0], whole, whole, 1, "percent",
+            )
+            .slider(
+                last, "Ease Out", "缓出", start[1], whole, whole, 1, "percent",
+            )
+        };
         let b = match way {
             Way::From(some, start, _) => {
                 sides = some.list().iter().map(|(_, en, zh)| (*en, *zh)).collect();
@@ -187,13 +270,28 @@ impl Listed {
                     &names,
                 )
             }
-            Way::Eased(_, start) => b
-                .slider(
-                    EASE_IN, "Ease In", "缓入", start, whole, whole, 1, "percent",
-                )
-                .slider(
-                    EASE_OUT, "Ease Out", "缓出", start, whole, whole, 1, "percent",
-                ),
+            Way::Eased(_, start) => easing(b, [EASE_IN, EASE_OUT], [start; 2]),
+            Way::Wipes(ids) => ids.parameters(easing(b, WIPE_EASE, ids.ease)),
+            Way::Pushes => {
+                options_zh.push((PUSH_TO, &["上", "下", "左", "右"]));
+                options_zh.push((PUSH_SLIDES, &["两个都动", "来的动", "走的动"]));
+                let to = ["Up", "Down", "Left", "Right"];
+                let slides = ["Both", "Incoming", "Outgoing"];
+                let blur = "Blur Amount";
+                easing(b, PUSH_EASE, [33.0; 2])
+                    .popup(PUSH_TO, "Direction", "方向", 3, &to)
+                    .slider(PUSH_BLUR, blur, "模糊量", 26.0, whole, whole, 1, "percent")
+                    .popup(PUSH_SLIDES, "Slide", "滑动", 1, &slides)
+            }
+            Way::Rolls => {
+                options_zh.push((PUSH_TO, &["上", "下", "左", "右"]));
+                let to = ["Up", "Down", "Left", "Right"];
+                let (blur, few) = ("Blur Amount", [0.0, 5.0]);
+                easing(b, ROLL_EASE, [32.0, 100.0])
+                    .popup(PUSH_TO, "Direction", "方向", 2, &to)
+                    .slider(ROLLS, "Rolls", "圈数", 2.0, few, few, 0, "none")
+                    .slider(PUSH_BLUR, blur, "模糊量", 30.0, whole, whole, 1, "percent")
+            }
             Way::SoftDip(_) => {
                 let some = [1.0, 100.0];
                 let zh = "溶解时间";
@@ -221,7 +319,85 @@ impl Listed {
             let zh = sides.iter().map(|(_, zh)| (*zh).to_owned()).collect();
             builtin.info.param_options_zh.push((DIRECTION, zh));
         }
+        for (id, zh) in options_zh {
+            let zh = zh.iter().map(|s| (*s).to_owned()).collect();
+            builtin.info.param_options_zh.push((id, zh));
+        }
         builtin
+    }
+}
+
+impl WipeIds {
+    fn parameters(&self, mut b: DefBuilder) -> DefBuilder {
+        let whole = [0.0, 100.0];
+        let start = Some(Value::Float(self.angle.1));
+        b.push(self.angle.0, "Angle", "角度", ParamKind::Angle, start);
+        b = b.checkbox(self.backwards, "Reverse Direction", "反转方向", false);
+        let middle = Some(Value::Vec2([0.5; 2]));
+        b.push(self.center, "Center", "中心", ParamKind::Point, middle);
+        b.relative_last();
+        let (count, range) = self.count;
+        let (feather, soft) = self.feather;
+        b = b
+            .checkbox(self.both_ends, "Mirror", "镜像", false)
+            .slider(count, "Repeats", "重复", range[0], range, range, 0, "none")
+            .slider(
+                feather,
+                "Wipe Feather",
+                "擦除羽化",
+                soft,
+                whole,
+                whole,
+                1,
+                "percent",
+            );
+        let Some((round, depth)) = self.round else {
+            return b;
+        };
+        b.slider(
+            round,
+            "Roundness",
+            "圆度",
+            100.0,
+            whole,
+            whole,
+            1,
+            "percent",
+        )
+        .slider(
+            depth,
+            "Perspective",
+            "透视",
+            100.0,
+            whole,
+            whole,
+            1,
+            "percent",
+        )
+    }
+
+    fn at(&self, of: Params<'_>, def: &EffectDef, frame: IRect, p: f64) -> Wipe {
+        let part = |id| of.f(id) / 100.0;
+        let size = frame.size().map(f64::from);
+        let origin = [frame.x0, frame.y0].map(f64::from);
+        let center = def
+            .param(self.center)
+            .and_then(|c| of.render_point(c, origin, size))
+            .map_or([0.5; 2], |c| {
+                std::array::from_fn(|i| (c[i] - origin[i]) / size[i].max(1.0))
+            });
+        Wipe {
+            along: self.along,
+            angle: of.f(self.angle.0),
+            center: center.into(),
+            backwards: of.b(self.backwards),
+            from_both_ends: of.b(self.both_ends),
+            count: of.f(self.count.0),
+            feather: part(self.feather.0),
+            round: self.round.map_or(1.0, |(round, _)| part(round)),
+            depth: self.round.map_or(0.0, |(_, depth)| part(depth)),
+            at: eased(p, part(WIPE_EASE[0]), part(WIPE_EASE[1])).0,
+        }
     }
 }
 
@@ -245,10 +421,17 @@ fn counted(at: TransitionAt) -> f64 {
 enum Done {
     Mix(Mix),
     Move(Move),
+    Newer(Newer),
 }
 
 impl Transition {
-    fn done(&self, params: &EffectParams<'_>, p: f64, sides: TransitionSides) -> Done {
+    fn done(
+        &self,
+        params: &EffectParams<'_>,
+        p: f64,
+        sides: TransitionSides,
+        frame: IRect,
+    ) -> Done {
         let of = Params::new(&self.def, params);
         let part = |id| of.f(id) / 100.0;
         Done::Mix(match self.way {
@@ -259,6 +442,31 @@ impl Transition {
                 return Done::Move(how(list[i - 1].0));
             }
             Way::Along(_, how) => return Done::Move(how(of.f(DIRECTION) < 2.0)),
+            Way::Wipes(ids) => {
+                return Done::Newer(Newer::Wipe(ids.at(of, &self.def, frame, p)));
+            }
+            Way::Pushes => {
+                let (at, speed) = eased(p, part(PUSH_EASE[0]), part(PUSH_EASE[1]));
+                return Done::Newer(Newer::Push(Push {
+                    to: of.f(PUSH_TO) as i64 - 1,
+                    slides: of.f(PUSH_SLIDES) as i64 - 1,
+                    rolls: 0.0,
+                    blur: PUSH_WIDTH * part(PUSH_BLUR),
+                    at,
+                    speed,
+                }));
+            }
+            Way::Rolls => {
+                let (at, speed) = eased(p, part(ROLL_EASE[0]), part(ROLL_EASE[1]));
+                return Done::Newer(Newer::Push(Push {
+                    to: of.f(PUSH_TO) as i64 - 1,
+                    slides: 0,
+                    rolls: of.f(ROLLS),
+                    blur: ROLL_WIDTH * part(PUSH_BLUR),
+                    at,
+                    speed,
+                }));
+            }
             Way::Dissolve => Mix::dissolve(p),
             Way::Film => Mix::film(p),
             Way::Additive => Mix::add(p),
@@ -305,13 +513,14 @@ impl TargetEffect for Transition {
                 }
             };
             let p = at.progress.min(1.0);
-            match self.done(params, p, at.sides) {
+            let frame = match params.layer_bounds.is_empty() {
+                true => goes.rect,
+                false => image_grid::layer_rect(params),
+            };
+            match self.done(params, p, at.sides, frame) {
                 Done::Mix(mix) => mix::draw(target, params, [goes, &comes], mix, roi),
+                Done::Newer(what) => newer::draw(target, params, [goes, &comes], frame, what, roi),
                 Done::Move(how) => {
-                    let frame = match params.layer_bounds.is_empty() {
-                        true => goes.rect,
-                        false => image_grid::layer_rect(params),
-                    };
                     let how = (how, p, counted(at));
                     moves::draw(target, params, [goes, &comes], frame, how, roi)
                 }
@@ -339,7 +548,10 @@ impl Effect for Transition {
 
     /// All of it, for those that move it.
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
-        let moves = matches!(self.way, Way::Moves(_) | Way::From(..) | Way::Along(..));
+        let moves = matches!(
+            self.way,
+            Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Pushes | Way::Rolls
+        );
         match moves && !params.layer_bounds.is_empty() {
             true => image_grid::layer_rect(params),
             false => roi,
