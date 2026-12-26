@@ -141,13 +141,14 @@ mod tests {
         let effects = app.get_registry::<dyn Effect>().expect("effects");
         let infos = app.get_registry::<EffectInfo>().expect("infos");
         assert_eq!(defs.len(), n);
-        assert_eq!(effects.len(), n + 2);
+        // (And the interpolator, and what stands in for Deep Glow and Long Shadow.)
+        assert_eq!(effects.len(), n + 3);
         assert_eq!(infos.len(), n);
         let mut library = bae_render::EffectLibrary::new();
         assert!(library.sync(&effects));
         assert!(!library.sync(&effects));
         assert!(library.frame_interpolator().is_some());
-        assert_eq!(library.len(), n + 1);
+        assert_eq!(library.len(), n + 2);
         assert!(library.get("ADBE Gaussian Blur 2").is_some());
         for b in crate::builtins() {
             let name = b.info.match_name.as_str();
