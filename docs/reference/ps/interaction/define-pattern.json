@@ -1,0 +1,171 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DEFINEPATTERN-001",
+      "covers": [
+        "ps:menu/edit-1038"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 定义图案",
+      "result": "窗口 773 × 185 物理像素，折算 515.33 × 123.33 px。左侧预览含白底，名称框已选中并填入当前文档名。右侧确认和取消分两行。",
+      "screenshot": "define-pattern.png"
+    },
+    {
+      "id": "PS-DEFINEPATTERN-002",
+      "covers": [
+        "ps:menu/edit-1038"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        773,
+        185
+      ],
+      "size": [
+        515.33,
+        123.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            91.33,
+            65.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            160.67,
+            65.33,
+            274.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            445.33,
+            42.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            445.33,
+            76.67,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#FFFFFF",
+        "#3C3C3C",
+        "#0078D4",
+        "#0F64D2"
+      ],
+      "ink": [
+        {
+          "label": "图案预览",
+          "rect": [
+            17.33,
+            40.0,
+            66.0,
+            64.67
+          ]
+        }
+      ],
+      "screenshot": "define-pattern.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 69649
+        },
+        {
+          "color": "#292929",
+          "pixels": 11079
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 5531
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1203
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 903
+        },
+        {
+          "color": "#262626",
+          "pixels": 394
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 303
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 118
+        }
+      ]
+    }
+  ]
+}
