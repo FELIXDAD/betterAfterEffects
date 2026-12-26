@@ -100,9 +100,50 @@ pub fn properties(bytes: &[u8], order: Order) -> Result<Vec<Property>> {
     Ok(out)
 }
 
+/// Who defined every property AE reads.
+const VENDOR: [u8; 4] = *b"8BIM";
+
+/// The properties of a PiPL whose lengths or whose count are wrong, so that [`properties`]
+/// loses its way: each begins with [`VENDOR`], and all up to the next one is its data (what
+/// is in it says how much of that counts: [`cut_text`]).
+fn realigned(bytes: &[u8], order: Order) -> Vec<Property> {
+    let code = |at: usize| {
+        let code = bytes.get(at..at + 4)?;
+        let mut code: [u8; 4] = code.try_into().expect("four bytes");
+        if order == Order::Little {
+            code.reverse();
+        }
+        Some(code)
+    };
+    // (Vendor, key, id and length.)
+    const HEAD: usize = 16;
+    let begins = |at: &usize| {
+        let key = code(at + 4).filter(|key| key.iter().all(|b| (b' '..=b'~').contains(b)));
+        code(*at) == Some(VENDOR) && key.is_some() && at + HEAD <= bytes.len()
+    };
+    let starts: Vec<usize> = (0..bytes.len()).filter(begins).collect();
+    let ends = starts.iter().skip(1).copied().chain([bytes.len()]);
+    let property = |(at, end): (&usize, usize)| {
+        Some(Property {
+            vendor: VENDOR,
+            key: code(at + 4)?,
+            data: bytes.get(at + HEAD..end)?.to_vec(),
+        })
+    };
+    starts.iter().zip(ends).filter_map(property).collect()
+}
+
 fn pascal(data: &[u8]) -> Option<String> {
     let n = usize::from(*data.first()?);
     Some(String::from_utf8_lossy(data.get(1..1 + n)?).into_owned())
+}
+
+/// [`pascal`] where the length can be more than there is: up to the end, or to a zero.
+fn cut_text(data: &[u8]) -> Option<String> {
+    let (n, text) = data.split_first()?;
+    let text = &text[..text.len().min(usize::from(*n))];
+    let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
+    Some(String::from_utf8_lossy(&text[..end]).into_owned())
 }
 
 fn c_string(data: &[u8]) -> String {
@@ -128,6 +169,48 @@ fn version(v: u32) -> EffectVersion {
 
 /// What a PiPL says about the plug-in.
 pub fn descriptor(props: &[Property], order: Order) -> Result<PluginDescriptor> {
+    described(props, order, pascal)
+}
+
+/// What the PiPL `bytes` says, also where it is not as Adobe's tools make it: AE reads those
+/// of 63 of Continuum's effects, which say of a text or a property that it is longer or
+/// shorter than it is. One that can be read as it should be is read as nothing else.
+pub fn read_pipl(bytes: &[u8], order: Order) -> Result<PluginDescriptor> {
+    let read = properties(bytes, order).and_then(|props| descriptor(&props, order));
+    if let Ok(d) = &read
+        && !d.name.is_empty()
+        && !d.entry_points.is_empty()
+    {
+        return read;
+    }
+    // (A text that makes no sense is none.)
+    let sensible = |text: &str, most: usize| {
+        !text.is_empty() && text.len() <= most && !text.chars().any(char::is_control)
+    };
+    let again = described(&realigned(bytes, order), order, cut_text)
+        .ok()
+        .filter(|d| sensible(d.match_name.as_str(), MatchName::MAX_BYTES) && sensible(&d.name, 63));
+    match (read, again) {
+        (Err(_), Some(again)) => Ok(again),
+        (Ok(mut d), Some(again)) if d.match_name == again.match_name => {
+            if d.name.is_empty() {
+                d.name = again.name;
+            }
+            if d.entry_points.is_empty() {
+                d.entry_points = again.entry_points;
+            }
+            Ok(d)
+        }
+        (read, _) => read,
+    }
+}
+
+/// [`descriptor`], its texts read by `text`.
+fn described(
+    props: &[Property],
+    order: Order,
+    text: fn(&[u8]) -> Option<String>,
+) -> Result<PluginDescriptor> {
     let word = |data: &[u8]| -> Option<u32> {
         let b: [u8; 4] = data.get(..4)?.try_into().ok()?;
         Some(match order {
@@ -169,7 +252,7 @@ pub fn descriptor(props: &[Property], order: Order) -> Result<PluginDescriptor> 
             };
             let symbol = match arch {
                 CodeArch::WindowsX64 => c_string(&p.data),
-                _ => pascal(&p.data)?,
+                _ => text(&p.data)?,
             };
             Some(EntryPoint { arch, symbol })
         })
@@ -177,12 +260,12 @@ pub fn descriptor(props: &[Property], order: Order) -> Result<PluginDescriptor> 
     // Only effects need a match name; other kinds go by their name.
     let match_name = get(b"eMNA")
         .or(get(b"name").filter(|_| kind != PluginKind::Effect))
-        .and_then(pascal)
+        .and_then(text)
         .ok_or(bad("PiPL without a match name"));
     Ok(PluginDescriptor {
         kind,
-        name: get(b"name").and_then(pascal).unwrap_or_default(),
-        category: get(b"catg").and_then(pascal).unwrap_or_default(),
+        name: get(b"name").and_then(text).unwrap_or_default(),
+        category: get(b"catg").and_then(text).unwrap_or_default(),
         match_name: MatchName::new(match_name?)?,
         version: version(get(b"eVER").and_then(word).unwrap_or(0)),
         spec_version: SpecVersion {
@@ -194,7 +277,7 @@ pub fn descriptor(props: &[Property], order: Order) -> Result<PluginDescriptor> 
             flags: get(b"eGLO").and_then(word).unwrap_or(0),
             flags2: get(b"eGL2").and_then(word).unwrap_or(0),
         },
-        support_url: get(b"eURL").and_then(pascal),
+        support_url: get(b"eURL").and_then(text),
         search_keywords_json: None,
         description: None,
         source: DescriptorSource::Pipl,
@@ -372,16 +455,14 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
             if file.extension().is_some_and(|e| e == "rsrc") {
                 let bytes = std::fs::read(&file).map_err(|e| fail(&e))?;
                 for (_, pipl) in mac_resources(&bytes, b"PiPL").map_err(|e| fail(&e))? {
-                    let props = properties(pipl, Order::Big).map_err(|e| fail(&e))?;
-                    effects.push(descriptor(&props, Order::Big).map_err(|e| fail(&e))?);
+                    effects.push(read_pipl(pipl, Order::Big).map_err(|e| fail(&e))?);
                 }
             }
         }
     } else {
         let bytes = std::fs::read(path).map_err(|e| fail(&e))?;
         for (_, pipl) in pe_resources(&bytes, "PiPL").map_err(|e| fail(&e))? {
-            let props = properties(pipl, Order::Little).map_err(|e| fail(&e))?;
-            effects.push(descriptor(&props, Order::Little).map_err(|e| fail(&e))?);
+            effects.push(read_pipl(pipl, Order::Little).map_err(|e| fail(&e))?);
         }
     }
     Ok(PluginFile { library, effects })
@@ -390,7 +471,7 @@ pub fn read_plugin(path: &Path) -> std::result::Result<PluginFile, String> {
 /// The code of plug-in `path`: the executable a macOS bundle's Info.plist names
 /// (else one named like the bundle), or the `.aex` itself. Its PiPLs are in the
 /// bundle's resource files, or in the `.aex`.
-fn library(path: &Path) -> Option<PathBuf> {
+pub(crate) fn library(path: &Path) -> Option<PathBuf> {
     if !path.is_dir() {
         return Some(path.to_owned());
     }
@@ -404,15 +485,22 @@ fn library(path: &Path) -> Option<PathBuf> {
 
 /// The functions a plug-in file can have to say itself which effects it has (AE
 /// calls one, and goes by what it says: also of a file whose PiPL is broken).
-pub const REGISTRATIONS: [&str; 2] = ["PluginDataEntryFunction2", "PluginDataEntryFunction"];
+///
+/// The third, of the SDK for AE 27, says words to search for and what the effect does
+/// after what the second says.
+pub const REGISTRATIONS: [&str; 3] = [
+    "PluginDataEntryFunction3",
+    "PluginDataEntryFunction2",
+    "PluginDataEntryFunction",
+];
 
 /// The library of plug-in `path` if it has one of [`REGISTRATIONS`]. Only the
 /// plug-in process may call it.
 pub fn registers_itself(path: &Path) -> Option<PathBuf> {
     let library = library(path)?;
     let bytes = std::fs::read(&library).ok()?;
-    // (Names of exports are kept as they are.)
-    let name = REGISTRATIONS[1].as_bytes();
+    // (Names of exports are kept as they are; the others begin with the first one's.)
+    let name = REGISTRATIONS[2].as_bytes();
     let has = bytes.windows(name.len()).any(|w| w == name);
     has.then_some(library)
 }
@@ -464,6 +552,102 @@ pub(crate) mod tests {
         ];
         assert_eq!(read(&pipl(false)), want);
         assert_eq!(read(&pipl(true)), want);
+    }
+
+    /// A PiPL as Windows stores it, its properties' data with what each says its length is.
+    fn windows(count: u32, props: &[(&[u8; 4], &[u8], usize)]) -> Vec<u8> {
+        let mut b = vec![1, 0];
+        b.extend(0u32.to_le_bytes());
+        b.extend(count.to_le_bytes());
+        for (key, data, len) in props {
+            b.extend(b"MIB8");
+            b.extend(key.iter().rev());
+            b.extend(0u32.to_le_bytes());
+            b.extend((*len as u32).to_le_bytes());
+            b.extend(*data);
+        }
+        b
+    }
+
+    /// `s` as a Pascal string, padded to four bytes.
+    fn padded(s: &str) -> Vec<u8> {
+        let mut data = pascal_bytes(s);
+        data.resize(data.len().next_multiple_of(4), 0);
+        data
+    }
+
+    /// PiPLs that are wrong in one place, or everywhere, in every way that would do it:
+    /// all of them say what the right one says.
+    #[test]
+    fn a_pipl_with_wrong_lengths_is_read_all_the_same() {
+        // (A length of its text that fills four bytes, and others that do not.)
+        for name in ["BCC Remover", "BCC Glint", "BCC Halftone", "BCC Chroma Key"] {
+            let texts = [name, "BCC Lights", "BCC3Chroma Key"].map(padded);
+            let bare = [name, "BCC Lights", "BCC3Chroma Key"].map(pascal_bytes);
+            let flags = 0x0200_0040_u32.to_le_bytes();
+            let with = |texts: &[Vec<u8>; 3], lens: [usize; 3], count| {
+                let [n, c, m] = texts;
+                windows(
+                    count,
+                    &[
+                        (b"kind", b"TKFe", 4),
+                        (b"name", n, lens[0]),
+                        (b"catg", c, lens[1]),
+                        (b"8664", b"EffectMain\0\0", 11),
+                        (b"eGLO", &flags, 4),
+                        (b"eMNA", m, lens[2]),
+                    ],
+                )
+            };
+            let len = bare.each_ref().map(Vec::len);
+            let right = with(&texts, len, 6);
+            let read = |b: &[u8]| read_pipl(b, Order::Little);
+            let want = read(&right).unwrap();
+            assert_eq!(
+                (want.name.as_str(), want.match_name.as_str()),
+                (name, "BCC3Chroma Key")
+            );
+            // As it was read before there was another way.
+            let strictly = properties(&right, Order::Little).unwrap();
+            assert_eq!(descriptor(&strictly, Order::Little).unwrap(), want);
+
+            let mut wrong = vec![
+                ("not padded", with(&bare, len, 6)),
+                ("longer", with(&texts, len.map(|n| n + 1), 6)),
+                ("shorter", with(&texts, len.map(|n| n - 1), 6)),
+                ("much longer", with(&texts, len.map(|n| n + 40), 6)),
+                ("no length", with(&texts, [0; 3], 6)),
+                ("more of them", with(&texts, len, 9)),
+                ("fewer of them", with(&texts, len, 5)),
+                ("none of them", with(&texts, len, 0)),
+                ("after others", [&[0; 7], &right[..]].concat()),
+                ("before others", [&right[..], &[0xff; 9]].concat()),
+            ];
+            // The last one is cut off after its text.
+            let cut = right.len() - (texts[2].len() - bare[2].len());
+            wrong.push((
+                "cut",
+                with(&texts, [len[0], len[1], len[2] + 8], 6)[..cut].to_vec(),
+            ));
+            // The texts say they are longer than they are.
+            let mut long = texts.clone();
+            long.iter_mut().for_each(|t| t[0] = 63);
+            wrong.push(("long texts", with(&long, len, 6)));
+            for (what, bytes) in &wrong {
+                assert_eq!(read(bytes).as_ref(), Ok(&want), "{what}, {name}");
+            }
+        }
+        // What makes no sense is no name.
+        let nameless = windows(
+            3,
+            &[
+                (b"kind", b"TKFe", 4),
+                (b"name", b"\x05\x01\x02\x03", 4),
+                (b"eMNA", b"\x03\x01\x02\x03", 9),
+            ],
+        );
+        assert!(read_pipl(&nameless, Order::Little).is_err());
+        assert!(read_pipl(b"", Order::Little).is_err());
     }
 
     /// A Windows plug-in built as rc.exe and the linker build them

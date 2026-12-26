@@ -111,7 +111,7 @@ pub fn call(op: &str, args: &Value) -> Value {
 }
 
 #[cfg(unix)]
-fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
+pub(crate) fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
     use std::os::unix::fs::PermissionsExt as _;
     let mode = mode.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode as u32))?;
@@ -120,7 +120,7 @@ fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
 
 /// Windows has only the read-only flag: set when no owner write bit is.
 #[cfg(not(unix))]
-fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
+pub(crate) fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
     let mode = mode.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     let mut permissions = std::fs::metadata(path)?.permissions();
     permissions.set_readonly(mode & 0o200 == 0);
@@ -130,7 +130,7 @@ fn chmod(path: &Path, mode: Option<u64>) -> io::Result<Value> {
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-pub(crate) fn metadata(meta: std::fs::Metadata) -> Value {
+fn metadata(meta: std::fs::Metadata) -> Value {
     let mtime = meta
         .modified()
         .ok()

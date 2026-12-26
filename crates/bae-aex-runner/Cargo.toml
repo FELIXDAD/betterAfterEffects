@@ -61,9 +61,21 @@ bae-render.workspace = true
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true
 
-# A plug-in for the tests.
+# Plug-ins for the tests.
 [[example]]
 name = "takes_memory"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "asks_for_suites"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "offers_suite"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ends_at_start"
 crate-type = ["cdylib"]
 
 [lints]

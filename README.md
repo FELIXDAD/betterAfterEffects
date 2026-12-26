@@ -6,7 +6,7 @@
   <!-- 星标和下载量等数字好看了再加回来：shields.io 的 github/stars 和 github/downloads/total。 -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="许可证 Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="支持 macOS 和 Windows">
-  <a href="https://space.bilibili.com/18607843"><img src="https://img.shields.io/badge/B%20%E7%AB%99-%E7%88%B1%E5%AD%A6%E4%B9%A0%E7%9A%84LLLL-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="作者的 B 站主页"></a>
+  <a href="https://www.bilibili.com/video/BV1cbSGz1EgS"><img src="https://img.shields.io/badge/B%20%E7%AB%99-%E8%A7%86%E9%A2%91%E4%BB%8B%E7%BB%8D-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="B 站上的视频介绍"></a>
   <a href="https://rimlight.studio/"><img src="https://img.shields.io/badge/%E4%B8%AA%E4%BA%BA%E4%B8%BB%E9%A1%B5-rimlight.studio-3B6BFF?style=flat&labelColor=24292f&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0yIDEyaDIwTTEyIDJjMyAzIDQgNi41IDQgMTBzLTEgNy00IDEwYy0zLTMtNC02LjUtNC0xMHMxLTcgNC0xMHoiLz48L3N2Zz4%3D&logoColor=white" alt="作者的个人主页 rimlight.studio"></a>
 </p>
 
@@ -26,23 +26,23 @@
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
 
-## 跑分是 AE 的 9 倍
+## 跑分是 AE 的 11 倍
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/score-zh-dark.svg">
-  <img src="docs/images/score-zh-light.svg" alt="总分：BAE 0.2.3 是 251918，After Effects 26.2.1 是 28090。2D：2936 对 409；3D：2784 对 404；跟踪：1956 对 134" width="960">
+  <img src="docs/images/score-zh-light.svg" alt="总分：BAE 0.2.4 是 302976，After Effects 26.2.1 是 28090。2D：3408 对 409；3D：4172 对 404；跟踪：1956 对 134" width="960">
 </picture>
 
 <sub>按 PugetBench 公开的公式计算，场景是我们自己的，同一台 Mac mini M6，越高越好。[每一项和怎么算的](docs/performance.md#跑分)</sub>
 
-## 同一个工程，AE 渲染用时是 BAE 的 4 到 13 倍
+## 同一个工程，AE 渲染用时是 BAE 的 4 到 14 倍
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-zh-dark.svg">
-  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.54 对 6.9，模糊加投影 0.66 对 6.4，预合成套四层 0.89 对 8.2，三维图层加灯光 1.4 对 10.2，影片调色 0.87 对 6.1，模糊过的轨道遮罩 1.2 对 7.1，混合模式 3.4 对 16.2，蓝宝石 S_Glow 2.1 对 8.8" width="960">
+  <img src="docs/images/speed-zh-light.svg" alt="BAE 和 After Effects 渲染同一个工程用的秒数，八个场景：形状和文字 0.48 对 6.9，模糊加投影 0.51 对 6.4，预合成套四层 0.73 对 8.2，三维图层加灯光 0.99 对 10.2，影片调色 0.77 对 6.1，混合模式 2.4 对 16.2，模糊过的轨道遮罩 1.1 对 7.1，蓝宝石 S_Glow 2.0 对 8.8" width="960">
 </picture>
 
-同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.3，2026-12-24 量的，换一台电脑数字会不同。
+同一台 Mac mini M6、同一个工程，从启动程序算到最后一帧写完，各渲三遍取中间那一遍；画面和 AE 平均差最多 0.44 级（满分 255）。BAE 0.2.4，2026-12-25 量的，换一台电脑数字会不同。
 
 <img src="docs/images/export-zh.webp" alt="两边同时导出同一个工程的录屏，60 倍速：BAE 0.2.4 用 1 分 13 秒，After Effects 26.2.1 用 20 分 30 秒" width="960">
 

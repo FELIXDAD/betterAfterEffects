@@ -95,13 +95,13 @@ pub fn export_mapped(
         }
     }
     index(&trees, "", &mut ex);
-    drop_unpublished(&mut trees, "", None, &ex.types);
+    drop_unpublished(&mut trees, &ex.types);
     for comp in stage.traverse() {
         if stage.prim(&comp).is_some_and(|v| v.is_a(&PrimType::COMP)) {
             let props: HashMap<String, (String, String)> =
                 bae_model::essential::properties(stage, &comp)
                     .into_iter()
-                    .filter(|p| is_published(p.target.as_str(), comp.as_str(), &ex.types))
+                    .filter(|p| is_published(p.target.as_str(), &ex.types))
                     .map(|p| {
                         (
                             p.path.name().to_owned(),
@@ -606,41 +606,33 @@ const OPERATORS: &[(&str, &str)] = &[
     ("Zigzag", "zig_zag"),
 ];
 
-/// Whether an entry of `comp`'s Essential Graphics list has something to
-/// publish: `target` is there, in one of its layers.
-fn is_published(target: &str, comp: &str, types: &HashMap<String, String>) -> bool {
-    let inside = target.strip_prefix(comp);
-    inside.is_some_and(|t| t.starts_with("/layers/")) && types.contains_key(target)
+/// Whether an entry of an Essential Graphics list has something to publish:
+/// `target` is there, in a layer of the comp or of another (AE lets a comp
+/// publish what is in the comps in it).
+fn is_published(target: &str, types: &HashMap<String, String>) -> bool {
+    let is_comp = |path: &str| types.get(path).is_some_and(|t| t == "Comp");
+    let mut layers = target.match_indices("/layers/");
+    types.contains_key(target) && layers.any(|(at, _)| is_comp(&target[..at]))
 }
 
 /// Takes out the Essential Graphics entries whose layer, effect … was deleted
 /// (AE removes them with it).
-fn drop_unpublished(
-    trees: &mut Vec<PrimTree>,
-    parent: &str,
-    comp: Option<&str>,
-    types: &HashMap<String, String>,
-) {
+fn drop_unpublished(trees: &mut Vec<PrimTree>, types: &HashMap<String, String>) {
     trees.retain(|t| {
         let ty = t.spec.prim_type.as_ref().map(PrimType::as_str);
-        let gone = match (ty, static_value(t, "target")) {
+        match (ty, static_value(t, "target")) {
             (Some("EssentialProperty"), Some(Value::PrimRef(target))) => {
-                !comp.is_some_and(|c| is_published(target.as_str(), c, types))
+                is_published(target.as_str(), types)
             }
-            (Some("EssentialProperty"), _) => true,
-            _ => false,
-        };
-        !gone
+            (Some("EssentialProperty"), _) => false,
+            _ => true,
+        }
     });
     for t in trees {
-        let path = format!("{parent}/{}", t.name);
-        let is_comp = t.spec.prim_type.as_ref() == Some(&PrimType::COMP);
-        let comp = if is_comp { Some(path.as_str()) } else { comp };
-        // Nothing else holds a list.
-        if !is_comp && comp.is_some() && !path.contains("/essential") {
-            continue;
+        // Nothing else in a comp holds a list.
+        if t.name != "layers" {
+            drop_unpublished(&mut t.children, types);
         }
-        drop_unpublished(&mut t.children, &path, comp, types);
     }
 }
 

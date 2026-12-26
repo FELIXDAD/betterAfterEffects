@@ -605,6 +605,8 @@ pub struct CompFacts {
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
+    /// The file the project is in, once it was saved.
+    pub project: Option<std::path::PathBuf>,
 }
 
 impl NestedScene {
@@ -617,7 +619,12 @@ impl NestedScene {
 impl CompFacts {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        format!("{self:?}").hash(h);
+        // (Frames stay when the project is saved somewhere else.)
+        let facts = CompFacts {
+            project: None,
+            ..self.clone()
+        };
+        format!("{facts:?}").hash(h);
     }
 }
 

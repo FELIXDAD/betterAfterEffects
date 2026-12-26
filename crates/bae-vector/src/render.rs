@@ -32,7 +32,7 @@ use rustc_hash::FxHashMap;
 use vello::peniko::{self, Color, ColorStop, Extend, InterpolationAlphaSpace};
 
 use crate::paint::{BlendMode, Brush, FillRule, Gradient, GradientKind};
-use crate::scene::{DrawItem, VectorScene};
+use crate::scene::{DrawItem, ImageDraw, LayerDraw, MaskBy, MaskDraw, VectorScene};
 
 /// Texture format Vello renders to.
 pub const VELLO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -54,10 +54,7 @@ pub(crate) fn encode_item(
 ) {
     match item {
         DrawItem::Fill(f) => {
-            let style = match f.rule {
-                FillRule::NonZero => peniko::Fill::NonZero,
-                FillRule::EvenOdd => peniko::Fill::EvenOdd,
-            };
+            let style = to_fill(f.rule);
             let brush = to_brush(&f.brush, f.opacity);
             let at = transform * f.transform;
             scene.fill(style, at, &brush, brush_transform(&f.brush), &f.path);
@@ -70,20 +67,112 @@ pub(crate) fn encode_item(
                 None => scene.stroke(&s.style.to_kurbo(), at, &brush, own, &s.path),
             }
         }
+        DrawItem::Image(i) => {
+            let (image, at) = image_at(i, transform);
+            scene.draw_image(&image, at);
+        }
         DrawItem::Layer(l) => {
-            scene.push_layer(
-                peniko::Fill::NonZero,
-                to_blend(l.blend),
-                l.opacity,
-                Affine::IDENTITY,
-                &viewport,
-            );
+            begin_layer(scene, l, transform, viewport);
             for i in &l.items {
                 encode_item(scene, i, transform, viewport);
             }
-            scene.pop_layer();
+            end_layer(scene, l, transform, viewport);
         }
     }
+}
+
+fn to_fill(rule: FillRule) -> peniko::Fill {
+    match rule {
+        FillRule::NonZero => peniko::Fill::NonZero,
+        FillRule::EvenOdd => peniko::Fill::EvenOdd,
+    }
+}
+
+/// `i` at the size it is drawn in, and where that goes.
+fn image_at(i: &ImageDraw, transform: Affine) -> (peniko::ImageBrush, Affine) {
+    let at = transform * i.transform;
+    let [a, b, c, d, ..] = at.as_coeffs();
+    let scale = a.hypot(b).max(c.hypot(d));
+    let level = i.picture.level(scale);
+    // Large, its pixels are squares, unless it asks for more.
+    let quality = match scale > 1.0 && !i.picture.smooth {
+        true => peniko::ImageQuality::Low,
+        false => peniko::ImageQuality::Medium,
+    };
+    let [w, h] = [0, 1].map(|k| f64::from(i.picture.size()[k]) / f64::from(level.size[k]));
+    let image = peniko::ImageBrush::new(level.data.clone())
+        .with_quality(quality)
+        .with_alpha(i.opacity);
+    (image, at * Affine::scale_non_uniform(w, h))
+}
+
+pub(crate) fn begin_layer(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    let blend = to_blend(l.blend);
+    match &l.clip {
+        Some(clip) => {
+            let at = transform * clip.transform;
+            scene.push_layer(to_fill(clip.rule), blend, l.opacity, at, &clip.path);
+        }
+        None => {
+            let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+            scene.push_layer(rule, blend, l.opacity, at, &viewport);
+        }
+    }
+}
+
+pub(crate) fn end_layer(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    if let Some(mask) = &l.mask {
+        let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+        let all = |scene: &mut vello::Scene, color: Color| {
+            scene.fill(rule, at, color, None, &viewport);
+        };
+        let layer = |scene: &mut vello::Scene, blend: peniko::BlendMode| {
+            scene.push_layer(rule, blend, 1.0, at, &viewport);
+        };
+        scene.push_luminance_mask_layer(rule, 1.0, at, &viewport);
+        // (Where nothing at all is drawn, nothing would be masked.)
+        let below = match mask.inverted {
+            true => Color::WHITE,
+            false => Color::BLACK,
+        };
+        all(scene, below);
+        match (mask.by, mask.inverted) {
+            (MaskBy::Light, false) => {}
+            (MaskBy::Light, true) => layer(scene, peniko::Mix::Difference.into()),
+            (MaskBy::Alpha, _) => layer(scene, peniko::Mix::Normal.into()),
+        }
+        for i in &mask.items {
+            encode_item(scene, i, transform, viewport);
+        }
+        if mask.by == MaskBy::Alpha {
+            // Whatever is there, in one color.
+            layer(scene, peniko::Compose::SrcIn.into());
+            all(
+                scene,
+                if mask.inverted {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                },
+            );
+            scene.pop_layer();
+        }
+        if mask.by == MaskBy::Alpha || mask.inverted {
+            scene.pop_layer();
+        }
+        scene.pop_layer();
+    }
+    scene.pop_layer();
 }
 
 /// A gradient's own Scale and Rotation; a linear one has them in its ends
@@ -236,10 +325,7 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
             ctx.set_transform(transform * f.transform);
             ctx.set_paint(cpu_paint(to_brush(&f.brush, f.opacity)));
             ctx.set_paint_transform(brush_transform(&f.brush).unwrap_or(Affine::IDENTITY));
-            ctx.set_fill_rule(match f.rule {
-                FillRule::NonZero => peniko::Fill::NonZero,
-                FillRule::EvenOdd => peniko::Fill::EvenOdd,
-            });
+            ctx.set_fill_rule(to_fill(f.rule));
             ctx.fill_path(&f.path);
         }
         DrawItem::Stroke(s) => {
@@ -254,15 +340,62 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
                 ctx.stroke_path(&s.path);
             }
         }
+        DrawItem::Image(i) => {
+            let (image, at) = image_at(i, transform);
+            let (w, h) = (image.image.width, image.image.height);
+            // (No side is longer than that: `Picture::level`.)
+            let mut pixels = vello_cpu::Pixmap::new(w as u16, h as u16);
+            let straight = image.image.data.data().as_chunks::<4>().0;
+            for (to, from) in pixels.data_mut().iter_mut().zip(straight) {
+                let [r, g, b, a] = *from;
+                *to = peniko::color::AlphaColor::from_rgba8(r, g, b, a)
+                    .premultiply()
+                    .to_rgba8();
+            }
+            ctx.set_transform(at);
+            ctx.set_paint_transform(Affine::IDENTITY);
+            // (An image takes no opacity here.)
+            let sampler = image.sampler.with_alpha(1.0);
+            let image = vello_cpu::ImageSource::Pixmap(Arc::new(pixels));
+            ctx.push_opacity_layer(i.opacity);
+            ctx.set_paint(vello_cpu::Image { image, sampler });
+            ctx.fill_rect(&Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+            ctx.pop_layer();
+        }
         DrawItem::Layer(l) => {
-            ctx.set_transform(Affine::IDENTITY);
-            ctx.push_layer(None, Some(to_blend(l.blend)), Some(l.opacity), None, None);
+            let mask = l.mask.as_ref().map(|m| mask_cpu(ctx, m, transform));
+            let clip = l.clip.as_ref().map(|c| (transform * c.transform, c));
+            ctx.set_transform(clip.map_or(Affine::IDENTITY, |(at, _)| at));
+            ctx.set_fill_rule(clip.map_or(peniko::Fill::NonZero, |(_, c)| to_fill(c.rule)));
+            let clip = clip.map(|(_, c)| &c.path);
+            ctx.push_layer(clip, Some(to_blend(l.blend)), Some(l.opacity), mask, None);
             for i in &l.items {
                 draw_item_cpu(ctx, i, transform);
             }
             ctx.pop_layer();
         }
     }
+}
+
+/// `mask` as `ctx` takes it.
+fn mask_cpu(ctx: &vello_cpu::RenderContext, mask: &MaskDraw, transform: Affine) -> vello_cpu::Mask {
+    let (w, h) = (ctx.width(), ctx.height());
+    let mut own = vello_cpu::RenderContext::new(w, h);
+    for i in &mask.items {
+        draw_item_cpu(&mut own, i, transform);
+    }
+    own.flush();
+    let mut pixels = vello_cpu::Pixmap::new(w, h);
+    own.render(&mut pixels, &mut vello_cpu::Resources::new());
+    let shows = |p: &peniko::color::PremulRgba8| {
+        let shows = match mask.by {
+            // (It is grey.)
+            MaskBy::Light => p.g,
+            MaskBy::Alpha => p.a,
+        };
+        if mask.inverted { 255 - shows } else { shows }
+    };
+    vello_cpu::Mask::from_parts(pixels.data().iter().map(shows).collect(), w, h)
 }
 
 /// A peniko brush as a `vello_cpu` paint (solid colours and gradients).
@@ -660,7 +793,7 @@ pub struct ShapeSource {
     scene: Arc<VectorScene>,
     bounds: IRect,
     hash: u64,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     #[cfg(any(windows, target_os = "macos"))]
     shared: Option<Arc<SharedDrawing>>,
     /// Rasters of [`LayerSource::placed`] copies by their transform to the
@@ -843,20 +976,42 @@ impl<T> SourceCache<T> {
     }
 }
 
-/// The last image a vector source rendered, reused while the request is the
+/// What a raster is of: layer pixels, and texels per pixel (bits).
+type RasterKey = (IRect, u64);
+
+/// The images a vector source rendered, reused while the request is the
 /// same: layers that only move, turn or fade are rasterized once, not every
-/// frame (the image is only ever read).
+/// frame (the images are only ever read).
 #[derive(Debug, Default)]
 pub struct RenderMemo {
-    entry: Mutex<Weak<MemoEntry>>,
-    /// A raster handed out to this frame's sources without being kept: a
-    /// part of the frame's vector atlas ([`crate::batch::VectorBatch`]), and
-    /// how many more sources take it.
-    once: Mutex<Option<(IRect, u64, GpuImage, u32)>>,
-    /// Whether it was drawn before: a layer drawn again at the same
+    entries: Mutex<Entries>,
+    /// Rasters handed out to this frame's sources without being kept: parts of the
+    /// frame's vector atlas ([`crate::batch::VectorBatch`]), and how many more sources
+    /// take each. Layers that show the same shape in space, each at its own distance,
+    /// need it at as many scales in one frame.
+    once: Mutex<Once>,
+    /// Those it was drawn at before: a layer drawn again at the same
     /// transform is likely to stay there, so that raster is kept.
-    drawn: std::sync::atomic::AtomicBool,
+    drawn: Mutex<rustc_hash::FxHashSet<RasterKey>>,
 }
+
+/// The remembered rasters of one [`RenderMemo`].
+#[derive(Debug, Default)]
+struct Entries {
+    of: FxHashMap<RasterKey, Weak<MemoEntry>>,
+    /// As many until those are looked for that are gone.
+    sweep: usize,
+}
+
+#[derive(Debug, Default)]
+struct Once {
+    /// The frame that gave them ([`RenderMemo::give_once`]).
+    turn: u64,
+    images: FxHashMap<RasterKey, (GpuImage, u32)>,
+}
+
+/// As many different rasters of one drawing are known to have been drawn.
+const DRAWN_KEYS: usize = 4096;
 
 // Hundreds of content versions can survive a source-cache sweep. Keep the
 // rasters separately so an animated shape or text layer cannot pin a full
@@ -890,7 +1045,11 @@ impl Rasters {
 
 impl Drop for RenderMemo {
     fn drop(&mut self) {
-        RASTERS.lock().forget(self.entry.get_mut());
+        let entries = std::mem::take(&mut self.entries.get_mut().of);
+        if entries.values().any(|entry| entry.strong_count() > 0) {
+            let mut rasters = RASTERS.lock();
+            entries.values().for_each(|entry| rasters.forget(entry));
+        }
     }
 }
 
@@ -901,8 +1060,6 @@ struct MemoEntry {
     /// image may be missing after another.
     stopped: u64,
     _charge: bae_render::cache::RetainedGpuBytes,
-    roi: IRect,
-    scale: u64,
     image: GpuImage,
 }
 
@@ -919,48 +1076,60 @@ impl RenderMemo {
             return Ok(image);
         }
         let image = render()?;
+        // Rendered by itself, maybe at another size each frame: the one before is not
+        // needed any more.
+        let before = std::mem::take(&mut self.entries.lock().of);
+        if !before.is_empty() {
+            let mut rasters = RASTERS.lock();
+            before.values().for_each(|entry| rasters.forget(entry));
+        }
         self.remember(gpu, roi, scale, &image);
         Ok(image)
     }
 
-    /// The remembered image for `roi` at `scale` on `gpu` (or the one handed
+    /// The remembered image for `roi` at `scale` on `gpu` (or one handed
     /// out once, which it gives up).
     pub fn get(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
-        let mut once = self.once.lock();
-        if let Some((r, s, image, uses)) = once.as_mut()
-            && *r == roi
-            && *s == scale.to_bits()
-        {
+        use std::collections::hash_map::Entry;
+        if let Entry::Occupied(mut once) = self.once.lock().images.entry((roi, scale.to_bits())) {
+            let (image, uses) = once.get_mut();
             if *uses > 1 {
                 *uses -= 1;
                 return Some(image.clone());
             }
-            return once.take().map(|(_, _, image, _)| image);
+            return Some(once.remove().0);
         }
-        drop(once);
         self.kept(gpu, roi, scale)
     }
 
     /// Hands `image` out for `roi` at `scale` to the next `uses`
-    /// [`RenderMemo::get`]s, without keeping it.
-    pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
-        *self.once.lock() = Some((roi, scale.to_bits(), image, uses.max(1)));
+    /// [`RenderMemo::get`]s, without keeping it. Those of another `turn` that nobody
+    /// took are given up.
+    pub fn give_once(&self, turn: u64, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
+        let mut once = self.once.lock();
+        if std::mem::replace(&mut once.turn, turn) != turn {
+            once.images.clear();
+        }
+        let key = (roi, scale.to_bits());
+        once.images.insert(key, (image, uses.max(1)));
     }
 
-    /// Marks it drawn; whether it was drawn before.
-    pub fn drawn_again(&self) -> bool {
-        self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
+    /// Marks it drawn for `roi` at `scale`; whether it was drawn so before.
+    pub fn drawn_again(&self, roi: IRect, scale: f64) -> bool {
+        let mut drawn = self.drawn.lock();
+        if drawn.len() >= DRAWN_KEYS {
+            drawn.clear();
+        }
+        !drawn.insert((roi, scale.to_bits()))
     }
 
     /// The remembered image for `roi` at `scale` on `gpu`.
     pub(crate) fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
-        let e = self.entry.lock().upgrade()?;
+        let e = (self.entries.lock().of.get(&(roi, scale.to_bits())))?.upgrade()?;
         (e.gpu.ptr_eq(&gpu)
             && e.stopped == bae_gpu::stopped_submissions()
-            && e.roi == roi
-            && e.scale == scale.to_bits()
             && RetainedGpuBytes::within_budget())
         .then(|| e.image.clone())
     }
@@ -973,9 +1142,12 @@ impl RenderMemo {
         // Small in tests: a frame of small rasters is more than it holds.
         const RASTER_LIMIT: u64 = if cfg!(test) { 256 << 10 } else { 128 << 20 };
         if bytes <= RASTER_LIMIT {
+            let key = (roi, scale.to_bits());
             let mut rasters = RASTERS.lock();
-            let mut remembered = self.entry.lock();
-            rasters.forget(&remembered);
+            let mut remembered = self.entries.lock();
+            if let Some(entry) = remembered.of.remove(&key) {
+                rasters.forget(&entry);
+            }
             while rasters.bytes + bytes > RASTER_LIMIT {
                 rasters.remove(0);
             }
@@ -984,12 +1156,14 @@ impl RenderMemo {
                     let entry = Arc::new(MemoEntry {
                         gpu,
                         stopped: bae_gpu::stopped_submissions(),
-                        roi,
-                        scale: scale.to_bits(),
                         image: image.clone(),
                         _charge: charge,
                     });
-                    *remembered = Arc::downgrade(&entry);
+                    if remembered.of.len() >= remembered.sweep {
+                        remembered.of.retain(|_, entry| entry.strong_count() > 0);
+                        remembered.sweep = (2 * remembered.of.len()).max(16);
+                    }
+                    remembered.of.insert(key, Arc::downgrade(&entry));
                     rasters.bytes += bytes;
                     rasters.entries.push_back(entry);
                     break;
@@ -1010,7 +1184,7 @@ impl ShapeSource {
             bounds: pixel_bounds(&scene),
             hash: scene.content_hash(),
             scene,
-            memo: RenderMemo::default(),
+            memo: Arc::default(),
             #[cfg(any(windows, target_os = "macos"))]
             shared: None,
             placed: Mutex::default(),
@@ -1022,6 +1196,15 @@ impl ShapeSource {
         &self.scene
     }
 
+    /// Where the frame's batch puts its rasters: equal drawings share them.
+    fn batched(&self) -> &Arc<RenderMemo> {
+        #[cfg(any(windows, target_os = "macos"))]
+        if let Some(shared) = &self.shared {
+            return &shared.memo;
+        }
+        &self.memo
+    }
+
     /// Renders `roi` at `scale` on `gpu` with the shared Vello renderer.
     pub fn render_on(
         &self,
@@ -1030,6 +1213,10 @@ impl ShapeSource {
         scale: f64,
     ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&self.bounds);
+        // Drawn with the frame's other rasters.
+        if let Some(image) = self.batched().get(gpu, roi, scale) {
+            return Ok(image);
+        }
         self.memo.get_or_render(gpu, roi, scale, || {
             let draw = || VelloRenderer::shared(gpu)?.render_region(gpu, roi, scale, &*self.scene);
             // The per-layer memo above still holds this layer's own scale and
@@ -1083,6 +1270,24 @@ impl LayerSource for ShapeSource {
 
     fn placed(&self, matrix: [f64; 6], bounds: IRect) -> Option<Arc<dyn LayerSource>> {
         Some(self.placed_within(matrix, bounds, None))
+    }
+
+    /// A layer in space is drawn at the size it has from the camera, and one with motion
+    /// blur at its largest, so both are drawn again as they move: with the frame's other
+    /// vector rasters, in one pass. (A thousand moving shapes in space, one by one, took
+    /// 220 ms a frame, twenty times what they take together.)
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        if self.scene.needs_passes() {
+            return;
+        }
+        let gpu = batches.gpu().clone();
+        batches.get::<crate::batch::VectorBatch>().add(
+            &gpu,
+            self.scene.clone(),
+            self.batched(),
+            request.roi.intersect(&self.bounds),
+            request.scale,
+        );
     }
 
     fn render(
@@ -1148,7 +1353,7 @@ impl ShapeSource {
 #[derive(Debug)]
 struct SharedDrawing {
     scene: Arc<VectorScene>,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     /// Placed rasters, as [`ShapeSource`]'s own: equal drawings at the same
     /// sub-texel transform share one (one texture, one composite draw).
     placed: Mutex<FxHashMap<PlacedKey, Arc<RenderMemo>>>,
@@ -1177,7 +1382,7 @@ impl SharedDrawings {
             }
             let drawing = Arc::new(SharedDrawing {
                 scene: source.scene.clone(),
-                memo: RenderMemo::default(),
+                memo: Arc::default(),
                 placed: Mutex::default(),
             });
             self.by_hash.insert(source.hash, Arc::downgrade(&drawing));
@@ -1312,7 +1517,7 @@ fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) 
                     .push(bae_render::source::OutlineFill { color, contours });
             }
             DrawItem::Layer(l) => collect_outlines(&l.items, out),
-            DrawItem::Stroke(_) => {}
+            DrawItem::Stroke(_) | DrawItem::Image(_) => {}
         }
     }
 }
