@@ -1,0 +1,703 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESGUIDESGRIDSLICES-001",
+      "covers": [
+        "ps:menu/edit-2315"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 参考线、网格和切片",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。画布 #4AFFFF，画板 #4A84FF，智能参考线 #FF4AFF。网格为 #828282，每隔 25 毫米分 4 格。切片编号勾选。图层边界和路径线宽均 1 像素。",
+      "screenshot": "preferences-guides-grid-slices.png"
+    },
+    {
+      "id": "PS-PREFERENCESGUIDESGRIDSLICES-002",
+      "covers": [
+        "ps:menu/edit-2315"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "画布",
+          "rect": [
+            244.67,
+            64.0,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "青色",
+          "rect": [
+            309.33,
+            62.0,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "实线",
+          "rect": [
+            498.0,
+            62.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画板",
+          "rect": [
+            244.0,
+            104.0,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "浅蓝色",
+          "rect": [
+            309.33,
+            102.0,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "实线",
+          "rect": [
+            498.0,
+            102.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示非现用画板参考线",
+          "rect": [
+            313.33,
+            142.0,
+            164.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Static",
+          "label": "非现用画板",
+          "rect": [
+            206.67,
+            170.0,
+            98.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "浅蓝色",
+          "rect": [
+            309.33,
+            168.0,
+            180.67,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "虚线",
+          "rect": [
+            498.0,
+            168.0,
+            150.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "智能参考线",
+          "rect": [
+            204.0,
+            210.0,
+            100.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "洋红",
+          "rect": [
+            309.33,
+            208.0,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "线条颜色",
+          "rect": [
+            218.0,
+            282.67,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "浅蓝色",
+          "rect": [
+            309.33,
+            280.67,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "图层边界线宽 1 像素",
+          "rect": [
+            501.33,
+            283.33,
+            64.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "面板颜色：",
+          "rect": [
+            233.33,
+            322.0,
+            71.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "浅蓝色",
+          "rect": [
+            309.33,
+            320.0,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            244.67,
+            382.67,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "自定",
+          "rect": [
+            309.33,
+            380.67,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "实线",
+          "rect": [
+            498.0,
+            380.67,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "网格线间隔",
+          "rect": [
+            210.0,
+            413.33,
+            94.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "网格线间隔 25",
+          "rect": [
+            312.0,
+            413.33,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "毫米",
+          "rect": [
+            369.33,
+            410.67,
+            120.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "子网格",
+          "rect": [
+            498.0,
+            413.33,
+            74.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "子网格 4",
+          "rect": [
+            580.67,
+            413.33,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "线条颜色",
+          "rect": [
+            218.0,
+            474.0,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "浅蓝色",
+          "rect": [
+            309.33,
+            472.0,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示切片编号",
+          "rect": [
+            498.0,
+            473.33,
+            137.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "路径选项",
+          "rect": [
+            242.67,
+            536.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "默认值",
+          "rect": [
+            309.33,
+            534.67,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "路径线宽 1 像素",
+          "rect": [
+            501.33,
+            537.33,
+            64.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "控件颜色",
+          "rect": [
+            218.67,
+            606.67,
+            86.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "默认值",
+          "rect": [
+            309.33,
+            604.67,
+            180.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A84FF",
+        "#4A4A4A",
+        "#474747",
+        "#2F2F2F"
+      ],
+      "ink": [
+        {
+          "label": "画布色样",
+          "rect": [
+            855.33,
+            62.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "画板色样",
+          "rect": [
+            855.33,
+            102.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "非现用画板色样",
+          "rect": [
+            855.33,
+            168.67,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "智能参考线色样",
+          "rect": [
+            855.33,
+            208.67,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "图层边界色样",
+          "rect": [
+            855.33,
+            280.67,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "网格色样",
+          "rect": [
+            855.33,
+            380.67,
+            32.0,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "preferences-guides-grid-slices.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        },
+        {
+          "label": "图层边界线宽",
+          "display": "1 像素"
+        },
+        {
+          "label": "网格线间隔",
+          "display": "25"
+        },
+        {
+          "label": "子网格",
+          "display": "4"
+        },
+        {
+          "label": "路径线宽",
+          "display": "1 像素"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1153265
+        },
+        {
+          "color": "#292929",
+          "pixels": 95828
+        },
+        {
+          "color": "#262626",
+          "pixels": 15261
+        },
+        {
+          "color": "#4A84FF",
+          "pixels": 6348
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 5976
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 4574
+        },
+        {
+          "color": "#474747",
+          "pixels": 4267
+        },
+        {
+          "color": "#313131",
+          "pixels": 3940
+        }
+      ]
+    }
+  ]
+}
