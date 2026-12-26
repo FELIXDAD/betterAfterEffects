@@ -99,6 +99,7 @@ pub mod ids {
     /// File ▸ Replace Footage ▸ Solid… / Placeholder…: a new solid or
     /// placeholder takes the selected footage item's place.
     pub const REPLACE_WITH_SOLID: &str = "motion.file.replace_footage_solid";
+    pub const REPLACE_WITH_LAYERS: &str = "motion.file.replace_footage_with_layered_comp";
     pub const REPLACE_WITH_PLACEHOLDER: &str = "motion.file.replace_footage_placeholder";
     /// File ▸ Set Proxy ▸ File… (Cmd/Ctrl+Alt+P) / None: the selected footage
     /// items' or comps' proxy.
@@ -936,6 +937,7 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::CREATE_PROXY_MOVIE, "Create Proxy: Movie..."),
     (ids::NEW_COMP_FROM_SELECTION, "New Comp from Selection..."),
     (ids::REPLACE_FOOTAGE, "Replace Footage File"),
+    (ids::REPLACE_WITH_LAYERS, "Replace with Layered Comp"),
     (ids::RELOAD_FOOTAGE, "Reload Footage"),
     (ids::FIND_MODEL_PICTURES, crate::model_layers::FIND_PICTURES),
     (ids::SCAN_CHANGED_FOOTAGE, "Scan for Changed Footage"),
@@ -1037,8 +1039,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::ADD_FOOTAGE_TO_COMP, "Add Footage to Comp"),
     (ids::EDIT_ORIGINAL, "Edit Original..."),
     (ids::EDIT_LABEL_COLORS, "Edit Label Colors..."),
-    (ids::RENDER_TEMPLATES, "Render Settings..."),
-    (ids::OUTPUT_TEMPLATES, "Output Module..."),
+    (ids::RENDER_TEMPLATES, "Render Settings Templates"),
+    (ids::OUTPUT_TEMPLATES, "Output Module Templates"),
     (ids::SEPARATE_DIMENSIONS, "Separate Dimensions"),
     (ids::CAMERA_SETTINGS, "Camera Settings..."),
     (
@@ -3631,6 +3633,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::REPLACE_FOOTAGE => {
             crate::import::replace_footage(cx, session);
+            return true;
+        }
+        ids::REPLACE_WITH_LAYERS => {
+            crate::import::replace_with_layered_comp(cx, session);
             return true;
         }
         ids::RELOAD_FOOTAGE => {

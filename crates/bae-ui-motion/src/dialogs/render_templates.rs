@@ -58,13 +58,13 @@ const LABELS: f32 = 170.0;
 const MENU: f32 = 330.0;
 
 /// The settings dialog over this one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Settings {
     Render(Box<RenderSettings>),
     Output(Box<OutputModule>),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RenderTemplates {
     /// Output Module Templates, else Render Settings Templates.
     output: bool,
@@ -132,6 +132,11 @@ impl RenderTemplates {
         };
         let chosen = chosen.filter(|name| self.names().contains(name));
         chosen.cloned().unwrap_or_else(|| tr(else_).to_owned())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn library(&mut self) -> &mut Library {
+        &mut self.library
     }
 
     /// The templates there are: the built-in ones, then the user's.

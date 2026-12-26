@@ -672,4 +672,27 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("BAE Templates", "BAE 模板"),
     ("{file} has no templates.", "{file} 里没有模板。"),
     ("Audio:", "音频:"),
+    // View ▸ Simulate Output ▸ Custom….
+    ("Custom Output Simulation", "自定义输出模拟"),
+    ("Color Flow", "颜色流"),
+    ("Project Working Space:", "项目工作空间:"),
+    ("Working Space", "工作空间"),
+    ("Convert To", "转换为"),
+    ("Output Profile:", "输出配置文件:"),
+    ("Reinterpret As", "重新解释为"),
+    ("Preserve RGB", "保留 RGB"),
+    (
+        "The device shows the file's numbers as its own.",
+        "设备直接把文件里的数值当作自己的数值来显示。",
+    ),
+    ("Simulation Profile:", "模拟配置文件:"),
+    ("Monitor Profile:", "显示器配置文件:"),
+    (
+        "The project has no working space (Project Settings), so no output is simulated.",
+        "项目没有设工作空间（项目设置里），所以不会模拟输出。",
+    ),
+    (
+        "Use Display Color Management is off, so no output is simulated.",
+        "“使用显示色彩管理”没有打开，所以不会模拟输出。",
+    ),
 ];

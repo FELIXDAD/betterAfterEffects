@@ -33,6 +33,7 @@ mod render_output;
 mod render_templates;
 pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
+pub(crate) mod simulate_output;
 mod slider_value;
 mod solid_settings;
 mod transform_value;
@@ -127,6 +128,8 @@ pub enum Dialog {
         steps: [u32; 2],
         nested: bool,
     },
+    /// View ▸ Simulate Output ▸ Custom….
+    SimulateOutput(simulate_output::SimulateOutputDialog),
     /// Tools ▸ Puppet ▸ Record Options…
     PuppetRecordOptions(crate::tools::PuppetRecord),
     /// Layer ▸ Auto-trace… (its options, then its progress).
@@ -188,6 +191,8 @@ pub struct Dialogs {
     pub(crate) layer_panel_tools_warned: bool,
     /// Its Never Again (remembered across runs).
     pub(crate) layer_panel_tools_never: bool,
+    /// View ▸ Simulate Output ▸ Custom….
+    pub(crate) simulate_output: simulate_output::CustomMemory,
 }
 
 impl Dialogs {
@@ -872,6 +877,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CustomResolution { steps, nested } => {
                 crate::viewer::view_options::custom_resolution_ui(ctx, cx, steps, *nested)
             }
+            Dialog::SimulateOutput(d) => d.ui(ctx, cx),
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),

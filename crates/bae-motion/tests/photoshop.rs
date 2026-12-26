@@ -5,6 +5,7 @@ use bae_model::{
     effect::param_attr,
     psd::{LayerImage, LayerKey},
 };
+use bae_motion::query;
 use serde_json::json;
 use std::path::Path;
 
@@ -148,7 +149,8 @@ fn import_preserves_stack_masks_type_and_source_styles_and_undoes_once() {
     let nested = group.value("source").unwrap().as_prim_ref().unwrap();
     assert_eq!(
         stage.prim(nested).unwrap().value("width"),
-        Some(&Value::Int(3))
+        Some(&Value::Int(8)),
+        "a group is as large as the document (AE 26.2.1)"
     );
     assert_eq!(stage.children(&layers[1].child("masks").unwrap()).len(), 1);
     let inner = stage.children(&nested.child("layers").unwrap());
@@ -176,4 +178,103 @@ fn import_preserves_stack_masks_type_and_source_styles_and_undoes_once() {
     assert!(stage.undo(&author).is_some());
     assert!(!stage.has_prim(&comp));
     assert!(stage.children(&target_layers).is_empty());
+}
+
+/// Replace Footage ▸ With Layered Comp, as AE 26.2.1 does it: the item gives way to a
+/// composition in its folder, the layers that showed it show that, in every composition and
+/// locked ones too; what is theirs stays. A layer that went by the item's name takes the
+/// new one, one with a name of its own keeps it, and none goes on after the end of its source.
+#[test]
+fn footage_gives_way_to_its_layered_composition() {
+    let file =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../bae-interop-psd/tests/fixtures/art.psd");
+    let parsed = PsdFile::from_bytes(&std::fs::read(&file).unwrap()).unwrap();
+    let doc = describe(&parsed).unwrap();
+    let mut stage = Stage::new();
+    let mut registry = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut registry);
+    let author = AuthorId::new("test:psd").unwrap();
+    let path = |v: &serde_json::Value| {
+        PrimPath::new(v.as_str().or_else(|| v["path"].as_str()).unwrap()).unwrap()
+    };
+    let mut run = |stage: &mut Stage, id: &str, params| {
+        registry.execute(stage, &author, id, params).unwrap().output
+    };
+    let folder = path(&run(
+        &mut stage,
+        "folder.create",
+        json!({"name": "Pictures"}),
+    ));
+    let footage = json!({"file": file, "document": doc, "kind": "footage", "parent": folder,
+        "editable": true, "ignore_styles": false, "fps": 25.0});
+    let item = path(&run(&mut stage, "item.import_photoshop", footage.clone()));
+    let other = path(&run(&mut stage, "item.import_photoshop", footage));
+    let mut layers = Vec::new();
+    for (source, name) in [(&item, None), (&item, Some("Mine")), (&other, None)] {
+        let comp = json!({"width": 100, "height": 80, "duration": 40_000_000_000_i64});
+        let comp = path(&run(&mut stage, "comp.create", comp));
+        let layer = json!({"comp": comp, "kind": "footage", "source": source, "name": name});
+        layers.push(path(&run(&mut stage, "layer.create", layer)));
+    }
+    let set =
+        |path: &PrimPath, attr: &str, value| json!({"path": path, "attr": attr, "value": value});
+    run(
+        &mut stage,
+        "attr.set",
+        set(
+            &layers[0],
+            "transform:position",
+            json!(Value::Vec3([20.0, 30.0, 0.0])),
+        ),
+    );
+    run(
+        &mut stage,
+        "attr.set",
+        set(&layers[0], "locked", json!(Value::Bool(true))),
+    );
+
+    let layered = json!({"file": file, "document": doc, "kind": "retain_size", "parent": folder,
+        "replace": item, "editable": true, "ignore_styles": false, "fps": 25.0});
+    let comp = path(&run(&mut stage, "item.import_photoshop", layered));
+    assert!(!stage.has_prim(&item));
+    assert_eq!(comp.parent().as_ref(), Some(&folder));
+    let name = |path: &PrimPath| query::display_name_of(&stage, path);
+    let source = |layer: &PrimPath| {
+        let v = stage.prim(layer).unwrap();
+        v.value("source").and_then(Value::as_prim_ref).cloned()
+    };
+    assert_eq!(
+        layers.iter().map(&source).collect::<Vec<_>>(),
+        [Some(comp.clone()), Some(comp.clone()), Some(other.clone())]
+    );
+    assert_eq!(name(&comp), "art");
+    assert_eq!(name(&layers[0]), "art");
+    assert_eq!(name(&layers[1]), "Mine");
+    assert_ne!(name(&layers[2]), "art", "another item of the same file");
+    for layer in &layers[..2] {
+        assert_eq!(
+            query::layer_kind(&stage, layer).as_deref(),
+            Some("pre_comp")
+        );
+    }
+    let moved = stage.prim(&layers[0]).unwrap();
+    assert_eq!(
+        moved.value("transform:position"),
+        Some(&Value::Vec3([20.0, 30.0, 0.0]))
+    );
+    assert_eq!(moved.value("locked"), Some(&Value::Bool(true)));
+    // Its layers as large as what is in them, a group as large as the document.
+    let sizes: Vec<_> = query::comp_layers(&stage, &comp)
+        .iter()
+        .map(|l| {
+            let source = source(l).unwrap();
+            let v = stage.prim(&source).unwrap();
+            ["width", "height"].map(|a| v.value(a).and_then(Value::as_f64).unwrap())
+        })
+        .collect();
+    assert_eq!(sizes, [[2.0, 1.0], [8.0, 6.0]]);
+    assert!(stage.undo(&author).is_some(), "one step");
+    assert!(stage.has_prim(&item) && !stage.has_prim(&comp));
+    let shown = |layer: &PrimPath| stage.prim(layer).unwrap().value("source").cloned();
+    assert_eq!(shown(&layers[0]), Some(Value::PrimRef(item)));
 }
