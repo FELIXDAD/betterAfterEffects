@@ -15,7 +15,7 @@ use crate::draft::{Draft, Edge, Refused};
 use crate::edits::{Put, Trim, Way, part_of};
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
-use crate::write::{create, delete, set};
+use crate::write::{create, delete, move_to, set};
 
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
@@ -36,6 +36,12 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(TrimClips)?;
     // Covers in part: `pr:PR-TL-023`: the command only, no tool yet
     r.register(SlipClips)?;
+    // Covers in part: `pr:PR-TL-024`: the command only, no tool yet
+    r.register(SlideClip)?;
+    // Covers in part: `pr:PR-TL-038`: the command only; no pitch, no frame interpolation
+    r.register(SetSpeed)?;
+    // Covers in part: `pr:PR-TL-036`: the command only, no dialog for the name
+    r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far Premiere closes a gap when a track in step has no room is not measured
@@ -722,5 +728,196 @@ impl Command for ResolveOverlaps {
     fn run(&self, tx: &mut Transaction<'_>, p: SequenceOnly) -> Result<Resolved, CommandError> {
         let tracks = edit(tx, &p.sequence, |draft| Ok(draft.resolve_overlaps()))?;
         Ok(Resolved { tracks })
+    }
+}
+
+pub struct SlideClip;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SlideParams {
+    pub clip: PrimPath,
+    /// How much later, in flicks.
+    pub by: Time,
+    #[serde(default = "yes")]
+    pub linked: bool,
+}
+
+impl Command for SlideClip {
+    type Params = SlideParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.slide";
+    const TITLE: &'static str = "Slide";
+    const DESCRIPTION: &'static str =
+        "Move a clip between its neighbors, which get longer and shorter for it (Slide tool).";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: SlideParams) -> Result<Edited, CommandError> {
+        let by = edit(tx, &p.clip, |draft| draft.slide(&p.clip, p.linked, p.by))?;
+        Ok(Edited {
+            clips: vec![p.clip],
+            by: Some(by),
+        })
+    }
+}
+
+pub struct SetSpeed;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SpeedParams {
+    pub clips: Vec<PrimPath>,
+    /// Percent.
+    #[serde(default = "hundred")]
+    pub speed: f64,
+    #[serde(default)]
+    pub reverse: bool,
+    /// What follows moves along; otherwise a clip that gets longer ends where
+    /// the next one begins.
+    #[serde(default)]
+    pub ripple: bool,
+    #[serde(default = "yes")]
+    pub linked: bool,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+fn hundred() -> f64 {
+    100.0
+}
+
+impl Command for SetSpeed {
+    type Params = SpeedParams;
+    type Output = ();
+    const ID: &'static str = "clip.set_speed";
+    const TITLE: &'static str = "Speed/Duration";
+    const DESCRIPTION: &'static str = "Play the same part of a clip's source faster, slower or backwards; the clip gets shorter or longer.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: SpeedParams) -> Result<(), CommandError> {
+        edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.retime(
+                &p.clips,
+                p.linked,
+                p.speed,
+                p.reverse,
+                p.ripple,
+                p.sync_lock,
+            )
+        })
+    }
+}
+
+pub struct NestClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct NestParams {
+    pub clips: Vec<PrimPath>,
+    pub name: String,
+    #[serde(default = "yes")]
+    pub linked: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Nested {
+    pub sequence: PrimPath,
+    pub clips: Vec<PrimPath>,
+}
+
+impl Command for NestClips {
+    type Params = NestParams;
+    type Output = Nested;
+    const ID: &'static str = "clip.nest";
+    const TITLE: &'static str = "Nest";
+    const DESCRIPTION: &'static str = "Move clips into a new sequence and show that in their place. It has the same settings, and the clips the same tracks and distances.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: NestParams) -> Result<Nested, CommandError> {
+        let some = first(&p.clips)?.clone();
+        let of = query::sequence_of(tx.stage(), &some);
+        let of = of.ok_or_else(|| CommandError::Failed(format!("{some} is not in a sequence")))?;
+        let timeline = Timeline::read(tx.stage(), &of);
+        let timeline = timeline.ok_or_else(|| CommandError::Failed("no sequence".into()))?;
+        let chosen = Draft::new(tx.stage(), &timeline).chosen(&p.clips, p.linked)?;
+        let clips: Vec<_> = chosen
+            .iter()
+            .map(|at| (at.0, timeline.clip_at(*at).clone()))
+            .collect();
+        let start = clips
+            .iter()
+            .map(|(_, c)| c.place.start())
+            .min()
+            .unwrap_or_default();
+        let end = clips
+            .iter()
+            .map(|(_, c)| c.place.end())
+            .max()
+            .unwrap_or_default();
+
+        // A sequence with the same settings next to it, and as many tracks as
+        // the clips are on, from the lowest of them up.
+        let parent = of.parent().ok_or(ModelError::RootNotEditable)?;
+        let nest = child(&parent, &free_name(tx, &parent, &p.name))?;
+        create(tx, &nest, PrimType::SEQUENCE, None)?;
+        let own = tx.stage().prim(&of);
+        let settings = [
+            "frame_rate",
+            "width",
+            "height",
+            "pixel_aspect",
+            "audio_sample_rate",
+            "audio:master_format",
+            "audio:master_channels",
+        ];
+        let settings: Vec<_> = settings
+            .iter()
+            .filter_map(|a| Some((*a, own.as_ref()?.value(a)?.clone())))
+            .collect();
+        set(tx, &nest, "name", Value::String(p.name))?;
+        for (attr, value) in settings {
+            set(tx, &nest, attr, value)?;
+        }
+        let mut goes: Vec<(usize, PrimPath)> = Vec::new();
+        let mut shows: Vec<(TrackKind, PrimPath)> = Vec::new();
+        for kind in [TrackKind::Video, TrackKind::Audio] {
+            let info = |t: &usize| &timeline.tracks[*t].info;
+            let used = clips
+                .iter()
+                .map(|(t, _)| *t)
+                .filter(|t| info(t).kind == kind);
+            let used: BTreeSet<usize> = used.collect();
+            let (Some(low), Some(high)) = (used.first(), used.last()) else {
+                continue;
+            };
+            let count = info(high).number - info(low).number + 1;
+            let new = add_tracks(tx, &nest, kind, count as u32, None)?;
+            goes.extend(
+                used.iter()
+                    .map(|t| (*t, new[info(t).number - info(low).number].clone())),
+            );
+            shows.push((kind, info(low).path.clone()));
+        }
+        for (track, clip) in &clips {
+            let to = goes
+                .iter()
+                .find(|(t, _)| t == track)
+                .map(|(_, p)| p.clone());
+            let to = child(&to.expect("a track for each"), clip.path.name())?;
+            move_to(tx, &clip.path, &to)?;
+            set(tx, &to, "anchor", Value::Time(clip.place.anchor - start))?;
+        }
+        let on = |kind| shows.iter().find(|(k, _)| *k == kind).map(|(_, p)| p);
+        let made = edit(tx, &of, |draft| {
+            let put = Put {
+                source: &nest,
+                at: start,
+                source_in: Time::ZERO,
+                duration: end - start,
+                video: on(TrackKind::Video),
+                audio: on(TrackKind::Audio),
+            };
+            // (What lies between them on those tracks and was not chosen is
+            // covered, as in Premiere.)
+            draft.put_source(&put, Way::Overwrite, true)
+        })?;
+        Ok(Nested {
+            sequence: nest,
+            clips: made,
+        })
     }
 }

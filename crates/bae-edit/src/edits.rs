@@ -258,12 +258,10 @@ impl Draft<'_> {
                 }
             }
         }
-        // (Whole frames towards where it was.)
-        let whole = |t: Time| match t {
-            Time::MIN | Time::MAX => t,
-            t => Time(t.0 / frame.0 * frame.0),
-        };
-        let by = by.clamp(whole(least).min(Time::ZERO), whole(most).max(Time::ZERO));
+        let by = by.clamp(
+            whole(least, frame).min(Time::ZERO),
+            whole(most, frame).max(Time::ZERO),
+        );
         if by == Time::ZERO {
             return Ok(by);
         }
@@ -367,6 +365,147 @@ impl Draft<'_> {
             *place = place.slipped(by);
         }
         Ok(by)
+    }
+
+    /// Moves a clip between the ones next to it, which give and take as much
+    /// (Slide tool): what it shows and how long it is stay as they are. As far
+    /// as the neighbors' sources and lengths let all of them.
+    pub fn slide(&mut self, clip: &PrimPath, linked: bool, by: Time) -> Result<Time, Refused> {
+        let chosen = self.chosen(std::slice::from_ref(clip), linked)?;
+        let timeline = self.timeline();
+        let frame = timeline.sequence.frame_rate.frame_duration();
+        let first = timeline.clip_at(chosen[0]).place.start();
+        let by = self.snap(first + by) - first;
+        let (mut least, mut most) = (Time::MIN, Time::MAX);
+        let mut cuts = Vec::new();
+        for at in &chosen {
+            let track = &timeline.tracks[at.0];
+            let clip = timeline.clip_at(*at);
+            let (start, end) = (clip.place.start(), clip.place.end());
+            let (before, after) = track.neighbors(clip);
+            let others = track.clips().iter().filter(|c| c.path != clip.path);
+            match before.and_then(|c| timeline.place_of(&c.path)) {
+                Some(other) => {
+                    let room = timeline.clip_at(other).place.duration() - frame;
+                    least = least.max(-room);
+                    most = most.min(self.reach(other, Edge::Out).1.unwrap_or(Time::MAX));
+                    cuts.push((other, Edge::Out));
+                }
+                None => {
+                    let ends = others
+                        .clone()
+                        .map(|c| c.place.end())
+                        .filter(|e| *e <= start);
+                    least = least.max(ends.max().unwrap_or_default() - start);
+                }
+            }
+            match after.and_then(|c| timeline.place_of(&c.path)) {
+                Some(other) => {
+                    let room = timeline.clip_at(other).place.duration() - frame;
+                    most = most.min(room);
+                    least = least.max(self.reach(other, Edge::In).0.unwrap_or(Time::MIN));
+                    cuts.push((other, Edge::In));
+                }
+                None => {
+                    let starts = others.map(|c| c.place.start()).filter(|s| *s >= end);
+                    most = most.min(starts.min().map_or(Time::MAX, |s| s - end));
+                }
+            }
+        }
+        let by = by.clamp(
+            whole(least, frame).min(Time::ZERO),
+            whole(most, frame).max(Time::ZERO),
+        );
+        if by == Time::ZERO {
+            return Ok(by);
+        }
+        for (other, edge) in cuts {
+            self.cut(other, edge, by);
+        }
+        for at in chosen {
+            let (track, i) = self.find(at).expect("a clip that was there");
+            let place = &mut self.pieces(track)[i].place;
+            *place = place.moved(by);
+        }
+        Ok(by)
+    }
+
+    /// Another speed, or the other way round (Speed/Duration): the same part of
+    /// the source, longer or shorter from the same start on. `ripple`: what
+    /// follows moves along; otherwise a clip ends where the next one begins.
+    pub fn retime(
+        &mut self,
+        clips: &[PrimPath],
+        linked: bool,
+        speed: f64,
+        reverse: bool,
+        ripple: bool,
+        sync_lock: bool,
+    ) -> Result<(), Refused> {
+        if !(speed.is_finite() && (0.01..=1_000_000.0).contains(&speed)) {
+            return refuse("the speed has to be more than 0");
+        }
+        let chosen = self.chosen(clips, linked)?;
+        let timeline = self.timeline();
+        let rate = timeline.sequence.frame_rate;
+        // What is linked gets longer together (of two on one track each for
+        // itself): where it was, how it is now, and where it ended.
+        type Change = ((usize, usize), Place, Time);
+        let mut groups: BTreeMap<(Option<&str>, usize), Vec<Change>> = BTreeMap::new();
+        for (n, at) in chosen.into_iter().enumerate() {
+            let clip = timeline.clip_at(at);
+            let source = clip.source.as_ref();
+            let source = source.and_then(|s| query::source(self.stage(), s));
+            let frame = source
+                .and_then(|s| s.frame_rate)
+                .unwrap_or(rate)
+                .frame_duration();
+            let new = clip.place.retimed(speed, reverse, frame, rate);
+            let link = clip.link.as_deref();
+            let mut nth = if link.is_some() { 0 } else { n };
+            while let Some(group) = groups.get(&(link, nth)) {
+                if group.iter().all(|c| c.0.0 != at.0) {
+                    break;
+                }
+                nth += 1;
+            }
+            let group = groups.entry((link, nth)).or_default();
+            group.push((at, new, clip.place.end()));
+        }
+        let mut groups: Vec<_> = groups.into_values().collect();
+        // (From the end on, so that the ones before stay where they are.)
+        groups.sort_by_key(|g| std::cmp::Reverse(g.iter().map(|c| c.1.start()).min()));
+        for group in groups {
+            let (first, was) = (group[0].1, group[0].2);
+            let by = first.end() - was;
+            let own: BTreeMap<usize, (Time, Time)> = group
+                .iter()
+                .map(|(at, new, was)| (at.0, (new.end(), *was)))
+                .collect();
+            let along = if ripple {
+                let tracks: Vec<usize> = own.keys().copied().collect();
+                self.in_sync(&tracks, sync_lock)
+            } else {
+                Vec::new()
+            };
+            let ends = |t: &usize| own.get(t).copied().unwrap_or((first.end(), was));
+            if by > Time::ZERO {
+                for t in &along {
+                    self.shift(*t, ends(t).1, by);
+                }
+            }
+            for (at, new, was) in &group {
+                let (track, i) = self.find(*at).expect("a clip that was there");
+                let next = self.pieces(track).iter().map(|p| p.place.start());
+                let next = next.filter(|s| s >= was).min().unwrap_or(Time::MAX);
+                self.pieces(track)[i].place = new.until(new.end().min(next));
+            }
+            if by < Time::ZERO {
+                let gaps: Vec<_> = along.iter().map(|t| (*t, ends(t).0, ends(t).1)).collect();
+                self.close(&gaps);
+            }
+        }
+        Ok(())
     }
 
     /// Cuts the clips on some tracks (`None`: all that are not locked) at a
@@ -509,4 +648,12 @@ pub fn part_of(
         return refuse("the source's out point is not after its in point");
     }
     Ok((from, to - from))
+}
+
+/// Whole frames of `t`, towards nothing.
+fn whole(t: Time, frame: Time) -> Time {
+    match t {
+        Time::MIN | Time::MAX => t,
+        t => Time(t.0 / frame.0 * frame.0),
+    }
 }

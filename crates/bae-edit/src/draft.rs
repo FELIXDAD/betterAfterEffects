@@ -114,6 +114,10 @@ impl<'t> Draft<'t> {
         self.timeline
     }
 
+    pub(crate) fn stage(&self) -> &'t Stage {
+        self.stage
+    }
+
     pub(crate) fn track(&self, path: &PrimPath) -> Result<usize, Refused> {
         let found = self
             .timeline
