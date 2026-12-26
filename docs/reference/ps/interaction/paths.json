@@ -1,0 +1,497 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-PATHS-001",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开路径",
+      "result": "485 × 1175 物理像素。折算 323.33 × 783.33 px。无路径时列表为空。底部仍保留填充、描边、载入选区、转工作路径、蒙版、新建和删除。面板菜单中仅新建路径、面板选项和关闭组可用。",
+      "screenshot": "paths.png"
+    },
+    {
+      "id": "PS-PATHS-002",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 1175 物理像素。折算 263.33 × 783.33 px。",
+      "screenshot": "paths-min.png"
+    },
+    {
+      "id": "PS-PATHS-003",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 1175 物理像素。折算 565.33 × 783.33 px。",
+      "screenshot": "paths-wide.png"
+    },
+    {
+      "id": "PS-PATHS-004",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "前述文档，路径在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 13 项。弹层折算 116.67 × 316.67 px。按 Esc 收起。",
+      "screenshot": "paths-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        1175
+      ],
+      "size": [
+        323.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#292929",
+        "#323232",
+        "#262626",
+        "#212121",
+        "#282828",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paths.png",
+      "originPx": [
+        3355,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "填充",
+          "rect": [
+            120.0,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            146.67,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            173.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "工作路径",
+          "rect": [
+            198.67,
+            763.33,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            226.67,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            256.67,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            284.0,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        1175
+      ],
+      "size": [
+        263.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#292929",
+        "#323232",
+        "#262626",
+        "#212121",
+        "#282828",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paths-min.png",
+      "originPx": [
+        3445,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "填充",
+          "rect": [
+            60.0,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            86.67,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            113.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "工作路径",
+          "rect": [
+            138.67,
+            763.33,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            166.67,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            196.67,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            224.0,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        1175
+      ],
+      "size": [
+        565.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            548.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#282828",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paths-wide.png",
+      "originPx": [
+        2992,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "填充",
+          "rect": [
+            362.0,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            388.67,
+            765.33,
+            9.33,
+            9.33
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            415.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "工作路径",
+          "rect": [
+            440.67,
+            763.33,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            468.67,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            498.67,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            526.0,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建路径",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "建立工作路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "建立选区",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "填充路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "描边路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "剪贴路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "建立对称路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "禁用对称路径",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "面板选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
