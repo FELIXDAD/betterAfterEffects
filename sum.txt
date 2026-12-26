@@ -1,0 +1,2 @@
+0  cargo clippy --keep-going --no-deps -p bae-aex-runner --all-targets -- -D warnings
+0  cargo test -p bae-aex-runner
