@@ -50,6 +50,7 @@
       "evidence": [
         "tool-select.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -74,6 +75,7 @@
       "evidence": [
         "tool-direct-select.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -98,6 +100,7 @@
       "evidence": [
         "tool-direct-object-select.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -467,6 +470,7 @@
       "evidence": [
         "tool-line.png"
       ],
+      "details": "line-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -491,6 +495,7 @@
       "evidence": [
         "tool-arc.png"
       ],
+      "details": "line-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -514,6 +519,7 @@
       "evidence": [
         "tool-shape-construction-spiral-after.png"
       ],
+      "details": "line-tool-options.md",
       "kind": "none"
     },
     {
@@ -538,6 +544,7 @@
       "evidence": [
         "tool-rectangular-grid.png"
       ],
+      "details": "line-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -562,6 +569,7 @@
       "evidence": [
         "tool-polar-grid.png"
       ],
+      "details": "line-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -701,6 +709,7 @@
       "evidence": [
         "tool-flare.png"
       ],
+      "details": "flare-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -965,6 +974,7 @@
       "evidence": [
         "tool-rotate.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -989,6 +999,7 @@
       "evidence": [
         "tool-reflect.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1013,6 +1024,7 @@
       "evidence": [
         "tool-scale.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1037,6 +1049,7 @@
       "evidence": [
         "tool-shear.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1060,6 +1073,7 @@
       "evidence": [
         "tool-reshape-after.png"
       ],
+      "details": "transform-tool-options.md",
       "kind": "none"
     },
     {
@@ -1107,6 +1121,7 @@
       "evidence": [
         "tool-warp.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1131,6 +1146,7 @@
       "evidence": [
         "tool-new-twirl.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1155,6 +1171,7 @@
       "evidence": [
         "tool-pucker.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1179,6 +1196,7 @@
       "evidence": [
         "tool-bloat.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1203,6 +1221,7 @@
       "evidence": [
         "tool-scallop.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1227,6 +1246,7 @@
       "evidence": [
         "tool-cyrstallize.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1251,6 +1271,7 @@
       "evidence": [
         "tool-wrinkle.png"
       ],
+      "details": "warp-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1321,6 +1342,7 @@
       "evidence": [
         "tool-shape-builder.png"
       ],
+      "details": "shape-builder-options.md",
       "kind": "dialog"
     },
     {
@@ -1345,6 +1367,7 @@
       "evidence": [
         "tool-planar-paintbucket.png"
       ],
+      "details": "live-paint-options.md",
       "kind": "dialog"
     },
     {
@@ -1369,6 +1392,7 @@
       "evidence": [
         "tool-planar-face-select.png"
       ],
+      "details": "live-paint-options.md",
       "kind": "dialog"
     },
     {
@@ -1393,6 +1417,7 @@
       "evidence": [
         "tool-perspective-grid.png"
       ],
+      "details": "perspective-grid-options.md",
       "kind": "dialog"
     },
     {
@@ -1417,6 +1442,7 @@
       "evidence": [
         "tool-perspective-selection.png"
       ],
+      "details": "perspective-grid-options.md",
       "kind": "dialog"
     },
     {
@@ -1489,6 +1515,7 @@
       "evidence": [
         "tool-dimension.png"
       ],
+      "details": "dimension-tool-options.md",
       "kind": "dialog"
     },
     {
@@ -1513,6 +1540,7 @@
       "evidence": [
         "tool-eyedropper.png"
       ],
+      "details": "eyedropper-options.md",
       "kind": "dialog"
     },
     {
@@ -1558,6 +1586,7 @@
       "evidence": [
         "tool-measure.png"
       ],
+      "details": "preferences-guides-grid.md",
       "kind": "dialog"
     },
     {
@@ -1582,6 +1611,7 @@
       "evidence": [
         "tool-blend.png"
       ],
+      "details": "blend-options.md",
       "kind": "dialog"
     },
     {
@@ -2031,6 +2061,7 @@
       "evidence": [
         "tool-crop.png"
       ],
+      "details": "artboard-options.md",
       "kind": "dialog"
     },
     {
@@ -2170,6 +2201,7 @@
       "evidence": [
         "tool-constraints.png"
       ],
+      "details": "objects-on-path-options.md",
       "kind": "dialog"
     },
     {
