@@ -6,6 +6,9 @@
 //! layout below.
 
 mod actions;
+mod meters;
+mod monitor;
+mod play;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -42,8 +45,12 @@ impl AppModule for EditUiModule {
         app.insert_resource(session.clone());
         actions::register(app);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
+        let kit = monitor::Kit {
+            sources: app.registry::<dyn bae_render::SourceProvider>(),
+            effects: app.registry::<dyn bae_render::Effect>(),
+        };
         for (id, title) in PANELS {
-            let session = session.clone();
+            let (session, kit) = (session.clone(), kit.clone());
             let kind = match *id {
                 // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no waveforms
                 // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
@@ -56,6 +63,19 @@ impl AppModule for EditUiModule {
                 .edits_project(),
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
+                // Covers in part: `pr:PR-MON-005`: no sound but at once, no slow ones
+                // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
+                // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
+                "edit_program" => PanelKind::new(*title, move |_| {
+                    Box::new(monitor::ProgramPanel::new(session.clone(), kit.clone()))
+                }),
+                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
+                "edit_meters" => PanelKind::new(*title, move |_| {
+                    Box::new(meters::MetersPanel::new(session.clone()))
                 }),
                 _ => PanelKind::placeholder(*title),
             };

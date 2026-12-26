@@ -11,10 +11,14 @@ publish.workspace = true
 [dependencies]
 bae-app.workspace = true
 bae-edit.workspace = true
-bae-ui.workspace = true
+bae-gpu.workspace = true
+bae-media.workspace = true
 bae-model.workspace = true
+bae-render = { workspace = true, features = ["media"] }
+bae-ui.workspace = true
 egui.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
 
 [lints]
 workspace = true

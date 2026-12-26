@@ -13,13 +13,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
 use crate::edits::{Put, Trim, Way, part_of};
+use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
-use crate::write::{create, delete, move_to, set};
+use crate::write::{clear, create, delete, move_to, set};
 
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
     r.register(CreateSequence)?;
+    // Covers in part: `pr:PR-MON-007`: not dragged in the timeline
+    r.register(MarkSequence)?;
     // Covers in part: `pr:PR-TL-002`: no dialog, empty tracks are not found and removed together
     r.register(AddTracks)?;
     r.register(RemoveTracks)?;
@@ -341,6 +344,48 @@ impl Command for RemoveTracks {
                 return Err(CommandError::Failed(format!("{track} is not a track")));
             }
             delete(tx, track)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct MarkSequence;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MarkParams {
+    pub sequence: PrimPath,
+    /// The in point; none when left out.
+    pub from: Option<Time>,
+    /// The out point: the first time that is not in it any more.
+    pub to: Option<Time>,
+}
+
+impl Command for MarkSequence {
+    type Params = MarkParams;
+    type Output = ();
+    const ID: &'static str = "sequence.mark";
+    const TITLE: &'static str = "Mark In and Out";
+    const DESCRIPTION: &'static str =
+        "Set a sequence's in and out points, on whole frames; what is left out is taken away.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: MarkParams) -> Result<(), CommandError> {
+        let Some(sequence) = query::sequence(tx.stage(), &p.sequence) else {
+            let text = format!("{} is not a sequence", p.sequence);
+            return Err(CommandError::Failed(text));
+        };
+        let frame = |t: Time| nearest_frame(sequence.frame_rate, t.max(Time::ZERO));
+        let (from, to) = (p.from.map(frame), p.to.map(frame));
+        if let (Some(from), Some(to)) = (from, to)
+            && to <= from
+        {
+            let text = "the out point is not after the in point";
+            return Err(CommandError::Failed(text.into()));
+        }
+        for (attr, at) in [("mark_in", from), ("mark_out", to)] {
+            match at {
+                Some(at) => set(tx, &p.sequence, attr, Value::Time(at))?,
+                None => clear(tx, &p.sequence, attr)?,
+            }
         }
         Ok(())
     }

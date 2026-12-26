@@ -11,8 +11,14 @@ use crate::session::{SharedEdit, Tool};
 use crate::timeline::{fit, zoom};
 
 const TOOL: &str = "edit.tool";
-const GO: &str = "edit.go";
-const STEP: &str = "edit.step";
+pub(crate) const GO: &str = "edit.go";
+pub(crate) const STEP: &str = "edit.step";
+pub(crate) const PLAY: &str = "edit.play";
+const SHUTTLE: &str = "edit.shuttle";
+const PLAY_MARKED: &str = "edit.play_in_to_out";
+pub(crate) const LOOP: &str = "edit.loop";
+pub(crate) const MARK: &str = "edit.mark";
+const CLEAR_MARKS: &str = "edit.clear_marks";
 const ZOOM_IN: &str = "edit.zoom_in";
 const ZOOM_OUT: &str = "edit.zoom_out";
 const ZOOM_FIT: &str = "edit.zoom_fit";
@@ -32,6 +38,12 @@ const ACTIONS: &[(&str, &str)] = &[
     (TOOL, "Tool"),
     (GO, "Go to"),
     (STEP, "Step"),
+    (PLAY, "Play-Stop Toggle"),
+    (SHUTTLE, "Shuttle"),
+    (PLAY_MARKED, "Play In to Out"),
+    (LOOP, "Loop"),
+    (MARK, "Mark"),
+    (CLEAR_MARKS, "Clear In and Out"),
     (ZOOM_IN, "Zoom In"),
     (ZOOM_OUT, "Zoom Out"),
     (ZOOM_FIT, "Zoom to Sequence"),
@@ -58,6 +70,15 @@ fn variants() -> Vec<(&'static str, Value, &'static str)> {
         (GO, json!({"to": "end"}), "Go to Sequence End"),
         (GO, json!({"to": "previous"}), "Go to Previous Edit Point"),
         (GO, json!({"to": "next"}), "Go to Next Edit Point"),
+        (GO, json!({"to": "in"}), "Go to In"),
+        (GO, json!({"to": "out"}), "Go to Out"),
+        (SHUTTLE, json!({"by": -1}), "Shuttle Left"),
+        (SHUTTLE, json!({"by": 0}), "Shuttle Stop"),
+        (SHUTTLE, json!({"by": 1}), "Shuttle Right"),
+        (MARK, json!({"what": "in"}), "Mark In"),
+        (MARK, json!({"what": "out"}), "Mark Out"),
+        (CLEAR_MARKS, json!({"what": "in"}), "Clear In"),
+        (CLEAR_MARKS, json!({"what": "out"}), "Clear Out"),
         (STEP, json!({"frames": -1}), "Step Back 1 Frame"),
         (STEP, json!({"frames": 1}), "Step Forward 1 Frame"),
         (STEP, json!({"frames": -5}), "Step Back Five Frames"),
@@ -106,6 +127,18 @@ pub(crate) fn bindings() -> Vec<Binding> {
         ("End", GO, json!({"to": "end"})),
         ("Up", GO, json!({"to": "previous"})),
         ("Down", GO, json!({"to": "next"})),
+        ("Space", PLAY, Value::Null),
+        ("J", SHUTTLE, json!({"by": -1})),
+        ("K", SHUTTLE, json!({"by": 0})),
+        ("L", SHUTTLE, json!({"by": 1})),
+        ("I", MARK, json!({"what": "in"})),
+        ("O", MARK, json!({"what": "out"})),
+        ("Shift+I", GO, json!({"to": "in"})),
+        ("Shift+O", GO, json!({"to": "out"})),
+        ("Cmd+Shift+I", CLEAR_MARKS, json!({"what": "in"})),
+        ("Cmd+Shift+O", CLEAR_MARKS, json!({"what": "out"})),
+        ("Cmd+Shift+X", CLEAR_MARKS, Value::Null),
+        ("Cmd+Shift+Space", PLAY_MARKED, Value::Null),
         ("Left", STEP, json!({"frames": -1})),
         ("Right", STEP, json!({"frames": 1})),
         ("Shift+Left", STEP, json!({"frames": -5})),
@@ -211,6 +244,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 Some("start") => Some(Time::ZERO),
                 Some("end") => end,
                 Some("previous") => session.next_edit(true),
+                Some("in") => session.marked().map(|r| r.start),
+                // (On the last frame of it.)
+                Some("out") => session
+                    .marked()
+                    .map(|r| (r.end - frame.unwrap_or_default()).max(r.start)),
                 _ => session.next_edit(false),
             };
             if let Some(to) = to {
@@ -218,6 +256,47 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
         }
         STEP => session.step(number("frames")),
+        PLAY => match session.plays() {
+            Some(_) => session.stop(),
+            None => session.play(1.0),
+        },
+        SHUTTLE => {
+            const SPEEDS: [f64; 8] = [-8.0, -4.0, -2.0, -1.0, 1.0, 2.0, 4.0, 8.0];
+            let known = |s| SPEEDS.iter().position(|x| *x == s);
+            let (by, now) = (number("by"), session.plays().and_then(known));
+            let to = match (by, now) {
+                (0, _) => None,
+                (_, None) => Some(if by > 0 { 1.0 } else { -1.0 }),
+                (_, Some(i)) => SPEEDS
+                    .get(i.saturating_add_signed(by.signum() as isize))
+                    .copied(),
+            };
+            match to.or_else(|| session.plays().filter(|_| by != 0)) {
+                Some(speed) if Some(speed) != session.plays() => session.play(speed),
+                Some(_) => {}
+                None => session.stop(),
+            }
+        }
+        PLAY_MARKED => session.play_marked(),
+        LOOP => session.repeat = !session.repeat,
+        MARK | CLEAR_MARKS => {
+            let t = session.timeline();
+            let (from, to) = t.map_or((None, None), |t| (t.sequence.mark_in, t.sequence.mark_out));
+            let now = session.playhead();
+            let after = now + frame.unwrap_or_default();
+            let what = word("what");
+            // The frame at the playhead is the last one of it; an end on the wrong side of
+            // the other takes that away.
+            let new = match (action.id == MARK, what) {
+                (true, Some("in")) => (Some(now), to.filter(|to| *to > now)),
+                (true, _) => (from.filter(|from| *from < after), Some(after)),
+                (false, Some("in")) => (None, to),
+                (false, Some("out")) => (from, None),
+                (false, _) => (None, None),
+            };
+            let params = json!({"sequence": sequence, "from": new.0, "to": new.1});
+            cx.invoke_with("sequence.mark", params);
+        }
         ZOOM_IN | ZOOM_OUT => {
             let times = if action.id == ZOOM_IN { 1.5 } else { 1.0 / 1.5 };
             if let Some(view) = session.view() {

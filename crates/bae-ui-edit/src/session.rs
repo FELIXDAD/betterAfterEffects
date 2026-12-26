@@ -4,8 +4,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use bae_app::Resources;
 use bae_edit::{Timeline, nearest_frame};
-use bae_model::{PrimPath, PrimType, Stage, Time};
+use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
+
+use crate::play::Transport;
 
 /// The session, as a resource of the app.
 #[derive(Clone, Debug, Default)]
@@ -126,6 +129,9 @@ pub struct EditSession {
     pub snap: bool,
     /// A clip brings what it is linked with (Linked Selection).
     pub linked: bool,
+    /// Playing begins again at the end (Loop Playback).
+    pub repeat: bool,
+    pub(crate) transport: Transport,
     views: HashMap<PrimPath, View>,
     timelines: HashMap<PrimPath, Arc<Timeline>>,
     /// The version of the project all of this is of.
@@ -141,6 +147,8 @@ impl Default for EditSession {
             tool: Tool::default(),
             snap: true,
             linked: true,
+            repeat: false,
+            transport: Transport::default(),
             views: HashMap::new(),
             timelines: HashMap::new(),
             synced: None,
@@ -189,6 +197,7 @@ impl EditSession {
             self.open.push(sequence.clone());
         }
         if self.active.as_ref() != Some(sequence) {
+            self.transport.stop();
             self.active = Some(sequence.clone());
             self.selected.clear();
             self.synced = None;
@@ -198,6 +207,7 @@ impl EditSession {
     pub fn close(&mut self, sequence: &PrimPath) {
         self.open.retain(|p| p != sequence);
         if self.active.as_ref() == Some(sequence) {
+            self.transport.stop();
             self.active = self.open.last().cloned();
             self.selected.clear();
             self.synced = None;
@@ -226,11 +236,93 @@ impl EditSession {
         view.map_or(Time::ZERO, |v| v.playhead)
     }
 
-    /// To the frame nearest to `t`, not before the beginning.
+    /// How fast it plays, backwards below nothing. `None`: it does not.
+    pub fn plays(&self) -> Option<f64> {
+        self.transport.speed()
+    }
+
+    pub fn stop(&mut self) {
+        self.transport.stop();
+    }
+
+    /// Plays from the playhead to the end of the sequence, from its end on all of it again.
+    pub fn play(&mut self, speed: f64) {
+        let Some(end) = self.timeline().map(|t| t.duration()) else {
+            return;
+        };
+        let now = self.playhead();
+        let from = match speed > 0.0 {
+            true if now >= end => Time::ZERO,
+            false if now <= Time::ZERO => end,
+            _ => now,
+        };
+        let range = TimeRange::new(Time::ZERO, end);
+        self.transport.play(from, range, speed, self.repeat);
+        self.put_playhead(from);
+    }
+
+    /// From one marked end to the other (Play In to Out).
+    pub fn play_marked(&mut self) {
+        if let Some(range) = self.marked() {
+            self.transport.play(range.start, range, 1.0, self.repeat);
+            self.put_playhead(range.start);
+        }
+    }
+
+    /// Between the in and the out point; all of it where neither is.
+    pub fn marked(&self) -> Option<TimeRange> {
+        let t = self.timeline()?;
+        let from = t.sequence.mark_in.unwrap_or(Time::ZERO);
+        let to = t.sequence.mark_out.unwrap_or_else(|| t.duration());
+        Some(TimeRange::new(from, to.max(from)))
+    }
+
+    /// While it plays: the playhead is where the sound is. Every panel that shows it says so
+    /// first.
+    pub(crate) fn tick(&mut self, stage: &Stage, resources: &Resources, ctx: &egui::Context) {
+        self.sync(stage);
+        let Some(active) = self.active.clone() else {
+            self.transport.stop();
+            return;
+        };
+        self.transport.listen(stage, &active, resources);
+        let Some(rate) = self.timeline().map(|t| t.sequence.frame_rate) else {
+            return;
+        };
+        let Some(speed) = self.transport.speed() else {
+            return;
+        };
+        match self.transport.now(self.playhead()) {
+            Some(now) => {
+                let frame = rate.time_to_frame(now);
+                self.put_playhead(rate.frame_to_time(frame));
+                let next = match speed > 0.0 {
+                    true => rate.frame_to_time(frame + 1) - now,
+                    false => now - rate.frame_to_time(frame),
+                };
+                let wait = next.as_seconds().max(0.0) / speed.abs();
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+            }
+            None => {
+                let end = self.timeline().map_or(Time::ZERO, |t| t.duration());
+                let end = if speed > 0.0 { end } else { Time::ZERO };
+                self.put_playhead(end);
+            }
+        }
+    }
+
+    fn put_playhead(&mut self, at: Time) {
+        if let Some(view) = self.view() {
+            view.playhead = at;
+        }
+    }
+
+    /// To the frame nearest to `t`, not before the beginning. It stops there.
     pub fn go_to(&mut self, t: Time) {
         let Some(rate) = self.timeline().map(|t| t.sequence.frame_rate) else {
             return;
         };
+        self.transport.stop();
         if let Some(view) = self.view() {
             view.playhead = nearest_frame(rate, t.max(Time::ZERO));
         }
