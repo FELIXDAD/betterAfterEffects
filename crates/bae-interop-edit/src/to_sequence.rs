@@ -9,8 +9,8 @@ use bae_interop_ae::{EffectLookup, Interchange};
 use bae_model::{AttrSpec, PrimPath, PrimTree, PrimType, Time, Value};
 
 use crate::items::{
-    Clock, Items, NOT_HERE, Names, attr, container, float, free_name, marker, mask, point, prim,
-    put, remapped, scale, set, token,
+    Clock, Items, NOT_HERE, Names, attr, container, float, free_name, keep, marker, mask, point,
+    prim, put, remapped, scale, set, token,
 };
 use crate::timeline::{
     self as edit, Clip, FrameBlending, Param, Sequence, SourceKind, Timeline, Track, Transition,
@@ -36,6 +36,7 @@ pub fn to_sequences<'t>(
         wanted: Vec::new(),
         items: Items::new(t, file, effects),
     };
+    made.items.keeps = true;
     let all = || (0..t.sequences.len()).collect();
     for i in choice.sequences.clone().unwrap_or_else(all) {
         if i < t.sequences.len() {
@@ -130,6 +131,11 @@ impl<'t> Maker<'t> {
                 t.children.push(made);
             }
         }
+        for (number, track) in s.captions.iter().enumerate() {
+            let made = self.track(s, &path, ("caption", number), track);
+            t.children.push(made);
+        }
+        keep(&mut t, s.raw.as_deref());
         let markers = s.markers.iter().enumerate();
         let markers: Vec<_> = markers.map(|(i, m)| marker(i, m)).collect();
         if !markers.is_empty() {
@@ -151,10 +157,12 @@ impl<'t> Maker<'t> {
         if !track.name.is_empty() {
             set(&mut t, "name", Value::String(track.name.clone()));
         }
-        if !track.enabled && kind == "video" {
-            set(&mut t, "enabled", Value::Bool(false));
-        } else if !track.enabled {
-            set(&mut t, "muted", Value::Bool(true));
+        if !track.enabled {
+            let (switch, off) = match kind {
+                "audio" => ("muted", true),
+                _ => ("enabled", false),
+            };
+            set(&mut t, switch, Value::Bool(off));
         }
         if track.locked {
             set(&mut t, "locked", Value::Bool(true));
@@ -168,6 +176,7 @@ impl<'t> Maker<'t> {
         for n in &track.notes {
             self.items.note(&at, n.what.clone(), n.detail);
         }
+        keep(&mut t, track.raw.as_deref());
         let mut names = HashMap::new();
         for clip in &track.clips {
             let made = self.clip(s, &at, kind == "audio", clip, &mut names);
@@ -432,6 +441,7 @@ impl<'t> Maker<'t> {
             };
             put(&mut t, format!("param:{id:04}"), AttrSpec::with_value(v));
         }
+        keep(&mut t, x.raw.as_deref());
         made.children[i].children.push(t);
     }
 }

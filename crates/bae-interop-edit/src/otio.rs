@@ -181,6 +181,7 @@ impl Reader {
                         name: shown,
                         match_name: String::new(),
                         params: Vec::new(),
+                        raw: None,
                         outgoing: false,
                         incoming: false,
                         ease: (0.0, 0.0),
