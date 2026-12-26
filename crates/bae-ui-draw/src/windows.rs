@@ -204,7 +204,7 @@ pub fn register(app: &mut AppBuilder) {
         let kind = PanelKind::new(window.title.en, move |spawn| match window.id {
             tools::TOOLS => {
                 Box::new(TablePanel::new(window, tools::Tools::new(spawn))) as Box<dyn Panel>
-            },
+            }
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
