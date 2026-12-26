@@ -2864,7 +2864,7 @@ impl Document {
         let pending = sharing
             .behind_since
             .is_some_and(|t| now.duration_since(t) >= PENDING_SHOWN_AFTER);
-        let too_large = if hub {
+        let too_large = if online {
             connection.session().too_large(&docs)
         } else {
             Vec::new()

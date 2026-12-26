@@ -106,6 +106,13 @@ pub struct LinkNotes {
     /// two; `TooLarge` lasts for the rest of this link unless a snapshot
     /// that fits comes; `NewerFormat` until a newer build writes them.
     pub not_written: Vec<(DocKey, NotWritten)>,
+    /// Those of them as [`NotWritten::TooLarge`] because one update was larger
+    /// than a log record: the same update does not fit on the next link to
+    /// this folder either, so the session keeps it
+    /// (`SyncSession::not_taken`). Not those whose log only has to be
+    /// rewritten and whose snapshot is too large: a new link sends what the
+    /// log lacks, which may be little.
+    pub updates_too_large: Vec<DocKey>,
     /// Documents whose log is written as usual but not compacted: their
     /// snapshot is larger than a log record (1 GiB), so no snapshot is asked
     /// for to compact the log, which keeps growing with edits (spec 4.3).
