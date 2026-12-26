@@ -204,6 +204,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Final Cut Pro XML", "Final Cut Pro XML"),
     ("OpenTimelineIO", "OpenTimelineIO"),
     ("Import Project", "导入项目"),
+    // The command's name.
+    ("Import Premiere Project", "导入 Premiere 项目"),
     ("Select Sequence:", "选择序列："),
     ("All Sequences", "所有序列"),
     ("Import Audio", "导入音频"),
