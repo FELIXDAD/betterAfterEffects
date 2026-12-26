@@ -1,0 +1,501 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-OILPAINT-001",
+      "covers": [
+        "ps:menu/filter-d501",
+        "ps:filter/filter-d501"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 风格化 → 油画",
+      "result": "窗口 506 × 1017 物理像素，折算 337.33 × 678.0 px。预览框显示 100%，右侧预览未勾。画笔依次为 4.0、2.3、0.8、10.0。光照勾选，角度 −60°，闪亮 1.3。",
+      "screenshot": "oil-paint.png"
+    },
+    {
+      "id": "PS-OILPAINT-002",
+      "covers": [
+        "ps:menu/filter-d501",
+        "ps:filter/filter-d501"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        506,
+        1017
+      ],
+      "size": [
+        337.33,
+        678.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "100%",
+          "rect": [
+            86.0,
+            255.33,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            240.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            240.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            240.0,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "描边样式：",
+          "rect": [
+            32.0,
+            314.67,
+            97.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描边样式 4.0",
+          "rect": [
+            136.67,
+            314.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "描边清洁度",
+          "rect": [
+            27.33,
+            368.0,
+            102.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描边清洁度 2.3",
+          "rect": [
+            136.67,
+            368.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "缩放",
+          "rect": [
+            69.33,
+            420.67,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放 0.8",
+          "rect": [
+            136.67,
+            420.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "硬毛刷细节",
+          "rect": [
+            27.33,
+            474.0,
+            102.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "硬毛刷细节 10.0",
+          "rect": [
+            136.67,
+            474.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "光照",
+          "rect": [
+            40.0,
+            540.0,
+            55.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "角度",
+          "rect": [
+            68.0,
+            572.0,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 -60",
+          "rect": [
+            136.67,
+            572.0,
+            36.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            179.33,
+            572.67,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "闪亮：",
+          "rect": [
+            57.33,
+            610.0,
+            71.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "闪亮 1.3",
+          "rect": [
+            136.67,
+            610.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#292929",
+        "#575757",
+        "#262626",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "预览区",
+          "rect": [
+            17.33,
+            40.0,
+            208.0,
+            208.0
+          ]
+        },
+        {
+          "label": "缩小",
+          "rect": [
+            60.0,
+            256.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            168.0,
+            256.0,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "方向盘",
+          "rect": [
+            206.67,
+            562.0,
+            36.0,
+            36.0
+          ]
+        }
+      ],
+      "screenshot": "oil-paint.png",
+      "fields": [
+        {
+          "label": "描边样式",
+          "display": "4.0"
+        },
+        {
+          "label": "描边清洁度",
+          "display": "2.3"
+        },
+        {
+          "label": "缩放",
+          "display": "0.8"
+        },
+        {
+          "label": "硬毛刷细节",
+          "display": "10.0"
+        },
+        {
+          "label": "角度",
+          "display": "-60"
+        },
+        {
+          "label": "闪亮",
+          "display": "1.3"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 317771
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 51510
+        },
+        {
+          "color": "#292929",
+          "pixels": 12925
+        },
+        {
+          "color": "#575757",
+          "pixels": 10030
+        },
+        {
+          "color": "#262626",
+          "pixels": 3893
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 1708
+        },
+        {
+          "color": "#FDFDFD",
+          "pixels": 1441
+        },
+        {
+          "color": "#FCFCFC",
+          "pixels": 1412
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            35.33,
+            340.67,
+            267.33,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            35.33,
+            393.33,
+            267.33,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            35.33,
+            446.67,
+            267.33,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            35.33,
+            499.33,
+            267.33,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        },
+        {
+          "rect": [
+            35.33,
+            635.33,
+            267.33,
+            3.33
+          ],
+          "colors": [
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
