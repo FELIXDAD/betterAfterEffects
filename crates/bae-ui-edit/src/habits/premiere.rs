@@ -5,6 +5,7 @@ use bae_ui::action::ids;
 use egui::Color32;
 
 use bae_ui::icons::Icon;
+use bae_ui_panels::columns::Column;
 
 use super::{Button, Colors, Ends, Face, Habits, Held, Hold, Layout, Mark, Monitors};
 use crate::session::Tool;
@@ -492,6 +493,20 @@ pub static PREMIERE: Habits = Habits {
             "proxies",
         ],
     ),
+    columns: &[
+        Column::new("Name", 180.0, true, true),
+        Column::new("Label", 23.0, true, false),
+        Column::new("Frame Rate", 74.0, true, false),
+        Column::new("Media Start", 90.0, true, false),
+        Column::new("Media End", 90.0, true, false),
+        Column::new("Media Duration", 96.0, true, false),
+        Column::new("Video In Point", 90.0, true, false),
+        Column::new("Video Out Point", 90.0, true, false),
+        Column::new("Type", 75.0, false, false),
+        Column::new("Size", 48.0, false, false),
+        Column::new("File Path", 200.0, false, false),
+        Column::new("Comment", 110.0, false, false),
+    ],
     colors: Colors {
         picture: 8,
         sound: 14,
@@ -565,6 +580,14 @@ const ZH: &[(&str, &str)] = &[
     ("Export Frame", "导出帧"),
     ("Comparison View", "比较视图"),
     ("Add Marker", "添加标记"),
+    ("New Bin", "新建素材箱"),
+    ("New Sequence", "新建序列"),
+    ("New Sequence From Clip", "从剪辑新建序列"),
+    ("Open in Timeline", "在时间轴内打开"),
+    ("Open in Source Monitor", "在源监视器中打开"),
+    ("Rename", "重命名"),
+    ("List View", "列表视图"),
+    ("Icon View", "图标视图"),
     ("Insert", "插入"),
     ("Overwrite", "覆盖"),
     ("Go to In", "转到入点"),

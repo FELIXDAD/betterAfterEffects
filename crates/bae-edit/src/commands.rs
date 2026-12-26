@@ -21,6 +21,8 @@ use crate::write::{clear, create, delete, move_to, set};
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
     r.register(CreateSequence)?;
+    // Covers in part: `pr:PR-PRJ-024`: not in the folder the clip is in
+    r.register(SequenceFrom)?;
     // Covers in part: `pr:PR-MON-007`: not dragged in the timeline
     r.register(MarkSequence)?;
     // Covers in part: `pr:PR-TL-002`: no dialog, empty tracks are not found and removed together
@@ -237,6 +239,61 @@ impl Command for CreateSequence {
             video_tracks,
             audio_tracks,
         })
+    }
+}
+
+pub struct SequenceFrom;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct FromParams {
+    /// One behind the other. As large as the first picture among them and at its rate.
+    pub items: Vec<Part>,
+    /// The first one's when left out.
+    pub name: Option<String>,
+    /// The folder it goes into; `/sequences` when left out.
+    pub parent: Option<PrimPath>,
+}
+
+impl Command for SequenceFrom {
+    type Params = FromParams;
+    type Output = NewSequence;
+    const ID: &'static str = "sequence.from_items";
+    const TITLE: &'static str = "New Sequence From Clip";
+    const DESCRIPTION: &'static str = "Create a sequence with the settings of a source and that source in it; more of them one behind the other.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: FromParams) -> Result<NewSequence, CommandError> {
+        let nothing = || CommandError::Failed("nothing a sequence can be made of".into());
+        let known = |part: &Part| Some((query::source(tx.stage(), &part.source)?, part));
+        let all: Vec<_> = p.items.iter().filter_map(known).collect();
+        let first = all.iter().find(|(s, _)| s.picture).or(all.first());
+        let (_, part) = first.ok_or_else(nothing)?;
+        let (like, _) = query::item(tx.stage(), &part.source).ok_or_else(nothing)?;
+        let made = CreateSequence.run(
+            tx,
+            SequenceParams {
+                name: p.name.unwrap_or(like.name),
+                parent: p.parent,
+                width: like.size[0],
+                height: like.size[1],
+                frame_rate: like.frame_rate,
+                video_tracks: three(),
+                audio_tracks: three(),
+            },
+        )?;
+        if like.pixel_aspect != 1.0 {
+            let aspect = Value::Float(like.pixel_aspect);
+            set(tx, &made.sequence, "pixel_aspect", aspect)?;
+        }
+        let guest = |part: &Part| {
+            let ends = (part.source_in, part.source_out);
+            Guest::of(tx.stage(), &made.sequence, &part.source, ends)
+        };
+        let guests: Vec<Guest> = p.items.iter().filter_map(guest).collect();
+        let onto = [made.video_tracks.first(), made.audio_tracks.first()];
+        edit(tx, &made.sequence, |draft| {
+            draft.put_in_turn(&guests, Time::ZERO, onto, Way::Overwrite, false)
+        })?;
+        Ok(made)
     }
 }
 

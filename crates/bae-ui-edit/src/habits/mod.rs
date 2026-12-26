@@ -10,6 +10,7 @@ pub use premiere::PREMIERE;
 use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
+use bae_ui_panels::columns::Column;
 use egui::{Color32, Modifiers};
 use serde_json::Value;
 
@@ -39,6 +40,8 @@ pub struct Habits {
     /// Which of them are there, by their ids, from left to right (empty: a space); for the
     /// program's monitor and for the source's.
     pub under: (&'static [&'static str], &'static [&'static str]),
+    /// Of the Project panel.
+    pub columns: &'static [Column],
     pub colors: Colors,
     pub ends: Ends,
     pub held: Held,

@@ -145,6 +145,8 @@ pub struct EditSession {
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// Items that are selected in the Project panel.
+    pub items: Vec<PrimPath>,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
     pub tool: Tool,
@@ -171,6 +173,7 @@ impl Default for EditSession {
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            items: Vec::new(),
             points: None,
             tool: Tool::default(),
             snap: true,
@@ -200,6 +203,7 @@ impl EditSession {
         };
         self.open.retain(is);
         self.views.retain(|p, _| is(p));
+        self.items.retain(|p| stage.has_prim(p));
         self.timelines.retain(|p, _| is(p));
         if self.active.as_ref().is_some_and(|p| !is(p)) {
             self.active = self.open.last().cloned();

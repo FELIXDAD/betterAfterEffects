@@ -32,4 +32,5 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Settings", "设置"),
     ("Button Editor", "按钮编辑器"),
     ("More", "更多"),
+    ("Importing files is not made yet.", "导入文件还没做。"),
 ];
