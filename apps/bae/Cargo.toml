@@ -34,5 +34,9 @@ png.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
+# The system's language, which the program follows.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-foundation = { workspace = true, features = ["NSArray", "NSLocale", "NSString"] }
+
 [lints]
 workspace = true
