@@ -422,12 +422,10 @@ fn lacks(view: &bae_model::PrimView<'_>) -> Option<String> {
     let mut not_drawn = Vec::new();
     let is = |attr: &str, value: &str| view.value(attr).and_then(Value::as_str) == Some(value);
     let items = bae_draw::look::items(view);
-    let mut kinds = items.iter().map(|item| bae_draw::look::attr(item, "kind"));
-    if kinds.any(|kind| is(&kind, "pattern")) {
+    let of = |item: &String, what: &str| bae_draw::look::attr(item, what);
+    let mut patterns = items.iter().filter(|item| is(&of(item, "kind"), "pattern"));
+    if patterns.any(|item| view.value(&of(item, "pattern")).is_none()) {
         not_drawn.push("patterns");
-    }
-    if view.is_a(&PrimType::ART_IMAGE) {
-        not_drawn.push("placed pictures");
     }
     if is("text:kind", "path") {
         not_drawn.push("type on a path");
@@ -547,7 +545,6 @@ pub const ZH: &[(&str, &str)] = &[
     ("Not supported yet: {list}", "还不支持：{list}"),
     ("Shown, not editable yet: {list}", "能看，还不能改：{list}"),
     ("patterns", "图案"),
-    ("placed pictures", "置入的图"),
     ("type on a path", "路径文字"),
     ("blends", "混合"),
     ("envelopes", "封套"),

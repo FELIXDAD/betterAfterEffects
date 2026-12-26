@@ -27,7 +27,7 @@ pub trait Sources {
         text: &TextDocument,
         along: Option<&BezPath>,
     ) -> Option<Vec<DrawItem>>;
-    fn picture(&self, asset: &PrimPath) -> Option<Arc<Picture>>;
+    fn picture(&self, stage: &Stage, asset: &PrimPath) -> Option<Arc<Picture>>;
     /// Red, green and blue of cyan, magenta, yellow and black, by the drawing's profile.
     fn ink(&self, drawing: &PrimPath, inks: [f64; 4]) -> Option<[f64; 3]>;
 }
@@ -41,7 +41,7 @@ impl Sources for NoSources {
         None
     }
 
-    fn picture(&self, _: &PrimPath) -> Option<Arc<Picture>> {
+    fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
         None
     }
 
@@ -122,16 +122,7 @@ impl<'s> Painter<'s> {
         } else if is(&PrimType::ART_TEXT) {
             self.text(art, &view, own)
         } else if is(&PrimType::ART_IMAGE) {
-            let source = view.value("source").and_then(Value::as_prim_ref);
-            let picture = source.and_then(|s| self.sources.picture(s));
-            let draw = picture.map(|picture| {
-                DrawItem::Image(ImageDraw {
-                    picture,
-                    transform: own,
-                    opacity: 1.0,
-                })
-            });
-            draw.into_iter().collect()
+            self.image(&view, own)
         } else if is(&PrimType::ART_INSTANCE) && deep < MAX_DEPTH {
             let symbol = view.value("source").and_then(Value::as_prim_ref);
             let inside = symbol.map(|s| query::artwork(self.stage, s));
@@ -145,6 +136,104 @@ impl<'s> Painter<'s> {
         let opacity = percent(&view, "transform:opacity");
         let blend = blend(view.value("blend_mode"));
         whole(items, opacity, blend, on("isolated"))
+    }
+
+    /// A picture; grey as large as it is where it cannot be read.
+    fn image(&self, view: &PrimView<'_>, own: Affine) -> Vec<DrawItem> {
+        let Some(source) = view.value("source").and_then(Value::as_prim_ref) else {
+            return Vec::new();
+        };
+        if let Some(picture) = self.sources.picture(self.stage, source) {
+            return vec![DrawItem::Image(ImageDraw {
+                picture,
+                transform: own,
+                opacity: 1.0,
+            })];
+        }
+        let asset = self.stage.prim(source);
+        let pixels = |attr: &str| asset.as_ref()?.value(attr).and_then(Value::as_f64);
+        let size = pixels("width").zip(pixels("height"));
+        let grey = size.map(|(w, h)| {
+            DrawItem::Fill(FillDraw {
+                path: Rect::new(0.0, 0.0, w, h).to_path(0.1),
+                transform: own,
+                rule: FillRule::NonZero,
+                brush: Brush::Solid([0.5, 0.5, 0.5, 1.0]),
+                opacity: 1.0,
+            })
+        });
+        grey.into_iter().collect()
+    }
+
+    /// `path` filled with a pattern: that again and again, cut to the outline. `None`: there is
+    /// none, or it would be there too often to be drawn like this.
+    fn pattern(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+        own: Affine,
+        transform: Affine,
+    ) -> Option<DrawItem> {
+        /// Pieces of outlines in all of it.
+        const MOST: usize = 20_000;
+        let of = |what: &str| view.value(&look::attr(item, what));
+        if of("kind").and_then(Value::as_str) != Some("pattern") {
+            return None;
+        }
+        let pattern = of("pattern")?.as_prim_ref()?;
+        let size = match self.stage.prim(pattern)?.value("tile_size") {
+            Some(Value::Vec2(size)) if size.iter().all(|v| *v > 0.0) => *size,
+            _ => return None,
+        };
+        let at = match of("pattern_at") {
+            Some(Value::FloatList(at)) => Affine::new(at.as_slice().try_into().ok()?),
+            _ => Affine::IDENTITY,
+        };
+        let to = own * at;
+        if to.determinant().abs() < 1e-12 {
+            return None;
+        }
+        let area = (to.inverse() * transform * path.clone()).bounding_box();
+        let first = [area.x0 / size[0], area.y0 / size[1]].map(f64::floor);
+        let last = [area.x1 / size[0], area.y1 / size[1]].map(f64::floor);
+        let inside = query::artwork(self.stage, pattern);
+        let piece = self.all(&inside, Affine::IDENTITY, MAX_DEPTH);
+        let count = (last[0] - first[0] + 1.0) * (last[1] - first[1] + 1.0);
+        if count * weight(&piece).max(1) as f64 > MOST as f64 {
+            return None;
+        }
+        // What of the piece is beyond it is not seen.
+        let tile = Rect::new(0.0, 0.0, size[0], size[1]);
+        let covers = bounds(&piece).unwrap_or_default();
+        let piece = if tile.union(covers) == tile {
+            piece
+        } else {
+            let mut cut = LayerDraw::new(1.0, BlendMode::Normal, piece);
+            cut.clip = Some(Box::new(ClipDraw {
+                path: tile.to_path(0.1),
+                transform: Affine::IDENTITY,
+                rule: FillRule::NonZero,
+            }));
+            vec![DrawItem::Layer(cut)]
+        };
+        let mut items = Vec::with_capacity(count as usize * piece.len());
+        for y in 0..=(last[1] - first[1]) as usize {
+            for x in 0..=(last[0] - first[0]) as usize {
+                let by = [first[0] + x as f64, first[1] + y as f64];
+                let to = to * Affine::translate((by[0] * size[0], by[1] * size[1]));
+                let from = items.len();
+                items.extend(piece.iter().cloned());
+                items[from..].iter_mut().for_each(|i| place_item(i, to));
+            }
+        }
+        let mut all = LayerDraw::new(1.0, BlendMode::Normal, items);
+        all.clip = Some(Box::new(ClipDraw {
+            path: path.clone(),
+            transform,
+            rule: fill_rule(view, item),
+        }));
+        Some(DrawItem::Layer(all))
     }
 
     fn group(
@@ -334,7 +423,19 @@ impl<'s> Painter<'s> {
             };
             let opacity = percent(view, &look::attr(item, "opacity")) as f32;
             let blend = blend(of("blend_mode"));
-            let drawn = match item.starts_with("stroke") {
+            let stroked = item.starts_with("stroke");
+            let outline = match stroked {
+                true => stroke_outline(view, item, path),
+                false => path.clone(),
+            };
+            if let Some(mut all) = self.pattern(view, item, &outline, own, transform) {
+                if let DrawItem::Layer(l) = &mut all {
+                    (l.opacity, l.blend) = (opacity, blend);
+                }
+                out.push(all);
+                continue;
+            }
+            let drawn = match stroked {
                 false => vec![DrawItem::Fill(FillDraw {
                     path: path.clone(),
                     transform,
@@ -566,6 +667,51 @@ fn side_by_side(items: Vec<DrawItem>) -> Vec<DrawItem> {
     }
     end(&mut faces, &mut out);
     out
+}
+
+/// What a stroke covers.
+fn stroke_outline(view: &PrimView<'_>, item: &str, path: &BezPath) -> BezPath {
+    let kind = view
+        .value(&look::attr(item, "kind"))
+        .and_then(Value::as_str);
+    if kind != Some("pattern") {
+        return BezPath::new();
+    }
+    let drawn = stroke(
+        view,
+        item,
+        path,
+        Affine::IDENTITY,
+        Brush::Solid([0.0; 4]),
+        1.0,
+    );
+    match drawn.as_slice() {
+        [DrawItem::Stroke(s)] => {
+            let options = bae_vector::kurbo::StrokeOpts::default();
+            bae_vector::kurbo::stroke(
+                s.path.elements().iter().copied(),
+                &s.style.to_kurbo(),
+                &options,
+                0.05,
+            )
+        }
+        _ => path.clone(),
+    }
+}
+
+/// Pieces of outlines in `items`, a stroke counted twice: about how much a renderer has to keep.
+pub fn weight(items: &[DrawItem]) -> usize {
+    let of = |item: &DrawItem| match item {
+        DrawItem::Fill(f) => f.path.elements().len(),
+        DrawItem::Stroke(s) => 2 * s.path.elements().len(),
+        DrawItem::Image(_) => 4,
+        DrawItem::Layer(l) => {
+            let clip = l.clip.as_ref().map_or(0, |c| c.path.elements().len());
+            let mask = l.mask.as_ref().map_or(0, |m| weight(&m.items));
+            8 + clip + mask + weight(&l.items)
+        }
+    };
+    items.iter().map(of).sum()
 }
 
 /// `items` as one thing that is seen with `opacity` and `blend`.

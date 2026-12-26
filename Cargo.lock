@@ -1299,6 +1299,7 @@ dependencies = [
  "bae-draw",
  "bae-gpu",
  "bae-interop-ai",
+ "bae-media",
  "bae-model",
  "bae-platform",
  "bae-render",

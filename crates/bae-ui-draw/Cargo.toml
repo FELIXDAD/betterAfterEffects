@@ -13,6 +13,7 @@ bae-app.workspace = true
 bae-draw.workspace = true
 bae-gpu.workspace = true
 bae-interop-ai.workspace = true
+bae-media.workspace = true
 bae-model.workspace = true
 bae-platform.workspace = true
 bae-render.workspace = true

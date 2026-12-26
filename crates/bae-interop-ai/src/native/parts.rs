@@ -503,5 +503,24 @@ pub(crate) fn symbol(data: &[u8], name: &str) -> Option<Vec<Part>> {
     }
 }
 
+/// The objects of the pattern `name`, the lowest first, and the piece of its page that is repeated:
+/// left, bottom, right, top, y up.
+pub(crate) fn pattern(data: &[u8], name: &str) -> Option<([f64; 4], Vec<Part>)> {
+    let mut at = 0;
+    loop {
+        at = find(data, at, b"%AI3_BeginPattern: ")?;
+        let mut lines = Lines::new(data, at);
+        let own = String::from_utf8_lossy(&lines.next()?.text[19..]).into_owned();
+        at = lines.at;
+        if super::quoted(&own).as_deref() != Some(name) {
+            continue;
+        }
+        let area = String::from_utf8_lossy(lines.next()?.text).into_owned();
+        let area = super::look::list(area.rsplit_once(") ")?.1)?;
+        lines.commented = true;
+        return Some((area, lines.objects(b"", 0)?));
+    }
+}
+
 #[cfg(test)]
 mod tests;

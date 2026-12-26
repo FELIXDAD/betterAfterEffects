@@ -364,7 +364,7 @@ fn letters_and_pictures_come_from_outside() {
             })])
         }
 
-        fn picture(&self, _: &PrimPath) -> Option<Arc<Picture>> {
+        fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
             None
         }
 

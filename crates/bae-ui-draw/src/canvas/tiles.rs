@@ -21,7 +21,7 @@ use bae_vector::kurbo::{Affine, Rect};
 use bae_vector::render::{
     ShownTexture, VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer, draw_cpu, encode,
 };
-use bae_vector::scene::{DrawItem, VectorScene};
+use bae_vector::scene::VectorScene;
 use parking_lot::{Condvar, Mutex};
 
 /// Pixels of a square each way.
@@ -751,7 +751,11 @@ impl Worker {
             self.encoded.entry(at).or_insert_with(|| {
                 let mut scene = vello::Scene::new();
                 encode(&mut scene, &unit.scene, Affine::IDENTITY, unit.bounds);
-                (unit.scene.clone(), scene, weight(&unit.scene.items))
+                (
+                    unit.scene.clone(),
+                    scene,
+                    bae_draw::scene::weight(&unit.scene.items),
+                )
             });
             out.push(at);
         }
@@ -913,19 +917,4 @@ impl Worker {
 
 fn place(unit: &Unit) -> usize {
     Arc::as_ptr(&unit.scene).addr()
-}
-
-/// About how much the renderer has to keep for it.
-fn weight(items: &[DrawItem]) -> usize {
-    let of = |item: &DrawItem| match item {
-        DrawItem::Fill(f) => f.path.elements().len(),
-        DrawItem::Stroke(s) => 2 * s.path.elements().len(),
-        DrawItem::Image(_) => 4,
-        DrawItem::Layer(l) => {
-            let clip = l.clip.as_ref().map_or(0, |c| c.path.elements().len());
-            let mask = l.mask.as_ref().map_or(0, |m| weight(&m.items));
-            8 + clip + mask + weight(&l.items)
-        }
-    };
-    items.iter().map(of).sum()
 }

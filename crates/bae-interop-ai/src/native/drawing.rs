@@ -31,6 +31,7 @@ pub struct OpenedDrawing {
     /// until they are in the project.
     pub layers: Vec<NewArt>,
     pub symbols: Vec<OpenedSymbol>,
+    pub patterns: Vec<OpenedPattern>,
     pub pictures: Vec<AiImage>,
     /// Illustrator's data, unpacked, and what they are known by.
     pub data: Vec<u8>,
@@ -42,6 +43,15 @@ pub struct OpenedDrawing {
 #[derive(Debug)]
 pub struct OpenedSymbol {
     pub name: String,
+    pub objects: Vec<NewArt>,
+}
+
+#[derive(Debug)]
+pub struct OpenedPattern {
+    pub name: String,
+    /// Of the piece that is repeated.
+    pub size: [f64; 2],
+    /// From its top left corner on.
     pub objects: Vec<NewArt>,
 }
 
@@ -73,6 +83,10 @@ pub enum KeptKind {
 /// Where the pictures and symbols of an [`OpenedDrawing`] are said to be before they are anywhere.
 fn picture_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_pictures/p{number}")).expect("a path")
+}
+
+fn pattern_path(number: usize) -> PrimPath {
+    PrimPath::new(&format!("/ai_patterns/p{number}")).expect("a path")
 }
 
 fn symbol_path(number: usize) -> PrimPath {
@@ -109,6 +123,7 @@ pub(crate) fn open(packed: &[u8]) -> Result<OpenedDrawing, &'static str> {
     out.cmyk = reader.setup.is_cmyk();
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
+    out.patterns = reader.patterns;
     out.notes = reader.notes;
     out.notes.sort_unstable();
     out.notes.dedup();
@@ -143,21 +158,29 @@ impl OpenedDrawing {
             ..Default::default()
         };
         let made = build::drawing(tx, new)?;
+        let mut patterns = Vec::with_capacity(self.patterns.len());
+        for i in 0..self.patterns.len() {
+            self.settle(pictures, &[], &patterns);
+            let pattern = &mut self.patterns[i];
+            let (name, size) = (pattern.name.clone(), pattern.size);
+            let objects = std::mem::take(&mut pattern.objects);
+            patterns.push(build::pattern(tx, &made.path, name, size, objects)?);
+        }
         // (Those that others show come first.)
         let mut symbols = Vec::with_capacity(self.symbols.len());
         for i in 0..self.symbols.len() {
-            self.settle(pictures, &symbols);
+            self.settle(pictures, &symbols, &patterns);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
             symbols.push(build::symbol(tx, &made.path, name, objects)?);
         }
-        self.settle(pictures, &symbols);
+        self.settle(pictures, &symbols, &patterns);
         build::artwork(tx, &made.layer, self.layers)?;
         Ok(made)
     }
 
     /// Puts the pictures and symbols where they are now.
-    fn settle(&mut self, pictures: &[PrimPath], symbols: &[PrimPath]) {
+    fn settle(&mut self, pictures: &[PrimPath], symbols: &[PrimPath], patterns: &[PrimPath]) {
         let known = |all: &[PrimPath], at: fn(usize) -> PrimPath| {
             let all = all.iter().enumerate();
             all.map(|(i, path)| (at(i), path.clone()))
@@ -166,14 +189,23 @@ impl OpenedDrawing {
         let mut all: HashMap<PrimPath, PrimPath> = HashMap::new();
         all.extend(known(pictures, picture_path));
         all.extend(known(symbols, symbol_path));
+        all.extend(known(patterns, pattern_path));
         let symbols = self.symbols.iter_mut().flat_map(|s| &mut s.objects);
-        for art in self.layers.iter_mut().chain(symbols) {
+        let patterns = self.patterns.iter_mut().flat_map(|p| &mut p.objects);
+        for art in self.layers.iter_mut().chain(symbols).chain(patterns) {
             settle(art, &all);
         }
     }
 }
 
 fn settle(art: &mut NewArt, all: &HashMap<PrimPath, PrimPath>) {
+    for value in art.set.values_mut() {
+        if let Value::PrimRef(path) = value
+            && let Some(now) = all.get(path)
+        {
+            path.clone_from(now);
+        }
+    }
     match &mut art.kind {
         NewKind::Image { source, .. } | NewKind::Instance { source, .. } => {
             if let Some(path) = all.get(source) {
@@ -212,6 +244,11 @@ struct Reader<'d> {
     symbols: Vec<OpenedSymbol>,
     /// Their numbers among those, by name.
     known: HashMap<String, Option<usize>>,
+    patterns: Vec<OpenedPattern>,
+    /// Their numbers, and where the top left corner of the piece is on the page of each.
+    known_patterns: HashMap<String, Option<(usize, Vec2)>>,
+    /// A symbol or a pattern is being read: that is not in the drawing itself.
+    apart: bool,
     /// Where the origin of the paths of a symbol is on the canvas, while one is read.
     ruler: Option<Vec2>,
     /// From the numbers of what is read (y down) to where it goes.
@@ -246,6 +283,9 @@ impl<'d> Reader<'d> {
             pictures: Vec::new(),
             symbols: Vec::new(),
             known: HashMap::new(),
+            patterns: Vec::new(),
+            known_patterns: HashMap::new(),
+            apart: false,
             to: Affine::IDENTITY,
             notes: Vec::new(),
         }
@@ -277,7 +317,7 @@ impl<'d> Reader<'d> {
             PartKind::Symbol => self.instance(part, state),
             PartKind::Styled | PartKind::Plugin => self.drawn(part, state),
         }?;
-        if self.to == Affine::IDENTITY {
+        if !self.apart {
             // (What a symbol shows is written with the symbol.)
             let of = format!("{}:{number}", self.fingerprint);
             art.set.insert("ai:of".into(), Value::String(of));
@@ -371,9 +411,9 @@ impl<'d> Reader<'d> {
 
     /// How the next object looks if nothing says so.
     fn look(&self) -> Look {
-        match self.to == Affine::IDENTITY {
-            true => Look::default(),
-            false => Look::on_canvas(self.ruler),
+        match self.apart {
+            false => Look::default(),
+            true => Look::on_canvas(self.ruler),
         }
     }
 
@@ -494,7 +534,14 @@ impl<'d> Reader<'d> {
         name: Option<&String>,
     ) {
         let look = &state.look;
-        let patterns = look.patterns(op);
+        let patterns = look.patterns(op).map(|named| {
+            named.map(|named| {
+                let named = named?;
+                let (number, corner) = self.pattern(&named.name)?;
+                let to = Affine::translate(-middle.to_vec2()) * self.to * look.canvas_to_paths();
+                Some((number, to * named.to_page * Affine::translate(corner)))
+            })
+        });
         for (stroke, item, inks) in [(false, "fill", look.fill), (true, "stroke", look.stroke)] {
             let painted = match stroke {
                 false => matches!(op, "f" | "F" | "b" | "B"),
@@ -507,7 +554,7 @@ impl<'d> Reader<'d> {
                 set.insert(format!("{item}:{what}"), value);
             };
             let gradient = look.gradient(stroke, &self.setup);
-            let pattern = patterns[usize::from(!stroke)].is_some();
+            let pattern = patterns[usize::from(!stroke)];
             let kind = match &gradient {
                 Some(Some((gradient, ramp))) => {
                     self.gradient(gradient, ramp, middle, &mut put);
@@ -517,9 +564,13 @@ impl<'d> Reader<'d> {
                     put("color", Value::Color([0.5, 0.5, 0.5, 1.0]));
                     "color"
                 }
-                // (Grey, as long as patterns are not drawn.)
-                None if pattern => {
+                // (Grey, where it is not known.)
+                None if let Some(pattern) = pattern => {
                     put("color", Value::Color([0.5, 0.5, 0.5, 1.0]));
+                    if let Some((number, at)) = pattern {
+                        put("pattern", Value::PrimRef(pattern_path(number)));
+                        put("pattern_at", Value::FloatList(at.as_coeffs().to_vec()));
+                    }
                     "pattern"
                 }
                 None => {
@@ -544,7 +595,7 @@ impl<'d> Reader<'d> {
             }
             if matches!(gradient, Some(None)) {
                 self.note(KeptKind::Gradient, name);
-            } else if pattern {
+            } else if pattern == Some(None) {
                 self.note(KeptKind::Pattern, name);
             }
         }
@@ -786,13 +837,14 @@ impl<'d> Reader<'d> {
         self.known.insert(name.to_owned(), None);
         let parts = parts::symbol(self.data, name)?;
         let before = std::mem::replace(&mut self.to, look::UP);
+        let apart = std::mem::replace(&mut self.apart, true);
         let count = self.count;
         let mut state = State {
             look: self.look(),
             ..State::default()
         };
         let mut objects = self.objects(&parts, &mut state);
-        (self.to, self.count) = (before, count);
+        (self.to, self.count, self.apart) = (before, count, apart);
         // (All of it is one group.)
         if let [
             NewArt {
@@ -812,6 +864,46 @@ impl<'d> Reader<'d> {
         let number = self.symbols.len() - 1;
         self.known.insert(name.to_owned(), Some(number));
         Some(number)
+    }
+
+    /// The number of the pattern `name`, and the corner of its piece.
+    fn pattern(&mut self, name: &str) -> Option<(usize, Vec2)> {
+        if let Some(known) = self.known_patterns.get(name) {
+            return *known;
+        }
+        self.known_patterns.insert(name.to_owned(), None);
+        let ([x0, y0, x1, y1], parts) = parts::pattern(self.data, name)?;
+        let corner = Vec2::new(x0, -y1);
+        let before = std::mem::replace(&mut self.to, Affine::translate(-corner));
+        let apart = std::mem::replace(&mut self.apart, true);
+        let (count, notes) = (self.count, self.notes.len());
+        let mut state = State {
+            look: self.look(),
+            ..State::default()
+        };
+        let mut objects = self.objects(&parts, &mut state);
+        (self.to, self.count, self.apart) = (before, count, apart);
+        self.notes.truncate(notes);
+        if let [
+            NewArt {
+                kind: NewKind::Group { objects: inside },
+                set,
+                mask: None,
+                ..
+            },
+        ] = objects.as_mut_slice()
+            && set.is_empty()
+        {
+            objects = std::mem::take(inside);
+        }
+        self.patterns.push(OpenedPattern {
+            name: name.to_owned(),
+            size: [x1 - x0, y1 - y0],
+            objects,
+        });
+        let known = (self.patterns.len() - 1, corner);
+        self.known_patterns.insert(name.to_owned(), Some(known));
+        Some(known)
     }
 
     /// An object that BAI has no kind for: what it draws, and what it is made of is kept.

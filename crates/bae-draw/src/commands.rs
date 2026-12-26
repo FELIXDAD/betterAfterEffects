@@ -92,6 +92,24 @@ pub mod build {
         artwork(tx, &path, objects)?;
         Ok(path)
     }
+
+    /// `size`: of the piece that is repeated; `objects` from its top left corner on.
+    pub fn pattern(
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        name: String,
+        size: [f64; 2],
+        objects: Vec<NewArt>,
+    ) -> Result<PrimPath, CommandError> {
+        let folder = child(drawing, crate::PATTERNS)?;
+        ensure_folder(tx, &folder)?;
+        let path = child(&folder, &new_name("pattern"))?;
+        create(tx, &path, PrimType::PATTERN, None)?;
+        set(tx, &path, "name", Value::String(name))?;
+        set(tx, &path, "tile_size", Value::Vec2(size))?;
+        artwork(tx, &path, objects)?;
+        Ok(path)
+    }
 }
 
 /// Publishes the commands to the app.

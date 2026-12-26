@@ -207,7 +207,8 @@ impl Canvas {
             let gpu = cx.resources.get::<Arc<GpuContext>>().cloned();
             let registry = cx.resources.get::<Arc<ViewportTextureRegistry>>().cloned();
             if let Some((gpu, registry)) = gpu.zip(registry) {
-                let sources = || Box::new(sources::CanvasSources::default()) as Box<_>;
+                let project = cx.resources.get().cloned().unwrap_or_default();
+                let sources = || Box::new(sources::CanvasSources::new(project)) as Box<_>;
                 match Tiles::new(gpu, registry, sources) {
                     Ok(tiles) => self.tiles = Some(tiles),
                     Err(e) => tracing::warn!("canvas: {e}"),

@@ -67,7 +67,7 @@ pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
-pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedSymbol};
+pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedPattern, OpenedSymbol};
 pub use native::{Board, write_native};
 pub use pdf::draw::{Lack, Page};
 pub use pdf::{write_pdf, write_plain_pdf};
