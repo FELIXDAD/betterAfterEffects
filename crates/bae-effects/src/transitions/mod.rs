@@ -48,6 +48,27 @@ pub fn get(match_name: &str) -> Option<&'static Builtin> {
     all().iter().find(|t| t.info.match_name == match_name)
 }
 
+/// `Direction` of a transition in a project (Premiere's own have it beside their name, a bit for
+/// every side: 1 top, 2 right, 4 bottom, 8 left, 16 top right and on clockwise) as the option of
+/// parameter 8 here; none for those that have only one way, and for what it cannot have.
+pub fn direction(match_name: &str, bits: u32) -> Option<i64> {
+    let of = LIST.iter().find(|l| l.0 == match_name)?;
+    match of.4 {
+        Way::From(some, ..) => {
+            let (side, ..) = Sides::All.list().get(bits.trailing_zeros() as usize)?;
+            let i = some.list().iter().position(|(s, ..)| s == side)?;
+            Some(i as i64 + 1)
+        }
+        // (Two opposite sides.)
+        Way::Along(..) => match (bits & 0b1010 != 0, bits & 0b0101 != 0) {
+            (true, false) => Some(1),
+            (false, true) => Some(2),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Compiles all of them ahead of the first.
 pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     let rt = gpu::runtime(gpu);

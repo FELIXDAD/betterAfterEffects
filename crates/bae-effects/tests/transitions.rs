@@ -565,3 +565,19 @@ fn a_transition_is_no_effect() {
             .all(|b| !b.effect().is_transition())
     );
 }
+
+/// What a project says and what the options here are in the order of.
+#[test]
+fn a_direction_is_an_option() {
+    let of = transitions::direction;
+    assert_eq!(of("ADBE Wipe", 8), Some(4));
+    assert_eq!(of("ADBE Wipe", 128), Some(8));
+    assert_eq!(of("ADBE Push", 2), Some(2));
+    assert_eq!(of("ADBE Push", 16), None);
+    assert_eq!(of("ADBE Inset", 128), Some(1));
+    assert_eq!(of("ADBE Inset", 32), Some(3));
+    assert_eq!(of("ADBE Band Wipe", 10), Some(1));
+    assert_eq!(of("ADBE Band Wipe", 5), Some(2));
+    assert_eq!(of("ADBE Iris Round", 8), None);
+    assert_eq!(of("ADBE Wipe", 0), None);
+}
