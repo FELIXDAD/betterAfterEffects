@@ -4816,9 +4816,10 @@ mod tests {
         let plugin = unstartable("Deep Glow");
         let mut first = AexEffect::new(theirs.clone(), plugin, Vec::new(), EffectCaps::default());
         first.registries = Some(registries.clone());
-        let ours = crate::catalog::drawn_by_bae(&registries, &theirs, true);
+        let drawn = |def| crate::catalog::drawn_by_bae(&registries, def, &Vec::new());
+        let ours = drawn(&theirs);
         assert!(ours.is_some());
-        assert!(crate::catalog::drawn_by_bae(&registries, &def("Other"), true).is_none());
+        assert!(drawn(&def("Other")).is_none());
         first.again(ours);
 
         let id = bae_render::effect::registry_id("TEST Deep Glow").into_owned();
@@ -4861,9 +4862,10 @@ mod tests {
         });
         assert!(keyed.is_none());
 
-        crate::catalog::draw_glows(false);
+        let glow = &crate::catalog::REPLACEMENTS[0];
+        crate::catalog::draw(glow, false);
         assert!(!draws(&plain) && now().may_wait() && now().variant() == 0);
-        crate::catalog::draw_glows(true);
+        crate::catalog::draw(glow, true);
         assert!(draws(&plain) && now().variant() == 1);
     }
 
