@@ -5164,7 +5164,10 @@
       "id": "patchMatchLassoTool",
       "label": "套索工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "selectionLabPolyLassoTool",
@@ -5221,7 +5224,10 @@
       "id": "patchMatchHandTool",
       "label": "抓手工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "neuralGalleryHandTool",
@@ -5234,7 +5240,10 @@
       "id": "patchMatchZoomTool",
       "label": "缩放工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "neuralGalleryZoomTool",
@@ -5358,13 +5367,19 @@
       "id": "patchMatchTool",
       "label": "CAF 工作区",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "patchMatchSamplingBrushTool",
       "label": "取样画笔工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "patchMatchAlignmentTool",

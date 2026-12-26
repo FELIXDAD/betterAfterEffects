@@ -2445,6 +2445,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "content-aware-fill"
       ]
     },
     {

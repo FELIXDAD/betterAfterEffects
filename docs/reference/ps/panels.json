@@ -613,7 +613,10 @@
       "label": "预览",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "static.textcharacter",
@@ -873,7 +876,10 @@
       "label": "内容识别填充",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "content-aware-fill"
+      ]
     },
     {
       "id": "dynamic.swf.csxs.com.adobe.DesignLibraries.angular",
