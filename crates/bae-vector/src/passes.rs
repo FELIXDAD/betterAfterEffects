@@ -18,7 +18,7 @@ use kurbo::{Affine, Rect};
 use vello::peniko::{self, ImageBrush, ImageData, ImageQuality};
 
 use crate::paint::BlendMode;
-use crate::render::{VelloRenderer, begin_layer, encode_item, end_layer};
+use crate::render::{VelloRenderer, begin_layer, encode_inside, encode_item, end_layer};
 use crate::scene::{DrawItem, LayerDraw, VectorScene, needs_passes};
 
 /// Renders `vs` like [`VelloRenderer::render`] (a `width × height` straight
@@ -119,9 +119,7 @@ impl Passes<'_> {
         }
         let mut scene = vello::Scene::new();
         if plain {
-            for item in &l.items {
-                encode_item(&mut scene, item, self.transform, self.viewport);
-            }
+            encode_inside(&mut scene, l, self.transform, self.viewport);
             return self.flush(&scene);
         }
         let content = self.list(&l.items)?;

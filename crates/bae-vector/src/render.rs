@@ -73,10 +73,28 @@ pub(crate) fn encode_item(
         }
         DrawItem::Layer(l) => {
             begin_layer(scene, l, transform, viewport);
-            for i in &l.items {
-                encode_item(scene, i, transform, viewport);
-            }
+            encode_inside(scene, l, transform, viewport);
             end_layer(scene, l, transform, viewport);
+        }
+    }
+}
+
+/// What is in `l`, between its beginning and its end.
+pub(crate) fn encode_inside(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    for i in &l.items {
+        if l.side_by_side {
+            // (What each covers of a pixel is added up.)
+            let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+            scene.push_layer(rule, peniko::Compose::Plus, 1.0, at, &viewport);
+        }
+        encode_item(scene, i, transform, viewport);
+        if l.side_by_side {
+            scene.pop_layer();
         }
     }
 }
@@ -370,7 +388,14 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
             let clip = clip.map(|(_, c)| &c.path);
             ctx.push_layer(clip, Some(to_blend(l.blend)), Some(l.opacity), mask, None);
             for i in &l.items {
+                if l.side_by_side {
+                    ctx.set_transform(Affine::IDENTITY);
+                    ctx.push_blend_layer(peniko::Compose::Plus.into());
+                }
                 draw_item_cpu(ctx, i, transform);
+                if l.side_by_side {
+                    ctx.pop_layer();
+                }
             }
             ctx.pop_layer();
         }

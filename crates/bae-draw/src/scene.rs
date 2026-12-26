@@ -110,7 +110,11 @@ impl<'s> Painter<'s> {
         let own = to * Placed::of(&view).matrix();
         let is = |t: &PrimType| view.is_a(t);
         let mut items = if is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER) {
-            self.group(art, &view, own, deep)
+            let items = self.group(art, &view, own, deep);
+            match is_live_paint(&view) {
+                true => side_by_side(items),
+                false => items,
+            }
         } else if is(&PrimType::ART_PATH) {
             let outline = shape::outline(&view);
             let path = outline.map(|o| linear(own) * place::bez_path(&o));
@@ -513,6 +517,55 @@ fn stroke(
         rule,
     }));
     vec![DrawItem::Layer(cut)]
+}
+
+/// Its faces lie side by side.
+pub(crate) fn is_live_paint(view: &PrimView<'_>) -> bool {
+    view.value("live:kind").and_then(Value::as_str) == Some("live_paint")
+}
+
+/// The faces of a live paint group: where two of them meet nothing of what is below is seen, as
+/// in Illustrator. Those of one color are one outline.
+fn side_by_side(items: Vec<DrawItem>) -> Vec<DrawItem> {
+    let mut out = Vec::new();
+    let mut faces: Vec<FillDraw> = Vec::new();
+    let end = |faces: &mut Vec<FillDraw>, out: &mut Vec<DrawItem>| {
+        let all = std::mem::take(faces).into_iter().map(DrawItem::Fill);
+        let all: Vec<DrawItem> = all.collect();
+        if all.len() < 2 {
+            out.extend(all);
+            return;
+        }
+        let mut layer = LayerDraw::new(1.0, BlendMode::Normal, all);
+        layer.side_by_side = true;
+        out.push(DrawItem::Layer(layer));
+    };
+    for item in items {
+        let DrawItem::Fill(mut face) = item else {
+            end(&mut faces, &mut out);
+            out.push(item);
+            continue;
+        };
+        // (Another gradient is another face: it lies as its face does.)
+        if matches!(face.brush, Brush::Solid(_)) {
+            face.path = face.transform * face.path;
+            face.transform = Affine::IDENTITY;
+        }
+        // All in the same direction: on an edge that two have, one goes there and one back.
+        if face.path.area() * face.transform.determinant() < 0.0 {
+            face.path = face.path.reverse_subpaths();
+        }
+        let same = |f: &&mut FillDraw| {
+            (&f.brush, f.opacity, f.rule) == (&face.brush, face.opacity, face.rule)
+                && f.transform == face.transform
+        };
+        match faces.iter_mut().find(same) {
+            Some(same) => same.path.extend(face.path),
+            None => faces.push(face),
+        }
+    }
+    end(&mut faces, &mut out);
+    out
 }
 
 /// `items` as one thing that is seen with `opacity` and `blend`.

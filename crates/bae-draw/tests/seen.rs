@@ -6,6 +6,7 @@ use std::sync::Arc;
 use bae_draw::scene::{NoSources, Painter, Sources};
 use bae_draw::units::{Changed, Units};
 use bae_draw::{NewArt, NewArtboard, NewKind, NewMask, build, query};
+use bae_model::outline::{Anchor, Contour, Outline};
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument, Value};
 use bae_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
 use bae_vector::scene::{DrawItem, MaskBy, VectorScene};
@@ -276,6 +277,59 @@ fn groups_clips_and_masks_are_seen_as_a_whole() {
         (0.5, MaskBy::Light, 2)
     );
     assert!(me.items("hidden").is_empty() && me.items("guide").is_empty());
+}
+
+/// Where two faces of a live paint group meet Illustrator shows nothing of what is below.
+#[test]
+fn faces_of_live_paint_are_one_picture() {
+    let corners = |points: [[f64; 2]; 4]| {
+        Outline::new(vec![Contour {
+            closed: true,
+            anchors: points.map(Anchor::corner).into(),
+        }])
+    };
+    let face = |name: &str, points: [[f64; 2]; 4], red: f64| NewArt {
+        kind: NewKind::Path {
+            outline: corners(points),
+        },
+        ..with(
+            shape(name, [0.0; 2], [1.0; 2]),
+            &[("fill:color", color(red))],
+        )
+    };
+    let [a, b, c, d] = [0.0, 10.0, 20.0, 30.0].map(|x| [[x, 0.0], [x, 10.0]]);
+    let line = with(
+        shape("line", [0.0; 2], [9.0; 2]),
+        &[
+            ("fill:kind", enumerated("none")),
+            ("stroke:kind", enumerated("color")),
+        ],
+    );
+    // (The topmost first; the second goes around the other way.)
+    let faces = vec![
+        line,
+        face("right", [c[0], d[0], d[1], c[1]], 0.5),
+        face("middle", [b[0], b[1], c[1], c[0]], 1.0),
+        face("left", [a[0], b[0], b[1], a[1]], 1.0),
+    ];
+    let live = [("live:kind", enumerated("live_paint"))];
+    let mut me = Me::new(vec![with(group("faces", faces), &live)]);
+    let items = me.items("faces");
+    let [DrawItem::Layer(faces), DrawItem::Stroke(_)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    assert!(faces.side_by_side);
+    let [DrawItem::Fill(two), DrawItem::Fill(_)] = faces.items.as_slice() else {
+        panic!("{faces:?}")
+    };
+    // Both go around the same way: on the edge they have in common they cancel each other.
+    assert_eq!(two.path.area().abs(), 200.0);
+    // It is one piece of the canvas, and a change of a face changes it.
+    assert_eq!(me.units.list().len(), 1);
+    let blue = json!({"fill:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]}});
+    let middle = me.named("middle");
+    let changed = me.run("art.set_look", json!({"objects": [middle], "set": blue}));
+    assert!(within(&changed, [0.0, 0.0, 30.0, 10.0]), "{changed:?}");
 }
 
 #[test]

@@ -89,6 +89,9 @@ pub struct LayerDraw {
     pub clip: Option<Box<ClipDraw>>,
     /// They show as much as this says.
     pub mask: Option<Box<MaskDraw>>,
+    /// They lie side by side and not on each other: where two have an edge in common they cover
+    /// it together, and nothing is seen between them.
+    pub side_by_side: bool,
     pub items: Vec<DrawItem>,
 }
 
@@ -143,6 +146,7 @@ impl LayerDraw {
             blend,
             clip: None,
             mask: None,
+            side_by_side: false,
             items,
         }
     }

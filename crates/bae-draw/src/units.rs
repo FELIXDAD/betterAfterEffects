@@ -13,7 +13,7 @@ use bae_vector::scene::VectorScene;
 
 use crate::place::{self, Placed};
 use crate::scene::{Painter, Sources};
-use crate::{look, query};
+use crate::{look, query, scene};
 
 #[derive(Clone, Debug)]
 pub struct Unit {
@@ -154,11 +154,10 @@ impl Units {
             let mut above = unit.path.ancestors();
             touched.contains(&unit.path) || above.any(|p| touched.contains(&p))
         };
-        let within = |unit: &Unit| touched.iter().any(|t| unit.path.is_ancestor_of(t));
-        // (Looking for those inside a piece is only for groups.)
+        // (What has something in it that was touched.)
+        let around: HashSet<PrimPath> = touched.iter().flat_map(|t| t.ancestors()).collect();
         let all = self.list.iter();
-        let kept = all.filter(|u| !is_touched(u) && !(u.scene.items.len() > 1 && within(u)));
-        let kept = kept.filter(|u| touched.len() > 1000 || !within(u));
+        let kept = all.filter(|u| !is_touched(u) && !around.contains(&u.path));
         kept.map(|u| (u.path.clone(), u.clone())).collect()
     }
 
@@ -230,6 +229,7 @@ fn is_unit(stage: &Stage, art: &PrimPath) -> bool {
         || mode.is_some_and(|m| m != "normal")
         || is("isolated", &Value::Bool(true))
         || look::items(&view).len() > 1
+        || scene::is_live_paint(&view)
         || query::mask(stage, art).is_some()
         || query::artwork(stage, art).iter().any(|inside| {
             let view = stage.prim(inside);
