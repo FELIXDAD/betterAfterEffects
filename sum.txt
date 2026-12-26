@@ -1,0 +1,4 @@
+0  cargo test -p bae-effects --test long_shadow
+0  cargo test -p bae-effects --lib registers_every_builtin
+0  cargo test -p bae-prefs
+0  cargo clippy --keep-going --no-deps -p bae-effects -p bae-prefs --all-targets -- -D warnings
