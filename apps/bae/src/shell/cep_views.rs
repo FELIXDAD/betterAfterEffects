@@ -1,9 +1,8 @@
 //! The system WebView (WKWebView / WebView2, through wry) over each open
 //! CEP panel (`crate::cep`): created when the panel is first drawn, moved
 //! with it every frame, hidden while it is not drawn or something BAE draws
-//! covers it, dropped when the panel closes. The page is served from its
-//! bundle folder through the `bae-cep` scheme and talks to BAE through
-//! `window.ipc` ([`bae_cep::bridge`]).
+//! covers it, dropped when the panel closes. The page is a `file:` page, as in
+//! CEP, and talks to BAE through the `bae-cep` scheme ([`bae_cep::bridge`]).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -13,31 +12,54 @@ use std::sync::Arc;
 use bae_cep::bridge::{self, Message};
 use bae_cep::menu::MenuItem;
 use bae_ui::PanelId;
-use wry::http::{Request, Response, header::CONTENT_TYPE};
+use wry::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
+use wry::http::{Request, Response};
 
 use crate::cep::{Loaded, Placement};
 
-/// The scheme pages are served through (`crate::cep::PAGE_ORIGIN`).
+/// The scheme BAE answers pages through (`crate::cep::PAGE_ORIGIN`).
 const SCHEME: &str = "bae-cep";
 
-/// A path as a URL path: every segment percent-encoded.
-fn url_path(path: &std::path::Path) -> String {
-    path.components()
-        .map(|c| {
-            c.as_os_str()
-                .to_string_lossy()
-                .bytes()
-                .map(|b| {
-                    if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
-                        (b as char).to_string()
-                    } else {
-                        format!("%{b:02X}")
-                    }
-                })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("/")
+/// The address of `loaded`'s page.
+fn page_url(loaded: &Loaded) -> String {
+    let page = loaded.extension.main_path.as_deref();
+    let page = page.unwrap_or(&loaded.bundle.folder);
+    crate::cep::page_url(&loaded.bundle.folder, page) + &loaded.extension.main_suffix
+}
+
+/// Opens the page of `loaded` in `webview`.
+fn open_page(webview: &wry::WebView, loaded: &Loaded) -> wry::Result<()> {
+    let url = page_url(loaded);
+    #[cfg(target_os = "macos")]
+    if url.starts_with("file:") {
+        use objc2::rc::Retained;
+        use objc2::runtime::AnyObject;
+        use objc2::{msg_send, sel};
+        use objc2_foundation::{NSString, NSURL};
+        use wry::WebViewExtMacOS as _;
+
+        let everything = NSURL::fileURLWithPath(&NSString::from_str("/"));
+        let Some(url) = NSURL::URLWithString(&NSString::from_str(&url)) else {
+            tracing::warn!("CEP panel {}: no address for its page", loaded.extension.id);
+            return Ok(());
+        };
+        let view = webview.webview();
+        // SAFETY: a live WKWebView on the main thread. Its preferences may lack the switch
+        // for module scripts and drawn pictures of file: pages, which is asked first.
+        unsafe {
+            let configuration: Retained<AnyObject> = msg_send![&*view, configuration];
+            let preferences: Retained<AnyObject> = msg_send![&*configuration, preferences];
+            let files = sel!(_setAllowFileAccessFromFileURLs:);
+            let has: bool = msg_send![&*preferences, respondsToSelector: files];
+            if has {
+                let _: () = msg_send![&*preferences, _setAllowFileAccessFromFileURLs: true];
+            }
+            let _: Option<Retained<AnyObject>> =
+                msg_send![&*view, loadFileURL: &*url, allowingReadAccessToURL: &*everything];
+        }
+        return Ok(());
+    }
+    webview.load_url(&url)
 }
 
 struct View {
@@ -256,18 +278,22 @@ impl CepViews {
     ) -> wry::Result<wry::WebView> {
         let folder = loaded.bundle.folder.clone();
         let file_access = loaded.extension.file_access();
-        let main = loaded
-            .extension
-            .main_path
-            .as_deref()
-            .and_then(|p| p.strip_prefix(&folder).ok())
-            .map(url_path)
-            .unwrap_or_default();
+        let host = pages.host.page(panel, loaded.extension.node());
         let (inbox, panel, wake) = (self.inbox.clone(), panel.clone(), wake.clone());
-        let host = pages.host.page(&panel, loaded.extension.node());
         let [r, g, b, _] = bae_ui::theme::color::PANEL.to_array();
         let [x, y, w, h] = bounds.unwrap_or_default();
-        wry::WebViewBuilder::new()
+        let builder = wry::WebViewBuilder::new();
+        #[cfg(windows)]
+        let builder = {
+            use wry::WebViewBuilderExtWindows as _;
+            // wry's own, and what module scripts and drawn pictures of file: pages need.
+            builder.with_additional_browser_args(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+                 --autoplay-policy=no-user-gesture-required --allow-file-access-from-files",
+            )
+        };
+        let stored = pages.host.wants_stored();
+        let builder = builder
             .with_bounds(wry::Rect {
                 position: wry::dpi::LogicalPosition::new(x, y).into(),
                 size: wry::dpi::LogicalSize::new(w, h).into(),
@@ -283,25 +309,38 @@ impl CepViews {
             .with_asynchronous_custom_protocol(SCHEME.to_owned(), move |_, request, responder| {
                 serve(&folder, file_access, &host, request, responder)
             })
+            // (Of the page at `STORED_PATH`: wry passes on nothing from file: pages.)
             .with_ipc_handler(move |request: Request<String>| {
                 inbox
                     .borrow_mut()
                     .push((panel.clone(), request.into_body()));
                 wake();
-            })
-            .with_url(format!(
-                "{}/{main}{}",
-                crate::cep::PAGE_ORIGIN,
-                loaded.extension.main_suffix
-            ))
-            .build_as_child(window)
+            });
+        if stored {
+            // Then the page ([`Self::open_page`]).
+            let url = format!("{}{}", crate::cep::PAGE_ORIGIN, crate::cep::STORED_PATH);
+            return builder.with_url(url).build_as_child(window);
+        }
+        let webview = builder.build_as_child(window)?;
+        open_page(&webview, loaded)?;
+        Ok(webview)
     }
 
-    /// What the pages posted since the last call.
-    pub fn take(&self) -> Vec<(PanelId, Arc<Loaded>, Message)> {
-        let posted = std::mem::take(&mut *self.inbox.borrow_mut());
-        posted
-            .into_iter()
+    /// What `panel`'s page kept before is known: its own page.
+    pub fn open_page(&self, panel: &PanelId) {
+        if let Some(view) = self.views.get(panel)
+            && let Err(error) = open_page(&view.webview, &view.loaded)
+        {
+            tracing::warn!("the CEP panel {}: {error}", view.loaded.extension.id);
+        }
+    }
+
+    /// What the pages posted since the last call; `posted`: those BAE answers
+    /// ([`crate::cep::HostCalls::take_posted`]).
+    pub fn take(&self, posted: Vec<(PanelId, String)>) -> Vec<(PanelId, Arc<Loaded>, Message)> {
+        let mut all = std::mem::take(&mut *self.inbox.borrow_mut());
+        all.extend(posted);
+        all.into_iter()
             .filter_map(|(panel, text)| {
                 let loaded = self.views.get(&panel)?.loaded.clone();
                 match Message::parse(&text) {
@@ -646,7 +685,23 @@ fn serve(
     request: Request<Vec<u8>>,
     responder: wry::RequestAsyncResponder,
 ) {
-    let path = request.uri().path().to_owned();
+    let path = request.uri().path();
+    if path == crate::cep::STORED_PATH {
+        let page = bridge::STORED_PAGE.as_bytes().to_vec();
+        responder.respond(response(Some((page, "text/html; charset=utf-8"))));
+        return;
+    }
+    let ours = path.strip_prefix('/');
+    let ours = ours.and_then(|p| p.strip_prefix(crate::cep::page_token()));
+    let Some(path) = ours.filter(|p| p.starts_with('/')).map(str::to_owned) else {
+        responder.respond(response(None));
+        return;
+    };
+    if path == "/__post" {
+        host.post(String::from_utf8_lossy(request.body()).into_owned());
+        responder.respond(response(Some((Vec::new(), "text/plain"))));
+        return;
+    }
     if path.starts_with("/__host/dialog/") {
         responder.respond(answer(host, &path, request.body()));
         return;
@@ -657,44 +712,34 @@ fn serve(
         responder.respond(if path.starts_with("/__host/") {
             answer(&host, &path, request.body())
         } else {
-            let file = match local {
+            response(match local {
                 Some(encoded) => crate::cep::local_file(encoded),
                 None => crate::cep::page_file(&folder, &path),
-            };
-            match file {
-                Some((bytes, mime)) => Response::builder()
-                    .status(200)
-                    .header(CONTENT_TYPE, mime)
-                    .body(bytes),
-                None => Response::builder().status(404).body(Vec::new()),
-            }
-            .expect("a response from status, header and body")
+            })
         });
     });
+}
+
+/// `file` and its type for a page, which is from elsewhere (a `file:` page); 404 without.
+fn response(file: Option<(Vec<u8>, &str)>) -> Response<Vec<u8>> {
+    let (status, (bytes, mime)) = match file {
+        Some(file) => (200, file),
+        None => (404, (Vec::new(), "text/plain")),
+    };
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, mime)
+        .header(ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .body(bytes)
+        .expect("a response from status, header and body")
 }
 
 /// The answer to synchronous call `path` (`/__host/<call>`).
 fn answer(host: &crate::cep::PageCalls, path: &str, body: &[u8]) -> Response<Vec<u8>> {
     let call = &path["/__host/".len()..];
-    match host.call(call, body) {
-        Some(answer) => Response::builder()
-            .status(200)
-            .header(CONTENT_TYPE, "application/json; charset=utf-8")
-            .body(answer.to_string().into_bytes()),
-        None => Response::builder().status(404).body(Vec::new()),
-    }
-    .expect("a response from status, header and body")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn page_urls_encode_each_segment() {
-        assert_eq!(
-            url_path(std::path::Path::new("client 1/索引.html")),
-            "client%201/%E7%B4%A2%E5%BC%95.html"
-        );
-    }
+    let answer = host.call(call, body);
+    response(answer.map(|a| {
+        let json = "application/json; charset=utf-8";
+        (a.to_string().into_bytes(), json)
+    }))
 }

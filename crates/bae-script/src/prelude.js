@@ -1568,18 +1568,22 @@
     ["Point of Interest", "ADBE Point of Interest", "transform:point_of_interest", "pointOfInterest"],
   ];
 
-  function namedProperties(layer, name, matchName, fields) {
-    var g0 = group(name, matchName, layer, function () {
+  // `parent`: the group it is in, else the layer; `adapt`: a property as this
+  // group has it.
+  function namedProperties(layer, name, matchName, fields, parent, adapt) {
+    function make(d) {
+      var p = new Property(layer._p, d[2], d[0], d[1], g0);
+      return adapt ? adapt(p) : p;
+    }
+    var g0 = group(name, matchName, parent || layer, function () {
       return fields.map(function (d) {
-        var p = new Property(layer._p, d[2], d[0], d[1], g0);
+        var p = make(d);
         hide(p, "_alias", [d[3].toLowerCase()].concat(d[4] || []));
         return p;
       });
     });
     fields.forEach(function (d) {
-      Object.defineProperty(g0, d[3], {
-        get: function () { return new Property(layer._p, d[2], d[0], d[1], g0); },
-      });
+      Object.defineProperty(g0, d[3], { get: function () { return make(d); } });
     });
     return g0;
   }
@@ -1990,6 +1994,9 @@
     ["ADBE Text Index Offset", "offset", "Offset"],
   ];
   var propertyValue = Object.getOwnPropertyDescriptor(Property.prototype, "value").get;
+  function hidden(what) {
+    throw new Error("After Effects error: Can not \u201c" + what + "\u201d with this property, because the property or a parent property is hidden.");
+  }
   function indexProperty(selector, d, parent) {
     var p = new Property(selector, d[1], d[2], d[0], parent);
     var shown = function () {
@@ -1997,7 +2004,7 @@
     };
     var unlessHidden = function (f) {
       return function () {
-        if (!shown()) throw new Error("After Effects error: Can not \u201cset value\u201d with this property, because the property or a parent property is hidden.");
+        if (!shown()) hidden("set value");
         return f.apply(p, arguments);
       };
     };
@@ -2037,10 +2044,88 @@
     return sel;
   }
 
-  var textGroup = function (layer) {
-    var tg = group("Text", "ADBE Text Properties", layer, function () {
-      return [new Property(layer._p, "text:source", "Source Text", "ADBE Text Document", tg), animatorsGroup(layer, tg)];
+  // A property that does not vary over time (AE).
+  function keyless(p) {
+    var refuse = function () {
+      throw new Error("After Effects error: Can not perform any keyframe operations on this property, because canVaryOverTime is false.");
+    };
+    var set = function () { throw new Error("After Effects error: Can not set expression or expressionEnabled on this property."); };
+    return Object.defineProperties(p, {
+      setValueAtTime: { value: refuse }, setValuesAtTimes: { value: refuse }, addKey: { value: refuse },
+      expression: { get: function () { return ""; }, set: set },
+      expressionEnabled: { get: function () { return false; }, set: set },
     });
+  }
+
+  // Text \u25b8 Path Options. The path is a mask of the layer, by its place from 1;
+  // 0 is none: then AE hides the others, which read as they start and refuse
+  // changes. They start again when the text leaves its path.
+  var PATH_OPTIONS = [
+    ["Path", "ADBE Text Path", "text:path", "path"],
+    ["Reverse Path", "ADBE Text Reverse Path", "text:reverse_path", "reversePath"],
+    ["Perpendicular To Path", "ADBE Text Perpendicular To Path", "text:perpendicular_to_path", "perpendicularToPath"],
+    ["Force Alignment", "ADBE Text Force Align Path", "text:force_alignment", "forceAlignment"],
+    ["First Margin", "ADBE Text First Margin", "text:first_margin", "firstMargin"],
+    ["Last Margin", "ADBE Text Last Margin", "text:last_margin", "lastMargin"],
+  ];
+  function pathOption(layer, p) {
+    var on = function () { return H("sample", { path: layer._p, attr: "text:path" }); };
+    if (p._a === "text:path") return Object.defineProperties(keyless(p), {
+      isModified: { get: function () { return on() > 0; } },
+      setValue: { value: function (v) {
+        var masks = layer.property("ADBE Mask Parade").numProperties;
+        if (v === undefined) g.__refuse("setValue", 1, "Value is undefined.");
+        if (typeof v !== "number" || v < 0 || v % 1 !== 0) g.__refuse("setValue", 1, v + " is not an unsigned integer.");
+        if (v > masks) g.__refuse("setValue", 1, "Value " + v + " out of range 0 to " + masks + ".");
+        this._write(v);
+      } },
+    });
+    var start = p._a === "text:perpendicular_to_path" ? 1 : 0;
+    var members = { canSetExpression: { get: function () { return on() > 0; } } };
+    [["value", start], ["numKeys", 0], ["expression", ""], ["expressionEnabled", false], ["isModified", false]].forEach(function (m) {
+      var own = Object.getOwnPropertyDescriptor(Property.prototype, m[0]);
+      members[m[0]] = { get: function () { return on() ? own.get.call(p) : m[1]; } };
+      if (own.set) members[m[0]].set = function (v) {
+        if (!on()) hidden("set expression");
+        own.set.call(p, v);
+      };
+    });
+    members.valueAtTime = { value: function () {
+      return on() ? Property.prototype.valueAtTime.apply(p, arguments) : start;
+    } };
+    [["setValue", "set value"], ["setValueAtTime", "set value at time"], ["setValuesAtTimes", "set value at times"],
+     ["addKey", "addKey"]].forEach(function (m) {
+      members[m[0]] = { value: function () {
+        if (!on()) hidden(m[1]);
+        return Property.prototype[m[0]].apply(p, arguments);
+      } };
+    });
+    return Object.defineProperties(p, members);
+  }
+  // Text \u25b8 More Options (AE's fifth, Variable Font Spacing, is not in BAE).
+  var MORE_OPTIONS = [
+    ["Anchor Point Grouping", "ADBE Text Anchor Point Option", "text:anchor_grouping", "anchorPointGrouping"],
+    ["Grouping Alignment", "ADBE Text Anchor Point Align", "text:grouping_alignment", "groupingAlignment"],
+    ["Fill & Stroke", "ADBE Text Render Order", "text:fill_and_stroke", "fillANdStroke"],
+    ["Inter-Character Blending", "ADBE Text Character Blend Mode", "text:character_blend", "interCharacterBlending"],
+  ];
+
+  var textGroup = function (layer) {
+    var options = {
+      pathOption: function () {
+        return namedProperties(layer, "Path Options", "ADBE Text Path Options", PATH_OPTIONS, tg, function (p) { return pathOption(layer, p); });
+      },
+      moreOption: function () {
+        return namedProperties(layer, "More Options", "ADBE Text More Options", MORE_OPTIONS, tg, function (p) {
+          return p._a === "text:grouping_alignment" ? p : keyless(p);
+        });
+      },
+    };
+    var tg = group("Text", "ADBE Text Properties", layer, function () {
+      return [new Property(layer._p, "text:source", "Source Text", "ADBE Text Document", tg),
+        options.pathOption(), options.moreOption(), animatorsGroup(layer, tg)];
+    });
+    for (var name in options) Object.defineProperty(tg, name, { get: options[name] });
     Object.defineProperty(tg, "sourceText", {
       get: function () { return new Property(layer._p, "text:source", "Source Text", "ADBE Text Document", tg); },
     });
@@ -2524,7 +2609,15 @@
     get linearBlending() { return H("projectSettings").linearBlending; },
     set linearBlending(v) { H("setProjectSettings", { linearBlending: !!v }); },
     get workingSpace() { return H("projectSettings").workingSpace; },
-    set workingSpace(v) { H("setProjectSettings", { workingSpace: String(v) }); },
+    // One it does not know is None to AE too, without a word.
+    set workingSpace(v) {
+      if (v === undefined) throw new Error("After Effects error: Unable to set \u201cworkingSpace\u201d. Value is undefined.");
+      var name = String(v);
+      H("setProjectSettings", { workingSpace: name });
+      if (name !== "" && name !== "None" && this.workingSpace !== name)
+        g.console.log(g.app.isoLanguage === "zh_CN" ? "Project.workingSpace：BAE 没有工作空间“" + name + "”，设成了“无”。"
+          : "Project.workingSpace: BAE has no working space “" + name + "”; it is None now.");
+    },
     get workingGamma() { return H("projectSettings").workingGamma; },
     // (AE 26.2.1 takes "2.2" and 2.2000001 too.)
     set workingGamma(v) {

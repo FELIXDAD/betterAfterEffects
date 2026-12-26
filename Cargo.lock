@@ -831,6 +831,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-i18n"
+version = "0.2.4"
+
+[[package]]
 name = "bae-interop-ae"
 version = "0.2.4"
 dependencies = [
@@ -1190,6 +1194,7 @@ name = "bae-ui"
 version = "0.2.4"
 dependencies = [
  "bae-app",
+ "bae-i18n",
  "bae-model",
  "bae-prefs",
  "eframe",

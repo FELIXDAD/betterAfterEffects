@@ -1363,6 +1363,13 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// [`Self::varies_with_time`] of this very frame, asked after its
+    /// [`Self::output_bounds`], and what else its picture is kept under: a number that
+    /// changes when the picture does for a reason BAE does not know of.
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        (self.varies_with_time(params), 0)
+    }
+
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()

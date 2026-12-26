@@ -24,6 +24,17 @@ struct Tint {
     def: EffectDef,
     renders: Arc<AtomicUsize>,
     timed: bool,
+    /// It tells its frames apart by itself: another picture every two seconds.
+    told: bool,
+}
+
+impl Tint {
+    fn pair(&self, params: &EffectParams<'_>) -> u64 {
+        match self.told {
+            true => (params.comp_time.as_seconds() / 2.0) as u64,
+            false => 0,
+        }
+    }
 }
 
 impl Effect for Tint {
@@ -35,6 +46,10 @@ impl Effect for Tint {
         self.timed
     }
 
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        (self.timed, self.pair(params))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -43,7 +58,7 @@ impl Effect for Tint {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         self.renders.fetch_add(1, Ordering::Relaxed);
-        let grey = params.float(1).unwrap_or(1.0);
+        let grey = params.float(1).unwrap_or(1.0) + 0.25 * self.pair(params) as f64;
         let s = input.pixel_scale;
         let px = |v: i32| (f64::from(v) * s).round() as i32;
         let out = ctx.allocate(
@@ -102,7 +117,7 @@ impl Setup {
 
     fn renderer_with(&self, config: RendererConfig) -> Renderer {
         let mut r = Renderer::with_config(self.gpu.clone(), config);
-        for (id, timed) in [("test.tint", false), ("test.tint_timed", true)] {
+        for id in ["test.tint", "test.tint_timed", "test.tint_told"] {
             r.effects_mut().register(Arc::new(Tint {
                 def: EffectDef {
                     match_name: id.into(),
@@ -114,7 +129,8 @@ impl Setup {
                     gpu: true,
                 },
                 renders: self.renders.clone(),
-                timed,
+                timed: id == "test.tint_timed",
+                told: id == "test.tint_told",
             }));
         }
         r
@@ -312,6 +328,24 @@ fn effects_varying_with_time_draw_at_every_time() {
     pixels(&mut r, &comp);
     comp.time = Time::from_seconds(1.0);
     pixels(&mut r, &comp);
+    assert_eq!(s.renders(), 2);
+}
+
+/// An effect that tells its frames apart itself (`GuidMixInPtr` of an AE plug-in) is drawn
+/// again when it says that the picture is another one, and only then.
+#[test]
+fn effects_that_tell_their_frames_apart_draw_when_they_say_so() {
+    let Some(s) = Setup::new("/comps/told") else {
+        return;
+    };
+    let mut r = s.renderer(0, true);
+    let mut comp = s.comp(vec![s.layer(0, 0.25, "test.tint_told")]);
+    let [a, b, c, d] = [0.0, 1.0, 2.0, 3.0].map(|at| {
+        comp.time = Time::from_seconds(at);
+        pixels(&mut r, &comp).0
+    });
+    assert_eq!((&a, &c), (&b, &d));
+    assert_ne!(b, c, "what changes between two frames is drawn");
     assert_eq!(s.renders(), 2);
 }
 

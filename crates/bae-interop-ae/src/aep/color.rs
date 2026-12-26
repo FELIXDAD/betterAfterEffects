@@ -195,6 +195,8 @@ mod tests {
         for name in [
             "sRGB IEC61966-2.1",
             "HDTV (Rec. 709)",
+            "Rec.709 Gamma 2.4",
+            "Rec.2020 Gamma 2.4",
             "Adobe RGB (1998)",
             "image P3",
             "ProPhoto RGB",

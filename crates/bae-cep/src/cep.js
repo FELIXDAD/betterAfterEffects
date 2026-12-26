@@ -4,13 +4,20 @@
 // answers with CEP's {err, data}.
 (function (BAE) {
   "use strict";
+  if (location.href.replace(/[^\/]*$/, "") === BAE.hostOrigin.replace(/[^\/]*$/, "")) {
+    // The page that gives BAE what older versions kept (`Message::Stored`).
+    return;
+  }
 
-  // CEP's pages are file: pages, so with --allow-file-access-from-files
-  // they read other files by file: URL (XHR, fetch). BAE's pages are not:
-  // such URLs are read through BAE instead.
-  if (BAE.fileAccess) {
+  // XHR and fetch of a file: page reach no files, not even its own. BAE reads those of
+  // the extension for it, and with --allow-file-access-from-files any other.
+  {
+    var folder = String(BAE.extensionFolder).replace(/\\/g, "/").replace(/\/$/, "") + "/";
     var fileUrl = function (url) {
-      var match = /^file:(\/\/[^?#]*)/i.exec(String(url));
+      var match = null;
+      try {
+        match = /^file:(\/\/[^?#]*)/i.exec(new URL(String(url), document.baseURI).href);
+      } catch (error) {}
       if (!match) {
         return null;
       }
@@ -24,7 +31,10 @@
       try {
         path = decodeURIComponent(path);
       } catch (error) {}
-      return BAE.hostOrigin + "/__file/" + encodeURIComponent(path);
+      if (path.toLowerCase().indexOf(folder.toLowerCase()) === 0) {
+        return BAE.hostOrigin + "/" + path.substring(folder.length).split("/").map(encodeURIComponent).join("/");
+      }
+      return BAE.fileAccess ? BAE.hostOrigin + "/__file/" + encodeURIComponent(path) : null;
     };
     var open = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function (method, url) {
@@ -53,6 +63,16 @@
   function fs(op, args) {
     return host("fs/" + op, args);
   }
+
+  // What the pages kept while BAE served all of them (up to 0.2.4).
+  try {
+    var kept = (location.protocol === "file:" && host("stored/take").data) || {};
+    Object.keys(kept).forEach(function (key) {
+      if (localStorage.getItem(key) === null) {
+        localStorage.setItem(key, kept[key]);
+      }
+    });
+  } catch (error) {}
 
   var cep = (window.cep = window.cep || {});
   cep.encoding = {

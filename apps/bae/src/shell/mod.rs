@@ -2970,15 +2970,21 @@ impl Shell {
     #[cfg(any(target_os = "macos", windows))]
     fn cep_host(&mut self) -> Arc<crate::cep::HostCalls> {
         let proxy = self.proxy.clone();
+        let dirs = self.app.resource::<bae_platform::AppDirs>();
+        let stored = dirs.map(|d| d.state_file("cep-stored.json"));
         self.cep_host
             .get_or_insert_with(|| {
                 let proxy = std::sync::Mutex::new(proxy);
-                Arc::new(crate::cep::HostCalls::new(move || {
+                let host = crate::cep::HostCalls::new(move || {
                     let proxy = proxy.lock().unwrap();
                     let _ = proxy.send_event(UserEvent::Repaint {
                         delay: Duration::ZERO,
                     });
-                }))
+                });
+                Arc::new(match stored {
+                    Some(file) => host.moving_stored(file),
+                    None => host,
+                })
             })
             .clone()
     }
@@ -3044,7 +3050,8 @@ impl Shell {
                 self.cep.run(&panel, &script);
             }
         }
-        for (panel, loaded, message) in self.cep.take() {
+        let posted = self.cep_host.as_ref().map(|h| h.take_posted());
+        for (panel, loaded, message) in self.cep.take(posted.unwrap_or_default()) {
             match message {
                 Message::Eval { id, script } => {
                     let result = self.cep_eval(&panel, &loaded, &script);
@@ -3053,6 +3060,12 @@ impl Shell {
                     }
                 }
                 Message::Event { event } => self.dispatch_cep_event(&extensions, event),
+                Message::Stored { items } => {
+                    if let Some(host) = &self.cep_host {
+                        host.keep_stored(&items);
+                    }
+                    self.cep.open_page(&panel);
+                }
                 Message::Open { extension, .. } => match extensions.by_id(&extension) {
                     Some(loaded) if loaded.is_background() => self.cep.start(loaded.clone()),
                     Some(loaded) => self.pending.push(Invocation::with_params(
