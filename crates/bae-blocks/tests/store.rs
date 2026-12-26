@@ -237,7 +237,7 @@ fn what_others_have_too_holds_nobody_up() {
         });
         two.flush();
         assert!(start.elapsed() < Duration::from_secs(1), "{round}");
-        assert_eq!(two.memory(), 0);
+        assert!(two.memory() <= records[0].size() as u64);
         let names: Vec<BlockName> = records.iter().map(Record::name).collect();
         check(&two, &names, &records);
     }

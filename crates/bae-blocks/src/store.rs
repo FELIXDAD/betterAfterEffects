@@ -237,8 +237,10 @@ impl Blocks {
         let name = record.name();
         let mut state = self.0.state.lock();
         let gone = match state.memory.get(&name).map(|kept| kept.waits) {
-            None if state.is_safe(name) => Vec::new(),
-            None => state.keep(name, Arc::new(record), true),
+            None => {
+                let waits = !state.is_safe(name);
+                state.keep(name, Arc::new(record), waits)
+            }
             Some(waits) => {
                 if !waits && !state.is_safe(name) {
                     state.wait(name);
@@ -347,13 +349,23 @@ impl Blocks {
     /// Those of `needed` that are in no list of what is where: of a project that was just opened,
     /// what it was saved without. (A damaged one is noticed when it is read.)
     pub fn absent(&self, needed: impl IntoIterator<Item = BlockName>) -> Vec<BlockName> {
-        let needed: Vec<BlockName> = needed.into_iter().collect();
-        let is_there = |name| {
-            let state = self.0.state.lock();
-            let there = state.memory.contains_key(&name) || state.find(name, [false; 4]).is_some();
-            there.then_some(())
+        let mut absent: Vec<BlockName> = needed.into_iter().collect();
+        let left = |absent: &mut Vec<BlockName>| {
+            for names in std::mem::take(absent).chunks(TURN) {
+                let state = self.0.state.lock();
+                let is_there = |name: BlockName| {
+                    state.memory.contains_key(&name) || state.find(name, [false; 4]).is_some()
+                };
+                absent.extend(names.iter().filter(|name| !is_there(**name)));
+                MutexGuard::unlock_fair(state);
+            }
         };
-        let (_, absent) = self.0.everywhere(&needed, is_there);
+        left(&mut absent);
+        for look in Inner::LOOKS {
+            if !absent.is_empty() && look(&self.0) {
+                left(&mut absent);
+            }
+        }
         absent
     }
 
@@ -438,7 +450,17 @@ impl Blocks {
 
     /// The project is at `path` now, written or not: its blocks are read from there.
     pub fn saved(&self, path: Option<&Path>) {
-        self.0.state.lock().set_project(path);
+        let some = {
+            let mut state = self.0.state.lock();
+            state.set_project(path);
+            state.shelves.iter().any(|s| !s.there.files.is_empty())
+        };
+        if some {
+            let inner = Arc::downgrade(&self.0);
+            let look = move || inner.upgrade().is_some_and(|i| i.look_in_project());
+            // (If it cannot now, whoever needs it does.)
+            let _ = std::thread::Builder::new().spawn(look);
+        }
         for entry in fs::read_dir(&self.0.own).into_iter().flatten().flatten() {
             if entry.file_name().to_string_lossy().starts_with("save-") {
                 let _ = fs::remove_file(entry.path());
@@ -766,7 +788,11 @@ impl Inner {
         let mut missing = names.to_vec();
         let mut again = |missing: &mut Vec<BlockName>| {
             let names = std::mem::take(missing);
-            let got: Vec<_> = names.par_iter().map(|name| (*name, get(*name))).collect();
+            let get = |name: &BlockName| (*name, get(*name));
+            let got: Vec<_> = match names.len() {
+                1 => names.iter().map(get).collect(),
+                _ => names.par_iter().map(get).collect(),
+            };
             for (name, got) in got {
                 match got {
                     Some(got) => found.push((name, got)),
@@ -1152,9 +1178,9 @@ impl Inner {
             }
             (team.queue.take(), team.folder.clone(), team.who.clone())
         };
+        let of = |name: &BlockName| Some((*name, self.packed_known(*name)?));
+        let records: Vec<_> = names.par_iter().filter_map(of).collect();
         let mut write = || -> io::Result<()> {
-            let of = |name: &BlockName| Some((*name, self.packed_known(*name)?));
-            let records: Vec<_> = names.par_iter().filter_map(of).collect();
             if let Some(full) = writer.take_if(|w| w.size() > FULL) {
                 full.finish()?;
             }
@@ -1177,7 +1203,14 @@ impl Inner {
                 return false;
             };
             match result {
-                Ok(()) => team.queue.done += names.len() as u64,
+                Ok(()) => {
+                    team.queue.done += names.len() as u64;
+                    // (Not here either: whoever has it sends it.)
+                    if records.len() < names.len() {
+                        names.iter().for_each(|name| drop(team.sent.remove(name)));
+                        team.sent.extend(records.iter().map(|(name, _)| *name));
+                    }
+                }
                 Err(e) => {
                     if !team.failing {
                         tracing::warn!("blocks for the others: {e}");
