@@ -7,6 +7,7 @@
 --base     what `cargo run -p bae-interop-edit --example premiere_check` wrote
 --comp     where BAE exported Main.prproj, Main.xml and Main.otio to, with their folders
 --ae       a project After Effects exported, with /footage for the footage's folder
+--premiere-xml  one that Premiere itself exported in an earlier run
 
 The files in it say @ROOT@ where a path of this computer was; run.ps1 puts its own there.
 """
@@ -50,6 +51,7 @@ def main():
     for name in ("footage", "base", "comp"):
         p.add_argument("--" + name, type=Path, required=True)
     p.add_argument("--ae", type=Path)
+    p.add_argument("--premiere-xml", type=Path)
     a = p.parse_args()
     out = a.out
     if out.exists():
@@ -86,6 +88,10 @@ def main():
         (files / (name + ".template")).write_bytes(text.encode("utf-8"))
         if f.name == "base.prproj":
             (files / "base25.prproj.template").write_bytes(older(text).encode("utf-8"))
+    if a.premiere_xml:
+        text = a.premiere_xml.read_text(encoding="utf-8-sig")
+        text = re.sub(r"file://localhost/[^<]*?/files/", "file://localhost/@ROOTURL@/files/", text)
+        (files / "premiere.xml.template").write_bytes(text.encode("utf-8"))
     # The panel's: something with transparency, and the same in another color.
     for name, color in (("a", "red"), ("b", "lime")):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",

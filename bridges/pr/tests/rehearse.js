@@ -10,7 +10,7 @@ const PR = path.join(__dirname, '..');
 
 function folder(root, without = []) {
     fs.mkdirSync(path.join(root, 'files', 'live'), { recursive: true });
-    for (const f of ['base.prproj', 'base.xml', 'base25.prproj', 'Main.prproj', 'Main.xml', 'Main.otio', 'ae.prproj', 'live/a.mov', 'live/b.mov']) {
+    for (const f of ['base.prproj', 'base.xml', 'base25.prproj', 'premiere.xml', 'Main.prproj', 'Main.xml', 'Main.otio', 'ae.prproj', 'live/a.mov', 'live/b.mov']) {
         if (!without.includes(f)) { fs.writeFileSync(path.join(root, 'files', f), f); }
     }
     for (const f of ['host.jsx', 'check/check.jsx', 'check/ae.jsx']) { fs.copyFileSync(path.join(PR, f), path.join(root, path.basename(f))); }
