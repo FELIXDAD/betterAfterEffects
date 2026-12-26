@@ -10,7 +10,7 @@ use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Value};
 use serde_json::{Value as Json, json};
 
 use super::sources::CanvasSources;
-use super::tiles::{TILE, Tiles, View};
+use super::tiles::{MOST, TILE, Tiles, View};
 
 struct Shown {
     gpu: Arc<GpuContext>,
@@ -25,34 +25,43 @@ fn me() -> AuthorId {
     AuthorId::new("user:me").unwrap()
 }
 
-/// `count` red squares of 8 points, 10 points apart, a hundred in a row.
-fn squares(count: usize) -> Option<Shown> {
-    let gpu = bae_gpu::testing::shared_context()?;
-    let one = |i: usize| NewArt {
+fn shape(shape: &str, at: [f64; 2], side: f64, color: [f32; 4]) -> NewArt {
+    NewArt {
         kind: NewKind::Shape {
-            shape: "rectangle".into(),
-            at: [(i % 100) as f64 * 10.0 + 5.0, (i / 100) as f64 * 10.0 + 5.0],
-            size: [8.0, 8.0],
+            shape: shape.to_owned(),
+            at,
+            size: [side; 2],
         },
         name: None,
         set: [
             ("fill:kind".to_owned(), Value::Enum("color".into())),
-            ("fill:color".to_owned(), Value::Color([1.0, 0.0, 0.0, 1.0])),
+            ("fill:color".to_owned(), Value::Color(color)),
         ]
         .into(),
         mask: None,
-    };
+    }
+}
+
+/// `count` red squares of 8 points, 10 points apart, a hundred in a row.
+fn squares(count: usize) -> Option<Shown> {
+    let at = |i: usize| [i % 100, i / 100].map(|v| v as f64 * 10.0 + 5.0);
+    let one = |i: usize| shape("rectangle", at(i), 8.0, [1.0, 0.0, 0.0, 1.0]);
+    shown((0..count).map(one).collect(), MOST)
+}
+
+fn shown(art: Vec<NewArt>, most: usize) -> Option<Shown> {
+    let gpu = bae_gpu::testing::shared_context()?;
     let mut stage = Stage::new();
     let make = |tx: &mut bae_model::Transaction<'_>| {
         let made = build::drawing(tx, build::NewDrawing::default())?;
-        let objects = build::artwork(tx, &made.layer, (0..count).map(one).collect())?;
+        let objects = build::artwork(tx, &made.layer, art)?;
         Ok::<_, bae_model::CommandError>((made.path, objects))
     };
     let ((drawing, objects), _) = stage.transact(&me(), "New", make).unwrap();
     let registry = Arc::new(ViewportTextureRegistry::new());
     let sources = || Box::new(CanvasSources::default()) as Box<_>;
     Some(Shown {
-        tiles: Tiles::new(gpu.clone(), registry.clone(), sources).unwrap(),
+        tiles: Tiles::at_most(gpu.clone(), registry.clone(), sources, most).unwrap(),
         gpu,
         registry,
         stage,
@@ -94,6 +103,21 @@ impl Shown {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.gpu.wait_idle().unwrap();
+    }
+
+    /// All that is seen: the squares by their places.
+    fn all(&mut self, view: View) -> Vec<([i32; 2], bae_gpu::transfer::ImageData)> {
+        self.wait(view);
+        let entries = self.registry.snapshot();
+        let mut placed = self.tiles.placed();
+        placed.sort_by_key(|t| t.at.map(|v| v as i32));
+        let read = placed.iter().map(|tile| {
+            let entry = entries.iter().find(|e| e.id.raw() == tile.handle).unwrap();
+            let texture = entry.texture.as_ref().unwrap().view.texture();
+            let pixels = bae_gpu::transfer::read_texture(&self.gpu, texture).unwrap();
+            (tile.at.map(|v| v as i32), pixels)
+        });
+        read.collect()
     }
 
     /// The colors at points of the drawing.
@@ -156,6 +180,51 @@ fn all_of_very_many_objects_are_there() {
         })
         .collect();
     assert!(shown.at(all, &points).iter().all(|c| *c == RED));
+}
+
+/// Half of them multiply or screen what is under them: where the renderer has to stop and go on
+/// must not be seen.
+#[test]
+fn in_several_goes_it_is_as_in_one() {
+    let colors = [
+        [0.9, 0.3, 0.1, 1.0],
+        [0.2, 0.7, 0.9, 1.0],
+        [0.3, 0.8, 0.2, 0.6],
+        [0.8, 0.7, 0.1, 0.5],
+    ];
+    let one = |i: usize| {
+        let at = [i * 37 % 200, i * 61 % 200].map(|v| v as f64 + 28.0);
+        let kind = ["ellipse", "rectangle"][i / 3 % 2];
+        let mut one = shape(kind, at, 60.0 + (i % 5) as f64 * 9.0, colors[i % 4]);
+        let blend = ["normal", "multiply", "normal", "screen", "multiply"][i % 5];
+        let blend = Value::Enum(blend.into());
+        one.set.insert("blend_mode".to_owned(), blend);
+        one
+    };
+    let art = || (0..40).map(one).collect::<Vec<_>>();
+    let whole = View {
+        scale: 1.7,
+        origin: [0, 0],
+        size: [512, 512],
+    };
+    let Some(mut once) = shown(art(), MOST) else {
+        return;
+    };
+    let once = once.all(whole);
+    let is_drawn = |p: &[u8]| p[3] == 255;
+    let (_, middle) = once.iter().find(|(at, _)| *at == [0, 0]).unwrap();
+    assert!(middle.data.chunks(4).filter(|p| is_drawn(p)).count() > 50_000);
+    // (A few goes, and one for every few of them.)
+    for most in [150, 30] {
+        let several = shown(art(), most).unwrap().all(whole);
+        assert_eq!(once.len(), several.len());
+        for ((at, a), (there, b)) in once.iter().zip(&several) {
+            assert_eq!(at, there);
+            let far = |(a, b): (&u8, &u8)| a.abs_diff(*b);
+            let far = a.data.iter().zip(&b.data).map(far).max();
+            assert!(far.unwrap() <= 3, "{most} at once, {at:?}: {far:?} of 255");
+        }
+    }
 }
 
 #[test]

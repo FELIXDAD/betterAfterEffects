@@ -19,7 +19,7 @@ use bae_model::{Change, PrimPath, Stage};
 use bae_render::IRect;
 use bae_vector::kurbo::{Affine, Rect};
 use bae_vector::render::{
-    VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer, draw_cpu, encode,
+    ShownTexture, VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer, draw_cpu, encode,
 };
 use bae_vector::scene::{DrawItem, VectorScene};
 use parking_lot::{Condvar, Mutex};
@@ -30,7 +30,7 @@ pub const TILE: u32 = 512;
 const AT_ONCE: [i32; 2] = [4, 2];
 /// How much is drawn at once: pieces of outlines, a stroke counts twice. The renderer has buffers of
 /// one size, and draws nothing at all where these are too small.
-const MOST: usize = 100_000;
+pub(super) const MOST: usize = 100_000;
 /// The zoom has to stay this long before squares are drawn for it, if others stand in.
 const SETTLES: Duration = Duration::from_millis(40);
 /// Memory for squares: 256 MB. Those that are not seen go first; those that are seen always stay.
@@ -146,11 +146,21 @@ impl Tiles {
         registry: Arc<ViewportTextureRegistry>,
         sources: impl FnOnce() -> Box<dyn Sources> + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::at_most(gpu, registry, sources, MOST)
+    }
+
+    /// `most`: of [`MOST`], another number (for tests).
+    pub(super) fn at_most(
+        gpu: Arc<GpuContext>,
+        registry: Arc<ViewportTextureRegistry>,
+        sources: impl FnOnce() -> Box<dyn Sources> + Send + 'static,
+        most: usize,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let (of_thread, own) = (shared.clone(), registry.clone());
         std::thread::Builder::new()
             .name("bae-draw-canvas".into())
-            .spawn(move || Worker::new(gpu, own, of_thread, sources()).run())?;
+            .spawn(move || Worker::new(gpu, own, of_thread, sources(), most).run())?;
         Ok(Tiles {
             shared,
             registry,
@@ -295,15 +305,24 @@ struct Worker {
     /// Not shown any more, and since which frame.
     retired: VecDeque<(u64, Arc<Tile>)>,
     count: usize,
+    /// [`MOST`], but in tests.
+    most: usize,
     /// Drawn by the first use.
     draws: Option<Draws>,
 }
 
 struct Draws {
     vello: Arc<VelloRenderer>,
-    work_view: wgpu::TextureView,
+    /// What is drawn in several goes is in one of them and goes into the other with what comes
+    /// next: that can blend with all that is under it.
+    work: [Work; 2],
     pipeline: wgpu::RenderPipeline,
+}
+
+struct Work {
+    view: wgpu::TextureView,
     binding: wgpu::BindGroup,
+    shown: Option<ShownTexture>,
 }
 
 /// Pieces of the drawing for the processor: without a graphics card of its own a computer (a
@@ -353,21 +372,24 @@ impl Draws {
             }
         };
         let device = gpu.device();
-        let work = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("draw.canvas.work"),
-            size: wgpu::Extent3d {
-                width: AT_ONCE[0] as u32 * TILE,
-                height: AT_ONCE[1] as u32 * TILE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: VELLO_FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let work_view = work.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("draw.canvas.work"),
+                size: wgpu::Extent3d {
+                    width: AT_ONCE[0] as u32 * TILE,
+                    height: AT_ONCE[1] as u32 * TILE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: VELLO_FORMAT,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("draw.canvas"),
             source: wgpu::ShaderSource::Wgsl(PUT.into()),
@@ -398,12 +420,21 @@ impl Draws {
             multiview_mask: None,
             cache: None,
         });
-        let binding = bind(device, &pipeline, &work_view);
+        let work = [(); 2].map(|()| {
+            let texture = texture();
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let binding = bind(device, &pipeline, &view);
+            let shown = vello.shows(texture);
+            Work {
+                view,
+                binding,
+                shown,
+            }
+        });
         Some(Draws {
             vello,
-            work_view,
+            work,
             pipeline,
-            binding,
         })
     }
 }
@@ -444,6 +475,7 @@ impl Worker {
         registry: Arc<ViewportTextureRegistry>,
         shared: Arc<Shared>,
         sources: Box<dyn Sources>,
+        most: usize,
     ) -> Self {
         Worker {
             gpu,
@@ -459,6 +491,7 @@ impl Worker {
             held: Vec::new(),
             retired: VecDeque::new(),
             count: 0,
+            most,
             draws: None,
         }
     }
@@ -643,7 +676,7 @@ impl Worker {
         };
         // No more than fits at once.
         let mut inside = self.inside(batch);
-        while self.weight(&inside) > MOST && batch.count != [1, 1] {
+        while self.weight(&inside) > self.most && batch.count != [1, 1] {
             let k = usize::from(batch.count[0] == 1);
             batch.count[k] = (batch.count[k] / 2).max(1);
             inside = self.inside(batch);
@@ -654,26 +687,30 @@ impl Worker {
         let tiles: Vec<([i32; 2], Arc<Tile>)> = batch.all().map(|at| (at, self.tile())).collect();
         let size = batch.count.map(|v| v as u32 * TILE);
         let mut left = inside.as_slice();
-        let mut first = true;
         let on_card = draws.vello.backend() == VectorBackend::Gpu;
-        while first || !left.is_empty() {
+        let mut goes = 0;
+        let mut binding = None;
+        while goes == 0 || !left.is_empty() {
             let mut scene = vello::Scene::new();
+            let [work, before] = [goes, goes + 1].map(|i| &draws.work[i % 2]);
+            if let (true, Some(before)) = (goes > 0, &before.shown) {
+                before.draw(&mut scene);
+            }
             let mut weight = 0;
             let mut n = 0;
             for unit in left.iter().filter(|_| on_card) {
                 let (_, encoded, own) = &self.encoded[unit];
-                if n > 0 && weight + own > MOST {
+                if n > 0 && weight + own > self.most {
                     break;
                 }
                 scene.append(encoded, Some(to));
                 weight += own;
                 n += 1;
             }
-            let mut binding = None;
             let drawn = if on_card {
                 let [w, h] = size;
-                let work = &draws.work_view;
-                draws.vello.render_into(&self.gpu, &scene, work, w, h)
+                let done = draws.vello.render_into(&self.gpu, &scene, &work.view, w, h);
+                done.map(|()| binding = Some(work.binding.clone()))
             } else {
                 // (The processor draws any number of them.)
                 n = left.len();
@@ -686,14 +723,15 @@ impl Worker {
                 })
             };
             left = &left[n..];
+            goes += 1;
             if let Err(e) = drawn {
                 tracing::warn!("canvas: {e}");
                 self.draws = Some(draws);
                 return false;
             }
-            let binding = binding.as_ref().unwrap_or(&draws.binding);
-            self.put(&draws.pipeline, binding, batch, &tiles, first);
-            first = false;
+        }
+        if let Some(binding) = &binding {
+            self.put(&draws.pipeline, binding, batch, &tiles);
         }
         self.draws = Some(draws);
         self.show(tiles);
@@ -812,7 +850,6 @@ impl Worker {
         binding: &wgpu::BindGroup,
         batch: Batch,
         tiles: &[([i32; 2], Arc<Tile>)],
-        first: bool,
     ) {
         let mut encoder = self
             .gpu
@@ -826,10 +863,7 @@ impl Worker {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: match first {
-                            true => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            false => wgpu::LoadOp::Load,
-                        },
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

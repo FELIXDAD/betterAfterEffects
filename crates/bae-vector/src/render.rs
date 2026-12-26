@@ -678,6 +678,16 @@ impl VelloRenderer {
             .map_err(vello_error)
     }
 
+    /// `texture` ([`VELLO_FORMAT`], which can be copied from) for scenes that this renderer
+    /// draws. `None`: on the CPU.
+    pub fn shows(self: &Arc<Self>, texture: wgpu::Texture) -> Option<ShownTexture> {
+        let image = self.vello()?.lock().register_texture(texture);
+        Some(ShownTexture {
+            renderer: self.clone(),
+            image,
+        })
+    }
+
     /// Rasterizes `width × height` texels with `vello_cpu` and uploads them as a
     /// premultiplied [`VELLO_FORMAT`] texture.
     fn render_cpu(
@@ -767,6 +777,33 @@ impl VelloRenderer {
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuImage::new(texture, view, roi, alpha, 1.0 / scale))
+    }
+}
+
+/// A texture that is drawn in scenes ([`VelloRenderer::shows`]): what was drawn before, under
+/// what comes now.
+pub struct ShownTexture {
+    renderer: Arc<VelloRenderer>,
+    image: peniko::ImageData,
+}
+
+impl ShownTexture {
+    /// Draws it as it is when `scene` is, texel by texel from the scene's origin on.
+    pub fn draw(&self, scene: &mut vello::Scene) {
+        if let Some(vello) = self.renderer.vello() {
+            vello.lock().mark_override_image_dirty(&self.image);
+        }
+        let image = peniko::ImageBrush::new(self.image.clone());
+        let exact = image.with_quality(peniko::ImageQuality::Low);
+        scene.draw_image(&exact, Affine::IDENTITY);
+    }
+}
+
+impl Drop for ShownTexture {
+    fn drop(&mut self) {
+        if let Some(vello) = self.renderer.vello() {
+            vello.lock().unregister_texture(self.image.clone());
+        }
     }
 }
 
