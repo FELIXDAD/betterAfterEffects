@@ -14,6 +14,7 @@ profile-panels = []
 
 [dependencies]
 bae-app.workspace = true
+bae-i18n.workspace = true
 bae-model.workspace = true
 bae-prefs.workspace = true
 egui.workspace = true
