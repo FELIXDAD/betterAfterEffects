@@ -189,7 +189,7 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Leave Color | `ADBE Leave Color` | 声明式（逐像素） | 有对照 8 组，最大差 5 / 平均差 0.88（有偏差） |
 | Levels | `ADBE Easy Levels2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
 | Levels (Individual Controls) | `ADBE Pro Levels2` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
-| Lumetri Color | `ADBE Lumetri` | Rust | 有对照 47 组，LUMRESULT |
+| Lumetri Color | `ADBE Lumetri` | Rust | 有对照 47 组，最大差 121 / 平均差 1.33（有偏差；多数组合 3 以内） |
 | OCIO CDL Transform | `ADBE OCIO CDL Transform` | Rust | 有实现，没对照 |
 | OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
 | OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 在 BAE 里新加、没选过色彩空间时不改画面；从 .aep 打开时平均差 3.0（AE 默认存第 3 个色彩空间，但没有 OCIO 配置就不转换） |
