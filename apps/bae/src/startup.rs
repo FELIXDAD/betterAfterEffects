@@ -118,10 +118,14 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         bae_media::memory::set_ram_for_bae(ram(&prefs.current()));
         prefs.subscribe(move |p| bae_media::memory::set_ram_for_bae(ram(p)));
     }
-    // Preferences ▸ Previews ▸ Plug-ins ▸ Draw Deep Glow with BAE's Algorithm.
-    let own_glow = |p: &bae_prefs::Preferences| p.bool(bae_prefs::keys::DEEP_GLOW_BY_BAE);
-    bae_aex::catalog::draw_glows(own_glow(&prefs.current()));
-    prefs.subscribe(move |p| bae_aex::catalog::draw_glows(own_glow(p)));
+    // Preferences ▸ Previews ▸ Plug-ins: whose effects BAE draws itself.
+    let draw = |p: &bae_prefs::Preferences| {
+        for replacement in bae_aex::catalog::REPLACEMENTS {
+            bae_aex::catalog::draw(replacement, p.bool(replacement.setting));
+        }
+    };
+    draw(&prefs.current());
+    prefs.subscribe(draw);
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(
         prefs
@@ -162,5 +166,18 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         } => cli::dispatch(&mut app, &name, &matches, &global),
         Invocation::Headless(global) => crate::headless::run(&mut app, &global),
         Invocation::Gui(global) => crate::shell::run(app, &global, prefs),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// What BAE draws for plug-ins can be given back to them: each has its setting, which
+    /// is on.
+    #[test]
+    fn every_replacement_has_its_setting() {
+        let prefs = bae_prefs::Preferences::default();
+        for replacement in bae_aex::catalog::REPLACEMENTS {
+            assert!(prefs.bool(replacement.setting), "{}", replacement.name);
+        }
     }
 }
