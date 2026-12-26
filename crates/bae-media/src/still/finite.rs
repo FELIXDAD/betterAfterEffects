@@ -147,9 +147,9 @@ mod tests {
         for ((px, shown), (file, _)) in row.iter().zip(shown).zip(cases) {
             assert_eq!(*px, shown, "{file:?}");
             let shown = bytemuck::cast::<_, [[u8; 2]; 4]>(shown).map(f16::from_ne_bytes);
-            assert_eq!(floats(file), shown.map(f16::to_f32), "{file:?}");
+            assert_eq!(floats(file, false), shown.map(f16::to_f32), "{file:?}");
         }
-        assert_eq!(floats([0.1, 0.1, 0.1, 0.7]), [0.1, 0.1, 0.1, 0.7]);
+        assert_eq!(floats([0.1, 0.1, 0.1, 0.7], false), [0.1, 0.1, 0.1, 0.7]);
         assert_eq!(
             [f16::NAN, f16::INFINITY, f16::NEG_INFINITY, f16::ONE].map(tiff_half),
             [f16::ZERO, f16::MAX, f16::MIN, f16::ONE]

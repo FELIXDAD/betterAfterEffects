@@ -246,7 +246,7 @@ fn full_floats_are_those_of_the_file() {
             false,
         ),
     ];
-    for (path, options, request, keeps) in cases {
+    for (path, options, request, wide) in cases {
         let library = MediaLibrary::new(
             MediaFormats::builtin(),
             std::sync::Arc::new(FrameCache::new(0)),
@@ -263,7 +263,7 @@ fn full_floats_are_those_of_the_file() {
             let frame = library
                 .frame_at(&path, &options, &request, time, &media)
                 .unwrap();
-            let keeps = keeps && request.full_floats;
+            let keeps = wide && request.full_floats;
             let format = match keeps {
                 true => bae_gpu::wgpu::TextureFormat::Rgba32Float,
                 false => WORKING_FORMAT,
@@ -277,11 +277,26 @@ fn full_floats_are_those_of_the_file() {
             for x in 0..depths.len() / d {
                 let depth = depths[x * d];
                 let shown = pixels.pixel_f32(x as u32, 0);
-                let want = match keeps {
-                    true => depth,
-                    false => half::f16::from_f32(depth.clamp(-65504., 65504.)).to_f32(),
-                };
-                assert_eq!(shown[0], want, "{case}: {x}");
+                if keeps {
+                    assert_eq!(shown[0], depth, "{case}: {x}");
+                    continue;
+                }
+                // One of the two half floats beside it (graphics cards round either way).
+                let held = depth.clamp(-65504., 65504.);
+                if !wide && held != depth {
+                    // (A file of half floats has infinity there.)
+                    continue;
+                }
+                assert_eq!(
+                    half::f16::from_f32(shown[0]).to_f32(),
+                    shown[0],
+                    "{case}: {x}"
+                );
+                let off = (shown[0] - held).abs();
+                assert!(
+                    off < 32. && off <= held.abs() / 1024.,
+                    "{case}: {x}: {shown:?}"
+                );
             }
         }
     }
