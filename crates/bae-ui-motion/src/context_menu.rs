@@ -623,6 +623,14 @@ pub(crate) const TIMELINE_BLANK: &[Entry] = &[
     Menu("Composition/Composition Mini-Flowchart"),
 ];
 
+/// Timeline, right-click on the work area bar.
+pub(crate) const WORK_AREA: &[Entry] = &[
+    Menu("Edit/Lift Work Area"),
+    Menu("Edit/Extract Work Area"),
+    Menu("Composition/Trim Comp to Work Area"),
+    Menu("Composition/Responsive Design — Time/Create Protected Region from Work Area"),
+];
+
 /// Project panel, right-click on empty space.
 pub(crate) const PROJECT_BLANK: &[Entry] = &[
     Menu("Composition/New Composition..."),

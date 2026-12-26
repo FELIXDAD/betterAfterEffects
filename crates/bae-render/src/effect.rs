@@ -102,6 +102,18 @@ pub struct SceneLayer {
     pub text_outlines: Option<Arc<[bae_model::BezierPath]>>,
     /// A nested comp's own layers, for effects that walk layers.
     pub nested: Option<Arc<NestedScene>>,
+    /// Its effects with what they are set to, in stack order, for effects that call the
+    /// others on their layer ([`LayerDetail::Effects`]).
+    pub given: Option<Arc<[GivenEffect]>>,
+}
+
+/// An effect of a layer as its own frame gets it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GivenEffect {
+    /// Which it is, and its values at the frame's time.
+    pub effect: crate::input::RenderEffect,
+    /// Its controls' keyframes ([`EffectParams::parameter_keys`]).
+    pub keys: Vec<ParameterKeys>,
 }
 
 /// How much of the comp's layers an effect reads ([`Effect::layer_detail`]):
@@ -120,6 +132,9 @@ pub enum LayerDetail {
     /// And their prims and properties ([`SceneLayer::tree`]), those of nested
     /// comps as well: AE plug-ins that walk them (the Dynamic Stream suite).
     Trees,
+    /// And all their effects are set to ([`SceneLayer::given`]): AE plug-ins that call
+    /// others on their layer (AEGP_EffectCallGeneric).
+    Effects,
 }
 
 /// The comp a layer shows, for effects that walk into it.
@@ -1734,6 +1749,9 @@ pub const FRAME_INTERPOLATOR_ID: &str = "bae.render/frame-interpolator";
 /// Registry id of what BAE draws for Plugin Everything's Deep Glow and Deep Glow 2
 /// where one is installed ([`Effect::stand_in`]); not an effect of its own.
 pub const DEEP_GLOW_ID: &str = "bae.effects/deep-glow";
+
+/// The same for LaForge's Crates Long Shadow.
+pub const LONG_SHADOW_ID: &str = "bae.effects/long-shadow";
 
 /// Effect implementations by effect ID (match name).
 #[derive(Default)]
