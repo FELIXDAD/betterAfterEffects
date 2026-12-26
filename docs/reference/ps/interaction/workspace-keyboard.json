@@ -1,0 +1,1214 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-WORKSPACEKEYBOARD-001",
+      "covers": [
+        "ps:menu/window-5981"
+      ],
+      "start": "RGB 8 位，背景的普通像素副本，无选区",
+      "action": "窗口 → 工作区 → 键盘快捷键和菜单",
+      "result": "窗口 1290 × 1057 物理像素，折算 860.0 × 704.67 px。打开键盘快捷键页，旁边是菜单页。选择应用程序菜单，组为 Photoshop 默认值。两个旧版开关和区分大小写都未勾，命令树折叠。右侧只有摘要可用，最外列为确定和取消。",
+      "screenshot": "workspace-keyboard.png"
+    },
+    {
+      "id": "PS-WORKSPACEKEYBOARD-002",
+      "covers": [
+        "ps:menu/window-5981"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 1670 × 1277 物理像素，折算 1113.33 × 851.33 px。本机 workspace-keyboard-wide.png。",
+      "screenshot": "workspace-keyboard-wide.png"
+    },
+    {
+      "id": "PS-WORKSPACEKEYBOARD-003",
+      "covers": [
+        "ps:menu/window-5981"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 1289 × 1056 物理像素，折算 859.33 × 704.0 px。本机 workspace-keyboard-min.png。",
+      "screenshot": "workspace-keyboard-min.png"
+    },
+    {
+      "id": "PS-WORKSPACEKEYBOARD-004",
+      "covers": [
+        "ps:menu/window-5981"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1290,
+        1057
+      ],
+      "size": [
+        860.0,
+        704.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "快捷键用于",
+          "rect": [
+            35.33,
+            78.0,
+            94.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "快捷键用于",
+          "rect": [
+            138.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            486.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "组",
+          "rect": [
+            534.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版还原快捷键",
+          "rect": [
+            35.33,
+            103.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版通道快捷键",
+          "rect": [
+            35.33,
+            129.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            160.0,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            158.67,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "命令树滚动条",
+          "rect": [
+            598.0,
+            239.33,
+            16.0,
+            252.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "接受",
+          "rect": [
+            623.33,
+            187.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "还原",
+          "rect": [
+            623.33,
+            221.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用默认值",
+          "rect": [
+            623.33,
+            256.0,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加快捷键",
+          "rect": [
+            623.33,
+            325.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除快捷键",
+          "rect": [
+            623.33,
+            359.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "摘要...",
+          "rect": [
+            623.33,
+            428.67,
+            120.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "帮助区滚动条",
+          "rect": [
+            716.67,
+            513.33,
+            16.0,
+            115.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            789.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            789.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#2F2F2F",
+        "#161616",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "键盘快捷键页",
+          "rect": [
+            28.0,
+            50.0,
+            82.0,
+            17.33
+          ]
+        },
+        {
+          "label": "菜单页",
+          "rect": [
+            110.67,
+            50.0,
+            50.0,
+            16.67
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "rect": [
+            40.0,
+            157.33,
+            24.0,
+            22.0
+          ]
+        },
+        {
+          "label": "保存",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ]
+        },
+        {
+          "label": "另存组",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除组",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "workspace-keyboard.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1093760
+        },
+        {
+          "color": "#292929",
+          "pixels": 67716
+        },
+        {
+          "color": "#262626",
+          "pixels": 30202
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 16593
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 4076
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1650
+        },
+        {
+          "color": "#474747",
+          "pixels": 1443
+        },
+        {
+          "color": "#343434",
+          "pixels": 1111
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1670,
+        1277
+      ],
+      "size": [
+        1113.33,
+        851.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "快捷键用于",
+          "rect": [
+            35.33,
+            78.0,
+            94.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "快捷键用于",
+          "rect": [
+            138.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            486.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "组",
+          "rect": [
+            534.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版还原快捷键",
+          "rect": [
+            35.33,
+            103.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版通道快捷键",
+          "rect": [
+            35.33,
+            129.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            160.0,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            158.67,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "命令树滚动条",
+          "rect": [
+            851.33,
+            239.33,
+            16.0,
+            398.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "接受",
+          "rect": [
+            876.67,
+            187.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "还原",
+          "rect": [
+            876.67,
+            221.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用默认值",
+          "rect": [
+            876.67,
+            256.0,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加快捷键",
+          "rect": [
+            876.67,
+            325.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除快捷键",
+          "rect": [
+            876.67,
+            359.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "摘要...",
+          "rect": [
+            876.67,
+            428.67,
+            120.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "帮助区滚动条",
+          "rect": [
+            970.0,
+            660.0,
+            16.0,
+            115.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            1042.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1042.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#2F2F2F",
+        "#121212"
+      ],
+      "ink": [
+        {
+          "label": "键盘快捷键页",
+          "rect": [
+            28.0,
+            50.0,
+            82.0,
+            17.33
+          ]
+        },
+        {
+          "label": "菜单页",
+          "rect": [
+            110.67,
+            50.0,
+            50.0,
+            16.67
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "rect": [
+            40.0,
+            157.33,
+            24.0,
+            22.0
+          ]
+        },
+        {
+          "label": "保存",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ]
+        },
+        {
+          "label": "另存组",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除组",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "workspace-keyboard-wide.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1540235
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 268620
+        },
+        {
+          "color": "#292929",
+          "pixels": 73240
+        },
+        {
+          "color": "#262626",
+          "pixels": 40822
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 25033
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 4076
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1650
+        },
+        {
+          "color": "#474747",
+          "pixels": 1443
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1289,
+        1056
+      ],
+      "size": [
+        859.33,
+        704.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "快捷键用于",
+          "rect": [
+            35.33,
+            78.0,
+            94.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "快捷键用于",
+          "rect": [
+            138.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            486.67,
+            78.0,
+            38.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "组",
+          "rect": [
+            534.0,
+            74.67,
+            194.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版还原快捷键",
+          "rect": [
+            35.33,
+            103.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版通道快捷键",
+          "rect": [
+            35.33,
+            129.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            66.0,
+            160.0,
+            244.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            321.33,
+            158.67,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "命令树滚动条",
+          "rect": [
+            597.33,
+            239.33,
+            16.0,
+            251.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "接受",
+          "rect": [
+            622.67,
+            187.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "还原",
+          "rect": [
+            622.67,
+            221.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用默认值",
+          "rect": [
+            622.67,
+            256.0,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加快捷键",
+          "rect": [
+            622.67,
+            325.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "删除快捷键",
+          "rect": [
+            622.67,
+            359.33,
+            120.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "摘要...",
+          "rect": [
+            622.67,
+            428.67,
+            120.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "帮助区滚动条",
+          "rect": [
+            715.33,
+            512.67,
+            16.0,
+            115.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            788.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            788.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#2F2F2F",
+        "#474747",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "键盘快捷键页",
+          "rect": [
+            28.0,
+            50.0,
+            82.0,
+            17.33
+          ]
+        },
+        {
+          "label": "菜单页",
+          "rect": [
+            110.67,
+            50.0,
+            50.0,
+            16.67
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "rect": [
+            40.0,
+            157.33,
+            24.0,
+            22.0
+          ]
+        },
+        {
+          "label": "保存",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ]
+        },
+        {
+          "label": "另存组",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除组",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "workspace-keyboard-min.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1092253
+        },
+        {
+          "color": "#292929",
+          "pixels": 61949
+        },
+        {
+          "color": "#262626",
+          "pixels": 29329
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 16580
+        },
+        {
+          "color": "#474747",
+          "pixels": 7290
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 4076
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1650
+        },
+        {
+          "color": "#343434",
+          "pixels": 1114
+        }
+      ]
+    }
+  ]
+}
