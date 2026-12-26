@@ -1,0 +1,58 @@
+warning: function `run_of` is never used
+  --> crates\bae-text\src\outline.rs:59:15
+   |
+59 | pub(crate) fn run_of(run: &GlyphRun, glyph: crate::layout::PositionedGlyph) -> GlyphRun {
+   |               ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `wider_than_a_contour` is never used
+  --> crates\bae-text\src\outline.rs:71:15
+   |
+71 | pub(crate) fn wider_than_a_contour(run: &GlyphRun, glyph: u32, width: f64) -> bool {
+   |               ^^^^^^^^^^^^^^^^^^^^
+
+warning: `bae-text` (lib) generated 2 warnings
+warning: constant `STRAIGHT` is never used
+  --> crates\bae-render\src\color_pass.rs:83:7
+   |
+83 | const STRAIGHT: u32 = 1 << 30;
+   |       ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `INWARDS` is never used
+  --> crates\bae-render\src\color_pass.rs:84:7
+   |
+84 | const INWARDS: u32 = 1 << 31;
+   |       ^^^^^^^
+
+warning: method `for_one_frame` is never used
+   --> crates\bae-render\src\source.rs:135:19
+    |
+ 94 | impl GpuImage {
+    | ------------- method in this implementation
+...
+135 |     pub(crate) fn for_one_frame(mut self) -> Self {
+    |                   ^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates\bae-render\src\source_sound.rs:59:16
+   |
+57 | pub struct CompSound {
+   |            --------- field in this struct
+58 |     /// The state of the document it was read in, by whoever read it.
+59 |     pub(crate) revision: u64,
+   |                ^^^^^^^^
+
+warning: `bae-render` (lib) generated 4 warnings
+   Compiling bae-aex-runner v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex-runner)
+    Finished `test` profile [unoptimized] target(s) in 5.22s
+     Running tests\suites.rs (target\debug\build\bae-aex-runner/eb6162c6983c8504\out\suites-eb6162c6983c8504.exe)
+
+running 2 tests
+test what_suites_nobody_has_cost ... ignored, a measurement; needs After Effects
+test a_plugin_gets_the_suite_another_offers ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.33s
+

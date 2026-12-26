@@ -1,0 +1,4 @@
+0  cargo build -p bae-aex-runner --examples
+0  cargo test -p bae-aex-runner --test suites
+0  cargo test -p bae-aex-runner --lib
+0  cargo test -p bae-aex --lib
