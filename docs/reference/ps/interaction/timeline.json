@@ -1,0 +1,556 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、子菜单和焦点操作未测。",
+  "cases": [
+    {
+      "id": "PS-TIMELINE-001",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "窗口 → 时间轴",
+      "result": "3603 × 239 物理像素，折算 2402.0 × 159.33 px。未创建时间轴。中央是创建视频时间轴按钮和单独的下拉箭头。顶栏从左向右为首帧、上一帧、播放、下一帧、声音、设置、拆分、过渡。底栏为转换、渲染、缩放和横向滚动条。",
+      "screenshot": "timeline.png"
+    },
+    {
+      "id": "PS-TIMELINE-002",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "将顶边往下拖至不能再缩",
+      "result": "3603 × 230 物理像素，折算 2402.0 × 153.33 px。",
+      "screenshot": "timeline-min.png"
+    },
+    {
+      "id": "PS-TIMELINE-003",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "移动工具。右侧栏已折叠为图标和名称。底部组停靠",
+      "action": "把顶边向上拖动 400 物理像素，切到该标签",
+      "result": "3603 × 639 物理像素，折算 2402.0 × 426.0 px。",
+      "screenshot": "timeline-wide.png"
+    },
+    {
+      "id": "PS-TIMELINE-004",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "恢复组高 239 物理像素",
+      "action": "双击组左边向右 21.33 px、向下 14.67 px 的标签",
+      "result": "组高降至 47 物理像素，即 31.33 px。再次双击还原到 239。",
+      "screenshot": "timeline-collapsed.png"
+    },
+    {
+      "id": "PS-TIMELINE-005",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "时间轴展开",
+      "action": "点击右边向左 12 px、向下 14.67 px 处的菜单",
+      "result": "共 21 项，弹层 [143.33, 482.0] px。按 Esc 返回。",
+      "screenshot": "timeline-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3603,
+        239
+      ],
+      "size": [
+        2402.0,
+        159.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            423.33,
+            138.67,
+            1960.67,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "创建视频时间轴",
+          "rect": [
+            1132.0,
+            90.0,
+            115.33,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323",
+        "#848484"
+      ],
+      "topIconsInk": [
+        [
+          10.0,
+          45.33,
+          10.67,
+          6.67
+        ],
+        [
+          40.67,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          74.0,
+          44.0,
+          8.67,
+          9.33
+        ],
+        [
+          104.0,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          134.67,
+          43.33,
+          6.0,
+          9.33
+        ],
+        [
+          164.67,
+          43.33,
+          10.67,
+          10.67
+        ],
+        [
+          200.0,
+          41.33,
+          15.33,
+          12.67
+        ],
+        [
+          233.33,
+          41.33,
+          12.67,
+          12.67
+        ]
+      ],
+      "rules": [
+        [
+          66.0,
+          1.33,
+          "#262626"
+        ],
+        [
+          139.33,
+          1.33,
+          "#292929"
+        ],
+        [
+          158.67,
+          0.67,
+          "#212121"
+        ]
+      ]
+    },
+    {
+      "sizePx": [
+        3603,
+        230
+      ],
+      "size": [
+        2402.0,
+        153.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            423.33,
+            132.67,
+            1960.67,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "创建视频时间轴",
+          "rect": [
+            1132.0,
+            86.67,
+            115.33,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323",
+        "#848484"
+      ],
+      "topIconsInk": [
+        [
+          10.0,
+          45.33,
+          10.67,
+          6.67
+        ],
+        [
+          40.67,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          74.0,
+          44.0,
+          8.67,
+          9.33
+        ],
+        [
+          104.0,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          134.67,
+          43.33,
+          6.0,
+          9.33
+        ],
+        [
+          164.67,
+          43.33,
+          10.67,
+          10.67
+        ],
+        [
+          200.0,
+          41.33,
+          15.33,
+          12.67
+        ],
+        [
+          233.33,
+          41.33,
+          12.67,
+          12.67
+        ]
+      ],
+      "rules": [
+        [
+          66.0,
+          1.33,
+          "#262626"
+        ],
+        [
+          133.33,
+          1.33,
+          "#292929"
+        ],
+        [
+          152.67,
+          0.67,
+          "#212121"
+        ]
+      ]
+    },
+    {
+      "sizePx": [
+        3603,
+        639
+      ],
+      "size": [
+        2402.0,
+        426.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            423.33,
+            405.33,
+            1960.67,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "创建视频时间轴",
+          "rect": [
+            1132.0,
+            223.33,
+            115.33,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#272727",
+        "#232323",
+        "#848484"
+      ],
+      "topIconsInk": [
+        [
+          10.0,
+          45.33,
+          10.67,
+          6.67
+        ],
+        [
+          40.67,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          74.0,
+          44.0,
+          8.67,
+          9.33
+        ],
+        [
+          104.0,
+          45.33,
+          10.0,
+          6.67
+        ],
+        [
+          134.67,
+          43.33,
+          6.0,
+          9.33
+        ],
+        [
+          164.67,
+          43.33,
+          10.67,
+          10.67
+        ],
+        [
+          200.0,
+          41.33,
+          15.33,
+          12.67
+        ],
+        [
+          233.33,
+          41.33,
+          12.67,
+          12.67
+        ]
+      ],
+      "rules": [
+        [
+          66.0,
+          1.33,
+          "#262626"
+        ],
+        [
+          406.0,
+          1.33,
+          "#292929"
+        ],
+        [
+          425.33,
+          0.67,
+          "#212121"
+        ]
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "转到",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "在播放头处拆分",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "移动和裁切",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "转换帧",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "工作区域",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除时间轴",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关键帧",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "注释",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "循环播放",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "允许跳帧",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "显示",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "启用时间轴快捷键",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "启用剪辑的自动编组",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "启用洋葱皮",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "启用3D轨道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "洋葱皮设置",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "设置时间轴帧速率",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "面板选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "渲染视频",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
