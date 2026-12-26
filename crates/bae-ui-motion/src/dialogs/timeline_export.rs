@@ -137,13 +137,14 @@ fn start(
         .map(|(s, n)| format!("{} ▸ {}: {}", s.name, n.what, tr(n.detail)))
         .collect::<Vec<_>>();
     let folder = media_folder(&path);
-    let copies = find_files(cx, &mut made, &folder);
+    let mut names = Names::default();
+    let copies = find_files(cx, &mut made, &folder, &mut names);
     if made.renders.is_empty() && copies.is_empty() {
         write(&path, &made)?;
         said(cx, &notes);
         return Ok(None);
     }
-    name_files(&mut made, &folder);
+    name_files(&mut made, &folder, &mut names);
     let rendered: u64 = made.renders.iter().map(|r| size_of(r, cx.stage)).sum();
     let size = |c: &(PathBuf, PathBuf)| std::fs::metadata(&c.0).map_or(0, |m| m.len());
     room_for(&folder, rendered + copies.iter().map(size).sum::<u64>())?;
@@ -195,9 +196,10 @@ fn find_files(
     cx: &PanelContext<'_>,
     made: &mut Exported,
     folder: &Path,
+    names: &mut Names,
 ) -> Vec<(PathBuf, PathBuf)> {
     let found = crate::footage_status::found(cx.resources);
-    let mut copies = Vec::new();
+    let mut copies: Vec<(PathBuf, PathBuf)> = Vec::new();
     for (i, item) in &made.footage {
         let Some(view) = cx.stage.prim(item) else {
             continue;
@@ -206,9 +208,20 @@ fn find_files(
             continue;
         };
         let packed = AssetFile::from_prim(&view).is_some_and(|f| f.is_embedded());
-        if packed && let Some(name) = file.file_name() {
-            let copy = folder.join(name);
-            copies.push((std::mem::replace(&mut file, copy.clone()), copy));
+        if packed {
+            let copy = match copies.iter().find(|c| c.0 == file) {
+                Some((_, copy)) => copy.clone(),
+                None => {
+                    let part = |p: Option<&std::ffi::OsStr>| {
+                        p.unwrap_or_default().to_string_lossy().into_owned()
+                    };
+                    let name = names.own(&part(file.file_stem()), &part(file.extension()));
+                    let copy = folder.join(name);
+                    copies.push((file, copy.clone()));
+                    copy
+                }
+            };
+            file = copy;
         }
         made.timeline.sources[*i].path = Some(file.to_string_lossy().into_owned());
     }
@@ -230,8 +243,25 @@ fn media_folder(path: &Path) -> PathBuf {
     path.with_file_name(format!("{stem} Media"))
 }
 
+/// The names in the folder with the renders. (Those that differ in nothing
+/// but capitals are the same file on a Mac and on Windows.)
+#[derive(Default)]
+struct Names(std::collections::HashSet<String>);
+
+impl Names {
+    /// `stem.ext`, with a number where that is there already.
+    fn own(&mut self, stem: &str, ext: &str) -> String {
+        let named = |n: usize| match n {
+            1 => format!("{stem}.{ext}"),
+            n => format!("{stem} ({n}).{ext}"),
+        };
+        let free = (1..).map(named).find(|n| self.0.insert(n.to_lowercase()));
+        free.expect("numbers do not end")
+    }
+}
+
 /// The files the renders get.
-fn name_files(made: &mut Exported, folder: &Path) {
+fn name_files(made: &mut Exported, folder: &Path, names: &mut Names) {
     for r in &made.renders {
         let source = &mut made.timeline.sources[r.source];
         let ext = if r.still {
@@ -246,8 +276,8 @@ fn name_files(made: &mut Exported, folder: &Path) {
                 c
             }
         };
-        let name: String = stem_of(&source.name).chars().map(clean).take(80).collect();
-        let file = format!("{}.{ext}", name.trim());
+        let name: String = stem_of(&source.name).chars().map(clean).collect();
+        let file = names.own(name.trim(), ext);
         source.path = Some(folder.join(&file).to_string_lossy().into_owned());
         source.name = file;
     }
@@ -377,3 +407,22 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("its audio levels: not in this format", "这种格式不能带音量"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_two_files_get_one_name() {
+        let mut names = Names::default();
+        let mut own = |stem: &str| names.own(stem, "mov");
+        assert_eq!(own("Shot"), "Shot.mov");
+        assert_eq!(own("SHOT"), "SHOT (2).mov");
+        assert_eq!(own("shot"), "shot (3).mov");
+        assert_eq!(own("Ärger"), "Ärger.mov");
+        assert_eq!(own("ÄRGER"), "ÄRGER (2).mov");
+        assert_eq!(stem_of("clip_a.mov"), "clip_a");
+        assert_eq!(stem_of("Title v1.2"), "Title v1.2");
+        assert_eq!(stem_of(".mov"), ".mov");
+    }
+}
