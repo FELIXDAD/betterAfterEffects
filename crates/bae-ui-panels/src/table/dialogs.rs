@@ -109,8 +109,12 @@ impl TableDialogs {
     }
 }
 
+/// The button that makes everything as the table has it.
+const RESET: &str = "reset";
+
 /// The values of a dialog while it is open.
 struct Draft<'d> {
+    window: &'static Window,
     side: &'d dyn DialogSide,
     values: &'d mut Values,
     /// The command is there.
@@ -124,7 +128,9 @@ impl Side for Draft<'_> {
         match (self.values.get(control.id), control.kind) {
             _ if !self.works => Is::NotDone,
             (Some(value), _) => Is::Now(value.clone()),
-            (_, Kind::Button) if control.ends || self.side.takes(control) => {
+            (_, Kind::Button)
+                if control.ends || control.id == RESET || self.side.takes(control) =>
+            {
                 Is::Now(Value::On(false))
             }
             _ => Is::NotDone,
@@ -138,6 +144,10 @@ impl Side for Draft<'_> {
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
         match control.ends {
             true => self.ended = Some(control.id),
+            false if control.id == RESET => {
+                *self.values = first_values(self.window);
+                self.side.opens(cx, self.window, self.values);
+            }
             false => self.side.press(cx, control, self.values),
         }
     }
@@ -200,6 +210,7 @@ impl DialogHost for TableDialogs {
         let id = Id::new(("bae-ui-panels.table", window.id));
         let outcome = dialog::window(ctx, id, window.title.get(), |ui| {
             let mut draft = Draft {
+                window,
                 side,
                 values,
                 works,
