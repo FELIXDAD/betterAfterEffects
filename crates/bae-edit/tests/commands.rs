@@ -4,7 +4,7 @@
 mod common;
 
 use bae_edit::{Draft, Edge, Timeline, Trim, Way};
-use bae_model::{AuthorId, PrimType, Stage, Time, TimeRange, Value};
+use bae_model::{AuthorId, PrimType, Stage, Time, Value};
 use common::{
     SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
 };
@@ -463,14 +463,15 @@ fn over_a_part_of_a_transition() {
         picture(&t)[0],
         "v1: 0-4@1 4-4.2@1 4.2-6.2@1 6.2-8@3.2 8-12@1"
     );
-    let mixes = t.changes_in(TimeRange::new(s(0.0), s(12.0)));
-    let mixes = mixes
-        .windows(2)
-        .filter(|w| t.frame_at(w[0]).video[0].mix.is_some());
-    let mixes: Vec<_> = mixes
-        .map(|w| [w[0].as_seconds(), w[1].as_seconds()])
-        .collect();
-    assert_eq!(mixes, [[3.52, 4.2], [7.52, 8.52]]);
+    let progress = |at: f64| {
+        let mix = t.frame_at(s(at)).video[0].mix;
+        mix.map(|m| (m.progress * 1e3).round() / 1e3)
+    };
+    assert_eq!(progress(3.52), Some(0.0));
+    assert_eq!(progress(4.16), Some(0.941));
+    assert_eq!([progress(3.48), progress(4.2)], [None, None]);
+    assert_eq!([progress(7.52), progress(8.48)], [Some(0.0), Some(0.96)]);
+    assert_eq!(progress(8.52), None);
 }
 
 #[test]
