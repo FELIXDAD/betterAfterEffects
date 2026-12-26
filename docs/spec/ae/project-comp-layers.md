@@ -473,7 +473,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 ### AE-PRJ-033 · Convert merged footage to layered comp (转换为分层合成)
 
 - **What it does:** Replaces a merged layered-file footage item (or one layer's use of it) with an equivalent layered composition.
-- **Exact semantics:** File > Replace Footage > With Layered Comp (图层合成): creates the layered comp (as Import As Composition) and replaces every use of the footage item with the new comp; Layer > Convert to Layered Comp: same, for the selected layer only. The layer keeps its transforms, effects and timing; the new precomp layer's source is the new comp. UNVERIFIED: which Import As variant (document size vs retain sizes) is used.
+- **Exact semantics:** File > Replace Footage > With Layered Comp (图层合成): creates the layered comp as Import As Composition – Retain Layer Sizes does (no dialog; layers as large as what is in them, a group's comp as large as the document), in the item's folder with the folder of its layers beside it, makes every layer that shows the item show the comp and removes the item. A layer keeps its transforms, effects and timing, and its name if it has one of its own; one longer than the comp ends with it. An item that is one layer of a file, or of a file without layers, stays as it is (AE 26.2.1). AE 26.2.1 has no Layer > Convert to Layered Comp.
 - **Priority:** P2
 - **Owner:** bae-motion (+ bae-media)
 - **Notes:** —

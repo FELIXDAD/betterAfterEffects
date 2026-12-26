@@ -20,6 +20,7 @@ mod footage_loops;
 mod frame_rates;
 mod layer_cache;
 mod layer_panel;
+mod menu_dialogs;
 mod model_layers;
 mod model_placement;
 mod playback_4k;

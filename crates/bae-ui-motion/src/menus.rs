@@ -716,6 +716,11 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             let profile = spec_param(item.params, "profile")
                 .unwrap_or_default()
                 .to_owned();
+            // My Custom RGB has the name given in Custom….
+            if profile == crate::viewer::guides::CUSTOM_RGB {
+                spec = spec
+                    .label_when(|cx| crate::dialogs::simulate_output::custom_name(cx.resources));
+            }
             spec.checked_when(move |cx| {
                 crate::viewer::guides::simulate_checked(cx.resources, &profile)
             })
@@ -724,6 +729,7 @@ fn spec(path: &[&str], item: &'static Item, levels: Vec<MenuPos>) -> MenuItemSpe
             && !matches!(
                 id,
                 "motion.view.clear_guides"
+                    | crate::viewer::guides::CUSTOM_OUTPUT
                     | "motion.view.import_guides"
                     | "motion.view.export_guides"
             ) =>

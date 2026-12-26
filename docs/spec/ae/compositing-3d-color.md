@@ -2145,7 +2145,7 @@
 
 - **What it does:** Previews how the comp will look after output to a different device or after a non-colour-managed display; per viewer, preview only.
 - **Exact semantics:**
-  - View > Simulate Output menu: No Output Simulation (无输出模拟), Legacy Macintosh RGB (Gamma 1.8), Internet Standard RGB (sRGB), Kodak 5218 To Kodak 2383, additional HDTV/SDTV presets UNVERIFIED, Custom… The selection is per viewer; Custom settings are shared by all views.
+  - View > Simulate Output menu: No Output Simulation (无输出模拟), Legacy Macintosh RGB (Gamma 1.8), Internet Standard RGB (sRGB), Kodak 5218 To Kodak 2383, additional HDTV/SDTV presets UNVERIFIED, My Custom RGB, Custom… The selection is per viewer; Custom settings are shared by all views. Custom Output Simulation: Name, Project Working Space, Output Profile (Working Space or a profile), Preserve RGB (Reinterpret As instead of Convert To), Simulation Profile, Monitor Profile; the name is My Custom RGB's in the menu.
   - Pipeline:
     ```
     1. working -> output profile                     (as the real render would)

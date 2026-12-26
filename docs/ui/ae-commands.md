@@ -114,7 +114,7 @@
 | Interpret Footage ▸ Remember Interpretation | 10420228 | `motion.file.remember_interpretation` |  | Ctrl+Alt+C | Cmd+Opt+C | E | ✅ |
 | Interpret Footage ▸ Apply Interpretation | 10420229 | `motion.file.apply_interpretation` |  | Ctrl+Alt+V | Cmd+Opt+V | E | ✅ |
 | Replace Footage ▸ File... | 11141121 | `motion.file.replace_footage_file` |  | Ctrl+H | Control+Cmd+H | E | ✅ |
-| Replace Footage ▸ With Layered Comp | 11141122 | `motion.file.replace_footage_with_layered_comp` |  |  |  | B | Ⓐ |
+| Replace Footage ▸ With Layered Comp | 11141122 | `motion.file.replace_footage_with_layered_comp` |  |  |  | B | ✅ |
 | Replace Footage ▸ Placeholder... | 11141124 | `motion.file.replace_footage_placeholder` |  |  |  | E | ✅ |
 | Replace Footage ▸ Solid... | 11141125 | `motion.file.replace_footage_solid` |  |  |  | E | ✅ |
 | Reload Footage | 131107 | `motion.file.reload_footage` |  | Ctrl+Alt+L | Cmd+Opt+L | E | ✅ |
@@ -179,8 +179,8 @@
 | Purge ▸ Snapshot | 11403272 | `motion.edit.purge` | `{"what":"snapshot"}` |  |  | B | ✅ |
 | Edit Original... | 196636 | `motion.edit.edit_original` |  | Ctrl+E | Cmd+E | B | ✅ |
 | Edit in Adobe Audition | 196637 | `motion.edit.edit_in_adobe_audition` |  |  |  | B | Ⓐ |
-| Templates ▸ Render Settings... | 16252929 | `motion.edit.templates_render_settings` |  |  |  | E | ⏸ |
-| Templates ▸ Output Module... | 16252930 | `motion.edit.templates_output_module` |  |  |  | E | ⏸ |
+| Templates ▸ Render Settings... | 16252929 | `motion.edit.templates_render_settings` |  |  |  | E | ✅ |
+| Templates ▸ Output Module... | 16252930 | `motion.edit.templates_output_module` |  |  |  | E | ✅ |
 | Preferences ▸ Startup & Repair... | 24182785 | `app.settings` | `{"page":"startup_repair"}` | Ctrl+Alt+; | Cmd+Opt+; | D | ✅ |
 | Preferences ▸ Project... | 24182786 | `app.settings` | `{"page":"project"}` |  |  | D | ✅ |
 | Preferences ▸ Composition... | 24182787 | `app.settings` | `{"page":"composition"}` |  |  | D | ✅ |
@@ -530,8 +530,8 @@
 | Simulate Output ▸ Internet Standard RGB (sRGB) | 12517383 | `motion.view.simulate_output` | `{"profile":"srgb"}` |  |  | B | ✅ |
 | Simulate Output ▸ Kodak 5218 to Kodak 2383 | 12517384 | `motion.view.simulate_output` | `{"profile":"kodak_5218_2383"}` |  |  | B | ⏸ |
 | Simulate Output ▸ Universal Camera Film to Kodak 2383 | 12517385 | `motion.view.simulate_output` | `{"profile":"camera_film_2383"}` |  |  | B | ⏸ |
-| Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ⏸ |
-| Simulate Output ▸ Custom... | 12517388 | `motion.view.simulate_output_custom` |  |  |  | B | ⏸ |
+| Simulate Output ▸ My Custom RGB | 12517387 | `motion.view.simulate_output` | `{"profile":"custom_rgb"}` |  |  | B | ✅ |
+| Simulate Output ▸ Custom... | 12517388 | `motion.view.simulate_output_custom` |  |  |  | B | ✅ |
 | Show Rulers | 589835 | `motion.view.show_rulers` |  | Ctrl+R | Cmd+R | B | ✅ |
 | Panel Background Color ▸ Black | 24051713 | `motion.view.panel_background_color` | `{"color":"black"}` |  |  | B | ✅ |
 | Panel Background Color ▸ Dark Gray | 24051714 | `motion.view.panel_background_color` | `{"color":"dark_gray"}` |  |  | B | ✅ |

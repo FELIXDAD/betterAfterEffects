@@ -16,8 +16,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use bae_color::{
-    Chromaticities, ColorContext, ColorSpace, ColorTransform, DisplayTarget, TransferFunction,
-    WorkingSpace, builtin, primaries,
+    Chromaticities, ColorContext, ColorOp, ColorSpace, ColorTransform, DisplayTarget,
+    TransferFunction, WorkingSpace, builtin, primaries,
 };
 use bae_model::Stage;
 
@@ -33,6 +33,62 @@ pub enum SimulateOutput {
     Pal,
     LegacyMac,
     Srgb,
+    /// Simulate Output ▸ Custom….
+    Custom(CustomOutput),
+}
+
+/// What Simulate Output ▸ Custom… sets: positions in [`PROFILES`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CustomOutput {
+    /// What the composition is written as.
+    pub output: usize,
+    /// The device shows the file's numbers as its own (nothing converts them).
+    pub preserve_rgb: bool,
+    /// What it is shown on.
+    pub simulation: usize,
+}
+
+/// The profiles of Simulate Output ▸ Custom…: those of Project Settings and the devices
+/// of the presets.
+pub(crate) const PROFILES: [&str; 13] = [
+    WORKING_SPACE,
+    SRGB,
+    "HDTV (Rec. 709)",
+    "SDTV NTSC",
+    "SDTV PAL",
+    LEGACY_MAC,
+    "Rec.709 Gamma 2.4",
+    "Rec.2020 Gamma 2.4",
+    "Adobe RGB (1998)",
+    "image P3",
+    DCI_P3,
+    "ProPhoto RGB",
+    "ACEScg ACES Working Space AMPAS S-2014-004",
+];
+/// The project's own, whatever it is.
+pub(crate) const WORKING_SPACE: &str = "Working Space";
+const SRGB: &str = "sRGB IEC61966-2.1";
+const LEGACY_MAC: &str = "Legacy Macintosh RGB (Gamma 1.8)";
+const DCI_P3: &str = "DCI-P3";
+
+/// The space of `PROFILES[i]` in a project of the space `working`.
+fn profile(i: usize, working: &ColorSpace) -> Option<ColorSpace> {
+    Some(match *PROFILES.get(i)? {
+        WORKING_SPACE => working.clone(),
+        "SDTV NTSC" => SimulateOutput::Ntsc.output()?.0,
+        "SDTV PAL" => SimulateOutput::Pal.output()?.0,
+        LEGACY_MAC => builtin::GAMMA18,
+        DCI_P3 => builtin::DCI_P3,
+        name => bae_color::ae_working_space(name)?,
+    })
+}
+
+/// The space of the screen, as Simulate Output ▸ Custom… names it.
+pub(crate) fn monitor_profile() -> &'static str {
+    match extended_display() {
+        Some(ExtendedDisplay::DisplayP3) => "Display P3",
+        _ => SRGB,
+    }
 }
 
 impl SimulateOutput {
@@ -66,7 +122,7 @@ impl SimulateOutput {
             )
         };
         Some(match self {
-            Self::None => return None,
+            Self::None | Self::Custom(_) => return None,
             Self::Rec709 => (builtin::REC709, None),
             // SMPTE-C and EBU primaries with the Rec. 601 curve.
             Self::Ntsc => (
@@ -93,6 +149,34 @@ impl SimulateOutput {
             Self::LegacyMac => (builtin::SRGB, Some(builtin::GAMMA18)),
             Self::Srgb => (builtin::SRGB, None),
         })
+    }
+
+    /// From the values of `buffer` in a project of `working` to those of `screen`; `None`:
+    /// nothing is simulated.
+    fn on(
+        self,
+        buffer: &ColorSpace,
+        working: &WorkingSpace,
+        screen: &ColorSpace,
+    ) -> Option<ColorTransform> {
+        if let Self::Custom(custom) = self {
+            let working = working.space.clone().unwrap_or(builtin::SRGB);
+            let output = profile(custom.output, &working)?;
+            let device = profile(custom.simulation, &working)?;
+            // Neither the file nor the device has more than its profile holds.
+            let holds = ColorOp::Clamp { min: 0.0, max: 1.0 };
+            let mut t = buffer.transform_to(&output).ok()?;
+            t.push(holds.clone());
+            if !custom.preserve_rgb {
+                t = t.then(&output.transform_to(&device).ok()?);
+                t.push(holds);
+            }
+            return Some(t.then(&device.transform_to(screen).ok()?));
+        }
+        let (output, shown_as) = self.output()?;
+        let shown = shown_as.unwrap_or_else(|| output.clone());
+        let t = buffer.transform_to(&output).ok()?;
+        Some(t.then(&shown.transform_to(screen).ok()?))
     }
 }
 
@@ -145,15 +229,9 @@ fn transform(
             .flatten()
             .unwrap_or(builtin::SRGB);
         let target = extended.space();
-        let t = match simulate.output() {
-            None => buffer.transform_to(&target).ok()?,
-            Some((output, shown_as)) => {
-                let shown = shown_as.unwrap_or_else(|| output.clone());
-                buffer
-                    .transform_to(&output)
-                    .ok()?
-                    .then(&shown.transform_to(&target).ok()?)
-            }
+        let t = match simulate {
+            SimulateOutput::None => buffer.transform_to(&target).ok()?,
+            simulate => simulate.on(&buffer, &working, &target)?,
         };
         return (!t.is_identity()).then_some(t);
     }
@@ -161,19 +239,12 @@ fn transform(
         return None;
     }
     let display = DisplayTarget::default();
-    let t = match simulate.output() {
-        None => ColorContext::new(working)
+    let t = match simulate {
+        SimulateOutput::None => ColorContext::new(working)
             .with_display(display)
             .display_transform()
             .ok()?,
-        Some((output, shown_as)) => {
-            let buffer = working.buffer_space()?;
-            let shown = shown_as.unwrap_or_else(|| output.clone());
-            buffer
-                .transform_to(&output)
-                .ok()?
-                .then(&shown.transform_to(&display.monitor).ok()?)
-        }
+        simulate => simulate.on(&working.buffer_space()?, &working, &display.monitor)?,
     };
     (!t.is_identity()).then_some(t)
 }
@@ -295,6 +366,57 @@ mod tests {
         for name in &bae_motion::project_settings::WORKING_SPACES[1..] {
             assert!(bae_color::ae_working_space(name).is_some(), "{name}");
         }
+    }
+
+    /// Simulate Output ▸ Custom…: what the presets do, and what a device cannot show.
+    #[test]
+    fn a_custom_output_is_simulated() {
+        let at = |name: &str| PROFILES.iter().position(|p| *p == name).unwrap();
+        let shown = |working: &str, simulate, v: [f32; 3]| {
+            let t = transform(ws(working, false), true, simulate, None);
+            t.map_or(v, |t| t.apply(v))
+        };
+        let custom = |output: &str, preserve_rgb, simulation: &str| {
+            SimulateOutput::Custom(CustomOutput {
+                output: at(output),
+                preserve_rgb,
+                simulation: at(simulation),
+            })
+        };
+        let near = |a: [f32; 3], b: [f32; 3]| {
+            assert!(
+                a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3),
+                "{a:?} {b:?}"
+            );
+        };
+        for (i, name) in PROFILES.iter().enumerate() {
+            assert!(profile(i, &builtin::SRGB).is_some(), "{name}");
+        }
+        let v = [0.5, 0.25, 0.75];
+        // The presets, chosen by hand.
+        near(
+            shown(SRGB, custom(SRGB, true, LEGACY_MAC), v),
+            shown(SRGB, SimulateOutput::LegacyMac, v),
+        );
+        near(
+            shown(SRGB, custom(WORKING_SPACE, false, WORKING_SPACE), v),
+            v,
+        );
+        near(
+            shown(SRGB, custom("SDTV NTSC", false, "SDTV NTSC"), v),
+            shown(SRGB, SimulateOutput::Ntsc, v),
+        );
+        // Converted, a colour both have looks the same; its numbers alone do not.
+        near(shown(SRGB, custom("Adobe RGB (1998)", false, SRGB), v), v);
+        let numbers = shown(SRGB, custom("Adobe RGB (1998)", true, SRGB), v);
+        assert!((numbers[0] - v[0]).abs() > 0.01, "{numbers:?}");
+        // The green of a wide space on an sRGB device is that of the device.
+        let green = shown(
+            "ProPhoto RGB",
+            custom("ProPhoto RGB", false, SRGB),
+            [0.0, 1.0, 0.0],
+        );
+        near(green, [0.0, 1.0, 0.0]);
     }
 
     /// In the display's extended range the frame ends in the window's

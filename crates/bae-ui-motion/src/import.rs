@@ -1254,6 +1254,30 @@ fn replace_individual(
     verify::report(cx, tr("Replace Footage File"), probed);
 }
 
+/// File > Replace Footage > With Layered Comp: a Photoshop file imported as one picture
+/// becomes a composition of its layers, wherever it is used.
+pub(crate) fn replace_with_layered_comp(cx: &PanelContext<'_>, session: &SharedSession) {
+    let item = replace_target(cx, session);
+    // One layer of a file stays what it is (AE).
+    let whole = |v: &bae_model::PrimView<'_>| bae_model::psd::LayerImage::from_asset(v).is_none();
+    let file = |item: &PrimPath| {
+        cx.stage.prim(item).filter(whole)?;
+        footage_file(cx.stage, item).filter(|p| is_photoshop(p))
+    };
+    let Some((item, path)) = item.and_then(|item| file(&item).map(|path| (item, path))) else {
+        why::say(cx, ids::REPLACE_WITH_LAYERS, why::NO_LAYERED);
+        return;
+    };
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    let parent = item.parent();
+    let kind = Default::default();
+    let mut job =
+        crate::dialogs::photoshop::PhotoshopDialog::new(path, parent, None, None, defaults, kind);
+    job.replace_with_comp(item);
+    let dialogs = crate::dialogs::shared(cx.resources);
+    dialogs.lock().photoshop_queue.push_back(job);
+}
+
 fn queue_psd_replace(
     cx: &PanelContext<'_>,
     path: &Path,
@@ -1352,6 +1376,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Multiple Files...", "多个文件..."),
     ("Import", "导入"),
     ("Replace Footage File", "替换素材文件"),
+    ("Replace with Layered Comp", "替换为带分层的合成"),
     ("Reload Footage", "重新加载素材"),
     (
         auto_reload::GONE,

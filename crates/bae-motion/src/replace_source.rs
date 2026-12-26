@@ -85,6 +85,17 @@ fn source_kind(stage: &Stage, source: &PrimPath) -> Result<LayerKind, CommandErr
         .ok_or_else(|| fail(format!("{source} is not a comp, footage or a solid")))
 }
 
+/// Every layer that shows `item` shows `source` instead, locked ones too (AE); returns them.
+pub(crate) fn replace_usages(
+    tx: &mut Transaction<'_>,
+    item: &PrimPath,
+    source: &PrimPath,
+) -> Result<Vec<PrimPath>, CommandError> {
+    let users = usages(tx.stage(), item);
+    let kind = source_kind(tx.stage(), source)?;
+    tx.allow_locked(|tx| replace_sources(tx, &users, source, kind))
+}
+
 /// Each of `layers` shows `source` (of layer kind `kind`) instead, as
 /// [`ReplaceSource`] describes; returns the layers changed. Locks are the
 /// caller's to check.
@@ -260,7 +271,6 @@ impl Command for ImportReplaceUsage {
         p: Self::Params,
     ) -> Result<ImportReplaceUsageOutput, CommandError> {
         tx.stage().require_prim(&p.item)?;
-        let users = usages(tx.stage(), &p.item);
         let imported = crate::import::ImportItems.run(
             tx,
             crate::import::ImportParams {
@@ -278,11 +288,7 @@ impl Command for ImportReplaceUsage {
             .into_iter()
             .next()
             .ok_or_else(|| fail("nothing imported"))?;
-        let kind = source_kind(tx.stage(), &item)?;
-        // AE replaces the usage on locked layers as well.
-        let layers = tx.allow_locked(|tx| -> Result<_, CommandError> {
-            replace_sources(tx, &users, &item, kind)
-        })?;
+        let layers = replace_usages(tx, &p.item, &item)?;
         Ok(ImportReplaceUsageOutput { item, layers })
     }
 }
