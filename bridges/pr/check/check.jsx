@@ -194,16 +194,30 @@
         if (!same(app.project.path, file)) { throw new Error("no new project; open now: " + app.project.path); }
     }
 
+    function read(file) {
+        var text = null;
+        file.encoding = "UTF-8";
+        if (file.open("r")) { text = file.read(); file.close(); }
+        return text;
+    }
+
     /* What Premiere says about an XML it took: a text file it puts into the project. */
     function reports() {
         var out = [];
         each(app.project.rootItem.children, function (one) {
             if (!/^FCP|\.txt$/i.test(one.name)) { return; }
-            var file = new File(String(one.getMediaPath())), text = null;
+            var file = new File(String(one.getMediaPath()));
             if (!file.exists) { file = new File(Folder.myDocuments.fsName + "/" + one.name); }
-            file.encoding = "UTF-8";
-            if (file.open("r")) { text = file.read().slice(0, 4000); file.close(); }
-            out.push({name: one.name, text: text});
+            out.push({name: one.name, text: String(read(file)).slice(0, 4000)});
+        });
+        return out;
+    }
+
+    /* The footage in the project that is not connected. */
+    function offline(bin, out) {
+        each(bin.children, function (one) {
+            if (one.children) { offline(one, out); return; }
+            attempt(function () { if (one.isOffline()) { out.push([one.name, one.getMediaPath()]); } });
         });
         return out;
     }
@@ -213,6 +227,7 @@
         var said = app.project.importFiles([onDisk(file)], true, app.project.rootItem, false), k, out;
         for (k = 0; k < 50 && app.project.sequences.numSequences === before; k += 1) { wait(200); }
         out = {said: String(said), sequences: app.project.sequences.numSequences - before, names: [], reports: attempt(reports)};
+        out.offline = attempt(function () { return offline(app.project.rootItem, []); });
         if (!out.sequences) { throw new Error("no sequence came: " + json(out)); }
         for (i = 0; i < all.numSequences; i += 1) { out.names.push([all[i].name, all[i].videoTracks.numTracks, all[i].audioTracks.numTracks]); }
         return out;
@@ -413,6 +428,20 @@
         describe_otio: function () { return sequence(show("Main")); },
         frames_otio: function () { return frames(show("Main"), "otio", MAIN); },
         movie_otio: function () { return render(show("Main"), "otio", "movie"); },
+        // One movie of it was offline in the first run: is it its name, or that it is the first?
+        import_otio_named: function () {
+            var media = ROOT + "/files/main-otio-Media/", text, file;
+            new File(media + "Main 2.mov").copy(media + "Main two.mov");
+            text = read(new File(ROOT + "/files/Main.otio")).replace(/Main%202\.mov/g, "Main%20two.mov").replace(/"Main 2/g, "\"Main two");
+            file = new File(ROOT + "/files/Main-named.otio");
+            file.encoding = "UTF-8";
+            file.open("w");
+            file.write(text);
+            file.close();
+            fresh("otio_named");
+            text = attempt(function () { return importFile(ROOT + "/files/Main-named.otio"); });
+            return {named: text, again: importFile(ROOT + "/files/Main.otio")};
+        },
 
         // BAE's XML of what "open_base" opens: speeds, clips that run backwards, keys.
         import_base_xml: function () {

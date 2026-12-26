@@ -157,6 +157,11 @@ function premiere(options = {}) {
         exists: { get() { return fs.existsSync(this.fsName); } }, length: { get() { return this.exists ? fs.statSync(this.fsName).size : 0; } },
     });
     File.prototype.rename = function (n) { fs.renameSync(this.fsName, path.join(path.dirname(this.fsName), n)); return true; };
+    File.prototype.copy = function (to) { try { fs.copyFileSync(this.fsName, to); return true; } catch (e) { return false; } };
+    File.prototype.open = function (mode) { this.writes = mode === 'w'; this.text = ''; return this.writes || this.exists; };
+    File.prototype.read = function () { return fs.readFileSync(this.fsName, 'utf8'); };
+    File.prototype.write = function (text) { this.text += text; return true; };
+    File.prototype.close = function () { if (this.writes) { fs.writeFileSync(this.fsName, this.text); } return true; };
     File.prototype.remove = function () { try { fs.unlinkSync(this.fsName); return true; } catch (e) { return false; } };
     function Folder(p) { this.fsName = path.resolve(String(p)); this.name = encodeURI(path.basename(this.fsName)); }
     Object.defineProperty(Folder.prototype, 'exists', { get() { return fs.existsSync(this.fsName); } });
