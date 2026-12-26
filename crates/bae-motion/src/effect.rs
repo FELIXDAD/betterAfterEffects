@@ -540,6 +540,7 @@ impl bae_model::Command for ApplyPreset {
                 if !property.keys.is_empty() {
                     crate::util::check_animatable(tx.stage(), layer, &property.attr)?;
                 }
+                tx.ensure_spec(layer)?;
                 for (offset, keyframe) in &property.keys {
                     let time =
                         query::to_key_time(tx.stage(), layer, p.time.saturating_add(*offset));

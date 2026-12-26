@@ -32,7 +32,7 @@ use rustc_hash::FxHashMap;
 use vello::peniko::{self, Color, ColorStop, Extend, InterpolationAlphaSpace};
 
 use crate::paint::{BlendMode, Brush, FillRule, Gradient, GradientKind};
-use crate::scene::{DrawItem, VectorScene};
+use crate::scene::{DrawItem, ImageDraw, LayerDraw, MaskBy, MaskDraw, VectorScene};
 
 /// Texture format Vello renders to.
 pub const VELLO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -54,10 +54,7 @@ pub(crate) fn encode_item(
 ) {
     match item {
         DrawItem::Fill(f) => {
-            let style = match f.rule {
-                FillRule::NonZero => peniko::Fill::NonZero,
-                FillRule::EvenOdd => peniko::Fill::EvenOdd,
-            };
+            let style = to_fill(f.rule);
             let brush = to_brush(&f.brush, f.opacity);
             let at = transform * f.transform;
             scene.fill(style, at, &brush, brush_transform(&f.brush), &f.path);
@@ -70,20 +67,112 @@ pub(crate) fn encode_item(
                 None => scene.stroke(&s.style.to_kurbo(), at, &brush, own, &s.path),
             }
         }
+        DrawItem::Image(i) => {
+            let (image, at) = image_at(i, transform);
+            scene.draw_image(&image, at);
+        }
         DrawItem::Layer(l) => {
-            scene.push_layer(
-                peniko::Fill::NonZero,
-                to_blend(l.blend),
-                l.opacity,
-                Affine::IDENTITY,
-                &viewport,
-            );
+            begin_layer(scene, l, transform, viewport);
             for i in &l.items {
                 encode_item(scene, i, transform, viewport);
             }
-            scene.pop_layer();
+            end_layer(scene, l, transform, viewport);
         }
     }
+}
+
+fn to_fill(rule: FillRule) -> peniko::Fill {
+    match rule {
+        FillRule::NonZero => peniko::Fill::NonZero,
+        FillRule::EvenOdd => peniko::Fill::EvenOdd,
+    }
+}
+
+/// `i` at the size it is drawn in, and where that goes.
+fn image_at(i: &ImageDraw, transform: Affine) -> (peniko::ImageBrush, Affine) {
+    let at = transform * i.transform;
+    let [a, b, c, d, ..] = at.as_coeffs();
+    let scale = a.hypot(b).max(c.hypot(d));
+    let level = i.picture.level(scale);
+    // Large, its pixels are squares, unless it asks for more.
+    let quality = match scale > 1.0 && !i.picture.smooth {
+        true => peniko::ImageQuality::Low,
+        false => peniko::ImageQuality::Medium,
+    };
+    let [w, h] = [0, 1].map(|k| f64::from(i.picture.size()[k]) / f64::from(level.size[k]));
+    let image = peniko::ImageBrush::new(level.data.clone())
+        .with_quality(quality)
+        .with_alpha(i.opacity);
+    (image, at * Affine::scale_non_uniform(w, h))
+}
+
+pub(crate) fn begin_layer(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    let blend = to_blend(l.blend);
+    match &l.clip {
+        Some(clip) => {
+            let at = transform * clip.transform;
+            scene.push_layer(to_fill(clip.rule), blend, l.opacity, at, &clip.path);
+        }
+        None => {
+            let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+            scene.push_layer(rule, blend, l.opacity, at, &viewport);
+        }
+    }
+}
+
+pub(crate) fn end_layer(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    if let Some(mask) = &l.mask {
+        let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+        let all = |scene: &mut vello::Scene, color: Color| {
+            scene.fill(rule, at, color, None, &viewport);
+        };
+        let layer = |scene: &mut vello::Scene, blend: peniko::BlendMode| {
+            scene.push_layer(rule, blend, 1.0, at, &viewport);
+        };
+        scene.push_luminance_mask_layer(rule, 1.0, at, &viewport);
+        // (Where nothing at all is drawn, nothing would be masked.)
+        let below = match mask.inverted {
+            true => Color::WHITE,
+            false => Color::BLACK,
+        };
+        all(scene, below);
+        match (mask.by, mask.inverted) {
+            (MaskBy::Light, false) => {}
+            (MaskBy::Light, true) => layer(scene, peniko::Mix::Difference.into()),
+            (MaskBy::Alpha, _) => layer(scene, peniko::Mix::Normal.into()),
+        }
+        for i in &mask.items {
+            encode_item(scene, i, transform, viewport);
+        }
+        if mask.by == MaskBy::Alpha {
+            // Whatever is there, in one color.
+            layer(scene, peniko::Compose::SrcIn.into());
+            all(
+                scene,
+                if mask.inverted {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                },
+            );
+            scene.pop_layer();
+        }
+        if mask.by == MaskBy::Alpha || mask.inverted {
+            scene.pop_layer();
+        }
+        scene.pop_layer();
+    }
+    scene.pop_layer();
 }
 
 /// A gradient's own Scale and Rotation; a linear one has them in its ends
@@ -236,10 +325,7 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
             ctx.set_transform(transform * f.transform);
             ctx.set_paint(cpu_paint(to_brush(&f.brush, f.opacity)));
             ctx.set_paint_transform(brush_transform(&f.brush).unwrap_or(Affine::IDENTITY));
-            ctx.set_fill_rule(match f.rule {
-                FillRule::NonZero => peniko::Fill::NonZero,
-                FillRule::EvenOdd => peniko::Fill::EvenOdd,
-            });
+            ctx.set_fill_rule(to_fill(f.rule));
             ctx.fill_path(&f.path);
         }
         DrawItem::Stroke(s) => {
@@ -254,15 +340,62 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
                 ctx.stroke_path(&s.path);
             }
         }
+        DrawItem::Image(i) => {
+            let (image, at) = image_at(i, transform);
+            let (w, h) = (image.image.width, image.image.height);
+            // (No side is longer than that: `Picture::level`.)
+            let mut pixels = vello_cpu::Pixmap::new(w as u16, h as u16);
+            let straight = image.image.data.data().as_chunks::<4>().0;
+            for (to, from) in pixels.data_mut().iter_mut().zip(straight) {
+                let [r, g, b, a] = *from;
+                *to = peniko::color::AlphaColor::from_rgba8(r, g, b, a)
+                    .premultiply()
+                    .to_rgba8();
+            }
+            ctx.set_transform(at);
+            ctx.set_paint_transform(Affine::IDENTITY);
+            // (An image takes no opacity here.)
+            let sampler = image.sampler.with_alpha(1.0);
+            let image = vello_cpu::ImageSource::Pixmap(Arc::new(pixels));
+            ctx.push_opacity_layer(i.opacity);
+            ctx.set_paint(vello_cpu::Image { image, sampler });
+            ctx.fill_rect(&Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+            ctx.pop_layer();
+        }
         DrawItem::Layer(l) => {
-            ctx.set_transform(Affine::IDENTITY);
-            ctx.push_layer(None, Some(to_blend(l.blend)), Some(l.opacity), None, None);
+            let mask = l.mask.as_ref().map(|m| mask_cpu(ctx, m, transform));
+            let clip = l.clip.as_ref().map(|c| (transform * c.transform, c));
+            ctx.set_transform(clip.map_or(Affine::IDENTITY, |(at, _)| at));
+            ctx.set_fill_rule(clip.map_or(peniko::Fill::NonZero, |(_, c)| to_fill(c.rule)));
+            let clip = clip.map(|(_, c)| &c.path);
+            ctx.push_layer(clip, Some(to_blend(l.blend)), Some(l.opacity), mask, None);
             for i in &l.items {
                 draw_item_cpu(ctx, i, transform);
             }
             ctx.pop_layer();
         }
     }
+}
+
+/// `mask` as `ctx` takes it.
+fn mask_cpu(ctx: &vello_cpu::RenderContext, mask: &MaskDraw, transform: Affine) -> vello_cpu::Mask {
+    let (w, h) = (ctx.width(), ctx.height());
+    let mut own = vello_cpu::RenderContext::new(w, h);
+    for i in &mask.items {
+        draw_item_cpu(&mut own, i, transform);
+    }
+    own.flush();
+    let mut pixels = vello_cpu::Pixmap::new(w, h);
+    own.render(&mut pixels, &mut vello_cpu::Resources::new());
+    let shows = |p: &peniko::color::PremulRgba8| {
+        let shows = match mask.by {
+            // (It is grey.)
+            MaskBy::Light => p.g,
+            MaskBy::Alpha => p.a,
+        };
+        if mask.inverted { 255 - shows } else { shows }
+    };
+    vello_cpu::Mask::from_parts(pixels.data().iter().map(shows).collect(), w, h)
 }
 
 /// A peniko brush as a `vello_cpu` paint (solid colours and gradients).
@@ -1384,7 +1517,7 @@ fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) 
                     .push(bae_render::source::OutlineFill { color, contours });
             }
             DrawItem::Layer(l) => collect_outlines(&l.items, out),
-            DrawItem::Stroke(_) => {}
+            DrawItem::Stroke(_) | DrawItem::Image(_) => {}
         }
     }
 }
