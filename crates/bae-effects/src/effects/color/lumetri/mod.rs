@@ -1,6 +1,7 @@
 mod definition;
 mod key;
 mod menus;
+mod one_color;
 mod secondary_curve;
 
 pub use secondary_curve::LumetriCurve;
@@ -17,7 +18,9 @@ use crate::gpu::{self, Resource, UniformWriter};
 use crate::{Builtin, EffectTarget, TargetEffect, params::Params, rust_builtin};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Value};
-use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
+use bae_render::{
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError, Store,
+};
 use std::sync::{Arc, LazyLock};
 
 static LUTS: LazyLock<LutCache> = LazyLock::new(LutCache::default);
@@ -235,21 +238,25 @@ fn white_balance(temp: f64, tint: f64) -> [f32; 3] {
     gain.map(|v| (v / y).powf(1. / 2.4) as f32)
 }
 
+/// What Blacks adds to black, of white, at a hundred (AE 26.2.1, from -100 to 100).
+const BLACKS: f64 = 0.0199;
+
 // Interpolate the measured grayscale response between neighboring slider settings.
-fn tone_row(u: &mut UniformWriter, offset: usize, control: usize, value: f64) {
+fn tone_curve(control: usize, value: f64) -> [f64; KNOTS] {
     let row = ((value + 150.) / 15.).clamp(0., 20.);
     let base = (row.floor() as usize).min(19);
-    for k in 0..KNOTS {
+    std::array::from_fn(|k| {
         let sample = |r| {
             let at = 2 * ((control * 21 + r) * KNOTS + k);
             f64::from(u16::from_le_bytes([TONE[at], TONE[at + 1]])) / 65535.
         };
         let a = sample(base);
-        u.f32(
-            offset + k * 4,
-            (a + (sample(base + 1) - a) * (row - base as f64)) as f32,
-        );
-    }
+        a + (sample(base + 1) - a) * (row - base as f64)
+    })
+}
+
+fn tone_row(u: &mut UniformWriter, offset: usize, control: usize, value: f64) {
+    u.f32s(offset, &tone_curve(control, value).map(|v| v as f32));
 }
 
 fn color(v: Params<'_>, id: u32) -> [f32; 3] {
@@ -261,7 +268,7 @@ fn color(v: Params<'_>, id: u32) -> [f32; 3] {
 
 // Nine 256-sample curves fit alongside the grading tables in a 16 KiB uniform.
 const CURVE_BYTES: usize = 9 * 256 * 2;
-const SPLIT_OFFSET: usize = HEADER + CURVE_BYTES + 512 + 4224 + 512;
+const SPLIT_OFFSET: usize = HEADER + CURVE_BYTES + 512 + 4224 + 256;
 const SPLIT_KNOTS: usize = 66;
 const SECONDARY_OFFSET: usize = SPLIT_OFFSET + SPLIT_KNOTS * 16;
 const CORRECTION_OFFSET: usize = SECONDARY_OFFSET + KNOTS * 4;
@@ -602,7 +609,12 @@ impl TargetEffect for Lumetri {
             }
             if basic {
                 let mut u = UniformWriter::with_size(BASIC_BYTES);
-                u.u32(40, how(look.is_none() && !graded) as u32)
+                // (What Basic takes above white is there for the next section, at 8 bpc too.)
+                let how = match look.is_none() && !graded {
+                    true => p.store(),
+                    false => Store::All,
+                };
+                u.u32(40, how as u32)
                     .f32s(64, &white_balance(v.f(7), v.f(8)))
                     .f32(92, white(63))
                     .f32(
@@ -619,7 +631,7 @@ impl TargetEffect for Lumetri {
                         &[
                             v.f(11).exp2() as f32,
                             (v.f(15) * 0.01).exp2() as f32,
-                            (v.f(16) * 0.0002) as f32,
+                            (v.f(16) * 0.01 * BLACKS) as f32,
                         ],
                     );
                 for (i, id) in [12, 13, 14].into_iter().enumerate() {
@@ -688,7 +700,7 @@ impl TargetEffect for Lumetri {
             .f32(156, white(66).powf(1. / 2.4));
         soften(&mut u, v.f(29));
         u.f32(92, (v.f(33) * 0.01) as f32).u32(108, active);
-        u.f32s(160, &color(v, 70))
+        u.f32s(160, &one_color::key(v))
             .u32(172, u32::from(p.value(70).is_some() && v.b(1017)));
         u.f32s(
             176,
@@ -770,7 +782,11 @@ impl TargetEffect for Lumetri {
 
 fn vignette_curve(u: &mut UniformWriter, amount: f64) {
     let row = (amount * 2. + 10.).clamp(0., 19.) as usize;
-    let at = SPLIT_OFFSET - 512;
-    u.bytes[at..at + 512]
-        .copy_from_slice(&include_bytes!("vignette.bin")[row * 256..row * 256 + 512]);
+    let light = include_bytes!("vignette.bin").as_chunks::<2>().0;
+    let pairs = light[row * 64..].iter().zip(&light[(row + 1) * 64..]);
+    let at = SPLIT_OFFSET - 256;
+    let out = u.bytes[at..at + 256].as_chunks_mut::<4>().0;
+    for (out, (a, b)) in out.iter_mut().zip(pairs) {
+        *out = [a[0], a[1], b[0], b[1]];
+    }
 }

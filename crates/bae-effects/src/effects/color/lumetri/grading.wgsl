@@ -5,7 +5,7 @@ struct Grading {
     key_color:vec3f, has_key:u32, range:vec4f,
     white_balance:vec3f, sat:f32, contrast:f32, invert:u32, mask_view:u32, spatial:u32,
     vignette:vec4f, blur0:vec4f,
-    curves:array<vec4u,288>, film:array<vec4u,32>, vibrance:array<vec4u,264>, edge:array<vec4u,32>, tint_curve:array<vec4f,66>, secondary_curve:array<vec4f,16>, correction:vec4f, chroma:array<vec4u,256>,
+    curves:array<vec4u,288>, film:array<vec4u,32>, vibrance:array<vec4u,264>, edge:array<vec4u,16>, tint_curve:array<vec4f,66>, secondary_curve:array<vec4f,16>, correction:vec4f, chroma:array<vec4u,256>,
 }
 @group(0) @binding(0) var<uniform> u:Grading;
 @group(0) @binding(1) var src:texture_2d<f32>;
@@ -55,8 +55,9 @@ fn vibrance(rgb:vec3f)->vec3f {
     let hue=fx_hsl(c).x;
     let skin=1.-smoothstep(.06,.17,abs(fract(hue+.46)-.5));
     let ends=mix(base,red,skin);
-    let lo=least(rgb); let hi=greatest(rgb);
-    if hi==lo {return rgb;}
+    // What is above white goes on past it as far as it did.
+    let lo=clamp(least(rgb),0.,1.); let hi=clamp(greatest(rgb),0.,1.);
+    if hi<=lo {return rgb;}
     let values=pow(ends,vec2f(2.4));
     return values.x+(rgb-lo)*((values.y-values.x)/(hi-lo));
 }
@@ -163,10 +164,8 @@ fn key_weight(c:vec3f)->f32 {
     return select(key,1.-key,u.invert!=0u);
 }
 
-fn edge_sample(row:u32,i:u32)->vec2f {
-    let j=row*64u+i;
-    return unpack2x16float(u.edge[j/4u][j%4u]);
-}
+// At the two measured amounts around this one.
+fn edge_sample(i:u32)->vec2f { return unpack2x16float(u.edge[i/4u][i%4u]); }
 fn gain(c:vec3f,g:vec3f)->vec3f {
     let knee=2./max(vec3f(.001),g)-1.;
     let shoulder=1.-g*g*(1.-c)*(1.-c)/max(vec3f(1e-6),4.*(g-1.));
@@ -193,19 +192,22 @@ fn vignette(rgb:vec3f,pos:vec2f)->vec3f {
     let x=clamp(pow(max(y,0.),1./2.4),0.,1.)*63.;
     let i=min(62u,u32(x));
     let t=x-f32(i);
-    let a=mix(edge_sample(0u,i),edge_sample(0u,i+1u),t);
-    let b=mix(edge_sample(1u,i),edge_sample(1u,i+1u),t);
-    let slider=2.*u.vignette.x+10.;
-    let fit=mix(a,b,slider-min(19.,floor(slider)));
-    let target_y=pow(fit.x,2.4);
-    var slope=fit.y;
-    if u.vignette.x<0. {
+    let amount=u.vignette.x;
+    let slider=2.*amount+10.;
+    let between=slider-min(19.,floor(slider));
+    let fit=mix(edge_sample(i),edge_sample(i+1u),t);
+    let target_y=pow(mix(fit.x,fit.y,between),2.4);
+    // As much darker or lighter as its light is, and more or less of it a colour (AE 26.2.1,
+    // from -5 to 5).
+    let colour=select(1.-.243*pow(max(amount,0.),.7),1.+.415*pow(max(-amount,0.),.8),amount<0.);
+    var slope=colour*target_y/max(1e-12,y);
+    if amount<0. {
         slope=min(slope,target_y/max(1e-12,y-least(c)));
     }
     var graded=max(vec3f(0.),target_y+slope*(c-y));
-    if u.vignette.x<0. {
-        let white=mix(edge_sample(0u,63u).x,edge_sample(1u,63u).x,slider-min(19.,floor(slider)));
-        graded=select(graded,vec3f(pow(white,2.4)),c>=vec3f(1.));
+    if amount<0. {
+        let white=edge_sample(63u);
+        graded=select(graded,pow(mix(white.x,white.y,between),2.4)*c,c>=vec3f(1.));
     }
     return encoded(mix(c,graded,mask));
 }
