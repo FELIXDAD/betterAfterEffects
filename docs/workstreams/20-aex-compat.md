@@ -334,6 +334,11 @@
   - **半透明边缘的颜色**：发给插件的画面早就是直通颜色，这条路又除了一次透明度，边缘偏亮（FMT 的玻璃类效果也走这里）。
   - **到 `SMART_RENDER` 才渲染别的图层的插件**（Swarm Builder）：AE 当场渲染，BAE 要事先知道。画的时候缺了哪张就记下来，这一帧补上再画一遍；下一帧按离当前时间同样远的位置提前渲好（和读其他时间的图层同一套，`host/times.rs`）。以前是每帧先对着空白画面试跑一次 `SMART_RENDER`：取过 Layer Render Options 套件的插件每帧都画两遍；按 `PF_GetCurrentState` 给输入做缓存的插件（LaForge 全套）还会把空白当成这一帧存下来，只剩水印。
   - **缺着东西画的那一帧**（图层、声音、表达式的值还没送到）：之后图层参数和带表达式的参数换一个状态号（`Instance::missed`），插件为残缺那一帧存下的结果不会再被用到。
+  - **静止图层什么时候重画**（AE 26.2.1，自己的小插件，同一张画面连着 6 帧）：
+    - 什么都不说：6 帧共用一张。`NON_PARAM_VARY`：每帧重画。
+    - 预渲染时 `GuidMixInPtr` 混进的内容变了就重画，没变就共用。BAE 以前收下不理，LaForge 有 32 个效果从第二帧起停住不动。现在 runner 把混进来的字节算成一个数，随预渲染的回答带回，进这一帧的缓存键（`Effect::kept_by`）。
+    - `QUERY_DYNAMIC_FLAGS`：按帧问，宿主先把插件一开始设过、又允许变的标志填好，插件不动就还是那样。回答里没有 `NON_PARAM_VARY`、`WIDE_TIME_INPUT`，就和“什么都不说”一样共用一张。BAE 以前从来不问，蓝宝石一开始都说会变，静止图层上每帧白画。本机 277 个一开始说会变的蓝宝石效果，默认参数下有 89 个回答不变；S_Glow 回答会变，AE 也每帧重画。
+    - 问不到、没问过的，一律当它会变。
   - **别的图层的信息，三条路都要给全**：界面预览（`SampledFrames`）和导出（`Ahead`）各包了一层取帧的接口，漏转了 `layer_facts` 和 `layer_tree`，Layer 套件和 Dynamic Stream 套件在这两条路上问不到东西；只有 `render_frame`（MCP）是全的。给 `CompFrames` 加方法时，两个包装都要转，各有一个测试拿 `scene_layers` 和不包装的比。
   - **走进预合成**：图层显示的合成跟着属性树一起发，`AEGP_GetCompFromItem` 能拿到它，里面的图层、属性和主合成的一样读。
   - **补上的接口**：Hash 套件、`AEGP_GetReceiptGuid`（同样的像素、同样的位置，编号相同）、文字图层的 Source Text 流。渲染时的 `AEGP_GetCurrentTimestamp` 以前总是 0，现在跟着工程变。`effect_ref` 传空（AE 允许）不再崩。
