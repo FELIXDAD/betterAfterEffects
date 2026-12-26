@@ -332,3 +332,19 @@ fn after_an_edit() {
     });
     assert_eq!(see(&stage), [(72, 0.5)]);
 }
+
+/// A footage item by itself: as large as it is and at its own rate, nothing done to it.
+#[test]
+fn an_item_by_itself() {
+    let stage = project();
+    let film = at(&stage, "/film", 1.0);
+    assert_eq!((film.width, film.height), (960, 540));
+    assert_eq!(film.frame_rate, FrameRate::FPS_24);
+    let layer = &film.layers[0];
+    assert_eq!((film.layers.len(), frame(layer)), (1, 24));
+    let middle = DVec3::new(480.0, 270.0, 0.0);
+    let there = layer.world_matrix.transform_point3(middle);
+    assert!((there - middle).length() < 1e-9);
+    // It is over after ten seconds.
+    assert!(!at(&stage, "/film", 10.5).layers.iter().any(|l| l.visible));
+}

@@ -62,6 +62,20 @@ struct UndoEntry {
     edits: Vec<(SublayerId, Revert)>,
     /// The group of the transactions that made it ([`Transaction::join_undo_group`]).
     group: Option<UndoGroup>,
+    /// It changed nothing in the project ([`Stage::push_own_step`]).
+    own: Option<OwnStep>,
+}
+
+/// What a program changed that is not in the project but is undone among the steps that are: the
+/// selection in a photo document. It is the author's alone: not saved, not sent to anybody. It is
+/// dropped when no undo or redo leads to it any more.
+#[derive(Clone)]
+pub struct OwnStep(pub std::sync::Arc<dyn std::any::Any + Send + Sync>);
+
+impl std::fmt::Debug for OwnStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OwnStep")
+    }
 }
 
 /// Joins transactions into one undo step: a transaction in a group is merged
@@ -795,11 +809,29 @@ impl Stage {
             label: label.to_owned(),
             edits: edits.collect(),
             group: None,
+            own: None,
         });
         if stack.len() > self.undo_limit {
             stack.remove(0);
         }
         self.redo.remove(author);
+    }
+
+    /// A step for `author` that changed nothing in the project; the program that made it takes it
+    /// back ([`Stage::undo_with`]). As with any new step there is nothing to do again after it.
+    pub fn push_own_step(&mut self, author: &AuthorId, label: &str, step: OwnStep) {
+        self.end_preview();
+        self.redo.remove(author);
+        let stack = self.undo.entry(author.clone()).or_default();
+        stack.push(UndoEntry {
+            label: label.to_owned(),
+            edits: Vec::new(),
+            group: None,
+            own: Some(step),
+        });
+        if stack.len() > self.undo_limit {
+            stack.remove(0);
+        }
     }
 
     /// `group`: the transaction's undo group and whether it named the step.
@@ -826,6 +858,7 @@ impl Stage {
                 label: label.to_owned(),
                 edits: inverse.into_iter().rev().collect(),
                 group: group.map(|(g, _)| g),
+                own: None,
             };
             let (push, clear) = match origin {
                 EventOrigin::Undo => (&mut self.redo, None),
@@ -900,13 +933,34 @@ impl Stage {
     }
 
     /// Undo `author`'s most recent step (other authors' changes are untouched).
-    /// Edits that no longer apply (e.g. a collaborator deleted the prim) are skipped.
+    /// Edits that no longer apply (e.g. a collaborator deleted the prim) are skipped, and so are
+    /// steps of a program's own ([`Stage::push_own_step`]).
     pub fn undo(&mut self, author: &AuthorId) -> Option<StageEvent> {
-        self.replay(author, true)
+        self.undo_with(author, &mut |_| false)
     }
 
     pub fn redo(&mut self, author: &AuthorId) -> Option<StageEvent> {
-        self.replay(author, false)
+        self.redo_with(author, &mut |_| false)
+    }
+
+    /// [`Stage::undo`] for the program that has steps of its own: `own` takes one back, and is
+    /// then the step that was undone. If it says `false` (what it is about is gone, or it is as it
+    /// was already) the step before it is undone, too.
+    pub fn undo_with(
+        &mut self,
+        author: &AuthorId,
+        own: &mut dyn FnMut(&OwnStep) -> bool,
+    ) -> Option<StageEvent> {
+        self.replay(author, true, own)
+    }
+
+    /// [`Stage::undo_with`], to do it again.
+    pub fn redo_with(
+        &mut self,
+        author: &AuthorId,
+        own: &mut dyn FnMut(&OwnStep) -> bool,
+    ) -> Option<StageEvent> {
+        self.replay(author, false, own)
     }
 
     /// Takes back all `author` did in `group` and leaves no step of it, to undo or to redo: for
@@ -953,16 +1007,39 @@ impl Stage {
         self.redo.get(author)?.last().map(|e| e.label.as_str())
     }
 
-    fn replay(&mut self, author: &AuthorId, undo: bool) -> Option<StageEvent> {
+    fn replay(
+        &mut self,
+        author: &AuthorId,
+        undo: bool,
+        own: &mut dyn FnMut(&OwnStep) -> bool,
+    ) -> Option<StageEvent> {
         self.end_preview();
-        let source = if undo { &mut self.undo } else { &mut self.redo };
-        let entry = source.get_mut(author)?.pop()?;
-        let (inverse, changes, touched) = self.revert(entry.edits);
         let origin = if undo {
             EventOrigin::Undo
         } else {
             EventOrigin::Redo
         };
+        let (from, to) = match undo {
+            true => (&mut self.undo, &mut self.redo),
+            false => (&mut self.redo, &mut self.undo),
+        };
+        let entry = loop {
+            let entry = from.get_mut(author)?.pop()?;
+            let Some(step) = entry.own.clone() else {
+                break entry;
+            };
+            to.entry(author.clone()).or_default().push(entry);
+            if own(&step) {
+                return Some(self.publish(StageEvent {
+                    origin,
+                    author: Some(author.clone()),
+                    sublayers: Vec::new(),
+                    changes: Vec::new(),
+                    notes: Vec::new(),
+                }));
+            }
+        };
+        let (inverse, changes, touched) = self.revert(entry.edits);
         Some(self.finish(
             author,
             &entry.label,

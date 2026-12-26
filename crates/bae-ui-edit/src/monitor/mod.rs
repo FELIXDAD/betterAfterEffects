@@ -1,0 +1,156 @@
+//! The monitors: the program's shows the sequence in front at the playhead, the source's
+//! whatever is looked at by itself, and both play it (`docs/spec/pr/monitors.md`). They are one
+//! panel over two sessions.
+
+mod below;
+mod screen;
+
+use std::sync::Arc;
+
+use bae_app::Resources;
+use bae_edit::Timeline;
+use bae_gpu::GpuContext;
+use bae_gpu::viewport::ViewportTextureRegistry;
+use bae_ui::drag::{self, ItemDrag};
+use bae_ui::theme::color as colors;
+use bae_ui::{Invocation, Panel, PanelContext, tr};
+use egui::{Color32, Rect, Sense, Ui, pos2, vec2};
+
+use crate::actions;
+use crate::session::{Deck, EditSession, SharedEdit};
+use below::Below;
+pub(crate) use below::PartDrag;
+pub(crate) use screen::Kit;
+use screen::{Screen, Wanted};
+
+/// Above the picture; with the rows below it what is left is the picture's.
+const ABOVE: f32 = 18.0;
+
+pub(crate) struct MonitorPanel {
+    session: SharedEdit,
+    /// The program's: keys that are not of a monitor alone go there.
+    program: SharedEdit,
+    kit: Kit,
+    screen: Option<Screen>,
+    below: Below,
+}
+
+impl MonitorPanel {
+    /// `session`: the one it shows, that of the program or of the source.
+    pub fn new(session: SharedEdit, program: SharedEdit, kit: Kit) -> Self {
+        MonitorPanel {
+            session,
+            program,
+            kit,
+            screen: None,
+            below: Below::default(),
+        }
+    }
+
+    fn run(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        actions::run_in_source(&self.session, &self.program, action, cx)
+    }
+}
+
+impl Panel for MonitorPanel {
+    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let shared = self.session.clone();
+        let mut session = shared.lock();
+        session.tick(cx.stage, cx.resources, ui.ctx());
+        let whole = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(whole, 0.0, colors::PANEL);
+        let shown = session.timeline().cloned();
+        let below = whole.with_min_y((whole.bottom() - below::HEIGHT).max(whole.top()));
+        let picture = whole
+            .with_min_y(whole.top() + ABOVE)
+            .with_max_y(below.top());
+        match &shown {
+            Some(t) => self.picture(ui, cx, &session, t, picture),
+            // (Its pictures and their memory go with what was shown last.)
+            None => self.screen = None,
+        }
+        if shown.is_none() && session.deck == Deck::Source {
+            let text = tr("Double-click something in the Project panel to look at it here.");
+            let label = egui::Label::new(egui::RichText::new(text).weak()).wrap();
+            ui.put(picture.shrink(20.0), label);
+        }
+        let late = self.screen.as_ref().map_or(0, Screen::late);
+        let pressed = self
+            .below
+            .ui(ui, &mut session, shown.as_deref(), below, late);
+        drop(session);
+        if let Some(action) = pressed {
+            self.run(&action, cx);
+        }
+    }
+
+    fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        self.run(action, cx)
+    }
+}
+
+fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
+    let gpu = resources.get::<Arc<GpuContext>>()?.clone();
+    let registry = resources.get::<Arc<ViewportTextureRegistry>>()?.clone();
+    Some(Screen::new(gpu, registry, kit.clone()))
+}
+
+impl MonitorPanel {
+    fn picture(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        session: &EditSession,
+        t: &Timeline,
+        room: Rect,
+    ) {
+        let s = &t.sequence;
+        let size = vec2(s.size[0] as f32 * s.pixel_aspect as f32, s.size[1] as f32);
+        let zoom = match self.below.zoom() {
+            0 => (room.width() / size.x).min(room.height() / size.y),
+            // Of the screen's own pixels.
+            percent => percent as f32 / 100.0 / ui.ctx().pixels_per_point(),
+        };
+        if zoom <= 0.0 {
+            return;
+        }
+        let frame = Rect::from_center_size(room.center(), size * zoom);
+        let p = ui.painter_at(room);
+        p.rect_filled(frame, 0.0, Color32::BLACK);
+        if session.deck == Deck::Source {
+            // Pulled out of the monitor it goes where it is dropped.
+            let r = ui.interact(
+                frame.intersect(room),
+                ui.id().with("picture"),
+                Sense::drag(),
+            );
+            drag::source(
+                &r,
+                || drag::Ghost::of(&r, 1),
+                || ItemDrag(vec![s.path.clone()]),
+            );
+        }
+        if self.screen.is_none() {
+            self.screen = open(cx.resources, &self.kit);
+        }
+        let Some(screen) = &mut self.screen else {
+            return;
+        };
+        let project = cx.resources.get::<bae_ui::files::ProjectFile>();
+        let wanted = Wanted {
+            stage: cx.stage,
+            project: project.and_then(|p| p.get()),
+            path: &s.path,
+            step: self.below.step(),
+            at: session.playhead(),
+            frame: s.frame_rate.frame_duration(),
+            speed: session.plays().unwrap_or(0.0),
+            end: t.duration(),
+        };
+        screen.want(&wanted, ui.ctx());
+        if let Some(picture) = screen.picture() {
+            let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(picture, frame, all, Color32::WHITE);
+        }
+    }
+}

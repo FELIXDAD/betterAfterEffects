@@ -1,0 +1,590 @@
+//! The timeline as it is used: with a pointer, on the screen, and what the project has then.
+
+use bae_app::Resources;
+use bae_edit::Timeline;
+use bae_edit::query::TrackKind;
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Time};
+use bae_ui::panel::PanelRequests;
+use bae_ui::{Invocation, Panel, PanelContext, PanelId};
+use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
+use serde_json::{Value, json};
+
+use crate::session::{SharedEdit, Tool};
+use crate::timeline::TimelinePanel;
+use crate::{actions, session};
+
+const SCREEN: Rect = Rect {
+    min: Pos2::ZERO,
+    max: pos2(1176.0, 400.0),
+};
+/// Where time zero is, and how many points a second is in these tests.
+const ZERO: f32 = 176.0;
+const SECOND: f32 = 100.0;
+
+struct Bench {
+    ctx: egui::Context,
+    stage: Stage,
+    commands: CommandRegistry,
+    author: AuthorId,
+    resources: Resources,
+    panel: TimelinePanel,
+    session: SharedEdit,
+    id: PanelId,
+    said: Vec<String>,
+    keys: Modifiers,
+    /// Commands are refused, as in a project one may only read.
+    refuses: bool,
+}
+
+fn s(seconds: f64) -> Time {
+    Time::from_seconds(seconds)
+}
+
+impl Bench {
+    /// 25 frames a second, two tracks of each kind, a source of twenty seconds.
+    fn new() -> Self {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        let session = SharedEdit::default();
+        let mut bench = Bench {
+            ctx: bae_ui::testing::ctx_with_fonts(),
+            stage: Stage::new(),
+            commands,
+            author: AuthorId::new("user:test").unwrap(),
+            resources: Resources::default(),
+            panel: TimelinePanel::new(session.clone()),
+            session,
+            id: PanelId::from("edit_timeline"),
+            said: Vec::new(),
+            keys: Modifiers::NONE,
+            refuses: false,
+        };
+        bench.run(
+            "prim.create",
+            json!({"path": "/film", "prim_type": "Asset"}),
+        );
+        for (attr, value) in [
+            ("duration", json!({"type": "time", "value": s(20.0)})),
+            ("has_audio", json!({"type": "bool", "value": true})),
+        ] {
+            bench.run(
+                "attr.set",
+                json!({"path": "/film", "attr": attr, "value": value}),
+            );
+        }
+        let rate = json!({"num": 25, "den": 1});
+        let made = bench.run(
+            "sequence.create",
+            json!({
+                "name": "Cut", "frame_rate": rate, "video_tracks": 2, "audio_tracks": 2,
+            }),
+        );
+        assert!(made.is_object(), "{made}");
+        bench
+    }
+
+    fn run(&mut self, id: &str, params: Value) -> Value {
+        let done = self
+            .commands
+            .execute(&mut self.stage, &self.author, id, params);
+        done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+    }
+
+    fn timeline(&self) -> Timeline {
+        let sequence = self.stage.prims_of(&bae_model::PrimType::SEQUENCE)[0].clone();
+        Timeline::read(&self.stage, &sequence).unwrap()
+    }
+
+    fn track(&self, kind: TrackKind, number: usize) -> PrimPath {
+        let t = self.timeline();
+        let mut all = t.tracks.iter();
+        let own = all.find(|t| t.info.kind == kind && t.info.number == number);
+        own.unwrap().info.path.clone()
+    }
+
+    /// Picture and sound of the film, from its fourth second on.
+    fn film(&mut self, from: f64, to: f64) {
+        let (video, audio) = (
+            self.track(TrackKind::Video, 1),
+            self.track(TrackKind::Audio, 1),
+        );
+        self.run(
+            "clip.place",
+            json!({
+                "source": "/film", "at": s(from), "source_in": s(4.0),
+                "source_out": s(4.0 + to - from), "video": video, "audio": audio,
+            }),
+        );
+    }
+
+    /// `V1 0-2@4 …` of the tracks that have something.
+    fn picture(&self) -> Vec<String> {
+        let round = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        let mut out = Vec::new();
+        for track in &self.timeline().tracks {
+            let letter = if track.info.kind == TrackKind::Audio {
+                'A'
+            } else {
+                'V'
+            };
+            let clips = track.clips().iter().map(|c| {
+                let shows = round(c.place.clip_time(c.place.start()));
+                format!(
+                    " {}-{}@{shows}",
+                    round(c.place.start()),
+                    round(c.place.end())
+                )
+            });
+            let clips: String = clips.collect();
+            if !clips.is_empty() {
+                out.push(format!("{letter}{}{clips}", track.info.number));
+            }
+        }
+        out
+    }
+
+    fn frame(&mut self, mut events: Vec<Event>) {
+        events.insert(0, Event::ModifiersChanged(self.keys));
+        let input = egui::RawInput {
+            screen_rect: Some(SCREEN),
+            events,
+            ..Default::default()
+        };
+        let mut requests = PanelRequests::default();
+        let ctx = self.ctx.clone();
+        let mut output = ctx.run_ui(input, |ui| {
+            let mut cx = PanelContext::new(
+                &self.id,
+                "Timeline",
+                &self.stage,
+                &self.author,
+                &self.resources,
+                &mut requests,
+            );
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.panel.ui(ui, &mut cx));
+        });
+        output.textures_delta.clear();
+        self.apply(requests);
+    }
+
+    fn apply(&mut self, requests: PanelRequests) {
+        for Invocation { id, params } in requests.invocations {
+            self.said.push(id.clone());
+            if !self.refuses && (id.starts_with("clip.") || id.starts_with("track.")) {
+                self.run(&id, params);
+            }
+        }
+    }
+
+    fn action(&mut self, id: &str, params: Value) {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &self.id,
+            "Timeline",
+            &self.stage,
+            &self.author,
+            &self.resources,
+            &mut requests,
+        );
+        let action = Invocation::with_params(id, params);
+        assert!(actions::run(&self.session, &action, &mut cx), "{id}");
+        self.apply(requests);
+    }
+
+    /// A second is a hundred points, and nothing sticks.
+    fn plain(&mut self) {
+        self.frame(Vec::new());
+        let mut session = self.session.lock();
+        session.snap = false;
+        let view = session.view().unwrap();
+        (view.from, view.scale) = (Time::ZERO, f64::from(SECOND));
+    }
+
+    fn button(&self, at: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: self.keys,
+        }
+    }
+
+    fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        let press = self.button(from, true);
+        self.frame(vec![press]);
+        let half = from + (to - from) / 2.0;
+        self.frame(vec![Event::PointerMoved(half)]);
+        self.frame(vec![Event::PointerMoved(to)]);
+        let press = self.button(to, false);
+        self.frame(vec![press]);
+        self.frame(Vec::new());
+    }
+
+    fn click(&mut self, at: Pos2) {
+        self.frame(vec![Event::PointerMoved(at)]);
+        let press = self.button(at, true);
+        self.frame(vec![press]);
+        let press = self.button(at, false);
+        self.frame(vec![press]);
+        self.frame(Vec::new());
+    }
+
+    fn selected(&self) -> usize {
+        self.session.lock().selected.len()
+    }
+}
+
+/// The middle of a row, `seconds` in.
+fn at(row: &str, seconds: f64) -> Pos2 {
+    let y = match row {
+        "V2" => 0.0,
+        "V1" => 40.0,
+        "A1" => 86.0,
+        "A2" => 126.0,
+        _ => panic!("{row}"),
+    };
+    pos2(ZERO + seconds as f32 * SECOND, 52.0 + y + 20.0)
+}
+
+#[test]
+fn a_clip_is_moved_with_its_sound() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    b.drag(at("V1", 3.0), at("V1", 5.5));
+    assert_eq!(
+        b.picture(),
+        ["V1 0-2@4 4.52-6.52@4", "A1 0-2@4 4.52-6.52@4"]
+    );
+    assert_eq!(b.selected(), 2);
+    assert_eq!(b.said, ["clip.move"]);
+    // One step back is where it was.
+    assert!(b.stage.undo(&b.author).is_some());
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
+    // Up a track; the sound stays on its own.
+    b.drag(at("V1", 3.0), at("V2", 3.0));
+    assert_eq!(b.picture(), ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4 2-4@4"]);
+}
+
+/// Items of the project: covered is what is there, with Ctrl it makes room.
+#[test]
+fn items_come_from_the_project() {
+    let mut b = Bench::new();
+    bae_ui::drag::install(&b.ctx);
+    b.run(
+        "prim.create",
+        json!({"path": "/still", "prim_type": "Asset"}),
+    );
+    let value = json!({"type": "enum", "value": "solid"});
+    b.run(
+        "attr.set",
+        json!({"path": "/still", "attr": "kind", "value": value}),
+    );
+    b.film(0.0, 4.0);
+    b.plain();
+    let items = |names: &[&str]| {
+        let paths = names.iter().map(|n| PrimPath::new(n).unwrap());
+        bae_ui::drag::ItemDrag(paths.collect())
+    };
+    let drop = |b: &mut Bench, what: &[&str], to: Pos2| {
+        egui::DragAndDrop::set_payload(&b.ctx, items(what));
+        b.frame(vec![Event::PointerMoved(to - egui::vec2(20.0, 0.0))]);
+        b.frame(vec![Event::PointerMoved(to)]);
+        assert!(bae_ui::drag::accepted(&b.ctx));
+        let release = b.button(to, false);
+        b.frame(vec![release]);
+        b.frame(Vec::new());
+        assert!(!egui::DragAndDrop::has_any_payload(&b.ctx));
+        b.said.clear();
+    };
+    // A picture and a film behind it, on the second tracks: one step.
+    drop(&mut b, &["/still", "/film"], at("V2", 1.0));
+    let after = ["V1 0-4@4", "V2 1-6@0 6-26@0", "A1 0-4@4", "A2 6-26@0"];
+    assert_eq!(b.picture(), after);
+    assert!(b.stage.undo(&b.author).is_some());
+    assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
+    // Over the sound: the same tracks of the other kind.
+    b.keys = Modifiers::COMMAND;
+    drop(&mut b, &["/film"], at("A1", 1.0));
+    assert_eq!(b.picture()[0], "V1 0-1@4 1-21@0 21-24@5");
+    b.keys = Modifiers::NONE;
+    // Itself it does not take.
+    let own = b.timeline().sequence.path.to_string();
+    egui::DragAndDrop::set_payload(&b.ctx, items(&[&own]));
+    b.frame(vec![Event::PointerMoved(at("V1", 2.0))]);
+    assert!(!bae_ui::drag::accepted(&b.ctx));
+}
+
+/// What is open in the source monitor goes into the sequence: with the keys at the playhead, by
+/// the in and out points, and dragged, its picture alone.
+#[test]
+fn from_the_source_monitor() {
+    let mut b = Bench::new();
+    bae_ui::drag::install(&b.ctx);
+    let (program, source) = SharedEdit::both();
+    b.session = program.clone();
+    b.panel = TimelinePanel::new(program.clone());
+    b.film(0.0, 4.0);
+    b.plain();
+    let film = PrimPath::new("/film").unwrap();
+    source.lock().show(&film);
+    let in_source = |b: &mut Bench, id: &str, params: Value| {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Source",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut requests,
+        );
+        let action = Invocation::with_params(id, params);
+        assert!(actions::run_in_source(&source, &program, &action, &mut cx));
+        b.apply(requests);
+    };
+    // Its own playhead, and marks that are no edits.
+    in_source(&mut b, "edit.go", json!({"to": "end"}));
+    assert_eq!(source.lock().playhead(), s(20.0));
+    source.lock().go_to(s(6.0));
+    in_source(&mut b, "edit.mark", json!({"what": "in"}));
+    source.lock().go_to(s(6.96));
+    in_source(&mut b, "edit.mark", json!({"what": "out"}));
+    assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
+    assert_eq!(b.session.lock().playhead(), Time::ZERO);
+    assert!(b.said.is_empty(), "{:?}", b.said);
+
+    in_source(&mut b, "edit.overwrite", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-1@6 1-4@5", "A1 0-1@6 1-4@5"]);
+    // The playhead went on to its end.
+    in_source(&mut b, "edit.insert", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-1@6 1-2@6 2-5@5");
+
+    egui::DragAndDrop::set_payload(
+        &b.ctx,
+        crate::monitor::PartDrag {
+            item: film.clone(),
+            video: true,
+        },
+    );
+    let to = at("V2", 3.0);
+    b.frame(vec![Event::PointerMoved(to)]);
+    let release = b.button(to, false);
+    b.frame(vec![release]);
+    b.frame(Vec::new());
+    assert_eq!(b.picture()[1], "V2 3-4@6");
+    assert_eq!(b.picture()[2..], ["A1 0-1@6 1-2@6 2-5@5"]);
+}
+
+/// What was let go shows only until the command has had its turn.
+#[test]
+fn a_refused_command_shows_what_is_there() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.plain();
+    b.refuses = true;
+    b.drag(at("V1", 1.0), at("V1", 3.0));
+    assert_eq!(b.said, ["clip.move"]);
+    for _ in 0..2 {
+        b.frame(Vec::new());
+    }
+    assert!(!b.panel.drafts());
+    assert_eq!(b.picture()[0], "V1 0-2@4");
+}
+
+#[test]
+fn escape_takes_it_back() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    b.click(at("V1", 1.0));
+    let escape = || Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    // A clip, then a rectangle over both: what was selected before is selected again.
+    for (from, to) in [
+        (at("V1", 1.0), at("V1", 3.0)),
+        (at("V2", 0.5), at("V1", 3.5)),
+    ] {
+        let press = b.button(from, true);
+        b.frame(vec![Event::PointerMoved(from)]);
+        b.frame(vec![press]);
+        b.frame(vec![Event::PointerMoved(to)]);
+        b.frame(vec![escape()]);
+        assert!(!b.panel.drafts());
+        let release = b.button(to, false);
+        b.frame(vec![release]);
+        b.frame(Vec::new());
+        assert_eq!(b.selected(), 2);
+    }
+    assert!(b.said.is_empty(), "{:?}", b.said);
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
+}
+
+#[test]
+fn it_sticks_to_edges() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(3.0, 5.0);
+    b.plain();
+    b.session.lock().snap = true;
+    // Six points short of the other one's end.
+    b.drag(at("V1", 4.0), at("V1", 3.06));
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
+    b.session.lock().snap = false;
+    b.drag(at("V1", 3.0), at("V1", 3.06));
+    assert_eq!(b.picture()[0], "V1 0-2@4 2.08-4.08@4");
+}
+
+#[test]
+fn ends_are_trimmed_as_the_tool_does_it() {
+    let two = |tool: Tool, from: f64, to: f64| {
+        let mut b = Bench::new();
+        b.film(0.0, 2.0);
+        b.film(2.0, 4.0);
+        b.plain();
+        b.session.lock().tool = tool;
+        b.drag(at("V1", from), at("V1", to));
+        let picture = b.picture();
+        assert_eq!(picture[0][1..], picture[1][1..], "{tool:?}");
+        picture[0].clone()
+    };
+    assert_eq!(two(Tool::Selection, 1.98, 1.48), "V1 0-1.52@4 2-4@4");
+    assert_eq!(two(Tool::Ripple, 1.98, 1.48), "V1 0-1.52@4 1.52-3.52@4");
+    assert_eq!(two(Tool::Roll, 1.98, 1.48), "V1 0-1.52@4 1.52-4@3.52");
+    assert_eq!(two(Tool::Slip, 3.0, 2.48), "V1 0-2@4 2-4@4.52");
+    assert_eq!(two(Tool::Slide, 3.0, 3.5), "V1 0-2.52@4 2.52-4.52@4");
+}
+
+/// Ctrl on a cut moves it for both; only pressed the ends are selected, with those of the sound.
+#[test]
+fn edit_points() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    b.click(at("V1", 3.0));
+    b.click(at("V1", 1.97));
+    let points = |b: &Bench| {
+        let session = b.session.lock();
+        session.points.as_ref().map(|p| (p.ends.len(), p.how))
+    };
+    assert_eq!(
+        (points(&b), b.selected()),
+        (Some((2, bae_edit::Trim::Regular)), 0)
+    );
+    b.keys = Modifiers::COMMAND;
+    b.click(at("V1", 2.03));
+    assert_eq!(points(&b), Some((4, bae_edit::Trim::Roll)));
+    b.drag(at("V1", 2.03), at("V1", 1.53));
+    assert_eq!(b.picture()[0], "V1 0-1.52@4 1.52-4@3.52");
+    assert_eq!(points(&b), None, "they do not stay after a drag");
+    b.keys = Modifiers::NONE;
+    b.click(at("V1", 1.5));
+    b.click(at("V2", 3.0));
+    assert_eq!(points(&b), None);
+}
+
+#[test]
+fn cut_and_selected() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    b.session.lock().tool = Tool::Razor;
+    b.click(at("V1", 1.0));
+    assert_eq!(b.picture(), ["V1 0-1@4 1-4@5", "A1 0-1@4 1-4@5"]);
+    b.session.lock().tool = Tool::Selection;
+    b.click(at("V1", 3.0));
+    assert_eq!(b.selected(), 2);
+    b.keys = Modifiers::SHIFT;
+    b.click(at("A1", 0.5));
+    assert_eq!(b.selected(), 4);
+    b.keys = Modifiers::NONE;
+    b.click(at("V2", 0.5));
+    assert_eq!(b.selected(), 0);
+    // A rectangle over the first cut.
+    b.drag(at("V2", 0.5), at("V1", 1.5));
+    assert_eq!(b.selected(), 4);
+    b.action("edit.deselect_all", Value::Null);
+    b.click(at("A1", 0.5));
+    b.action("edit.ripple_delete", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-3@5", "A1 0-3@5"]);
+}
+
+#[test]
+fn keys_go_from_cut_to_cut() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 5.0);
+    b.plain();
+    let now = |b: &Bench| (b.session.lock().playhead().as_seconds() * 100.0).round() / 100.0;
+    b.action("edit.go", json!({"to": "next"}));
+    assert_eq!(now(&b), 2.0);
+    b.action("edit.step", json!({"frames": 5}));
+    assert_eq!(now(&b), 2.2);
+    b.action("edit.add_edit", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-2.2@4 2.2-5@4.2");
+    b.action("edit.go", json!({"to": "end"}));
+    assert_eq!(now(&b), 5.0);
+    b.action("edit.go", json!({"to": "previous"}));
+    b.action("edit.go", json!({"to": "previous"}));
+    assert_eq!(now(&b), 2.0);
+    b.action("edit.select_at_playhead", Value::Null);
+    b.action("edit.nudge", json!({"up": 1}));
+    assert_eq!(b.picture()[..2], ["V1 0-2@4 2.2-5@4.2", "V2 2-2.2@4"]);
+    // The playhead follows the pointer on the ruler.
+    b.drag(pos2(ZERO + 100.0, 40.0), pos2(ZERO + 333.0, 40.0));
+    assert_eq!(now(&b), 3.32);
+}
+
+#[test]
+fn zooming_keeps_what_is_looked_at() {
+    let mut view = session::View {
+        scale: 100.0,
+        from: s(10.0),
+        ..Default::default()
+    };
+    let x = |view: &session::View, t: Time| (t - view.from).as_seconds() * view.scale;
+    let before = x(&view, s(12.0));
+    crate::timeline::zoom(&mut view, 4.0, s(12.0));
+    assert_eq!(view.scale, 400.0);
+    assert!((x(&view, s(12.0)) - before).abs() < 1e-3);
+}
+
+/// Every title there is has its Chinese.
+#[test]
+fn both_languages() {
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_ui::UiModule)
+        .add_module(crate::EditUiModule);
+    let habits = &crate::habits::PREMIERE;
+    for tool in Tool::ALL {
+        let title = habits.tool(tool);
+        assert!(
+            !title.is_empty() && bae_ui::i18n::has_translation(title),
+            "{title}"
+        );
+    }
+    let actions = app.registry::<bae_ui::ActionInfo>().snapshot();
+    let own = actions.iter().filter(|a| a.id().starts_with("edit."));
+    for action in own {
+        let title = &action.item().title;
+        assert!(bae_ui::i18n::has_translation(title), "{title}");
+    }
+    let variants = app.registry::<bae_ui::CommandVariant>().snapshot();
+    let own = variants
+        .iter()
+        .filter(|v| v.item().command.starts_with("edit."));
+    for variant in own {
+        let title = &variant.item().title;
+        assert!(bae_ui::i18n::has_translation(title), "{title}");
+    }
+}

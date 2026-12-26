@@ -39,7 +39,6 @@ pub mod demo;
 pub mod dialogs;
 pub mod disk_frames;
 mod display_color;
-mod drag_feedback;
 pub mod effects;
 mod effects_in_use;
 mod essential_graphics;
@@ -109,6 +108,7 @@ use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
 pub use ae_panels::character::installed_fonts_changed;
+pub(crate) use bae_ui::drag as drag_feedback;
 pub use dialogs::ae_import::{ae_effect_lookup, text as ae_import_text};
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use display_color::{ExtendedDisplay, set_extended_display};

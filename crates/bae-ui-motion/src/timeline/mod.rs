@@ -50,7 +50,7 @@ use serde_json::json;
 use crate::actions::{self, ids};
 use crate::common::{self, EvalCache};
 use crate::graph::GraphEditor;
-use crate::project::{DropPlacement, ItemDrag};
+use crate::project::{AsLayers as _, DropPlacement, ItemDrag};
 use crate::props::{self, Node};
 use crate::session::{Reveal, Session, SharedSession};
 

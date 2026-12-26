@@ -32,6 +32,8 @@ pub const MOTION: &str = "motion";
 pub const DRAW: &str = "draw";
 /// The craft of BPR's workspaces.
 pub const EDIT: &str = "edit";
+/// The craft of BPS's workspaces.
+pub const PHOTO: &str = "photo";
 
 impl WorkspacePreset {
     pub fn new(title: impl Into<String>, keymap: impl Into<String>, root: Node) -> Self {
