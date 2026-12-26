@@ -1,8 +1,8 @@
 # 源监视器 / Source Monitor
 
-Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。已实测三种尺寸、菜单、底排及按钮编辑器的全部悬停提示和默认排列。按钮功能和其他操作待测。共 47 项。
+Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。已实测三种尺寸、菜单、底排及按钮编辑器、三组三点插入与覆盖、四点长度不同时的五项覆盖。其他功能待测。共 60 项。
 
-以下各项覆盖 「pr:panel/source-monitor」、「pr:menu/window.source-monitor」。详见 [source-monitor.json](source-monitor.json)。
+下列外观与按钮项覆盖 「pr:panel/source-monitor」、「pr:menu/window.source-monitor」。详见 [source-monitor.json](source-monitor.json)。
 
 ## 面板布局
 
@@ -119,3 +119,68 @@ PR-SOURCE-MONITOR-200　单击最右边的加号。弹出按钮编辑器，宽�
 点左下的重置布局，核对蓝框内的预览，点取消。编辑器有 25 个功能按钮，默认摆放 13 个。另有一个空格件，默认放在标记出点后和转到出点后。重置前后的底排预览像素一致。取消后保留原排列。关闭编辑器后空格只保留间距。若把空格件也算入，编辑器内共 26 项。
 
 本机图名为 source-monitor-button-preview.png、source-monitor-button-defaults.png、source-monitor-button-reset.png、source-monitor-button-cancel.png。
+
+## 三点与四点编辑
+
+25 fps，源和原序列各 1600 帧，从第 0 帧起算。本文的“出”是按按钮时的画面帧，包含这一帧。写入范围用 [入,出+1) 表示。JSON 的范围与结束边界也采用此约定。例如源入 250、出 299 是 00:00:10:00 至 00:00:11:24，共 50 帧。
+
+每项都从相同原序列开始。时间轴上无片段被选中，V1、A1 源修补和目标轨道为蓝色。V1/A1 自 793 至 1600 为一对链接片段，V2 在 1135 结束。用监视器底排按钮打点，未给出的点通过标记菜单清除。序列播放头另外移到 1100，源播放头移到 275。源监视器有焦点。
+
+实测时拿画面和保存后的测试项目核对。读每条轨道的首尾边界、源范围、链接分组和两个播放头。每次操作后单独撤销一次，核对轨道和时段恢复。编辑菜单只显示“撤消”，没有列出动作名。每项的第一张图是初态，第二张是操作后，截图保留两监视器底部与时间轴上半部。
+
+共同关联 「pr:panel/source-monitor」、「pr:panel/program-monitor」、「pr:panel/timeline」、「pr:menu/markers.mark-in」、「pr:menu/markers.mark-out」、「pr:menu/edit.undo」。插入另关联 「pr:menu/clip.insert」，覆盖另关联 「pr:menu/clip.overwrite」。
+
+### 三点编辑
+
+源监视器有焦点时，中文标点输入下按一次逗号，菜单可用，轨道、标记和时码均未变。切到英文输入后执行下列按键。各次回到原输入状态。此差异只在本次环境观察到。
+
+| 编号 | 标记 | 按键 | 取源 | 写入 | 序列播放头 | 序列总帧数 |
+|---|---|---|---|---|---:|---:|
+| PR-SOURCE-MONITOR-301 | 源入250、出299，序列入1250。 | 逗号插入 | [250,300) | [1250,1300) | 1300 | 1650 |
+| PR-SOURCE-MONITOR-302 | 源入250、出299，序列入1250。 | 句号覆盖 | [250,300) | [1250,1300) | 1300 | 1600 |
+| PR-SOURCE-MONITOR-303 | 源入250、出299，序列出1324。 | 逗号插入 | [250,300) | [1275,1325) | 1325 | 1650 |
+| PR-SOURCE-MONITOR-304 | 源入250、出299，序列出1324。 | 句号覆盖 | [250,300) | [1275,1325) | 1325 | 1600 |
+| PR-SOURCE-MONITOR-305 | 源入250，序列入1250、出1324。 | 逗号插入 | [250,325) | [1250,1325) | 1325 | 1675 |
+| PR-SOURCE-MONITOR-306 | 源入250，序列入1250、出1324。 | 句号覆盖 | [250,325) | [1250,1325) | 1325 | 1600 |
+
+只标序列出点时，从它后面的边界往前数 50 帧。只标源入点时，按序列长度取 75 帧，不给源补出点。插入使原尾段向后移动，覆盖保留后段原来的绝对位置。
+
+### 四点长度不等
+
+源入 250、出 299，序列入 1250、出 1324。单击底排覆盖。弹出[适合剪辑](fit-clip.md)，提示源比目标短。每次打开第五项均已选，“总是使用此选择”未勾。每次只点一个单选项，再点确定。选项本身没有独立清单 ID。
+
+| 编号 | 选项 | 实取源 | 写入 | 写入帧数 | 序列播放头 |
+|---|---|---|---|---:|---:|
+| PR-SOURCE-MONITOR-307 | 更改剪辑速度（适合填充） | [250,300) | [1250,1325) | 75 | 1325 |
+| PR-SOURCE-MONITOR-308 | 忽略源入点 | [225,300) | [1250,1325) | 75 | 1325 |
+| PR-SOURCE-MONITOR-309 | 忽略源出点 | [250,325) | [1250,1325) | 75 | 1325 |
+| PR-SOURCE-MONITOR-310 | 忽略序列入点 | [250,300) | [1275,1325) | 50 | 1325 |
+| PR-SOURCE-MONITOR-311 | 忽略序列出点 | [250,300) | [1250,1300) | 50 | 1300 |
+
+更改剪辑速度时，保存后的音频和视频速度均为 0.6666666865，源边界仍是 [250,300)。其余四项以原速取片。五次覆盖后序列都为 1600 帧。
+
+### 编辑后状态
+
+以上各项都清空了序列入出点，序列播放头停在新片段结束边界。源监视器保留原有标记，源播放头仍在 275。V1 和 A1 新写入的两段互相链接，时间轴上没有片段选框。无论选择忽略哪一点，都只影响本次实际取片与写入范围。上表补充规格 PR-MON-009 和 PR-MON-010。这组没有测源段长于目标或时长相同。
+
+| 编号 | 本机图名 |
+|---|---|
+| PR-SOURCE-MONITOR-301 | source-monitor-301-before.png、source-monitor-301.png |
+| PR-SOURCE-MONITOR-302 | source-monitor-302-before.png、source-monitor-302.png |
+| PR-SOURCE-MONITOR-303 | source-monitor-303-before.png、source-monitor-303.png |
+| PR-SOURCE-MONITOR-304 | source-monitor-304-before.png、source-monitor-304.png |
+| PR-SOURCE-MONITOR-305 | source-monitor-305-before.png、source-monitor-305.png |
+| PR-SOURCE-MONITOR-306 | source-monitor-306-before.png、source-monitor-306.png |
+| PR-SOURCE-MONITOR-307 | source-monitor-307-before.png、source-monitor-307.png、fit-clip-307.png、fit-clip.png |
+| PR-SOURCE-MONITOR-308 | source-monitor-308-before.png、source-monitor-308.png、fit-clip-308.png、fit-clip-308-open.png |
+| PR-SOURCE-MONITOR-309 | source-monitor-309-before.png、source-monitor-309.png、fit-clip-309.png、fit-clip-309-open.png |
+| PR-SOURCE-MONITOR-310 | source-monitor-310-before.png、source-monitor-310.png、fit-clip-310.png、fit-clip-310-open.png |
+| PR-SOURCE-MONITOR-311 | source-monitor-311-before.png、source-monitor-311.png、fit-clip-311.png、fit-clip-311-open.png |
+
+### 已选中的旧片段
+
+另测同样的源入 250、出 299 与序列入 1250。预先单击 V1 第一段，屏幕物理坐标 (850,1591)，100% 为 (566.67,1060.67)。确认 [0,395) 上的 V1/A1 同时出现白框。再把焦点交给源监视器。旧片段完全在写入区间之外。
+
+PR-SOURCE-MONITOR-312　先选中 [0,395) 的 V1/A1。再将焦点交给源监视器，按逗号插入。取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1650 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。旧片段及链接音频保留选框，新写的片段没有选框。本机图名为 source-monitor-312-before.png、source-monitor-312.png。
+
+PR-SOURCE-MONITOR-313　先选中 [0,395) 的 V1/A1。再将焦点交给源监视器，按句号覆盖。取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1600 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。旧片段及链接音频保留选框，新写的片段没有选框。本机图名为 source-monitor-313-before.png、source-monitor-313.png。

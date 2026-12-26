@@ -9,7 +9,7 @@
     "method": "自制 960 × 540、25 fps 编号视频。实机 Win32 键鼠、原生菜单和屏幕像素。未改界面语言。"
   },
   "panel": "pr:panel/source-monitor",
-  "completion": "已实测三种尺寸、菜单、底排及按钮编辑器的全部悬停提示和默认排列。按钮功能和其他操作待测。",
+  "completion": "已实测三种尺寸、菜单、底排及按钮编辑器、三组三点插入与覆盖、四点长度不同时的五项覆盖。其他功能待测。",
   "layout": "由上至下为标签、适合窗口的 16∶9 画面、时码和缩放、时间尺、双端缩放条、传输键。画面外底色 #1D1D1D，时码墨高约 10。播放键与相邻的逐帧键中心距约 32。缩放和分辨率之间多出仅拖视频和仅拖音频两个手柄。",
   "narrowControls": [
     {
@@ -1068,8 +1068,468 @@
         "source-monitor-button-reset.png",
         "source-monitor-button-cancel.png"
       ]
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-301",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.insert",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250。",
+      "action": "源监视器有焦点，按逗号（插入）。",
+      "result": "取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1650 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-301-before.png",
+        "source-monitor-301.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1300],
+      "sequenceFrames": 1650,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1300.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-302",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250。",
+      "action": "源监视器有焦点，按句号（覆盖）。",
+      "result": "取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1600 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-302-before.png",
+        "source-monitor-302.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1300],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1300.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-303",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.insert",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列出1324。",
+      "action": "源监视器有焦点，按逗号（插入）。",
+      "result": "取源 [250,300)。写入 [1275,1325) 共 50 帧，序列长 1650 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-303-before.png",
+        "source-monitor-303.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1275, 1325],
+      "sequenceFrames": 1650,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-304",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列出1324。",
+      "action": "源监视器有焦点，按句号（覆盖）。",
+      "result": "取源 [250,300)。写入 [1275,1325) 共 50 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-304-before.png",
+        "source-monitor-304.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1275, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-305",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.insert",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250，序列入1250、出1324。",
+      "action": "源监视器有焦点，按逗号（插入）。",
+      "result": "取源 [250,325)。写入 [1250,1325) 共 75 帧，序列长 1675 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-305-before.png",
+        "source-monitor-305.png"
+      ],
+      "sourceRange": [250, 325],
+      "writtenRange": [1250, 1325],
+      "sequenceFrames": 1675,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [
+        250.0,
+        null
+      ],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-306",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250，序列入1250、出1324。",
+      "action": "源监视器有焦点，按句号（覆盖）。",
+      "result": "取源 [250,325)。写入 [1250,1325) 共 75 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-306-before.png",
+        "source-monitor-306.png"
+      ],
+      "sourceRange": [250, 325],
+      "writtenRange": [1250, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [
+        250.0,
+        null
+      ],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-307",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250、出1324。",
+      "action": "单击源监视器的覆盖，选“更改剪辑速度（适合填充）”，点确定。",
+      "result": "取源 [250,300)。写入 [1250,1325) 共 75 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。音视频速度相同，约 66.67%。",
+      "files": [
+        "source-monitor-307-before.png",
+        "source-monitor-307.png",
+        "fit-clip-307.png",
+        "fit-clip.png"
+      ],
+      "choice": "更改剪辑速度（适合填充）",
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1,
+      "speed": 0.6666666865348816
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-308",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250、出1324。",
+      "action": "单击源监视器的覆盖，选“忽略源入点”，点确定。",
+      "result": "取源 [225,300)。写入 [1250,1325) 共 75 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-308-before.png",
+        "source-monitor-308.png",
+        "fit-clip-308.png",
+        "fit-clip-308-open.png"
+      ],
+      "choice": "忽略源入点",
+      "sourceRange": [225, 300],
+      "writtenRange": [1250, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-309",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250、出1324。",
+      "action": "单击源监视器的覆盖，选“忽略源出点”，点确定。",
+      "result": "取源 [250,325)。写入 [1250,1325) 共 75 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-309-before.png",
+        "source-monitor-309.png",
+        "fit-clip-309.png",
+        "fit-clip-309-open.png"
+      ],
+      "choice": "忽略源出点",
+      "sourceRange": [250, 325],
+      "writtenRange": [1250, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-310",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250、出1324。",
+      "action": "单击源监视器的覆盖，选“忽略序列入点”，点确定。",
+      "result": "取源 [250,300)。写入 [1275,1325) 共 50 帧，序列长 1600 帧。序列播放头到 1325（00:00:53:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-310-before.png",
+        "source-monitor-310.png",
+        "fit-clip-310.png",
+        "fit-clip-310-open.png"
+      ],
+      "choice": "忽略序列入点",
+      "sourceRange": [250, 300],
+      "writtenRange": [1275, 1325],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1325.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-311",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo"
+      ],
+      "start": "源入250、出299，序列入1250、出1324。",
+      "action": "单击源监视器的覆盖，选“忽略序列出点”，点确定。",
+      "result": "取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1600 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。时间轴无片段选框。",
+      "files": [
+        "source-monitor-311-before.png",
+        "source-monitor-311.png",
+        "fit-clip-311.png",
+        "fit-clip-311-open.png"
+      ],
+      "choice": "忽略序列出点",
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1300],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1300.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-312",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.insert",
+        "pr:menu/edit.undo",
+        "pr:tool/selection"
+      ],
+      "start": "源入250、出299，序列入1250。",
+      "action": "先选中 [0,395) 的 V1/A1。再将焦点交给源监视器，按逗号插入。",
+      "result": "取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1650 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。旧片段及链接音频保留选框，新写的片段没有选框。",
+      "files": [
+        "source-monitor-312-before.png",
+        "source-monitor-312.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1300],
+      "sequenceFrames": 1650,
+      "selectedTimelineItems": [
+        {
+          "track": "V1",
+          "range": [0, 395]
+        },
+        {
+          "track": "A1",
+          "range": [0, 395]
+        }
+      ],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1300.0,
+      "undoSteps": 1
+    },
+    {
+      "id": "PR-SOURCE-MONITOR-313",
+      "covers": [
+        "pr:panel/source-monitor",
+        "pr:panel/program-monitor",
+        "pr:panel/timeline",
+        "pr:menu/markers.mark-in",
+        "pr:menu/markers.mark-out",
+        "pr:menu/clip.overwrite",
+        "pr:menu/edit.undo",
+        "pr:tool/selection"
+      ],
+      "start": "源入250、出299，序列入1250。",
+      "action": "先选中 [0,395) 的 V1/A1。再将焦点交给源监视器，按句号覆盖。",
+      "result": "取源 [250,300)。写入 [1250,1300) 共 50 帧，序列长 1600 帧。序列播放头到 1300（00:00:52:00）。序列入出点清空。源标记不变，源播放头仍在 275。旧片段及链接音频保留选框，新写的片段没有选框。",
+      "files": [
+        "source-monitor-313-before.png",
+        "source-monitor-313.png"
+      ],
+      "sourceRange": [250, 300],
+      "writtenRange": [1250, 1300],
+      "sequenceFrames": 1600,
+      "selectedTimelineItems": [
+        {
+          "track": "V1",
+          "range": [0, 395]
+        },
+        {
+          "track": "A1",
+          "range": [0, 395]
+        }
+      ],
+      "sourceMarksAfter": [250.0, 300.0],
+      "sourceHeadAfter": 275.0,
+      "sequenceMarksAfter": [
+        null,
+        null
+      ],
+      "sequenceHeadAfter": 1300.0,
+      "undoSteps": 1
     }
   ],
   "buttonMeasurement": "本节为简体中文实测。监视器停止播放，使用上面相同的素材。按屏幕位置逐一悬停，读取提示并用截图核对。保留提示中的按键名，本节没有执行对应快捷键。未切换英文界面。按钮没有独立清单 ID 时只关联面板和窗口入口。表中点位相对本机底排裁图左上角，先列 150% 物理像素，再列 100% 换算值。宽 1159（772.67），高 76（50.67）。点位是实际悬停点，不能当作完整热区。加号在此宽度下可见。悬停 x=1140、1138（760、758.67）没看到提示，在后一点单击没弹窗。将右分隔线向右拖 380（253.33），宽变为 1539（1026）后，加号出现提示并能打开。末行坐标使用拉宽图。没测出变化的临界宽度。",
-  "buttonEditorOrigin": "相对编辑器左上角。hoverPhysical 为 150% 屏幕物理像素，hover100 是换算点位。默认位置序号只计实际按钮与箭头。"
+  "buttonEditorOrigin": "相对编辑器左上角。hoverPhysical 为 150% 屏幕物理像素，hover100 是换算点位。默认位置序号只计实际按钮与箭头。",
+  "editSetup": {
+    "fps": 25,
+    "sourceFrames": 1600,
+    "sequenceFrames": 1600,
+    "sourceHead": 275,
+    "sequenceHead": 1100,
+    "timelineSelection": [],
+    "sourcePatching": [
+      "V1",
+      "A1"
+    ],
+    "ranges": "含起点，不含结束边界。界面出点为所标最后一帧。",
+    "focus": "pr:panel/source-monitor",
+    "verification": "对照中文界面和保存的自制项目。每项一次 Ctrl+Z 恢复原轨道与时段。"
+  }
 }
