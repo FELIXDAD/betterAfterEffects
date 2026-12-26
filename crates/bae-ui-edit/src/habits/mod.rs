@@ -1,0 +1,211 @@
+//! What somebody who edits is used to: what things are called, which keys do what, where the
+//! panels are, their colours, and how the pointer takes hold of clips. The panels ask here and
+//! know nothing of it themselves, so that another program of the same panels is another set of
+//! this data (`docs/packs.md`, 7b).
+
+mod premiere;
+
+pub use premiere::PREMIERE;
+
+use bae_ui::dock::Node;
+use bae_ui::icons::Icon;
+use bae_ui::{Binding, Keymap, WorkspacePreset};
+use egui::{Color32, Modifiers};
+use serde_json::Value;
+
+use crate::session::Tool;
+
+/// Something that is done, with parameters as JSON (empty: none).
+pub type Doing = (&'static str, &'static str);
+
+#[derive(Debug)]
+pub struct Habits {
+    /// Id and title of the workspace, and of its keys.
+    pub workspace: (&'static str, &'static str),
+    pub keymap: (&'static str, &'static str),
+    /// The panels and what they are called.
+    pub panels: &'static [(&'static str, &'static str)],
+    pub layout: Layout,
+    /// The tools in their order, and what they are called.
+    pub tools: &'static [(Tool, &'static str)],
+    /// What is done, as the window of the keys lists it.
+    pub actions: &'static [(&'static str, &'static str)],
+    /// Of those that do several things: which, and what that is called.
+    pub variants: &'static [(Doing, &'static str)],
+    pub keys: &'static [(&'static str, Doing)],
+    pub zh: &'static [(&'static str, &'static str)],
+    /// The buttons under the monitors: all there are, in the order of the Button Editor.
+    pub buttons: &'static [Button],
+    /// Which of them are there, by their ids, from left to right (empty: a space); for the
+    /// program's monitor and for the source's.
+    pub under: (&'static [&'static str], &'static [&'static str]),
+    pub colors: Colors,
+    pub ends: Ends,
+    pub held: Held,
+    /// The speeds the shuttle goes through forwards; backwards it is the same.
+    pub shuttle: &'static [f64],
+    /// Dragged up or down the picture alone changes its track, not its sound (and the other way
+    /// round).
+    pub tracks_apart: bool,
+}
+
+/// A button under a monitor. Without something to do it is not made yet.
+#[derive(Clone, Copy, Debug)]
+pub struct Button {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub face: Face,
+    pub does: Option<Doing>,
+    pub of: Monitors,
+}
+
+/// Which monitors have it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Monitors {
+    Both,
+    Program,
+    Source,
+}
+
+/// What a button shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Face {
+    Icon(Icon),
+    /// A brace, with an arrow to it or a line through it.
+    Brace {
+        left: bool,
+        mark: Mark,
+    },
+    /// Frames of a film with an arrow into or out of them, and a gap that stays or closes.
+    Film {
+        out: bool,
+        closes: bool,
+    },
+    /// Two or three letters.
+    Text(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    None,
+    Arrow,
+    Off,
+}
+
+/// Panels beside and below each other, by their share.
+#[derive(Debug)]
+pub enum Layout {
+    Tabs(&'static [&'static str]),
+    Row(&'static [(f32, Layout)]),
+    Column(&'static [(f32, Layout)]),
+}
+
+/// Of the timeline. Clips have the numbers of labels.
+#[derive(Debug)]
+pub struct Colors {
+    pub picture: usize,
+    pub sound: usize,
+    pub transition: Color32,
+    /// Ends that are selected; where the rest moves along.
+    pub end: Color32,
+    pub ripple: Color32,
+}
+
+/// Where the ends of clips are taken hold of, in points from a cut.
+#[derive(Clone, Copy, Debug)]
+pub struct Ends {
+    /// From here to `cut` it is the clip that ends there.
+    pub left: f32,
+    pub cut: f32,
+    /// From `cut` to here the one that begins there.
+    pub right: f32,
+    /// With [`Held::other_trim`] both between these.
+    pub both: (f32, f32),
+    /// How far beside a clip its end is taken where nothing else is.
+    pub beside: f32,
+}
+
+/// A key that is held while something is dragged or pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Ctrl; on a Mac Command.
+    Command,
+    Alt,
+    Shift,
+}
+
+impl Hold {
+    pub fn on(self, keys: Modifiers) -> bool {
+        match self {
+            Hold::Command => keys.command,
+            Hold::Alt => keys.alt,
+            Hold::Shift => keys.shift,
+        }
+    }
+}
+
+/// What is held for what.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    /// Make room instead of covering what is there.
+    pub insert: Hold,
+    /// A copy instead of the clip.
+    pub copy: Hold,
+    /// Trim the other way: ripple, and both sides of a cut.
+    pub other_trim: Hold,
+    /// Add to what is selected; every track.
+    pub more: Hold,
+    /// Only itself, not what it is linked with.
+    pub alone: Hold,
+    /// With the wheel: larger and smaller; with that tool: smaller.
+    pub zoom: Hold,
+}
+
+pub(crate) fn params(json: &str) -> Value {
+    match json {
+        "" => Value::Null,
+        json => serde_json::from_str(json).expect("the data of the habits"),
+    }
+}
+
+impl Habits {
+    pub fn tool(&self, tool: Tool) -> &'static str {
+        let known = self.tools.iter().find(|(t, _)| *t == tool);
+        known.map_or("", |(_, name)| name)
+    }
+
+    pub(crate) fn doings(&self) -> impl Iterator<Item = (&'static str, Value, &'static str)> {
+        let tools = self.tools.iter().map(|(tool, title)| {
+            let params = serde_json::json!({ "tool": tool.id() });
+            (crate::actions::TOOL, params, *title)
+        });
+        let others = self.variants.iter();
+        tools.chain(others.map(|((id, json), title)| (*id, params(json), *title)))
+    }
+
+    pub(crate) fn preset(&self) -> WorkspacePreset {
+        fn node(of: &Layout) -> Node {
+            let all = |parts: &[(f32, Layout)]| -> Vec<(f32, Node)> {
+                parts.iter().map(|(n, part)| (*n, node(part))).collect()
+            };
+            match of {
+                Layout::Tabs(panels) => Node::tabs(panels),
+                Layout::Row(parts) => Node::row(all(parts)),
+                Layout::Column(parts) => Node::column(all(parts)),
+            }
+        }
+        WorkspacePreset::new(self.workspace.1, self.keymap.0, node(&self.layout)).order(0)
+    }
+
+    pub(crate) fn keymap(&self) -> Keymap {
+        let mut keys = bae_ui::basics::bindings();
+        keys.extend(self.keys.iter().map(|(chord, (id, json))| {
+            let key = Binding::new(chord, id);
+            match params(json) {
+                Value::Null => key,
+                params => key.params(params),
+            }
+        }));
+        Keymap::new(self.keymap.1, keys)
+    }
+}

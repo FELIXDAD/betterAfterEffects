@@ -44,13 +44,21 @@ fn create(tx: &mut Transaction<'_>, at: &str, t: PrimType, attrs: &[(&str, Value
     }
 }
 
-/// Clips of two seconds, each picture linked with its sound.
-fn project() -> Result<Stage, Box<dyn std::error::Error>> {
+/// Clips of two seconds, each picture linked with its sound, all of `file`.
+fn project(file: &std::path::Path) -> Result<Stage, Box<dyn std::error::Error>> {
     let second = Time::ONE_SECOND;
     let mut stage = Stage::new();
     stage.transact(&AuthorId::new("user:test")?, "build", |tx| {
         let long = Value::Time(Time(600 * second.0));
-        create(tx, "/film", PrimType::ASSET, &[("duration", long)]);
+        let film = [
+            ("duration", long),
+            ("has_audio", Value::Bool(true)),
+            (
+                "file:original",
+                Value::String(file.to_string_lossy().into()),
+            ),
+        ];
+        create(tx, "/film", PrimType::ASSET, &film);
         let rate = Value::FrameRate(FrameRate::FPS_25);
         create(tx, "/cut", PrimType::SEQUENCE, &[("frame_rate", rate)]);
         for t in 0..TRACKS {
@@ -148,7 +156,25 @@ fn say(what: &str, mut all: Vec<f64>) {
     );
 }
 
+/// Four seconds that get louder and quieter.
+fn sound(file: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let rate = 48_000;
+    let mut wav = bae_media::wav::WavWriter::create(file, rate)?;
+    let at = |i: u32| {
+        let t = i as f32 / rate as f32;
+        let v = (t * 880.0).sin() * (t * 7.0).sin().abs();
+        [v, v * 0.7]
+    };
+    wav.write(&(0..rate * 4).map(at).collect::<Vec<_>>())?;
+    wav.finish()?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = std::env::temp_dir().join(format!("bae-frames-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    let file = folder.join("sound.wav");
+    sound(&file)?;
     let mut builder = AppBuilder::new();
     builder
         .add_module(bae_ui::UiModule)
@@ -167,7 +193,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let size = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 900.0));
     let mut w = Window {
         ctx: bae_ui::testing::ctx_with_fonts(),
-        stage: project()?,
+        stage: project(&file)?,
         author: AuthorId::new("user:test")?,
         panel: kind.create(&spawn),
         resources,
@@ -206,5 +232,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     session.lock().selected.clear();
     w.drag("a rectangle over all", from, to);
     println!("{} are selected", session.lock().selected.len());
+
+    // Larger, so that the waveforms show: as many of them as there can be, and wider ones.
+    session.lock().selected.clear();
+    for wide in [8.5, 40.0] {
+        if let Some(view) = session.lock().view() {
+            view.scale = wide / 2.0;
+        }
+        for _ in 0..100 {
+            w.frame(Vec::new());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let still = (0..60).map(|_| w.frame(Vec::new())).collect();
+        let clips = ((1600.0 - f64::from(HEADS)) / wide) as usize * TRACKS;
+        say(&format!("{clips} clips of {wide} points, waveforms"), still);
+    }
+    std::fs::remove_dir_all(folder)?;
     Ok(())
 }
