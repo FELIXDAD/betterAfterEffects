@@ -96,6 +96,18 @@ def main():
                     raise ValueError(f"{code} refers to unknown {ident}")
                 references[ident].add(file.stem)
 
+    layouts = load(folder / "options.json")["layout"]
+    if len({d["toolId"] for d in layouts}) != len(layouts):
+        raise ValueError("Duplicate options bar")
+    for bar in layouts:
+        tool = bar["toolId"]
+        if not tool.startswith("ps:tool/") or "options" not in references[tool]:
+            raise ValueError(f"Missing tool observation: {tool}")
+        items[tool]["options"] = [
+            dict(label=opt["label"], initialText=opt.get("initialText"),
+                 minimum=None, maximum=None) for opt in bar["options"]
+        ]
+
     for ident, row in items.items():
         refs = sorted(references.get(ident, ()))
         if refs:

@@ -12,12 +12,92 @@
       "id": "moveTool",
       "label": "移动工具",
       "group": 1,
-      "options": null,
+      "options": [
+        {
+          "label": "自动选择",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "目标",
+          "initialText": "图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "显示变换控件",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "左对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "水平居中",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "右对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "水平间距",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "顶对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直居中",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "底对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直间距",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "更多",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "V"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -25,22 +105,148 @@
       "id": "artboardTool",
       "label": "画板工具",
       "group": 1,
-      "options": null,
+      "options": [
+        {
+          "label": "大小",
+          "initialText": "iPhone 8/7/6",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "750px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "1334px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景色",
+          "initialText": "白色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "横竖向图标一",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "横竖向图标二",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "加号图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "V"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "marqueeRectTool",
       "label": "矩形选框工具",
       "group": 2,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "M"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -48,38 +254,280 @@
       "id": "marqueeEllipTool",
       "label": "椭圆选框工具",
       "group": 2,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "M"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "marqueeSingleRowTool",
       "label": "单行选框工具",
       "group": 2,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "正常灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "marqueeSingleColumnTool",
       "label": "单列选框工具",
       "group": 2,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "正常灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "selectionBrushTool",
       "label": "选区画笔工具",
       "group": 3,
-      "options": null,
+      "options": [
+        {
+          "label": "添加",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "减去",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "笔尖",
+          "initialText": "200px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "L"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -87,42 +535,296 @@
       "id": "lassoTool",
       "label": "套索工具",
       "group": 3,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "L"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "polySelTool",
       "label": "多边形套索工具",
       "group": 3,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "L"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "magneticLassoTool",
       "label": "磁性套索工具",
       "group": 3,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "羽化",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "10px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "10%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "频率",
+          "initialText": "57",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "压力图标",
+          "initialText": "深底",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "L"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "magicLassoTool",
       "label": "对象选择工具",
       "group": 4,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择人物",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "循环信息图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "四格图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "矩形",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "硬化边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "虚线气泡图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择主体",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "处理方式下拉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "W"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -130,32 +832,252 @@
       "id": "quickSelectTool",
       "label": "快速选择工具",
       "group": 4,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "笔尖",
+          "initialText": "30px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "取样框",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "增强边缘",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择主体",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "处理方式下拉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "W"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "magicWandTool",
       "label": "魔棒工具",
       "group": 4,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "取样大小",
+          "initialText": "取样点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "容差",
+          "initialText": "32",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "连续",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择主体",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "处理方式下拉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选择并遮住",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "W"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "cropTool",
       "label": "裁剪工具",
       "group": 5,
-      "options": null,
+      "options": [
+        {
+          "label": "比例类型",
+          "initialText": "比例",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "拉直",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "叠加网格",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "删除裁剪的像素",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充",
+          "initialText": "背景（默认）",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "信息",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "复位",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "C"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -163,42 +1085,284 @@
       "id": "perspectiveCropTool",
       "label": "透视裁剪工具",
       "group": 5,
-      "options": null,
+      "options": [
+        {
+          "label": "宽",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "互换",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "分辨率",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "单位",
+          "initialText": "像素/英寸",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "前面的图像",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "显示网格",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "C"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "sliceTool",
       "label": "切片工具",
       "group": 5,
-      "options": null,
+      "options": [
+        {
+          "label": "样式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "宽度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "基于参考线的切片",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "C"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "sliceSelectTool",
       "label": "切片选择工具",
       "group": 5,
-      "options": null,
+      "options": [
+        {
+          "label": "置顶",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "上移",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "下移",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "置底",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "提升",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "划分",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "左对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "水平居中",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "右对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "水平间距",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "顶对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直居中",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "底对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直间距",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "更多",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "隐藏自动切片",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "列表图标",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "C"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "framedGroupTool",
       "label": "图框工具",
       "group": 6,
-      "options": null,
+      "options": [
+        {
+          "label": "矩形",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "椭圆",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "三角形",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "多边形",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "自定图框",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "无",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "粗细",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "位置",
+          "initialText": "居中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "K"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -206,12 +1370,32 @@
       "id": "eyedropperTool",
       "label": "吸管工具",
       "group": 7,
-      "options": null,
+      "options": [
+        {
+          "label": "取样大小",
+          "initialText": "取样点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样本",
+          "initialText": "所有图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "显示取样环",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "I"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -219,52 +1403,262 @@
       "id": "colorSamplerTool",
       "label": "颜色取样器工具",
       "group": 7,
-      "options": null,
+      "options": [
+        {
+          "label": "取样大小",
+          "initialText": "取样点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除全部",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "I"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "rulerTool",
       "label": "标尺工具",
       "group": 7,
-      "options": null,
+      "options": [
+        {
+          "label": "X",
+          "initialText": "0.00",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "Y",
+          "initialText": "0.00",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0.00",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0.00",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "A",
+          "initialText": "0.0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "L1",
+          "initialText": "0.00",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "L2",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "使用测量比例",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "拉直图层",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "I"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "textAnnotTool",
       "label": "注释工具",
       "group": 7,
-      "options": null,
+      "options": [
+        {
+          "label": "作者",
+          "initialText": "空",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "白色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除全部",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "注释面板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "I"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "countTool",
       "label": "计数工具",
       "group": 7,
-      "options": null,
+      "options": [
+        {
+          "label": "计数",
+          "initialText": "0",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "计数组",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "眼睛",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "新组",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "删除组",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "#97FBFD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "标记大小",
+          "initialText": "2",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "标签大小",
+          "initialText": "8",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "I"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "spotHealingBrushTool",
       "label": "污点修复画笔工具",
       "group": 8,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "19px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "类型按钮",
+          "initialText": "内容识别选中/创建纹理/近似匹配",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "取样框",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "压力图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "J"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -282,47 +1676,334 @@
       "id": "magicStampTool",
       "label": "修复画笔工具",
       "group": 8,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "19px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "仿制源",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "源",
+          "initialText": "取样选中/图案",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "图案预览",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "使用旧版",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样本",
+          "initialText": "当前图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "调整层图标",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "压力图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "扩散",
+          "initialText": "5",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "J"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "patchSelection",
       "label": "修补工具",
       "group": 8,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "修补",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "方向",
+          "initialText": "源选中/目标",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "透明",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "使用图案",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "图案预览",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "扩散",
+          "initialText": "5",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "J"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "recomposeSelection",
       "label": "内容感知移动工具",
       "group": 8,
-      "options": null,
+      "options": [
+        {
+          "label": "新选区",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加到选区",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "从选区减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "与选区交叉",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "移动",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "结构",
+          "initialText": "4",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "0",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "投影时变换",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "J"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "redEyeTool",
       "label": "红眼工具",
       "group": 8,
-      "options": null,
+      "options": [
+        {
+          "label": "瞳孔大小",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "变暗量",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "J"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "paintbrushTool",
       "label": "画笔工具",
       "group": 9,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "100px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对称",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "B"
       ],
@@ -331,6 +2012,7 @@
         "brush-profile",
         "brush-settings",
         "brush-tool",
+        "options",
         "toolbar"
       ]
     },
@@ -338,45 +2020,375 @@
       "id": "pencilTool",
       "label": "铅笔工具",
       "group": 9,
-      "options": null,
-      "shortcut": [
-        "B"
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑",
+          "initialText": "10%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度值",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "自动抹除框",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "自动抹除",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对称",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
       ],
-      "activeInGroup": false
-    },
-    {
-      "id": "colorReplacementBrushTool",
-      "label": "颜色替换工具",
-      "group": 9,
-      "options": null,
-      "shortcut": [
-        "B"
-      ],
-      "activeInGroup": false
-    },
-    {
-      "id": "wetBrushTool",
-      "label": "混合器画笔工具",
-      "group": 9,
-      "options": null,
       "shortcut": [
         "B"
       ],
       "activeInGroup": false,
       "observations": [
-        "brush-settings"
+        "options"
+      ]
+    },
+    {
+      "id": "colorReplacementBrushTool",
+      "label": "颜色替换工具",
+      "group": 9,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "颜色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "连续取样",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "一次取样",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景色板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "限制",
+          "initialText": "连续",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "容差",
+          "initialText": "30%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
+    },
+    {
+      "id": "wetBrushTool",
+      "label": "混合器画笔工具",
+      "group": 9,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "储色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "载入笔刷",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清洁笔刷",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "预设",
+          "initialText": "自定",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "潮湿",
+          "initialText": "80%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "载入",
+          "initialText": "75%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "混合",
+          "initialText": "90%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑",
+          "initialText": "10%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "取样框",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": false,
+      "observations": [
+        "brush-settings",
+        "options"
       ]
     },
     {
       "id": "cloneStampTool",
       "label": "仿制图章工具",
       "group": 10,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "21px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "仿制源",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样本",
+          "initialText": "当前图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "调整层图标",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "S"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -384,22 +2396,160 @@
       "id": "patternStampTool",
       "label": "图案图章工具",
       "group": 10,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "21px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "图案预览",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "印象派效果",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "S"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "historyBrushTool",
       "label": "历史记录画笔工具",
       "group": 11,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "21px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "Y"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -407,22 +2557,166 @@
       "id": "artBrushTool",
       "label": "历史记录艺术画笔工具",
       "group": 11,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "21px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "绷紧短",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "区域",
+          "initialText": "50px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "容差",
+          "initialText": "0%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "Y"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "eraserTool",
       "label": "橡皮擦工具",
       "group": 12,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "画笔",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑",
+          "initialText": "0%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "抹到历史记录",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对称",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "E"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -430,32 +2724,186 @@
       "id": "backgroundEraserTool",
       "label": "背景橡皮擦工具",
       "group": 12,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "连续取样",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "一次取样",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景色板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "限制",
+          "initialText": "连续",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "容差",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "保护前景色",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "E"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "magicEraserTool",
       "label": "魔术橡皮擦工具",
       "group": 12,
-      "options": null,
+      "options": [
+        {
+          "label": "容差",
+          "initialText": "32",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "连续",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "E"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "gradientTool",
       "label": "渐变工具",
       "group": 13,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "渐变",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "渐变预览",
+          "initialText": "蓝到白",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "线性",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "径向",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对称",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "菱形",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反向",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "仿色",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "方法",
+          "initialText": "平滑",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "G"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -463,20 +2911,122 @@
       "id": "bucketTool",
       "label": "油漆桶工具",
       "group": 13,
-      "options": null,
+      "options": [
+        {
+          "label": "来源",
+          "initialText": "前景",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "图案",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "容差",
+          "initialText": "32",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "消除锯齿",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "连续的",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "所有图层",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "G"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "blurTool",
       "label": "模糊工具",
       "group": 14,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -484,26 +3034,198 @@
       "id": "sharpenTool",
       "label": "锐化工具",
       "group": 14,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "保护细节",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "smudgeTool",
       "label": "涂抹工具",
       "group": 14,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "13px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "正常",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对所有图层取样",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "手指绘画",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "adjustmentBrushTool",
       "label": "调整画笔工具",
       "group": 15,
-      "options": null,
+      "options": [
+        {
+          "label": "调整",
+          "initialText": "颜色和自然饱和度",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "减去",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "添加",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "笔尖",
+          "initialText": "100px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "虚线箭头图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "叠加",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "不透明度压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "100%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -511,12 +3233,62 @@
       "id": "dodgeTool",
       "label": "减淡工具",
       "group": 16,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "65px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围",
+          "initialText": "中间调",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "曝光度",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "保护色调",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "O"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -524,32 +3296,204 @@
       "id": "burnInTool",
       "label": "加深工具",
       "group": 16,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "65px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围",
+          "initialText": "中间调",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "曝光度",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "保护色调",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "O"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "saturationTool",
       "label": "海绵工具",
       "group": 16,
-      "options": null,
+      "options": [
+        {
+          "label": "笔尖",
+          "initialText": "65px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模式",
+          "initialText": "去色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "流量",
+          "initialText": "50%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷枪",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "自然饱和度",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "大小压力",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "O"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "penTool",
       "label": "钢笔工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "路径",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "建立",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选区",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "蒙版",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "形状",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "自动添加/删除",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "P"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -557,56 +3501,288 @@
       "id": "freeformPenTool",
       "label": "自由钢笔工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "路径",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "建立",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选区",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "蒙版",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "形状",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "磁性的",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "P"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "curvaturePenTool",
       "label": "弯度钢笔工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "路径",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "建立",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "选区",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "蒙版",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "形状",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "P"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "addKnotTool",
       "label": "添加锚点工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "无选项提示",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "deleteKnotTool",
       "label": "删除锚点工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "无选项提示",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "convertKnotTool",
       "label": "转换点工具",
       "group": 17,
-      "options": null,
+      "options": [
+        {
+          "label": "无选项提示",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "typeCreateOrEditTool",
       "label": "横排文字工具",
       "group": 18,
-      "options": null,
+      "options": [
+        {
+          "label": "方向",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字体",
+          "initialText": "Adobe 黑体 Std",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "短横线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字号",
+          "initialText": "50点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "左对齐",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "中对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "右对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "文字闪电图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "变形文字",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字符段落面板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "T"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -614,42 +3790,338 @@
       "id": "typeVerticalCreateOrEditTool",
       "label": "直排文字工具",
       "group": 18,
-      "options": null,
+      "options": [
+        {
+          "label": "方向",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字体",
+          "initialText": "Adobe 黑体 Std",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "短横线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字号",
+          "initialText": "50点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "顶对齐",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "中对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "底对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "文字闪电图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "变形文字",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字符段落面板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "T"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "typeVerticalCreateMaskTool",
       "label": "直排文字蒙版工具",
       "group": 18,
-      "options": null,
+      "options": [
+        {
+          "label": "方向",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字体",
+          "initialText": "Adobe 黑体 Std",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "短横线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字号",
+          "initialText": "50点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "顶对齐",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "中对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "底对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "文字闪电图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "变形文字",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字符段落面板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "T"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "typeCreateMaskTool",
       "label": "横排文字蒙版工具",
       "group": 18,
-      "options": null,
+      "options": [
+        {
+          "label": "方向",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字体",
+          "initialText": "Adobe 黑体 Std",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "样式",
+          "initialText": "短横线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字号",
+          "initialText": "50点",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "左对齐",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "中对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "右对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "文字闪电图标",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "变形文字",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "字符段落面板",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "T"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "pathComponentSelectTool",
       "label": "路径选择工具",
       "group": 19,
-      "options": null,
+      "options": [
+        {
+          "label": "选择",
+          "initialText": "现用图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "约束路径拖动",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "A"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -657,22 +4129,208 @@
       "id": "directSelectTool",
       "label": "直接选择工具",
       "group": 19,
-      "options": null,
+      "options": [
+        {
+          "label": "选择",
+          "initialText": "现用图层",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": "灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "空灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "关灰",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "约束路径拖动",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "A"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "rectangleTool",
       "label": "矩形工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -680,72 +4338,704 @@
       "id": "ellipseTool",
       "label": "椭圆工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "triangleTool",
       "label": "三角形工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "polygonTool",
       "label": "多边形工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边数",
+          "initialText": "5",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "StarTool",
       "label": "星形工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角数",
+          "initialText": "5",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "外圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": "深底",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "内圆角",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "lineTool",
       "label": "直线工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "粗细值",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "customShapeTool",
       "label": "自定形状工具",
       "group": 20,
-      "options": null,
+      "options": [
+        {
+          "label": "模式",
+          "initialText": "形状",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充标签",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充色",
+          "initialText": "#3669AD",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边",
+          "initialText": "黑色",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边宽",
+          "initialText": "1px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边样式",
+          "initialText": "实线",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "W",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "链接",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "H",
+          "initialText": "0px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "路径操作",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "排列",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "设置",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "形状预览",
+          "initialText": "熊剪影",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐框",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对齐边缘",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "U"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "handTool",
       "label": "抓手工具",
       "group": 21,
-      "options": null,
+      "options": [
+        {
+          "label": "滚动所有窗口",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "100%",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "适合屏幕",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充屏幕",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "H"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },
@@ -753,22 +5043,100 @@
       "id": "rotateTool",
       "label": "旋转视图工具",
       "group": 21,
-      "options": null,
+      "options": [
+        {
+          "label": "旋转角度",
+          "initialText": "0°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "圆盘",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "复位视图",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "旋转所有窗口",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "R"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "options"
+      ]
     },
     {
       "id": "zoomTool",
       "label": "缩放工具",
       "group": 22,
-      "options": null,
+      "options": [
+        {
+          "label": "放大",
+          "initialText": "选中",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩小",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "调整窗口大小以满屏显示",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放所有窗口",
+          "initialText": "关",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "细微缩放",
+          "initialText": "开",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "100%",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "适合屏幕",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "填充屏幕",
+          "initialText": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
       "shortcut": [
         "Z"
       ],
       "activeInGroup": true,
       "observations": [
+        "options",
         "toolbar"
       ]
     },

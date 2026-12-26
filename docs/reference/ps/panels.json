@@ -26,6 +26,7 @@
       "shortcuts": [],
       "visible": true,
       "observations": [
+        "options",
         "workspace"
       ]
     },
