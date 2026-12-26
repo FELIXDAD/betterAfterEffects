@@ -235,6 +235,9 @@ pub struct Found {
     /// when they are asked ([`crate::binary::registers_itself`]); and whether each
     /// is in an After Effects application folder.
     pub unread: Vec<(PathBuf, bool)>,
+    /// Files with a general plug-in (AEGP): what may offer effects a suite
+    /// ([`crate::general`]).
+    pub general: Vec<PathBuf>,
 }
 
 impl From<Vec<Installed>> for Found {
@@ -261,7 +264,7 @@ pub fn scan(folders: &[PathBuf]) -> Found {
                     .starts_with("Adobe After Effects 20")
             })
     };
-    let (mut skipped, mut unread) = (Vec::new(), Vec::new());
+    let (mut skipped, mut unread, mut general) = (Vec::new(), Vec::new(), Vec::new());
     let mut by_name: BTreeMap<String, Installed> = BTreeMap::new();
     for path in files {
         if is_cineware(&path) {
@@ -289,6 +292,12 @@ pub fn scan(folders: &[PathBuf]) -> Found {
         };
         for (i, d) in file.effects.into_iter().enumerate() {
             let name = d.match_name.as_str().to_owned();
+            if d.kind == PluginKind::Aegp
+                && d.entry_points.iter().any(|e| e.arch == ARCH)
+                && general.last() != Some(&path)
+            {
+                general.push(path.clone());
+            }
             if d.kind != PluginKind::Effect
                 || (name.starts_with("ADBE ") && adobe(&path))
                 || bae_model::effect::left_out(&name).is_some()
@@ -317,6 +326,7 @@ pub fn scan(folders: &[PathBuf]) -> Found {
         effects: by_name.into_values().collect(),
         skipped,
         unread,
+        general,
     }
 }
 

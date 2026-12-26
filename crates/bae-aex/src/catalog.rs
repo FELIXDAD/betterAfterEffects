@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
+use bae_aex_host::general::{General, InstalledEffect};
 pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
@@ -77,6 +78,10 @@ struct Cache {
     /// user allows it).
     #[serde(default)]
     blocked: BTreeMap<PathBuf, String>,
+    /// The general plug-ins there were, with their stamps: an effect that did not start for
+    /// want of a suite is read again when they are others.
+    #[serde(default)]
+    general: Vec<(PathBuf, (u64, u64))>,
 }
 
 /// A `com.apple.quarantine` value macOS does not let run: the user has
@@ -317,6 +322,7 @@ fn register_with(
         effects: mut found,
         skipped,
         unread,
+        general,
     } = found;
     let mut done = Registered {
         problems: skipped,
@@ -348,9 +354,20 @@ fn register_with(
                 files: BTreeMap::new(),
                 crashes,
                 blocked,
+                general: Vec::new(),
             }
         }
     };
+    let stamped: Vec<_> = general.iter().map(|p| (p.clone(), stamp(p))).collect();
+    if cache.general != stamped {
+        let lacks =
+            |e: &Result<EffectInfo, String>| e.as_ref().is_err_and(|e| e.contains(NOT_PROVIDED));
+        cache
+            .files
+            .retain(|_, file| !file.effects.iter().any(lacks));
+        (cache.general, cache.changed) = (stamped, true);
+    }
+    General::new(general, installed_effects(registries, &found)).install();
     for (path, in_ae) in unread {
         match says_itself(&path, in_ae, &mut cache, &describe) {
             // (BAE has Adobe's own effects itself.)
@@ -413,6 +430,38 @@ fn register_with(
     });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
+}
+
+/// Lists the effects there are for a plug-in that asks for all: BAE's own and those of the
+/// plug-ins found, which AE has all before it starts any.
+fn installed_effects(
+    registries: &AppEffectRegistries,
+    found: &[Installed],
+) -> Box<bae_aex_host::general::Effects> {
+    let registries = registries.clone();
+    let of_files: Vec<InstalledEffect> = found
+        .iter()
+        .map(|f| InstalledEffect {
+            match_name: f.descriptor.match_name.as_str().to_owned(),
+            name: f.descriptor.name.clone(),
+            category: category(&f.descriptor.category).to_owned(),
+        })
+        .collect();
+    Box::new(move || {
+        let own = registries.definitions.snapshot();
+        let own = own.iter().map(|entry| InstalledEffect {
+            match_name: entry.item().match_name.clone(),
+            name: entry.item().name.clone(),
+            category: entry.item().category.clone(),
+        });
+        let mut all: BTreeMap<String, InstalledEffect> = of_files
+            .iter()
+            .cloned()
+            .map(|e| (e.match_name.clone(), e))
+            .collect();
+        all.extend(own.map(|e| (e.match_name.clone(), e)));
+        all.into_values().collect()
+    })
 }
 
 /// The effects of a file without a PiPL that can be read: it is asked, in a
@@ -936,6 +985,7 @@ mod tests {
                 },
             )]),
             blocked: BTreeMap::new(),
+            general: Vec::new(),
         };
         std::fs::write(&cache, serde_json::to_vec(&noted).unwrap()).unwrap();
         let notices = Notices::default();
