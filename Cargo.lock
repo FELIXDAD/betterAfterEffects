@@ -716,7 +716,7 @@ dependencies = [
 
 [[package]]
 name = "bae-draw"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-model",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "bae-edit"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-model",
@@ -882,7 +882,7 @@ dependencies = [
 
 [[package]]
 name = "bae-interop-edit"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-interop-ae",
  "bae-model",
@@ -1143,7 +1143,7 @@ dependencies = [
 
 [[package]]
 name = "bae-shell"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "bae-aex",
@@ -1279,7 +1279,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-draw"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-draw",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "bae-ui-edit"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-edit",
@@ -1375,7 +1375,7 @@ dependencies = [
 
 [[package]]
 name = "bai"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-platform",
  "bae-shell",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "bpr"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "bae-platform",
  "bae-shell",
