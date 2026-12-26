@@ -1,0 +1,356 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "尺寸工具选项（Dimension Tool Options）",
+  "coverage": {
+    "total": 15,
+    "observed": 15,
+    "remaining": "已测七个数值字段的失焦结果。下拉列表、切换标注方向和保存行为另测。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-062",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "维度",
+      "slot": "20",
+      "before": "未选对象",
+      "action": "在高级工具栏双击维度工具 (25.33, 318.67)",
+      "result": "尺寸工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        318.67
+      ],
+      "statusBar": "tool-dimension-before.png",
+      "dialogTitle": "尺寸工具选项",
+      "evidence": [
+        "tool-dimension.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DIMENSION-001",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "尺寸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "尺寸线粗细 为 1 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "1 pt"
+    },
+    {
+      "id": "AI-DIMENSION-002",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "尺寸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "尺寸线粗细 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.001 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "1 pt"
+    },
+    {
+      "id": "AI-DIMENSION-003",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "箭头缩放",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "箭头缩放 为 100%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-DIMENSION-004",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "箭头缩放",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "箭头缩放 为 1000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-DIMENSION-005",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线粗细 为 0.5 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0.5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-006",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线粗细 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.001 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0.5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-007",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线位移 为 5 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-008",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线位移 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-009",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸长度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸长度 为 9 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-010",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸长度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸长度 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.01 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-011",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "字体大小",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "字体大小 为 14 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "14 pt"
+    },
+    {
+      "id": "AI-DIMENSION-012",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "字体大小",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "字体大小 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "14 pt"
+    },
+    {
+      "id": "AI-DIMENSION-013",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "文本位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "文本位移 为 9 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-014",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "文本位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "文本位移 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "9 pt"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "size": [
+        460.0,
+        609.33
+      ],
+      "screenshot": "tool-dimension.png",
+      "nativeEditBoxes": [
+        [
+          148.67,
+          174.0,
+          46.67,
+          16.0
+        ],
+        [
+          337.33,
+          208.0,
+          46.67,
+          16.0
+        ],
+        [
+          135.33,
+          274.0,
+          46.67,
+          16.0
+        ],
+        [
+          135.33,
+          308.0,
+          46.67,
+          16.0
+        ],
+        [
+          324.67,
+          308.0,
+          46.67,
+          16.0
+        ],
+        [
+          148.67,
+          461.33,
+          78.67,
+          15.33
+        ],
+        [
+          356.67,
+          492.0,
+          46.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#262626",
+        "#2E2E2E",
+        "#3E3E3E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "单位与缩放",
+      "body": [
+        "中文状态栏显示维度工具，双击后标题是尺寸工具选项。标题条高约 30、底色 #F3F3F3，主体 #323232。四组框的左边约 27.33，宽约 405.33。",
+        "第一组从 y≈57.33 至 142。单位、精度、缩放三下拉框左上分别 (102.67,75.33)、(274.67,75.33)、(274.67,106.67)，大小约 107.33 × 20.67。依次为文档单位、0.00、1:1。隐藏单位 (103.33,107.33,12,12) 未勾。"
+      ]
+    },
+    {
+      "heading": "尺寸线与延伸线",
+      "body": [
+        "尺寸线组 y≈154.67–241.33。左上线条粗细 1 pt（失焦 0.001–1000 pt）。右侧线条类型 (317.33,172,73.33,24)，实、虚、点三项，实线选中。颜色格 (401.33,172,21.33,21.33)，中心 #231815。",
+        "箭头样式框约 (128.67,206.67,54,20)，预览为实心三角带线。右侧箭头缩放 100%（1–1000%）。",
+        "延伸线组 y≈254.67–366.67。线粗细 0.5 pt（0.001–1000 pt）。线条类型约 (304.67,272,73.33,24)，同样选实线。右侧色块 (388,272,21.33,21.33)。下一排位移 5 pt（0–1000 pt）、延伸 9 pt（0.01–1000 pt）。隐藏延伸线 (178.67,338,12,12) 未勾。"
+      ]
+    },
+    {
+      "heading": "尺寸文本与底部",
+      "body": [
+        "文本组 y≈379.33–528.67。字体系列和字体样式下拉框左 128.67，顶约 397.33、428.67，宽 146.67、高 20.67，本次 Myriad Pro、Regular。字体大小 14 pt（0.1–1000 pt），右侧独立色块 (258,458.67,21.33,21.33)。",
+        "位置栏两组按钮，约 (128.67,490.67,48.67,23.33)、(187.33,490.67,73.33,23.33)。左组两项中第一项选中，右组三项中间一项选中。位移 9 pt（0.1–1000 pt）。",
+        "左下有反馈链接，未点击。重置、保存、取消顶约 556，左约 27.33、244、341.33，大小约 92 × 26。保存为蓝底按钮。"
+      ]
+    }
+  ]
+}
