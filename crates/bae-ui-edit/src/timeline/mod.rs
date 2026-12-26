@@ -21,6 +21,7 @@ use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::actions;
+use crate::habits::Hold;
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use crate::timecode::timecode;
 use drag::{Drag, Grip, Held};
@@ -78,7 +79,7 @@ impl Panel for TimelinePanel {
         let Some(t) = session.timeline().cloned() else {
             ui.centered_and_justified(|ui| {
                 ui.weak(tr(
-                    "No sequence is open. Open a Premiere project or make a new sequence.",
+                    "No sequence is open. Open a project or make a new sequence.",
                 ))
             });
             return;
@@ -158,13 +159,14 @@ impl TimelinePanel {
         let (_, heads) = heads.split_top_bottom_at_y(heads.top() + RULER);
         let rows = rows(&t);
         let tall = rows.last().map_or(0.0, |(_, y)| y + ROW);
+        let larger = session.habits.held.zoom;
         let view = session.view().expect("there is a timeline");
         view.wide = tracks.width();
         if view.fresh {
             view.fresh = false;
             fit(view, t.duration(), view.wide);
         }
-        wheel(ui, view, body, tall - tracks.height());
+        wheel(ui, view, body, tall - tracks.height(), larger);
         let view = view.clone();
         let scale = Scale {
             area: tracks,
@@ -209,6 +211,7 @@ impl TimelinePanel {
             selected: &session.selected,
             scale,
             down: view.down,
+            colors: &session.habits.colors,
         };
         look.tracks(&ui.painter_at(tracks), shown, &rows);
         let of = (cx.stage, cx.resources);
@@ -302,7 +305,7 @@ impl TimelinePanel {
         let held = Held {
             by,
             onto,
-            insert: ui.input(|i| i.modifiers.command),
+            insert: session.habits.held.insert.on(ui.input(|i| i.modifiers)),
             ..Held::default()
         };
         let shown = grip.shown(cx.stage, t, held);
@@ -323,6 +326,7 @@ impl TimelinePanel {
         (grip, now): (&mut Grip, Pos2),
     ) -> (Option<Arc<Timeline>>, Option<Time>) {
         let keys = ui.input(|i| i.modifiers);
+        let own = session.habits.held;
         let start = grip.start;
         match &grip.drag {
             Drag::Playhead => {
@@ -350,7 +354,7 @@ impl TimelinePanel {
                     let clips = &clips[..clips.partition_point(|c| c.place.start() < to)];
                     clips.iter().filter(|c| c.place.end() > from)
                 });
-                session.selected = grip.with_links(inside, session.linked && !keys.alt);
+                session.selected = grip.with_links(inside, session.linked && !own.alone.on(keys));
                 if *more {
                     session.selected.extend(before.iter().cloned());
                 }
@@ -374,9 +378,10 @@ impl TimelinePanel {
         let held = Held {
             by,
             up,
-            insert: keys.command,
-            copy: keys.alt,
+            insert: own.insert.on(keys),
+            copy: own.copy.on(keys),
             linked: session.linked,
+            apart: session.habits.tracks_apart,
             ..Held::default()
         };
         ui.ctx().set_cursor_icon(match &grip.drag {
@@ -409,12 +414,19 @@ impl TimelinePanel {
         };
         let middle = ui.input(|i| i.pointer.button_pressed(PointerButton::Middle));
         let keys = ui.input(|i| i.modifiers);
+        let own = session.habits.held;
         let tool = session.tool;
-        let hit = hit(t, scale, rows, down, at, (tool, keys.command));
+        let taking = ends::Taking {
+            x: at.x,
+            tool,
+            other: own.other_trim.on(keys),
+            ends: &session.habits.ends,
+        };
+        let hit = hit(t, scale, rows, (down, at.y), taking);
         ui.ctx().set_cursor_icon(match (&hit, tool) {
             _ if self.grip.is_some() => return,
             (_, Tool::Hand) => CursorIcon::Grab,
-            (_, Tool::Zoom) if keys.alt => CursorIcon::ZoomOut,
+            (_, Tool::Zoom) if own.zoom.on(keys) => CursorIcon::ZoomOut,
             (_, Tool::Zoom) => CursorIcon::ZoomIn,
             (Some(_), Tool::Razor) => CursorIcon::Crosshair,
             (Some(h), _) if h.points.is_some() => CursorIcon::ResizeHorizontal,
@@ -437,7 +449,7 @@ impl TimelinePanel {
                 down,
             }),
             (Tool::Zoom, _) => {
-                let times = if keys.alt { 0.5 } else { 2.0 };
+                let times = if own.zoom.on(keys) { 0.5 } else { 2.0 };
                 if let Some(view) = session.view() {
                     zoom(view, times, scale.time(at.x));
                 }
@@ -469,7 +481,7 @@ impl TimelinePanel {
             ) => {
                 // Dragged or not they are selected, those of what is linked too.
                 session.selected.clear();
-                session.points = Some(match session.linked && !keys.alt {
+                session.points = Some(match session.linked && !own.alone.on(keys) {
                     true => ends::with_links(t, &points),
                     false => points.clone(),
                 });
@@ -481,8 +493,9 @@ impl TimelinePanel {
             }
             (_, Some(h)) => {
                 // (What is selected is moved together; which one alone, a click says.)
-                if keys.shift || !session.selected.contains(&h.clip) {
-                    session.select(&h.clip, keys.shift, keys.alt);
+                let more = own.more.on(keys);
+                if more || !session.selected.contains(&h.clip) {
+                    session.select(&h.clip, more, own.alone.on(keys));
                 }
                 let clips = session.chosen();
                 (!clips.is_empty()).then_some(Drag::Move {
@@ -491,12 +504,12 @@ impl TimelinePanel {
                 })
             }
             (_, None) => {
-                let before = match keys.shift {
+                let more = own.more.on(keys);
+                let before = match more {
                     true => session.selected.clone(),
                     false => std::mem::take(&mut session.selected),
                 };
                 session.points = None;
-                let more = keys.shift;
                 Some(Drag::Frame { before, more })
             }
         };
@@ -514,6 +527,7 @@ impl TimelinePanel {
         at: Pos2,
     ) {
         let keys = ui.input(|i| i.modifiers);
+        let own = session.habits.held;
         let mut time = nearest_frame(t.sequence.frame_rate, scale.time(at.x));
         let playhead = session.playhead();
         if session.snap && (scale.x(playhead) - at.x).abs() < STICKS {
@@ -521,9 +535,9 @@ impl TimelinePanel {
         }
         let track = &t.tracks[hit.track].info.path;
         let mut params = json!({
-            "sequence": t.sequence.path, "at": time, "linked": session.linked && !keys.alt,
+            "sequence": t.sequence.path, "at": time, "linked": session.linked && !own.alone.on(keys),
         });
-        if !keys.shift {
+        if !own.more.on(keys) {
             params["tracks"] = json!([track]);
         }
         actions::later(ui.ctx(), "clip.razor", params);
@@ -618,14 +632,13 @@ fn hit(
     t: &Timeline,
     scale: &Scale,
     rows: &[(usize, f32)],
-    down: f32,
-    at: Pos2,
-    (tool, ctrl): (Tool, bool),
+    (down, y): (f32, f32),
+    taking: ends::Taking<'_>,
 ) -> Option<Hit> {
-    let track = hit_track(rows, down, scale.area, at)?;
+    let track = hit_track(rows, down, scale.area, pos2(taking.x, y))?;
     let clips = t.tracks[track].clips();
-    let points = ends::at(clips, scale, at.x, tool, ctrl);
-    let time = scale.time(at.x);
+    let points = ends::at(clips, scale, taking);
+    let time = scale.time(taking.x);
     let inside = clips.iter().find(|c| c.place.contains(time));
     let taken = points.as_ref().map(|p| &p.ends[0].0);
     let clip = taken.or(inside.map(|c| &c.path))?.clone();
@@ -681,8 +694,8 @@ pub(crate) fn zoom(view: &mut View, times: f64, at: Time) {
     view.from = Time((at.0 as f64 - kept) as i64).max(Time::ZERO);
 }
 
-/// The wheel scrolls the tracks, with Shift the time, and with Alt it zooms.
-fn wheel(ui: &Ui, view: &mut View, body: Rect, over: f32) {
+/// The wheel scrolls the tracks, with Shift the time, and with `larger` held it zooms.
+fn wheel(ui: &Ui, view: &mut View, body: Rect, over: f32, larger: Hold) {
     let over = over.max(0.0);
     view.down = view.down.clamp(0.0, over);
     if !ui.rect_contains_pointer(body) {
@@ -704,7 +717,7 @@ fn wheel(ui: &Ui, view: &mut View, body: Rect, over: f32) {
     });
     if pinch != 1.0 {
         zoom(view, f64::from(pinch), time);
-    } else if keys.alt && by.y != 0.0 {
+    } else if larger.on(keys) && by.y != 0.0 {
         zoom(view, (f64::from(by.y) / 200.0).exp(), time);
     } else {
         view.down = (view.down - by.y).clamp(0.0, over);

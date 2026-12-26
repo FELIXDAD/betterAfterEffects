@@ -65,7 +65,7 @@ pub struct Put<'a> {
     pub audio: Option<&'a PrimPath>,
 }
 
-/// Of what has no length of its own (a still), when nobody says: Premiere's.
+/// Of what has no length of its own (a still), when nobody says.
 pub(crate) const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 
 /// Something that comes into a sequence: a part of a source, and what there is of it.

@@ -505,11 +505,12 @@ fn both_languages() {
     let mut app = bae_app::AppBuilder::new();
     app.add_module(bae_ui::UiModule)
         .add_module(crate::EditUiModule);
+    let habits = &crate::habits::PREMIERE;
     for tool in Tool::ALL {
+        let title = habits.tool(tool);
         assert!(
-            bae_ui::i18n::has_translation(tool.title()),
-            "{}",
-            tool.title()
+            !title.is_empty() && bae_ui::i18n::has_translation(title),
+            "{title}"
         );
     }
     let actions = app.registry::<bae_ui::ActionInfo>().snapshot();
