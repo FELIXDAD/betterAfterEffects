@@ -1,0 +1,791 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CUSTOMFILTER-001",
+      "covers": [
+        "ps:menu/filter-d608",
+        "ps:filter/filter-d608"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 其它 → 自定",
+      "result": "窗口 1014 × 437 物理像素，折算 676.0 × 291.33 px。5 × 5 矩阵。中心 5，上下左右紧邻为 −1，另外 20 格为空。缩放 1，位移空。预览开，右侧另有载入和存储。预览已勾选，框下为缩小、100%、放大。",
+      "screenshot": "custom-filter.png"
+    },
+    {
+      "id": "PS-CUSTOMFILTER-002",
+      "covers": [
+        "ps:menu/filter-d608",
+        "ps:filter/filter-d608"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1014,
+        437
+      ],
+      "size": [
+        676.0,
+        291.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "100%",
+          "rect": [
+            86.0,
+            255.33,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵1行1列",
+          "rect": [
+            304.67,
+            72.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵1行2列",
+          "rect": [
+            356.67,
+            72.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵1行3列",
+          "rect": [
+            409.33,
+            72.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵1行4列",
+          "rect": [
+            461.33,
+            72.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵1行5列",
+          "rect": [
+            513.33,
+            72.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵2行1列",
+          "rect": [
+            304.67,
+            102.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵2行2列",
+          "rect": [
+            356.67,
+            102.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵2行3列 -1",
+          "rect": [
+            409.33,
+            102.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵2行4列",
+          "rect": [
+            461.33,
+            102.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵2行5列",
+          "rect": [
+            513.33,
+            102.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵3行1列",
+          "rect": [
+            304.67,
+            134.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵3行2列 -1",
+          "rect": [
+            356.67,
+            134.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵3行3列 5",
+          "rect": [
+            409.33,
+            134.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵3行4列 -1",
+          "rect": [
+            461.33,
+            134.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵3行5列",
+          "rect": [
+            513.33,
+            134.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵4行1列",
+          "rect": [
+            304.67,
+            164.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵4行2列",
+          "rect": [
+            356.67,
+            164.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵4行3列 -1",
+          "rect": [
+            409.33,
+            164.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵4行4列",
+          "rect": [
+            461.33,
+            164.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵4行5列",
+          "rect": [
+            513.33,
+            164.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵5行1列",
+          "rect": [
+            304.67,
+            196.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵5行2列",
+          "rect": [
+            356.67,
+            196.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵5行3列",
+          "rect": [
+            409.33,
+            196.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵5行4列",
+          "rect": [
+            461.33,
+            196.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "矩阵5行5列",
+          "rect": [
+            513.33,
+            196.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "缩放",
+          "rect": [
+            282.67,
+            226.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放 1",
+          "rect": [
+            351.33,
+            226.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "位移",
+          "rect": [
+            400.67,
+            226.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "位移",
+          "rect": [
+            470.67,
+            226.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            570.0,
+            40.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            570.0,
+            74.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            570.0,
+            143.33,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储...",
+          "rect": [
+            570.0,
+            177.33,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            570.0,
+            212.0,
+            88.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#3C3C3C",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "预览区",
+          "rect": [
+            17.33,
+            40.0,
+            208.0,
+            208.0
+          ]
+        },
+        {
+          "label": "缩小",
+          "rect": [
+            60.0,
+            256.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            168.0,
+            256.0,
+            14.67,
+            14.67
+          ]
+        }
+      ],
+      "screenshot": "custom-filter.png",
+      "fields": [
+        {
+          "label": "矩阵1行1列",
+          "display": null
+        },
+        {
+          "label": "矩阵1行2列",
+          "display": null
+        },
+        {
+          "label": "矩阵1行3列",
+          "display": null
+        },
+        {
+          "label": "矩阵1行4列",
+          "display": null
+        },
+        {
+          "label": "矩阵1行5列",
+          "display": null
+        },
+        {
+          "label": "矩阵2行1列",
+          "display": null
+        },
+        {
+          "label": "矩阵2行2列",
+          "display": null
+        },
+        {
+          "label": "矩阵2行3列",
+          "display": "-1"
+        },
+        {
+          "label": "矩阵2行4列",
+          "display": null
+        },
+        {
+          "label": "矩阵2行5列",
+          "display": null
+        },
+        {
+          "label": "矩阵3行1列",
+          "display": null
+        },
+        {
+          "label": "矩阵3行2列",
+          "display": "-1"
+        },
+        {
+          "label": "矩阵3行3列",
+          "display": "5"
+        },
+        {
+          "label": "矩阵3行4列",
+          "display": "-1"
+        },
+        {
+          "label": "矩阵3行5列",
+          "display": null
+        },
+        {
+          "label": "矩阵4行1列",
+          "display": null
+        },
+        {
+          "label": "矩阵4行2列",
+          "display": null
+        },
+        {
+          "label": "矩阵4行3列",
+          "display": "-1"
+        },
+        {
+          "label": "矩阵4行4列",
+          "display": null
+        },
+        {
+          "label": "矩阵4行5列",
+          "display": null
+        },
+        {
+          "label": "矩阵5行1列",
+          "display": null
+        },
+        {
+          "label": "矩阵5行2列",
+          "display": null
+        },
+        {
+          "label": "矩阵5行3列",
+          "display": null
+        },
+        {
+          "label": "矩阵5行4列",
+          "display": null
+        },
+        {
+          "label": "矩阵5行5列",
+          "display": null
+        },
+        {
+          "label": "缩放",
+          "display": "1"
+        },
+        {
+          "label": "位移",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 207608
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 95481
+        },
+        {
+          "color": "#292929",
+          "pixels": 52316
+        },
+        {
+          "color": "#474747",
+          "pixels": 5080
+        },
+        {
+          "color": "#262626",
+          "pixels": 1243
+        },
+        {
+          "color": "#616161",
+          "pixels": 593
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 511
+        },
+        {
+          "color": "#707070",
+          "pixels": 309
+        }
+      ]
+    }
+  ]
+}
