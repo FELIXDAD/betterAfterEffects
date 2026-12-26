@@ -19,7 +19,7 @@
         return f.fsName;
     }
 
-    function native(path) { return new File(path).fsName; }
+    function onDisk(path) { return new File(path).fsName; }
 
     function each(all, f) {
         var i, n = all.numItems === undefined ? all.length : all.numItems;
@@ -131,7 +131,7 @@
     function render(s, name, kind) {
         var p = preset(kind), ending = kind === "sound" ? "wav" : String(attempt(function () { return s.getExportFileExtension(p.fsName); }));
         var file = OUT + "/" + name + "." + (/^\w{3,4}$/.test(ending) ? ending : "mov"), started = new Date().getTime(), said;
-        said = s.exportAsMediaDirect(native(file), p.fsName, 0);
+        said = s.exportAsMediaDirect(onDisk(file), p.fsName, 0);
         return {
             file: name, preset: decodeURI(p.name), said: String(said), written: new File(file).exists,
             bytes: new File(file).length, seconds: (new Date().getTime() - started) / 1000
@@ -140,7 +140,7 @@
 
     /* One frame as a PNG. */
     function frame(s, seconds, name) {
-        var base = native(OUT + "/frames/" + name), q, k, tries = [base, base + ".png"];
+        var base = onDisk(OUT + "/frames/" + name), q, k, tries = [base, base + ".png"];
         s.setPlayerPosition(String(Math.round(seconds * TICKS)));
         q = qe.project.getActiveSequence();
         q.exportFramePNG(q.CTI.timecode, base);
@@ -165,9 +165,9 @@
 
     function openProject(file) {
         var before = app.project ? app.project.path : "";
-        var said = app.openDocument(native(file), true, true, true, true), k;
+        var said = app.openDocument(onDisk(file), true, true, true, true), k;
         for (k = 0; k < 100 && (!app.project || app.project.path === before); k += 1) { wait(200); }
-        if (!app.project || !same(app.project.path, native(file))) {
+        if (!app.project || !same(app.project.path, onDisk(file))) {
             throw new Error("not opened (" + said + "); open now: " + (app.project ? app.project.path : "nothing"));
         }
         return {said: String(said), sequences: app.project.sequences.numSequences};
@@ -180,7 +180,7 @@
 
     /* A new project of Premiere's own. */
     function fresh(name) {
-        var file = native(OUT + "/" + name + ".prproj"), k;
+        var file = onDisk(OUT + "/" + name + ".prproj"), k;
         app.newProject(file);
         for (k = 0; k < 50 && !same(app.project.path, file); k += 1) { wait(200); }
         if (!same(app.project.path, file)) { throw new Error("no new project; open now: " + app.project.path); }
@@ -188,7 +188,7 @@
 
     function importFile(file) {
         var before = app.project.sequences.numSequences;
-        var said = app.project.importFiles([native(file)], true, app.project.rootItem, false), k;
+        var said = app.project.importFiles([onDisk(file)], true, app.project.rootItem, false), k;
         for (k = 0; k < 50 && app.project.sequences.numSequences === before; k += 1) { wait(200); }
         if (app.project.sequences.numSequences === before) { throw new Error("no sequence came (" + said + ")"); }
         return {said: String(said), sequences: app.project.sequences.numSequences - before};
@@ -230,20 +230,20 @@
         throw new Error("no clip starts at " + seconds);
     }
 
-    function videoTransition(names, trackNumber, seconds, long, atStart, alignment) {
+    function videoTransition(names, trackNumber, seconds, lasts, atStart, alignment) {
         return attempt(function () {
             var t = named(function (n) { return qe.project.getVideoTransitionByName(n); }, names);
             var said = item(qe.project.getActiveSequence().getVideoTrackAt(trackNumber), seconds)
-                .addTransition(t, atStart, long, "00:00:00:00", alignment, false, true);
+                .addTransition(t, atStart, lasts, "00:00:00:00", alignment, false, true);
             return {name: t.name, at: seconds, said: String(said)};
         });
     }
 
-    function audioTransition(names, seconds, long) {
+    function audioTransition(names, seconds, lasts) {
         return attempt(function () {
             var t = named(function (n) { return qe.project.getAudioTransitionByName(n); }, names);
             var said = item(qe.project.getActiveSequence().getAudioTrackAt(0), seconds)
-                .addTransition(t, true, long, "00:00:00:00", 0.5, false, true);
+                .addTransition(t, true, lasts, "00:00:00:00", 0.5, false, true);
             return {name: t.name, at: seconds, said: String(said)};
         });
     }
@@ -317,11 +317,11 @@
         describe_check: function () { return sequence(show("Check")); },
         save_check: function () {
             var file = OUT + "/check.prproj", s = show("Check");
-            app.project.saveAs(native(file));
+            app.project.saveAs(onDisk(file));
             return {
                 written: new File(file).exists,
-                xml: attempt(function () { return s.exportAsFinalCutProXML(native(OUT + "/check.xml"), true); }),
-                alone: attempt(function () { return s.exportAsProject(native(OUT + "/check_alone.prproj")); })
+                xml: attempt(function () { return s.exportAsFinalCutProXML(onDisk(OUT + "/check.xml"), true); }),
+                alone: attempt(function () { return s.exportAsProject(onDisk(OUT + "/check_alone.prproj")); })
             };
         },
         // (From here on the file: it is there again should Premiere have to be started anew.)
@@ -336,7 +336,7 @@
         frames_comp: function () { return frames(show("Main"), "prproj", MAIN); },
         movie_comp: function () { return render(show("Main"), "prproj", "movie"); },
         save_comp: function () {
-            app.project.saveAs(native(OUT + "/Main_saved.prproj"));
+            app.project.saveAs(onDisk(OUT + "/Main_saved.prproj"));
             return {written: new File(OUT + "/Main_saved.prproj").exists};
         },
 
@@ -344,10 +344,10 @@
         panel_place: function () {
             var s = show("Main");
             s.setPlayerPosition(String(2 * TICKS));
-            return bae.place({file: native(ROOT + "/files/live/a.mov"), name: "Live", duration: String(4 * TICKS)});
+            return bae.place({file: onDisk(ROOT + "/files/live/a.mov"), name: "Live", duration: String(4 * TICKS)});
         },
         panel_swap: function () {
-            var s = show("Main"), a = native(ROOT + "/files/live/a.mov"), b = native(ROOT + "/files/live/b.mov");
+            var s = show("Main"), a = onDisk(ROOT + "/files/live/a.mov"), b = onDisk(ROOT + "/files/live/b.mov");
             var out = {before: frame(s, 3, "live-before")}, started = new Date().getTime(), k;
             out.swap = bae.swap({files: [{from: a, to: b}]});
             out.milliseconds = new Date().getTime() - started;
@@ -365,7 +365,7 @@
         panel_take: function () {
             var s = show("Main"), started = new Date().getTime(), out;
             s.videoTracks[0].clips[0].setSelected(true, true);
-            out = {taken: bae.take({file: native(OUT + "/taken.prproj")})};
+            out = {taken: bae.take({file: onDisk(OUT + "/taken.prproj")})};
             out.milliseconds = new Date().getTime() - started;
             out.cover = bae.cover({clips: out.taken.clips});
             out.disabled = s.videoTracks[0].clips[0].disabled;
@@ -385,7 +385,9 @@
         describe_otio: function () { return sequence(show("Main")); },
         movie_otio: function () { return render(show("Main"), "otio", "movie"); },
 
-        // Only where BAE's own project did not open: does the one After Effects wrote?
+        // The same with the versions of Premiere 25: does a newer one take it, or ask to convert it?
+        open_older: function () { return openProject(ROOT + "/files/base25.prproj"); },
+        // The one After Effects wrote.
         open_ae: function () { return openProject(ROOT + "/files/ae.prproj"); },
         describe_ae: function () { return sequence(app.project.sequences[0]); }
     };

@@ -122,9 +122,9 @@
            playhead's without it. */
         place: function (a) {
             var s = current(), item = brought(a.file), at = String(a.at || s.getPlayerPosition().ticks);
-            var long = Number(a.duration || 0), track, clip = null;
+            var lasts = Number(a.duration || 0), track, clip = null;
             if (a.name) { item.name = a.name; }
-            track = above(s, Number(at), Number(at) + Math.max(long, 1));
+            track = above(s, Number(at), Number(at) + Math.max(lasts, 1));
             s.videoTracks[track].overwriteClip(item, at);
             each(s.videoTracks[track].clips, function (c) { if (Math.abs(ticks(c.start) - Number(at)) < Number(s.timebase)) { clip = c; } });
             if (!clip) { throw new Error("Premiere did not put the clip on the timeline"); }

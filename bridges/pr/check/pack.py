@@ -32,6 +32,18 @@ def template(text, kind, places):
     return text
 
 
+def older(text):
+    """The project with the version numbers Premiere 25.6 writes; what is in it is the same."""
+    versions = {"Project": 43, "VideoSettings": 9, "AudioSettings": 7, "ClipLoggingInfo": 9, "AudioComponentChain": 3, "Sequence": 11,
+                "AudioStream": 7, "VideoStream": 21, "AudioClipTrack": 6, "AudioTrackInlet": 3, "AudioComponentParam": 9,
+                "VideoComponentParam": 9, "PointComponentParam": 3}
+    text = re.sub(r'<(\w+) (Object(?:ID|UID)="[^"]*" ClassID="[^"]*") Version="(\d+)"',
+                  lambda m: f'<{m[1]} {m[2]} Version="{versions.get(m[1], m[3])}"', text)
+    for name, was, now in (("Track", 4, 3), ("AudioTrack", 12, 11), ("TrackItem", 4, 3), ("Component", 7, 6)):
+        text = text.replace(f'<{name} Version="{was}">', f'<{name} Version="{now}">')
+    return text
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("out", type=Path)
@@ -72,6 +84,8 @@ def main():
         if left:
             sys.exit(f"{f}: still names {sorted(set(left))[:3]}")
         (files / (name + ".template")).write_bytes(text.encode("utf-8"))
+        if f.name == "base.prproj":
+            (files / "base25.prproj.template").write_bytes(older(text).encode("utf-8"))
     # The panel's: something with transparency, and the same in another color.
     for name, color in (("a", "red"), ("b", "lime")):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",
