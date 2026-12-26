@@ -18,6 +18,10 @@ pub enum LayerKey {
     Index(u32),
 }
 
+/// The index of a layer the file does not have: of no layer. Photoshop files
+/// have 8000 at most.
+pub const NO_LAYER: u32 = 9999;
+
 #[derive(Default, Clone, Copy, Debug, Eq, PartialEq, Hash, Deserialize, Serialize, JsonSchema)]
 pub enum PixelMask {
     #[default]

@@ -21,7 +21,7 @@ impl MixPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.adjust"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/adjust.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("../gpu/adjust.wgsl").into()),
         });
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,

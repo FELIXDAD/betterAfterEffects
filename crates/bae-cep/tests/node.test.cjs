@@ -23,6 +23,7 @@ function page(platform, root, web = {}) {
         result = { data: zlib[args.op + "Sync"](Buffer.from(args.data, "base64")).toString("base64") };
       }
       if (this.url.endsWith("/net/lookup")) result = { data: [{ address: "127.0.0.1", family: 4 }] };
+      if (this.url.includes("/files/")) result = web.files(this.url.split("/").pop(), args);
       if (this.url.includes("/fd/")) result = web.fdRequest(this.url.split("/").pop(), args);
       if (args.path === chunk) {
         if (this.url.endsWith("/fs/stat")) result = { err: 0, data: { isFile: true } };
@@ -242,6 +243,87 @@ test("file streams close, pass binary chunks and propagate pipeline errors", asy
   const consumer = load("stream/consumers");
   assert.equal((await consumer.json(Readable.from(['{"text":', '"中文"}']))).text, "中文");
   assert.equal(load("stream").promises, load("stream/promises"));
+});
+
+// "files/<op>" on the real file system, as crates/bae-cep/src/files.rs answers.
+function files(op, { path: at, to, recursive, force, mode }) {
+  const kind = e => e.isSymbolicLink() ? "link" : e.isDirectory() ? "dir" : "file";
+  try {
+    if (op === "readdir") {
+      return { data: fs.readdirSync(at, { withFileTypes: true }).map(e => ({ name: e.name, parent: "", kind: kind(e) })) };
+    }
+    if (op === "stat" || op === "lstat") {
+      const s = fs[op + "Sync"](at);
+      return { data: { kind: kind(s), size: s.size, mode: s.mode, atime: s.atimeMs, mtime: s.mtimeMs, ctime: s.ctimeMs,
+        birthtime: s.birthtimeMs, unix: { dev: s.dev, ino: s.ino, nlink: s.nlink } } };
+    }
+    // (Some versions of Node say \\?\ before a path of Windows'.)
+    if (op === "mkdir") return { data: fs.mkdirSync(at, { recursive })?.replace("\\\\?\\", "") ?? null };
+    if (op === "rm") return { data: fs.rmSync(at, { recursive, force }) ?? null };
+    if (op === "cp") return { data: fs.cpSync(at, to, { recursive, force: force !== false }) ?? null };
+    if (op === "access") return { data: fs.accessSync(at, mode ?? 0) ?? null };
+    if (op === "mkdtemp") return { data: fs.mkdtempSync(at) };
+    return { data: fs[op + "Sync"](at, to) ?? null };
+  } catch (error) {
+    return { err: error.code };
+  }
+}
+
+test("folders are made, listed, copied and removed by Node's rules", async t => {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "bae-cep-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = name => path.join(root, name);
+  const lib = page(process.platform, root, { files })("fs");
+  assert.throws(() => lib.rmdirSync(at("none")), {
+    code: "ENOENT", syscall: "rmdir", message: `ENOENT: no such file or directory, rmdir '${at("none")}'`,
+  });
+  assert.equal(lib.mkdirSync(at("a/b"), { recursive: true }), at("a"));
+  assert.equal(lib.mkdirSync(at("a/b"), { recursive: true }), undefined);
+  assert.throws(() => lib.mkdirSync(at("a/b")), { code: "EEXIST" });
+  fs.writeFileSync(at("a/file.txt"), "text");
+  assert.throws(() => lib.rmdirSync(at("a")), { code: "ENOTEMPTY" });
+  assert.deepEqual([...lib.readdirSync(at("a"))], ["b", "file.txt"]);
+  const [folder, file] = lib.readdirSync(at("a"), { withFileTypes: true });
+  assert.deepEqual([folder.name, folder.isDirectory(), folder.isFile()], ["b", true, false]);
+  assert.deepEqual([file.name, file.isFile(), file.isSymbolicLink(), file.path], ["file.txt", true, false, at("a")]);
+  const about = lib.statSync(at("a/file.txt"));
+  assert.deepEqual([about.size, about.isFile(), about.mtimeMs, about.ino],
+    [4, true, fs.statSync(at("a/file.txt")).mtimeMs, fs.statSync(at("a/file.txt")).ino]);
+  assert.equal(lib.statSync(at("none"), { throwIfNoEntry: false }), undefined);
+  assert.deepEqual([lib.existsSync(at("a")), lib.existsSync(at("none"))], [true, false]);
+
+  lib.cpSync(at("a"), at("copy"), { recursive: true, filter: from => !from.endsWith("file.txt") });
+  assert.deepEqual(fs.readdirSync(at("copy")), ["b"]);
+  lib.cpSync(at("a"), at("copy"), { recursive: true });
+  assert.deepEqual(fs.readdirSync(at("copy")), ["b", "file.txt"]);
+  assert.match(lib.mkdtempSync(at("tmp-")), /tmp-.{6}$/);
+  await assert.rejects(lib.promises.rm(at("copy")), { code: /EISDIR/ });
+  await lib.promises.rm(at("copy"), { recursive: true });
+  await lib.promises.rm(at("copy"), { force: true });
+  await new Promise((resolve, reject) => lib.rmdir(at("a/b"), error => error ? reject(error) : resolve()));
+  assert.deepEqual(fs.readdirSync(at("a")), ["file.txt"]);
+  const listed = [];
+  for await (const entry of await lib.promises.opendir(at("a"))) listed.push(entry.name);
+  assert.deepEqual(listed, ["file.txt"]);
+});
+
+test("a folder that is watched says what became of its files", async t => {
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "bae-cep-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // (It looks every second: here at once.)
+  const soon = { setInterval: f => setInterval(f, 5) };
+  const lib = page(process.platform, root, { files, ...soon })("fs");
+  fs.writeFileSync(path.join(root, "a"), "1");
+  const watcher = lib.watch(root);
+  const next = () => new Promise(resolve => watcher.once("change", (...said) => resolve(said)));
+  for (const [change, says] of [[() => fs.writeFileSync(path.join(root, "a"), "12"), ["change", "a"]],
+                                [() => fs.writeFileSync(path.join(root, "b"), "1"), ["rename", "b"]],
+                                [() => fs.rmSync(path.join(root, "a")), ["rename", "a"]]]) {
+    const said = next();
+    change();
+    assert.deepEqual(await said, says);
+  }
+  watcher.close();
 });
 
 test("window visibility is local and updated before host callbacks", () => {

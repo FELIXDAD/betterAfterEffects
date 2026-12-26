@@ -205,7 +205,7 @@ cargo :    Compiling windows-link v0.2.1
    Compiling quick_cache v0.6.24
    Compiling serde_columnar v0.3.14
    Compiling icu_provider v2.4.0
-   Compiling bae-app v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-app)
+   Compiling bae-app v0.1.0 (<repo>\crates\bae-app)
    Compiling loro-common v1.18.0
    Compiling peniko v0.6.1
    Compiling icu_properties v2.3.0
@@ -235,7 +235,7 @@ cargo :    Compiling windows-link v0.2.1
    Compiling icu_locale_fallback_data v2.3.0
    Compiling symphonia-format-riff v0.6.1
    Compiling zune-jpeg v0.5.15
-   Compiling bae-platform v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-platform)
+   Compiling bae-platform v0.1.0 (<repo>\crates\bae-platform)
    Compiling ecolor v0.36.2
    Compiling multiversion v0.8.1
    Compiling symphonia-codec-aac v0.6.1
@@ -300,7 +300,7 @@ cargo :    Compiling windows-link v0.2.1
    Compiling harfrust v0.12.0
    Compiling vello_shaders v0.12.0
    Compiling type-map v0.5.1
-   Compiling bae-plugin-sdk v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin-sdk)
+   Compiling bae-plugin-sdk v0.1.0 (<repo>\crates\bae-plugin-sdk)
    Compiling semver v1.0.28
    Compiling epaint v0.36.2
    Compiling skrifa v0.49.0
@@ -310,27 +310,27 @@ cargo :    Compiling windows-link v0.2.1
    Compiling vello_encoding v0.12.0
    Compiling rquickjs-core v0.14.0
    Compiling parley_engine v0.13.0
-   Compiling bae-gpu v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-gpu)
+   Compiling bae-gpu v0.1.0 (<repo>\crates\bae-gpu)
    Compiling vello v0.12.0
    Compiling parley v0.13.0
    Compiling egui-wgpu v0.36.2
    Compiling loro v1.18.0
    Compiling rquickjs v0.14.0
-   Compiling bae-model v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-model)
+   Compiling bae-model v0.1.0 (<repo>\crates\bae-model)
    Compiling egui-winit v0.36.2
-   Compiling bae-anim v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-anim)
-   Compiling bae-package v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-package)
-   Compiling bae-media v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-media)
-   Compiling bae-ui v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui)
-   Compiling bae-sync v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-sync)
-   Compiling bae-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-motion)
-   Compiling bae-agent v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-agent)
-   Compiling bae-render v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-render)
-   Compiling bae-ui-motion v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-ui-motion)
-   Compiling bae-vector v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-vector)
-   Compiling bae-plugin v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-plugin)
-   Compiling bae-text v0.1.0 (E:\05_Orca\betterAfterEffect\dev\crates\bae-text)
-   Compiling bae v0.1.0 (E:\05_Orca\betterAfterEffect\dev\apps\bae)
+   Compiling bae-anim v0.1.0 (<repo>\crates\bae-anim)
+   Compiling bae-package v0.1.0 (<repo>\crates\bae-package)
+   Compiling bae-media v0.1.0 (<repo>\crates\bae-media)
+   Compiling bae-ui v0.1.0 (<repo>\crates\bae-ui)
+   Compiling bae-sync v0.1.0 (<repo>\crates\bae-sync)
+   Compiling bae-motion v0.1.0 (<repo>\crates\bae-motion)
+   Compiling bae-agent v0.1.0 (<repo>\crates\bae-agent)
+   Compiling bae-render v0.1.0 (<repo>\crates\bae-render)
+   Compiling bae-ui-motion v0.1.0 (<repo>\crates\bae-ui-motion)
+   Compiling bae-vector v0.1.0 (<repo>\crates\bae-vector)
+   Compiling bae-plugin v0.1.0 (<repo>\crates\bae-plugin)
+   Compiling bae-text v0.1.0 (<repo>\crates\bae-text)
+   Compiling bae v0.1.0 (<repo>\apps\bae)
     Finished `release` profile [optimized + debuginfo] target(s) in 8m 33s
     Analyzing target\release\bae.exe
 

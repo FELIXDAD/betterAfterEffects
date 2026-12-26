@@ -353,13 +353,17 @@ pub(crate) fn interactive_file(
         stop.load(Ordering::Relaxed) || timer.lock().unwrap().is_some_and(|d| Instant::now() >= d)
     })));
     let stop = endpoint.stop.clone();
+    let attended = endpoint.attended;
     let context = Context::full(&rt).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let version = std::rc::Rc::new(Version::default());
         let run = || -> rquickjs::Result<Json> {
             host_bridge(&ctx, endpoint.requests.clone(), version.clone())?;
             ctx.globals().set("__uiWait", Function::new(ctx.clone(), move |ctx: Ctx<'_>, tree: String| {
-                let tree = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
+                let tree: Json = serde_json::from_str(&tree).map_err(|e| rquickjs::Exception::throw_message(&ctx, &format!("{e}")))?;
+                if !attended && tree["type"] != "application" {
+                    return throw(&ctx, "ScriptUI needs an interactive script host");
+                }
                 endpoint.stop.store(false, Ordering::Relaxed);
                 if endpoint.requests.send(Request::Display(tree)).is_err() {return throw(&ctx, "script closed");}
                 let event = endpoint.events.recv().map_err(|_| rquickjs::Exception::throw_message(&ctx, "script closed"))?;
@@ -371,7 +375,7 @@ pub(crate) fn interactive_file(
             host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
             // `alert` keeps the prelude's report entry: it returns nothing, so it never suspends
             // the run and splits its undo step.
-            ctx.eval::<(), _>("globalThis.__interactive = true; globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);")?;
+            ctx.eval::<(), _>(if !attended { "globalThis.__unattended = true;" } else { "globalThis.__interactive = true; globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);" })?;
             let dock = matches!(&source, crate::panel_program::InteractiveSource::Panel(_));
             let result = match source {
                 crate::panel_program::InteractiveSource::Panel(program) => program.eval(&ctx)?,
@@ -379,8 +383,10 @@ pub(crate) fn interactive_file(
                     Program::File(&source).eval(&ctx, host)?
                 }
             };
-            ctx.eval::<(), _>(if dock { "__finishUI(__dock, null)" } else { "__finishUI(null, null)" })?;
-            if result.is_object() { return Ok(Json::Null); }
+            if attended {
+                ctx.eval::<(), _>(if dock { "__finishUI(__dock, null)" } else { "__finishUI(null, null)" })?;
+                if result.is_object() { return Ok(Json::Null); }
+            }
             let text = ctx.json_stringify(result)?.map(|s| s.to_string()).transpose()?;
             Ok(serde_json::from_str(text.as_deref().unwrap_or("null")).unwrap_or(Json::Null))
         };

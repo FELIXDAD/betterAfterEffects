@@ -1,7 +1,7 @@
-use super::{Kind, Scene, emission, surface};
+use super::{Kind, MOST_AT_ONCE, Scene, emission, surface};
 use crate::{EffectTarget, gpu};
 use bae_gpu::wgpu::{self, util::DeviceExt as _};
-use bae_render::{GpuImage, IRect, RenderError};
+use bae_render::{GpuImage, IRect, RenderError, effect::draws_at_most};
 
 const SPRITE_BYTES: u64 = 64;
 const LABEL: &str = "bae.effects.particles";
@@ -125,16 +125,16 @@ impl Engine {
         let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let source = [
-            bae_gpu::wgsl!("shared.wgsl"),
-            bae_gpu::wgsl!("motion.wgsl"),
-            bae_gpu::wgsl!("sprites.wgsl"),
-            bae_gpu::wgsl!("surfaces.wgsl"),
-            bae_gpu::wgsl!("classic.wgsl"),
-            bae_gpu::wgsl!("systems.wgsl"),
-            bae_gpu::wgsl!("weather.wgsl"),
-            bae_gpu::wgsl!("world.wgsl"),
-            bae_gpu::wgsl!("draw.wgsl"),
-            bae_gpu::wgsl!("shapes.wgsl"),
+            crate::wgsl!("shared.wgsl"),
+            crate::wgsl!("motion.wgsl"),
+            crate::wgsl!("sprites.wgsl"),
+            crate::wgsl!("surfaces.wgsl"),
+            crate::wgsl!("classic.wgsl"),
+            crate::wgsl!("systems.wgsl"),
+            crate::wgsl!("weather.wgsl"),
+            crate::wgsl!("world.wgsl"),
+            crate::wgsl!("draw.wgsl"),
+            crate::wgsl!("shapes.wgsl"),
         ]
         .concat();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -360,7 +360,8 @@ pub(super) fn render(
         // CC Mr. Mercury: the others are drawn elsewhere.
         _ => 3,
     };
-    let batches = super::emission::batches(kind, scene);
+    let (batches, all) = super::emission::batches(kind, scene);
+    draws_at_most(p.p, u64::from(MOST_AT_ONCE), all);
     let old_last = matches!(kind, Kind::Systems | Kind::Classic | Kind::ClassicLe);
     let blend = match kind {
         Kind::World => {

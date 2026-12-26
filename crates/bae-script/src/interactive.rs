@@ -28,6 +28,9 @@ pub(crate) struct Endpoint {
     pub events: mpsc::Receiver<Event>,
     /// Set to stop the script.
     pub stop: Arc<AtomicBool>,
+    /// Somebody sees its windows and answers. Without, it only waits for another
+    /// project in the open one's place and for saves ([`ScriptWindows::start`]).
+    pub attended: bool,
 }
 
 /// The error of a script the user stopped: nothing to tell.
@@ -246,11 +249,13 @@ impl ScriptWindows {
         self.0.lock().unwrap().pending.remove(&id);
     }
 
+    /// `attended`: there is an application window for its windows and questions.
     pub(crate) fn start(
         &self,
         state: &mut RunState<'_, '_, '_>,
         source: String,
         panel: Option<String>,
+        attended: bool,
     ) -> Reply {
         let (id, source) = {
             let mut s = self.0.lock().unwrap();
@@ -280,6 +285,7 @@ impl ScriptWindows {
                         requests: requests.clone(),
                         events,
                         stop: stopped,
+                        attended,
                     },
                     limit,
                 );

@@ -29,13 +29,15 @@ use std::{collections::VecDeque, sync::Arc};
 static COMPOSE: Shader = Shader {
     label: "bae.effects.text.overlay",
     source: &[
-        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
-        "
+        crate::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::Wgsl::plain(
+            "
 fn evaluate(p:vec2f)->vec4f {
     let base=fx_sample(input_tex,u.images[0],p,false)*u.values[231].y;
     let txt=fx_bilinear(map_a,u.images[1],p,false)*u.values[231].x;
     return txt+base*(1.-txt.a);
 }",
+        ),
     ],
 };
 

@@ -6,7 +6,7 @@
   <!-- Add the star and download badges back once the numbers are worth showing. -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="License: Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="Runs on macOS and Windows">
-  <a href="https://space.bilibili.com/18607843"><img src="https://img.shields.io/badge/Bilibili-%E7%88%B1%E5%AD%A6%E4%B9%A0%E7%9A%84LLLL-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="The author's Bilibili channel"></a>
+  <a href="https://www.bilibili.com/video/BV1cbSGz1EgS"><img src="https://img.shields.io/badge/Bilibili-watch%20the%20video-3B6BFF?style=flat&labelColor=24292f&logo=bilibili&logoColor=white" alt="The introduction video on Bilibili (in Chinese)"></a>
   <a href="https://rimlight.studio/"><img src="https://img.shields.io/badge/Website-rimlight.studio-3B6BFF?style=flat&labelColor=24292f&logo=data:image/svg%2bxml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIj48Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxMCIvPjxwYXRoIGQ9Ik0yIDEyaDIwTTEyIDJjMyAzIDQgNi41IDQgMTBzLTEgNy00IDEwYy0zLTMtNC02LjUtNC0xMHMxLTcgNC0xMHoiLz48L3N2Zz4%3D&logoColor=white" alt="The author's website, rimlight.studio"></a>
 </p>
 
@@ -20,29 +20,33 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a> &nbsp;·&nbsp; <a href="https://github.com/FELIXDAD/bae-promo-film"><ins>Promo film project</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
 </p>
 
-## Nine times After Effects' score
+## Eleven times After Effects' score
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/score-en-dark.svg">
-  <img src="docs/images/score-en-light.svg" alt="Overall score: BAE 0.2.3 251,918, After Effects 26.2.1 28,090. 2D: 2,936 against 409; 3D: 2,784 against 404; tracking: 1,956 against 134" width="960">
+  <img src="docs/images/score-en-light.svg" alt="Overall score: BAE 0.2.4 302,976, After Effects 26.2.1 28,090. 2D: 3,408 against 409; 3D: 4,172 against 404; tracking: 1,956 against 134" width="960">
 </picture>
 
 <sub>Calculated with PugetBench's published formula, on scenes of our own, on the same Mac mini M6; higher is better. [Every test and how it is calculated](docs/performance.md#跑分) (in Chinese)</sub>
 
-## Renders 4 to 13 times as fast
+## Renders 4 to 14 times as fast
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/speed-en-dark.svg">
-  <img src="docs/images/speed-en-light.svg" alt="Seconds BAE and After Effects take to render the same project, eight scenes: shapes and text 0.54 against 6.9, blur and drop shadow 0.66 against 6.4, pre-comps four deep 0.89 against 8.2, 3D layers with lights 1.4 against 10.2, color correction 0.87 against 6.1, blurred track mattes 1.2 against 7.1, blending modes 3.4 against 16.2, Sapphire S_Glow 2.1 against 8.8" width="960">
+  <img src="docs/images/speed-en-light.svg" alt="Seconds BAE and After Effects take to render the same project, eight scenes: shapes and text 0.48 against 6.9, blur and drop shadow 0.51 against 6.4, pre-comps four deep 0.73 against 8.2, 3D layers with lights 0.99 against 10.2, color correction 0.77 against 6.1, blending modes 2.4 against 16.2, blurred track mattes 1.1 against 7.1, Sapphire S_Glow 2.0 against 8.8" width="960">
 </picture>
 
-The same project on the same Mac mini M6, from starting the program to the last frame written, the median of three rounds; the pictures differ from AE's by 0.44 of 255 levels on average at most. BAE 0.2.3, measured on 2026-12-24. Other computers give other numbers.
+The same project on the same Mac mini M6, from starting the program to the last frame written, the median of three rounds; the pictures differ from AE's by 0.44 of 255 levels on average at most. BAE 0.2.4, measured on 2026-12-25. Other computers give other numbers.
+
+<img src="docs/images/export-en.webp" alt="Screen recordings of both programs exporting the same project, 60 times as fast: BAE 0.2.4 takes 1:13, After Effects 26.2.1 takes 20:30" width="960">
+
+Adobe's multi-frame rendering benchmark project, enlarged to 4K at 60 fps, 1,033 frames, exported from both programs' own windows. BAE is version 0.2.4. [How it was recorded](docs/performance.md#导出-adobe-的基准工程) (in Chinese)
 
 Preview playback, the numbers on Windows, what became slower since the last version and what was not compared: [performance](docs/performance.md) (in Chinese). The script and the scenes are public: [measure it yourself](tools/ae-compare/README.md).
 
@@ -186,6 +190,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - **Text**: vertical text, per-character 3D, text animators and selectors; newly installed fonts work right away.
 - **Render Queue**: AE 26's layout, H.264, HEVC and image sequences; `bae render` on the command line for batches.
 - **MCP tools**: assistants can read the project, create comps and layers, add effects, set keyframes, save versions and undo.
+- **A complete example**: the project of the promo film is public at [bae-promo-film](https://github.com/FELIXDAD/bae-promo-film): 2:41, 4K 60 fps, animated by Claude inside BAE. Open it and look at every keyframe.
 - **Chinese and English UI**: AE's official Chinese terms; switch languages without restarting.
 
 ## What it opens
@@ -204,7 +209,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / E
 
 ## Install
 
-Download the file for your system from the [0.2.3 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.3).
+Download the file for your system from the [0.2.4 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.4).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.

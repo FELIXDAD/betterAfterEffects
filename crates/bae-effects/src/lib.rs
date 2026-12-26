@@ -50,6 +50,7 @@ mod kept_colors;
 mod module;
 mod obsolete;
 mod packed;
+pub(crate) use packed::wgsl;
 mod params;
 #[cfg(windows)]
 mod project_warmup;
@@ -231,6 +232,7 @@ pub fn picked_sliders(
     ])
 }
 
+pub use categories::simulation::things_asked;
 pub use effects::color::lumetri::{
     LumetriCurve, LumetriLut, lumetri_key_edits, lumetri_rgb_points, lumetri_rgb_samples,
     lumetri_rgb_with, prepare_lumetri_lut,

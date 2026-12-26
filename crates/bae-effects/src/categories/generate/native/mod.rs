@@ -46,7 +46,7 @@ fn color(v: Params<'_>, id: u32) -> [f32; 4] {
 
 struct Pass {
     label: &'static str,
-    shader: &'static str,
+    shader: bae_gpu::Wgsl,
     bytes: u32,
     /// It reads its first image with `fx_filtered`.
     filtered: bool,

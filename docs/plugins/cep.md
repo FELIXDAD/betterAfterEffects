@@ -81,7 +81,7 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 
 | 模块 | 有的 |
 |---|---|
-| `fs` | `readFileSync`、`writeFileSync`、`appendFileSync`、`copyFileSync`、`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`、`mkdirSync`、`unlinkSync`、`renameSync`、`realpathSync`、`constants`，以及对应的回调版和 `fs.promises`；读到的是 `Buffer` |
+| `fs` | 读写：`readFileSync`、`writeFileSync`、`appendFileSync`、`truncateSync`、`openSync` 这类按编号读写的、`createReadStream`、`createWriteStream`。整理：`copyFileSync`、`cpSync`、`renameSync`（目标有同名文件时盖掉）、`unlinkSync`、`rmSync`、`rmdirSync`、`mkdirSync`、`mkdtempSync`、`symlinkSync`、`linkSync`。查看：`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`（`withFileTypes`、`recursive`）、`opendirSync`、`realpathSync`、`readlinkSync`、`chmodSync`、`utimesSync`、`constants`。以上都有回调版和 `fs.promises`；读到的是 `Buffer`。`watch`、`watchFile` 靠隔一会儿看一次，`watch` 每秒一次。没有的：改所有者（`chown`）、`glob`、`statfs`、`readv` / `writev` |
 | `path` | `join`、`resolve`、`relative`、`normalize`、`dirname`、`basename`、`extname`、`parse`、`format`、`isAbsolute`、`sep`、`delimiter` |
 | `os` | `platform()`、`type()`、`arch()`、`endianness()`、`homedir()`、`tmpdir()`、`cpus()`（只有个数）、`userInfo()`、`EOL` |
 | `child_process` | `exec`、`execSync`、`spawn`（`stdout` / `stderr` 的 `data`，`exit` / `close`） |
@@ -92,7 +92,7 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 | `url` | `URL`、`URLSearchParams`、`parse`、`format`、`resolve`、`fileURLToPath`、`pathToFileURL` |
 | `querystring`、`assert`、`string_decoder`、`timers`、`module` | 常用的函数（`module.createRequire`、`builtinModules`） |
 
-`http`、`https`、`net`、`zlib`、`stream`、`worker_threads` 这些模块和原生插件（`.node`）没有，`require` 时报 `MODULE_NOT_FOUND`；页面要联网请用 `fetch` 或 `XMLHttpRequest`。
+`stream`、`zlib`、`readline`、`dns` 有常用的函数；`http`、`https` 只有 `request` 和 `get`。`net` 只能连本机的端口、开本机的服务。`tls`、`cluster`、`worker_threads` 能 `require`，开线程、开进程这些一调用就报 `ERR_METHOD_NOT_IMPLEMENTED`。原生插件（`.node`）没有。
 
 manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `--allow-file-access`）的扩展，页面可以用 `file:` 地址经 XHR 和 `fetch` 读本机文件，和 CEP 一样：CEP 的页面本身就是 `file:` 页面，BAE 的页面不是，这类地址由 BAE 代读。没写这个参数的扩展照旧读不到。
 
@@ -104,6 +104,6 @@ manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `-
 
 ## 和 AE 的差别
 
-- 没有完整的 Node 运行时：内置模块只有上面这些替身，`http`、`https`、`net`、`zlib`、`stream` 等和原生插件不能用。
+- 没有完整的 Node 运行时：内置模块只有上面这些替身，原生插件不能用。
 - 时间戳只核对它盖的是这份签名、时间在证书有效期内，不验证签发时间戳的机构；签名证书也不核对吊销状态。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

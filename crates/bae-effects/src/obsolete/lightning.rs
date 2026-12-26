@@ -12,15 +12,17 @@ use bae_gpu::wgpu;
 static COMPOSE: Shader = Shader {
     label: "bae.effects.legacy_lightning_blend",
     source: &[
-        bae_gpu::wgsl!("../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("../shaders/generated_blend.wgsl"),
-        "
+        crate::wgsl!("../effects/sampled.wgsl"),
+        crate::wgsl!("../shaders/generated_blend.wgsl"),
+        bae_gpu::Wgsl::plain(
+            "
 fn bae_unpremultiply(c: vec4f) -> vec4f { return fx_unpremult(c); }
 fn evaluate(p: vec2f) -> vec4f {
     let background = fx_sample(input_tex, u.images[0], p, false);
     let bolt = aux_a(p);
     return fx_stored(generated_blend(background, bolt.rgb, bolt.a, u.stage), u.store);
 }",
+        ),
     ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

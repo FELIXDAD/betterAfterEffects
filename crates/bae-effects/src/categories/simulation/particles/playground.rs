@@ -5,18 +5,18 @@ use super::flat::{Drawn, Flat, Look};
 use super::history::hash;
 use super::pictures::Pictures;
 use super::play::{
-    Affects, Cannon, Channel, Field, Grid, Map, Particle, Rules, Swarms, steps, towards_part,
+    Affects, Cannon, Channel, Field, Grid, MOST, Map, Particle, Rules, Swarms, steps, towards_part,
 };
 use crate::gpu::UniformWriter;
 use crate::params::Params;
 use crate::{EffectTarget, common};
 use bae_model::{Time, Value};
-use bae_render::effect::Store;
+use bae_render::effect::{Store, draws_at_most};
 use bae_render::{EffectParams, GpuImage, IRect, RenderError, RenderMask};
 
 pub(super) static LOOK: Look = Look {
     label: "bae.effects.playground",
-    wgsl: || bae_gpu::wgsl!("playground.wgsl").into(),
+    wgsl: || crate::wgsl!("playground.wgsl").into(),
     bytes: 16,
     numbers: &[4, 2, 4],
     through: false,
@@ -266,6 +266,15 @@ pub(super) fn render(
     let Some(swarm) = (play.swarms).at(&field, of, count, &of_step, changes, patient) else {
         return Err(bae_render::warming_up("the particles"));
     };
+    let there = swarm.particles.len() as u64;
+    draws_at_most(
+        p.p,
+        MOST as u64,
+        match swarm.left_out {
+            0 => 0,
+            more => there.max(MOST as u64) + more,
+        },
+    );
 
     let scale = p.p.scale as f32;
     let from = [roi.x0 as f32, roi.y0 as f32];

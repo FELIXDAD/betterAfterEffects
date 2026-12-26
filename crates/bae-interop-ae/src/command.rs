@@ -49,7 +49,7 @@ impl Command for ImportAe {
     const ID: &'static str = "ae.import";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Import AE Project";
-    const DESCRIPTION: &'static str = "Import an After Effects project exported with the BAE export script (bridges/ae/bae-export.jsx): comps, layers, keyframes with their eases, expressions, masks, shapes, text and animators, effects, markers and footage (relinked from the file's manifest), all in a new project folder named after the AE project. Returns what was imported and everything that did not map (effects BAE does not have stay as placeholders).";
+    const DESCRIPTION: &'static str = "Import an After Effects project exported with the BAE export script (bridges/ae/bae-export.jsx): comps, layers, keyframes with their eases, expressions, masks, shapes, text and animators, effects, markers and footage (relinked from the file's manifest), all in a new project folder named after the AE project. Into a project with nothing in it yet the AE project's settings come too (color depth, working space and gamma, expression engine, time display); one that has something keeps its own, and those that differ are listed. Returns what was imported and everything that did not map (effects BAE does not have stay as placeholders).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ImportReport, CommandError> {
         let path = Path::new(&p.file);
@@ -62,7 +62,7 @@ impl Command for ImportAe {
             tree: plan.tree,
             index: None,
         })?;
-        crate::import::set_project(tx, Vec::new(), plan.definitions)?;
+        crate::import::set_project(tx, plan.settings, plan.definitions)?;
         Ok(plan.report)
     }
 }

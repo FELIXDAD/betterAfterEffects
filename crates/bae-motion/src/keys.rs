@@ -110,9 +110,13 @@ pub fn set_default_spatial_linear(on: bool) {
 }
 
 /// A new keyframe of `attr` (keyframes `spec`): linear in time; spatially linear or
-/// Auto Bezier as the preference says.
+/// Auto Bezier as the preference says. A text, a switch or a choice has nothing
+/// between two keys: Hold (AE 26.2.1).
 pub(crate) fn new_key(attr: &str, spec: &AttrSpec, value: Value) -> Keyframe {
-    if matches!(value, Value::TextDocument(_)) {
+    if matches!(
+        value,
+        Value::TextDocument(_) | Value::Bool(_) | Value::Enum(_)
+    ) {
         return Keyframe::hold(value);
     }
     let mut k = Keyframe::linear(value);

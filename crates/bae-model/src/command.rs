@@ -74,11 +74,14 @@ pub struct CommandInfo {
 #[derive(Clone)]
 pub struct ParamsSchema {
     value: OnceLock<serde_json::Value>,
-    of: Option<(
-        fn() -> Cow<'static, str>,
-        fn(&mut SchemaGenerator) -> Schema,
-    )>,
+    of: Option<Maker>,
 }
+
+/// What makes the schema of a type: its name, and the schema itself.
+type Maker = (
+    fn() -> Cow<'static, str>,
+    fn(&mut SchemaGenerator) -> Schema,
+);
 
 impl ParamsSchema {
     fn of<T: JsonSchema>() -> Self {

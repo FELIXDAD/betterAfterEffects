@@ -139,7 +139,9 @@ fn read_planes<R: std::io::Read + std::io::Seek + Send>(
     Ok(planes)
 }
 
-fn read_header(path: &Path) -> Result<exr::block::reader::Reader<BufReader<File>>, MediaError> {
+pub(super) fn read_header(
+    path: &Path,
+) -> Result<exr::block::reader::Reader<BufReader<File>>, MediaError> {
     exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))
 }
 

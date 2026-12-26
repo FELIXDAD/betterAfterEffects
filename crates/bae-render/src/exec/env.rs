@@ -71,7 +71,7 @@ impl EnvPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.env"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/env.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("../gpu/env.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.env"),

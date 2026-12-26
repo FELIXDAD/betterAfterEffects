@@ -485,6 +485,63 @@ fn a_probe_reads_the_histogram_of_an_effects_input() {
     assert!(pixels(&mut r, &comp).1);
 }
 
+/// The histogram waited for is the one of the frame drawn last, though another thread
+/// (the window's, which polls every frame) took the finished read and is slow to store it.
+#[test]
+fn a_histogram_is_of_the_frame_drawn_last() {
+    use std::time::Duration;
+    let Some(s) = Setup::new("/comps/probed") else {
+        return;
+    };
+    let mut r = s.renderer(256 << 20, true);
+    r.set_histogram_probe(Some(p("/comps/probed/layers/l0/effects/tint")));
+    let comp = |n: i64| {
+        let mut layer = s.layer(0, 0.5, "test.tint");
+        if let LayerContent::Solid { color, .. } = &mut layer.content {
+            color[0] = n as f32 / 16.0;
+        }
+        let mut comp = s.comp(vec![layer]);
+        comp.time = Time(n);
+        comp
+    };
+    let start = std::time::Instant::now();
+    // (The binning pass is made in the background the first time.)
+    while !r.histogram_taken() {
+        r.render_frame(&comp(1), &RenderRequest::default()).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "no histogram");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let first = r.wait_histogram().unwrap().unwrap();
+    assert_eq!(first.time, Time(1));
+    let here = std::thread::current().id();
+    for n in 2..6 {
+        r.render_frame(&comp(n), &RenderRequest::default()).unwrap();
+        // A read that nothing has to finish for comes before the histogram's: whoever
+        // takes both is busy with it before the histogram is stored.
+        let slow = s.gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let (busy, is_busy) = std::sync::mpsc::channel();
+        slow.slice(..).map_async(wgpu::MapMode::Read, move |_| {
+            if std::thread::current().id() != here {
+                let _ = busy.send(());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        // The GPU is done with the frame.
+        std::thread::sleep(Duration::from_millis(30));
+        let found = std::thread::scope(|threads| {
+            threads.spawn(|| s.gpu.poll());
+            let _ = is_busy.recv_timeout(Duration::from_millis(500));
+            r.wait_histogram()
+        });
+        assert_eq!(found.unwrap().unwrap().time, Time(n));
+    }
+}
+
 /// Shape layers: an opaque card.
 struct Cards;
 

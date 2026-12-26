@@ -8,12 +8,5 @@ xtask = "run --quiet --package xtask --"
 # Windows release builds keep their PDB: rustc's `strip` links with /DEBUG:NONE
 # (no PDB), and an MSVC executable never holds symbols, so it saves nothing.
 # Crash reports are symbolized from the PDB (Cargo.toml, tools/crash/).
-[target.'cfg(all(windows, target_env = "msvc", not(target_arch = "x86_64")))']
+[target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "strip=none"]
-
-# And they are for processors with SSE 4.2, popcnt and cmpxchg16b, which Intel's have since
-# 2009 and AMD's since 2011 (Windows 11 24H2 does not start without them, either). The vector rasterizer
-# (fearless_simd) carries a slow version of itself for others, 0.3 MiB. The app says so
-# where they are missing (`processor_too_old` in apps/bae/src/main.rs).
-[target.'cfg(all(windows, target_env = "msvc", target_arch = "x86_64"))']
-rustflags = ["-C", "strip=none", "-C", "target-feature=+sse4.2,+popcnt,+cmpxchg16b"]

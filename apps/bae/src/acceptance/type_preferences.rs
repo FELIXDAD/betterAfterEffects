@@ -139,6 +139,77 @@ fn opening_a_project_reports_missing_fonts_only_when_enabled() {
     assert_eq!(h.state().layers().len(), 1);
 }
 
+/// A project opened while BAE still looks for the fonts: nobody is told that one is missing before
+/// that is known. Then only the one that is; a font that the system does not list, and whose name
+/// says nothing of its family, is not.
+#[test]
+fn a_font_is_only_missing_once_all_are_known() {
+    const TEST: &str = "acceptance::type_preferences::a_font_is_only_missing_once_all_are_known";
+    const ABSENT: &str = "BAE-Acceptance-Absent-Font";
+    // (Of the whole process: in one of its own.)
+    if std::env::var_os("BAE_ACC_CHILD").is_none() {
+        let Some((arial, _)) = bae_text::FontSystem::new().font_file("ArialMT") else {
+            eprintln!("skipped: needs Arial");
+            return;
+        };
+        let mut data = std::fs::read(arial).unwrap();
+        for (from, to) in [
+            (&b"ArialMT"[..], &b"QrialMT"[..]),
+            (b"\0A\0r\0i\0a\0l\0M", b"\0Q\0r\0i\0a\0l\0M"),
+            (b"Arial", b"Zrial"),
+            (b"\0A\0r\0i\0a\0l", b"\0Z\0r\0i\0a\0l"),
+        ] {
+            for at in 0..data.len() - from.len() {
+                if data[at..].starts_with(from) {
+                    data[at..at + to.len()].copy_from_slice(to);
+                }
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("zrial.ttf"), data).unwrap();
+        let folder = dir.path().to_str().unwrap();
+        in_child(TEST, &[(bae_text::FONT_FOLDERS, folder)]);
+        return;
+    }
+    let names = bae_text::hold_font_names();
+    bae_text::fonts_may_come_later();
+    // As in the app: this thread does not wait for fonts.
+    bae_render::set_interactive_thread(true);
+    let mut h = gui();
+    comp_with(&mut h, &[]);
+    let comp = h.state().active_comp().unwrap();
+    for font in ["QrialMT", ABSENT] {
+        h.state_mut().dispatch(Invocation::with_params(
+            "text.create",
+            serde_json::json!({"comp": comp, "text": "字幕", "font": font, "position": [12, 20]}),
+        ));
+    }
+    assert_eq!(h.state().layers().len(), 2);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("字幕.bae");
+    h.state_mut().dialogs.save.push_back(Some(path.clone()));
+    h.state_mut().dispatch(Invocation::new(ids::SAVE_AS));
+    let open = Invocation::with_params(ids::OPEN_PROJECT, serde_json::json!({"path": path}));
+    h.state_mut().dispatch(open);
+    for _ in 0..60 {
+        settle(&mut h);
+        assert!(!dialog_open(&h), "nobody knows yet what is missing");
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    drop(names);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
+    while find_texts(&h, |s| s.contains(ABSENT)).is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "missing-font alert did not open"
+        );
+        settle(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    let missing = find_texts(&h, |s| s.contains("rialMT"));
+    assert!(missing.is_empty(), "it is in a folder of BAE_FONTS");
+}
+
 /// A package brings its own fonts: the text is drawn with them, and only the
 /// ones that are nowhere are reported.
 #[test]

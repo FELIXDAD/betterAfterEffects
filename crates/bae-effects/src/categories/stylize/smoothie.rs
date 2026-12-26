@@ -22,7 +22,7 @@ fn kernel(
     format: wgpu::TextureFormat,
     entry: &'static str,
 ) -> Result<Arc<Kernel>, RenderError> {
-    let source = [bae_gpu::wgsl!("smoothie.wgsl")];
+    let source = [crate::wgsl!("smoothie.wgsl")];
     image_grid::kernel_at(rt, format, LABEL, &source, entry, BYTES, 3)
 }
 

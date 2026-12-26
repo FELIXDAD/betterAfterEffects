@@ -62,6 +62,7 @@ pub mod mask;
 pub mod model;
 mod module;
 pub mod motion;
+mod packed;
 pub mod paint;
 mod parameter_track;
 pub mod png_out;

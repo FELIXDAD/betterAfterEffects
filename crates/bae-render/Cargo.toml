@@ -35,10 +35,14 @@ parking_lot.workspace = true
 png.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
-image = { workspace = true, features = ["png", "jpeg", "tga", "bmp"] }
+image = { workspace = true, features = ["png", "jpeg", "tga", "bmp", "hdr"] }
 thiserror.workspace = true
 tracing.workspace = true
 ufbx.workspace = true
+
+[build-dependencies]
+# build.rs deflates the shaders (inflated once at run time).
+flate2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

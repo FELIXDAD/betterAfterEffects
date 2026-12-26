@@ -1553,8 +1553,12 @@ fn key(k: egui::Key) -> Event {
 fn renamed_to(r: &PanelRequests) -> Option<String> {
     r.invocations
         .iter()
-        .find(|i| i.id == "attr.set" && i.params["attr"] == "name")
-        .and_then(|i| i.params["value"]["value"].as_str().map(str::to_owned))
+        .find_map(|i| match i.id.as_str() {
+            "layer.set_name" => i.params["name"].as_str(),
+            "attr.set" if i.params["attr"] == "name" => i.params["value"]["value"].as_str(),
+            _ => None,
+        })
+        .map(str::to_owned)
 }
 
 /// AE: Enter commits a rename, clicking elsewhere commits, Esc cancels.

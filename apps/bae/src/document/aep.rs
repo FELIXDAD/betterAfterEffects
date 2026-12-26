@@ -14,6 +14,46 @@ pub struct AepSource {
 
 pub type AeRead = (AepSource, ImportReport);
 
+impl AepSource {
+    /// The project's file.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Writes `project` as the AE project `path`, for who has no [`Document`]: `source`
+/// is the file it was read from or saved to last, and then this one. Nobody is asked
+/// about what an AE project cannot have; that is what it returns.
+pub fn save_ae(
+    project: &mut Project,
+    source: &mut Option<AepSource>,
+    path: &Path,
+) -> anyhow::Result<Vec<String>> {
+    let mut doc = Document::new(None);
+    std::mem::swap(&mut doc.project, project);
+    doc.aep = source.take();
+    let mut lacks = Vec::new();
+    let mut written = doc.write_aep(path);
+    let refused = written.as_ref().err();
+    let refused = refused.and_then(|e| e.downcast_ref::<AeRefused>());
+    if let Some(refused) = refused.filter(|r| r.without.is_some()) {
+        lacks.push(refused.left_out(true));
+        written = doc.leaving_out(|doc| doc.write_aep(path));
+    }
+    std::mem::swap(&mut doc.project, project);
+    match written {
+        Ok((saved, notes)) => {
+            *source = Some(saved);
+            lacks.extend(notes);
+            Ok(lacks)
+        }
+        Err(error) => {
+            *source = doc.aep.take();
+            Err(error)
+        }
+    }
+}
+
 impl Document {
     pub fn load_ae(
         path: &Path,
@@ -49,6 +89,28 @@ impl Document {
         ))
     }
 
+    /// Before an AE project is saved as BAE's own: what BAE did not read of it
+    /// stays behind in the `.aep`, and the user is told first.
+    pub(super) fn leave_ae(&self) -> anyhow::Result<()> {
+        if self.aep.is_none() || self.ae_without {
+            return Ok(());
+        }
+        let lines = unread(self.stage());
+        if lines.is_empty() {
+            return Ok(());
+        }
+        let list = grouped_lines(lines.iter().cloned(), REFUSED_LINES, REFUSED_PLACES);
+        let head = tr(
+            "BAE did not read these from the AE project. They will not be in the saved project, only in the .aep file:",
+        );
+        Err(AeRefused {
+            text: format!("{head}\n{}", list.join("\n")),
+            without: Some(lines),
+            unread: true,
+        }
+        .into())
+    }
+
     /// Writes the project as the AE project `path`; what to tell the user of
     /// it besides ([`Document::take_save_notes`]).
     pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<(AepSource, Vec<String>)> {
@@ -75,13 +137,20 @@ impl Document {
             export::export(self.stage(), &options),
             source.map(|s| (&s.model, &s.bytes[..])),
         );
-        let unknown_fonts = {
+        let name_fonts = |model: &mut Interchange| {
             let fonts = bae_text::system_fonts();
             let mut fonts = fonts.lock();
             let fonts = fonts.get_or_insert_with(bae_text::FontSystem::new);
             name_effects_fonts(&mut model.prims, fonts);
-            name_fonts_for_ae(&mut model, source, fonts)
+            name_fonts_for_ae(model, source, fonts)
         };
+        let mut unknown_fonts = name_fonts(&mut model);
+        if !unknown_fonts.is_empty() && !bae_text::fonts_are_known() {
+            // BAE was opened just now. After Effects finds a font by its name in the file, so it
+            // has to be right: this one waits, in the window, too.
+            bae_text::read_font_names();
+            unknown_fonts = name_fonts(&mut model);
+        }
         let luts = aep::place_luts(&mut model, path);
         let mut notes = Vec::new();
         if !unknown_fonts.is_empty() {
@@ -128,6 +197,7 @@ impl Document {
                     let mut lines = not_exported(&model);
                     if edited.is_none() {
                         lines.extend(not_writable(&aep::unwritable(&model, &effects)));
+                        lines.extend(not_writable(&aep::unread(&model)));
                     }
                     if !lines.is_empty() {
                         return Err(refused(lines).into());
@@ -162,6 +232,7 @@ impl Document {
                             return Err(AeRefused {
                                 text,
                                 without: None,
+                                unread: false,
                             }
                             .into());
                         }
@@ -400,6 +471,8 @@ pub struct AeRefused {
     /// It can be saved without these ([`Document::leaving_out`]): where and
     /// what.
     pub without: Option<Vec<(String, String)>>,
+    /// They were not read from the AE project, which is saved as another now.
+    pub unread: bool,
 }
 
 /// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
@@ -423,6 +496,15 @@ fn missing_text(missing: &aep::Missing) -> String {
 }
 
 impl AeRefused {
+    /// The question with which it is saved all the same.
+    pub fn question(&self) -> String {
+        let question = match self.unread {
+            true => crate::files::UNREAD_QUESTION,
+            false => crate::files::WITHOUT_QUESTION,
+        };
+        format!("{}\n\n{}", self.text, tr(question))
+    }
+
     /// After it was saved without: what is not in the file, for the status
     /// bar (`all`: every place, for a script or an agent).
     pub fn left_out(&self, all: bool) -> String {
@@ -433,8 +515,14 @@ impl AeRefused {
         };
         let lines = self.without.iter().flatten().cloned();
         let lines = grouped_lines(lines, kinds, places);
-        let head =
-            tr("Saved. An AE project has no place for these, they are only in the open project:");
+        let head = match self.unread {
+            true => tr(
+                "Saved. BAE did not read these from the AE project, they are only in the .aep file:",
+            ),
+            false => tr(
+                "Saved. An AE project has no place for these, they are only in the open project:",
+            ),
+        };
         format!("{head}\n{}", lines.join("\n"))
     }
 }
@@ -485,7 +573,29 @@ fn refused(lines: Vec<(String, String)>) -> AeRefused {
     AeRefused {
         text,
         without: Some(lines),
+        unread: false,
     }
+}
+
+/// What BAE did not read of the AE project `stage` was opened from: where and
+/// what.
+fn unread(stage: &bae_model::Stage) -> Vec<(String, String)> {
+    let mut lines = Vec::new();
+    let mut add = |prim: &bae_model::PrimPath, place: String| {
+        let prim = stage.prim(prim);
+        let noted = prim.as_ref().and_then(|p| p.value(aep::UNREAD)?.as_str());
+        let noted = noted.unwrap_or_default().lines();
+        lines.extend(noted.map(|what| (place.clone(), format!("“{what}”"))));
+    };
+    for comp in bae_motion::query::comps(stage) {
+        let name = bae_motion::query::display_name_of(stage, &comp);
+        add(&comp, name.clone());
+        for layer in bae_motion::query::comp_layers(stage, &comp) {
+            let layer_name = bae_motion::query::display_name_of(stage, &layer);
+            add(&layer, format!("{name} › {layer_name}"));
+        }
+    }
+    lines
 }
 
 /// Where a prim of `model` is, by name: "Comp › Layer › Effect" (a comp or
@@ -606,6 +716,10 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             tr("a parameter of the layer style “{style}”").replace("{style}", &style_name(s))
         }
         Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
+        Unwritable::NotRead(p) => {
+            tr("“{what}”, which BAE did not read from the AE project it is from")
+                .replace("{what}", p)
+        }
     }
 }
 
@@ -1637,6 +1751,71 @@ mod tests {
                 "{layer}"
             );
         }
+    }
+
+    /// What BAE did not read of an AE project (here published properties of a comp
+    /// that is not there, and a layer's values for them) is said, with its comp and
+    /// layer, before the project is saved as BAE's own, and again before that is
+    /// saved as an AE project; the AE project itself keeps it (issue 2192).
+    #[test]
+    fn what_was_not_read_of_an_ae_project_is_said_before_it_is_left() {
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/essential_nested.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("Whole.aep");
+        std::fs::write(&whole, &bytes).unwrap();
+        let mut at = 0;
+        while let Some(i) = bytes[at..].windows(4).position(|w| w == b"CCId") {
+            at += i + 8;
+            bytes[at..at + 4].copy_from_slice(&9999u32.to_be_bytes());
+        }
+        let aep = dir.path().join("Unread.aep");
+        std::fs::write(&aep, &bytes).unwrap();
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let refused = |saved: anyhow::Result<()>| {
+            let error = saved.expect_err("not asked");
+            error
+                .downcast_ref::<AeRefused>()
+                .expect("a question")
+                .clone()
+        };
+
+        // Everything was read of this one.
+        doc.open(&whole).unwrap();
+        doc.save_as(&dir.path().join("Whole.bae")).unwrap();
+
+        doc.open(&aep).unwrap();
+        doc.save().unwrap();
+        let bae = dir.path().join("Unread.bae");
+        for asked in [doc.save_a_copy(&bae), doc.save_as(&bae)] {
+            let asked = refused(asked);
+            assert!(asked.unread && asked.without.is_some());
+            for said in ["Outer › middle layer", "Middle › inner layer", "“Level”"] {
+                assert!(asked.text.contains(said), "{}", asked.text);
+            }
+            assert!(!bae.exists());
+        }
+        doc.leaving_out(|doc| doc.save_as(&bae)).unwrap();
+        // Told once.
+        doc.save().unwrap();
+        doc.open(&bae).unwrap();
+        doc.save().unwrap();
+        let again = dir.path().join("Again.aep");
+        let asked = refused(doc.save_as(&again));
+        assert!(
+            asked.text.contains("Outer › middle layer"),
+            "{}",
+            asked.text
+        );
+        doc.leaving_out(|doc| doc.save_as(&again)).unwrap();
+        doc.open(&again).unwrap();
+        doc.save_as(&dir.path().join("Again.bae")).unwrap();
     }
 
     /// Changes that cannot be put into the AE file: the project is written

@@ -535,8 +535,7 @@ pub(crate) fn execute(
     // Only a worker's frames and an export's may wait for the GPU: others are
     // drawn on the UI thread.
     let may_wait = paced || pool.is_output();
-    let discrete = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
-    let shared = bae_platform::memory::total_bytes().filter(|_| !discrete);
+    let shared = steps::shared_memory(gpu);
     let spare = pool.spare(steps::gpu_limit(), may_wait, shared);
     let budget = steps::budget(gpu, spare);
     let plan = steps::plan(
@@ -550,7 +549,14 @@ pub(crate) fn execute(
     );
     let steps = &plan.steps;
     // Besides what is in use already: caches, vectors, masks that stay.
-    let most = (plan.parts).then(|| pool.stats().bytes_in_use + plan.most.max(plan.budget) + spare);
+    let most = (plan.parts).then(|| {
+        let (now, frame) = (pool.stats(), plan.most.max(plan.budget));
+        let need = now.bytes_in_use + frame;
+        need + match shared.filter(|_| pool.is_output()) {
+            Some(all) => steps::spare_now(spare, all, now.bytes, need),
+            None => spare,
+        }
+    });
     pool.set_most(None);
     pool.take_dropped();
     let mut dropped = 0;
@@ -2133,8 +2139,19 @@ impl ExecCtx<'_> {
                 OpInput::Solid { .. } => None,
             };
             let src_view = src.map(|i| &i.view);
-            // Its texels are not in the working format.
-            let kept = src.is_some_and(|i| i.kept.is_some());
+            // Its texels are not in the working format. So are Vello's (shapes and text)
+            // where they are mixed: their colour has to be multiplied with alpha before, or
+            // the transparent texels around a letter darken its edge.
+            let mut kept = src.is_some_and(|i| i.kept.is_some());
+            if let Some(i) = src
+                && !kept
+                && i.alpha == ImageAlpha::Straight
+                && data.mixes_texels()
+            {
+                kept = true;
+                let [w, h] = i.texture_size();
+                data.color = [0.0, 0.0, w as f32, h as f32];
+            }
             #[cfg(target_os = "macos")]
             let straight = if kept { flags::STRAIGHT } else { 0 };
             let area = src.and_then(|src| {

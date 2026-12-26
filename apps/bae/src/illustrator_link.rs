@@ -631,7 +631,7 @@ pub fn work(
         // The frame after it is not like the last one: it has new layers to look at.
         longest = longest.min(Duration::from_millis(6));
     }
-    placement.work(longest, session, &mut |command| {
+    placement.work(longest, frame, session, &mut |command| {
         let (outcome, output) = document.run_with_output(command);
         match outcome {
             Outcome::Changed => Ok(output),

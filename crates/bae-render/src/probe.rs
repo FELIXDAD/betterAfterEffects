@@ -4,6 +4,7 @@
 //! input on the GPU while drawing the frame and reads the 4 × 256 bins back
 //! without waiting ([`crate::Renderer::histogram`]).
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bae_gpu::wgpu;
@@ -233,16 +234,41 @@ impl Pipeline {
     }
 }
 
+/// The latest histogram read back, and how many are still on their way.
+#[derive(Default)]
+pub(crate) struct Readback {
+    latest: Mutex<Option<Arc<Histogram>>>,
+    reading: AtomicUsize,
+}
+
+impl Readback {
+    pub fn latest(&self) -> Option<Arc<Histogram>> {
+        self.latest.lock().clone()
+    }
+
+    pub fn is_reading(&self) -> bool {
+        self.reading.load(Ordering::Acquire) > 0
+    }
+}
+
+/// One of [`Readback::reading`]: over when dropped, whether it came or not.
+struct Reading(Arc<Readback>);
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.reading.fetch_sub(1, Ordering::Release);
+    }
+}
+
 /// Maps `read` (submitted) and stores its bins in `into` when the GPU is done.
-pub(crate) fn finish(
-    read: wgpu::Buffer,
-    effect: PrimPath,
-    time: Time,
-    into: Arc<Mutex<Option<Arc<Histogram>>>>,
-) {
+pub(crate) fn finish(read: wgpu::Buffer, effect: PrimPath, time: Time, into: &Arc<Readback>) {
+    into.reading.fetch_add(1, Ordering::Relaxed);
+    let into = Reading(into.clone());
     let buffer = read.clone();
     read.slice(..)
         .map_async(wgpu::MapMode::Read, move |result| {
+            // (All of it, not only the counter in it: it ends with this callback.)
+            let into = into;
             if result.is_err() {
                 return;
             }
@@ -255,6 +281,6 @@ pub(crate) fn finish(
             }
             drop(view);
             buffer.unmap();
-            *into.lock() = Some(Arc::new(Histogram { effect, time, bins }));
+            *into.0.latest.lock() = Some(Arc::new(Histogram { effect, time, bins }));
         });
 }

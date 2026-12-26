@@ -35,8 +35,8 @@ const WIRES: [[u8; 4]; 4] = [
 pub(super) static PICTURE: Shader = Shader {
     label: LABEL,
     source: &[
-        bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
-        bae_gpu::wgsl!("wave_world.wgsl"),
+        crate::wgsl!("../../../effects/sampled.wgsl"),
+        crate::wgsl!("wave_world.wgsl"),
     ],
 };
 
@@ -364,7 +364,7 @@ fn pipeline(device: &wgpu::Device) -> Result<wgpu::RenderPipeline, String> {
     let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(LABEL),
-        source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("wave_wire.wgsl").into()),
+        source: wgpu::ShaderSource::Wgsl(crate::wgsl!("wave_wire.wgsl").into()),
     });
     let attributes = wgpu::vertex_attr_array![0 => Float32x4, 1 => Unorm8x4];
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

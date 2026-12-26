@@ -18,6 +18,7 @@ use crate::camera::Projection;
 use crate::graph::{MeshModel, MeshNode, SkyNode};
 use crate::light::{Falloff, LightKind};
 use crate::model::{Model, Shown};
+use crate::packed::wgsl;
 use crate::source::GpuImage;
 
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -315,11 +316,11 @@ fn shadow_pipeline(
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bae-render.mesh.shadow"),
         source: wgpu::ShaderSource::Wgsl(
-            bae_gpu::wgsl_str!(concat!(
-                include_str!("../gpu/mesh_material.wgsl"),
-                "\n",
-                include_str!("../gpu/model_shadow.wgsl")
-            ))
+            [
+                wgsl!("../gpu/mesh_material.wgsl"),
+                wgsl!("../gpu/model_shadow.wgsl"),
+            ]
+            .concat()
             .into(),
         ),
     });
@@ -388,11 +389,11 @@ fn caster_pipeline(
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bae-render.mesh.caster"),
         source: wgpu::ShaderSource::Wgsl(
-            bae_gpu::wgsl_str!(concat!(
-                include_str!("../gpu/mesh_material.wgsl"),
-                "\n",
-                include_str!("../gpu/model_shadow.wgsl")
-            ))
+            [
+                wgsl!("../gpu/mesh_material.wgsl"),
+                wgsl!("../gpu/model_shadow.wgsl"),
+            ]
+            .concat()
             .into(),
         ),
     });
@@ -442,11 +443,11 @@ fn plane_caster_pipeline(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu:
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("bae-render.mesh.plane-caster"),
         source: wgpu::ShaderSource::Wgsl(
-            bae_gpu::wgsl_str!(concat!(
-                include_str!("../gpu/mesh_material.wgsl"),
-                "\n",
-                include_str!("../gpu/model_shadow.wgsl")
-            ))
+            [
+                wgsl!("../gpu/mesh_material.wgsl"),
+                wgsl!("../gpu/model_shadow.wgsl"),
+            ]
+            .concat()
             .into(),
         ),
     });
@@ -526,13 +527,12 @@ impl MeshPipelines {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh"),
             source: wgpu::ShaderSource::Wgsl(
-                bae_gpu::wgsl_str!(concat!(
-                    include_str!("../gpu/mesh_material.wgsl"),
-                    "\n",
-                    include_str!("../gpu/surface.wgsl"),
-                    "\n",
-                    include_str!("../gpu/mesh.wgsl")
-                ))
+                [
+                    wgsl!("../gpu/mesh_material.wgsl"),
+                    wgsl!("../gpu/surface.wgsl"),
+                    wgsl!("../gpu/mesh.wgsl"),
+                ]
+                .concat()
                 .into(),
             ),
         });

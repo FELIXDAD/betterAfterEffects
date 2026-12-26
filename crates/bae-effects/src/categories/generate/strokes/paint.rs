@@ -257,9 +257,9 @@ pub(super) fn kernel(
                 wgsl: [
                     image_grid::CHANNEL_MATH,
                     crate::common::STORED,
-                    bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
-                    bae_gpu::wgsl!("dash.wgsl"),
-                    bae_gpu::wgsl!("paint.wgsl"),
+                    crate::wgsl!("../../../shaders/image_grid.wgsl"),
+                    crate::wgsl!("dash.wgsl"),
+                    crate::wgsl!("paint.wgsl"),
                 ]
                 .concat()
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?),

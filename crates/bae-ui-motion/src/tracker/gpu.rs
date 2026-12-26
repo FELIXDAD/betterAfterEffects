@@ -233,7 +233,7 @@ impl Matcher {
         let device = gpu.device();
         let shader = wgpu::ShaderModuleDescriptor {
             label: Some("motion tracker"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("match.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("match.wgsl").into()),
         };
         // wgpu counts the rounds of every loop to leave it after 2^64 of them.
         let module = if gpu.adapter_info().backend == wgpu::Backend::Metal {

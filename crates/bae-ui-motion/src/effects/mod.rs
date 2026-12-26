@@ -919,7 +919,6 @@ pub(crate) fn remember_menu(path: &[&'static str], levels: &[MenuPos], category:
     let _ = EFFECT_MENU.set((path.to_vec(), levels.to_vec(), category));
 }
 
-/// Menu ids of plug-in effects.
 /// The category an effect is listed under: a plug-in may name none.
 fn listed_category(category: &str) -> &str {
     if category.trim().is_empty() {
@@ -929,6 +928,7 @@ fn listed_category(category: &str) -> &str {
     }
 }
 
+/// Menu ids of plug-in effects.
 const PLUGIN_ITEM: &str = "motion.effect.plugin.";
 
 /// Plug-in effects (BAE plug-ins, AE plug-ins) not in AE's directory, in the
@@ -948,6 +948,7 @@ pub(crate) fn publish_plugin_menu(
         .iter()
         .map(|entry| entry.item().clone())
         .filter(|def| def.plugin.is_some() && !known.contains(def.match_name.as_str()))
+        .filter(|def| def.category != bae_model::effect::UNLISTED)
         .map(|def| {
             let mut at = levels.clone();
             at.push(*category);
@@ -964,7 +965,7 @@ pub(crate) fn publish_plugin_menu(
                     registries(cx.resources).is_some_and(|r| r.def(&check).is_some())
                         && has_layers(cx)
                 });
-            let spec = crate::menus::within_reach(spec);
+            let spec = crate::menus::within_reach(spec).beside_its_namesakes();
             (format!("{PLUGIN_ITEM}{}", registry_id(&match_name)), spec)
         })
         .collect();
@@ -1021,7 +1022,8 @@ mod directory_tests {
 
     /// A plug-in effect AE does not list joins the Effect menu under its
     /// category, and leaves it when it is unloaded; AE's own effects and
-    /// BAE's built-ins do not get a second entry.
+    /// BAE's built-ins do not get a second entry, one out of use gets none.
+    /// Two of one name in one category are both there, as in AE.
     #[test]
     fn plugin_effects_join_the_effect_menu_under_their_category() {
         let _ = crate::menus::items();
@@ -1030,7 +1032,7 @@ mod directory_tests {
         let owner = bae_app::Owner::plugin("vendor");
         let def = |match_name: &str, category: &str, plugin: bool| EffectDef {
             match_name: match_name.into(),
-            name: match_name.into(),
+            name: match_name.trim_end_matches(" for Premiere").into(),
             category: category.into(),
             plugin: plugin.then(|| bae_model::PluginRef {
                 id: "vendor".into(),
@@ -1042,6 +1044,8 @@ mod directory_tests {
         };
         for (m, c, p) in [
             ("Vendor Glow", "Vendor", true),
+            ("Vendor Glow for Premiere", "Vendor", true),
+            ("Vendor Old", bae_model::effect::UNLISTED, true),
             ("CC Ball Action", "Simulation", true),
             ("Builtin Glow", "Stylize", false),
         ] {
@@ -1050,12 +1054,16 @@ mod directory_tests {
         }
         publish_plugin_menu(&defs, &menu, &owner, "motion");
         let ids: Vec<String> = menu.snapshot().iter().map(|e| e.id().to_string()).collect();
-        let id = format!("motion.effect.plugin.{}", registry_id("Vendor Glow"));
-        assert_eq!(ids, std::slice::from_ref(&id));
+        let id = |name| format!("motion.effect.plugin.{}", registry_id(name));
+        let (id, twin) = (id("Vendor Glow"), id("Vendor Glow for Premiere"));
+        assert_eq!(ids, [id.clone(), twin]);
+        let tree = bae_ui::menu::build_menus_localized(&menu.snapshot(), "motion", &str::to_owned);
+        assert!(tree.conflicts.is_empty(), "{:?}", tree.conflicts);
         let spec = menu.get(&id).unwrap();
         assert_eq!(spec.path.last().map(String::as_str), Some("Vendor"));
         assert_eq!(spec.title, "Vendor Glow");
         defs.unregister(&registry_id("Vendor Glow"));
+        defs.unregister(&registry_id("Vendor Glow for Premiere"));
         publish_plugin_menu(&defs, &menu, &owner, "motion");
         assert_eq!(menu.snapshot().iter().count(), 0);
     }

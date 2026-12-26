@@ -13,10 +13,10 @@ use crate::{
 
 use super::{Pass, image_grid};
 
-const LEVEL: &str = bae_gpu::wgsl!("blur_level.wgsl");
+const LEVEL: bae_gpu::Wgsl = crate::wgsl!("blur_level.wgsl");
 const LEVEL_LABEL: &str = "bae.effects.compound-blur-level";
 const LEVEL_BYTES: u32 = 96;
-const SOURCE: &str = bae_gpu::wgsl!("blur_map.wgsl");
+const SOURCE: bae_gpu::Wgsl = crate::wgsl!("blur_map.wgsl");
 const LABEL: &str = "bae.effects.compound-blur";
 /// The sizes of a layer 8192 px high.
 const MAX_LEVELS: usize = 11;

@@ -605,6 +605,8 @@ pub struct CompFacts {
     /// Label colour, 0 none.
     pub label: i64,
     pub comment: String,
+    /// The file the project is in, once it was saved.
+    pub project: Option<std::path::PathBuf>,
 }
 
 impl NestedScene {
@@ -617,7 +619,12 @@ impl NestedScene {
 impl CompFacts {
     pub(crate) fn hash_into(&self, h: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
-        format!("{self:?}").hash(h);
+        // (Frames stay when the project is saved somewhere else.)
+        let facts = CompFacts {
+            project: None,
+            ..self.clone()
+        };
+        format!("{facts:?}").hash(h);
     }
 }
 
@@ -1624,6 +1631,28 @@ pub fn take_effect_shortages() -> Vec<EffectShortage> {
 /// had all it asked for.
 pub fn pictures_used(effect: &PrimPath) -> Option<usize> {
     let last = USED.lock().unwrap_or_else(|e| e.into_inner());
+    last.get(effect).copied()
+}
+
+/// [`most_drawn`].
+static CROWDED: std::sync::Mutex<std::collections::BTreeMap<PrimPath, u64>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The effect of `p` draws `most` things (particles, hairs) at once and no more; its settings
+/// ask for `asked` in this frame. An effect that may leave some out says it at every frame:
+/// that there was room for all ends the warning in Effect Controls.
+pub fn draws_at_most(p: &EffectParams<'_>, most: u64, asked: u64) {
+    let mut last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked > most {
+        last.insert(p.effect.path.clone(), most);
+    } else {
+        last.remove(&p.effect.path);
+    }
+}
+
+/// How many things `effect` drew when it last rendered, if it had to leave some out.
+pub fn most_drawn(effect: &PrimPath) -> Option<u64> {
+    let last = CROWDED.lock().unwrap_or_else(|e| e.into_inner());
     last.get(effect).copied()
 }
 

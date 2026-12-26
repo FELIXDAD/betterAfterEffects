@@ -44,12 +44,12 @@ impl Solids {
     fn pipelines(&self, device: &wgpu::Device, shape: Shape) -> Result<&Pipelines, RenderError> {
         let made = self.made[shape as usize].get_or_init(|| {
             let (wgsl, vertex) = match shape {
-                Shape::Ball => (bae_gpu::wgsl!("balls.wgsl"), "vertex"),
-                Shape::Star => (bae_gpu::wgsl!("balls.wgsl"), "star"),
-                Shape::Piece => (bae_gpu::wgsl!("pieces.wgsl"), "vertex"),
-                Shape::Hair => (bae_gpu::wgsl!("hair.wgsl"), "vertex"),
+                Shape::Ball => (crate::wgsl!("balls.wgsl"), "vertex"),
+                Shape::Star => (crate::wgsl!("balls.wgsl"), "star"),
+                Shape::Piece => (crate::wgsl!("pieces.wgsl"), "vertex"),
+                Shape::Hair => (crate::wgsl!("hair.wgsl"), "vertex"),
             };
-            pipelines(device, wgsl, vertex, matches!(shape, Shape::Hair))
+            pipelines(device, wgsl.text(), vertex, matches!(shape, Shape::Hair))
         });
         (made.as_ref()).map_err(|e| RenderError::Other(e.clone()))
     }

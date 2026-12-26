@@ -111,9 +111,7 @@ impl PosePipelines {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.pose"),
-            source: wgpu::ShaderSource::Wgsl(
-                bae_gpu::wgsl_str!(include_str!("../gpu/pose.wgsl")).into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(crate::packed::wgsl!("../gpu/pose.wgsl").into()),
         });
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,

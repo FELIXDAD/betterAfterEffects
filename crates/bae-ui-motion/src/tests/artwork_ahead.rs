@@ -155,6 +155,27 @@ fn what_was_copied_is_fetched_once_before_it_is_pasted() {
     assert_eq!(d.clip.asked(), [2, 2], "not the copy before");
 }
 
+/// Reading images takes a tenth of a second, too. What was read takes memory: it is not kept while
+/// the window is behind others, nor after a paste.
+#[test]
+fn what_was_fetched_is_read_while_the_window_is_in_front() {
+    let mut d = Desk::new();
+    let read = |d: &Desk| d.h.session().lock().artwork.is_read();
+    d.clip.go.store(true, Relaxed);
+    d.clip.copy();
+    d.front(true);
+    until("read", || read(&d));
+    d.front(false);
+    assert!(!read(&d), "behind another window");
+    d.front(true);
+    until("read again", || read(&d));
+    assert_eq!(d.clip.asked(), [1, 0], "but not fetched again");
+    d.act(ids::PASTE);
+    assert!(d.arrives());
+    assert_eq!(d.clip.asked(), [1, 0]);
+    assert!(!read(&d), "after a paste");
+}
+
 #[test]
 fn a_paste_waits_for_what_is_being_fetched() {
     let mut d = Desk::new();

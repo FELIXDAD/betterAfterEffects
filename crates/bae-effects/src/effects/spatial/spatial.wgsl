@@ -332,10 +332,11 @@ fn wipe_coverage(p: vec2<f32>) -> f32 {
     let width = max(0.0001, f.arg[0].w);
     // AE 26.2 counts slats in steps of 1/65536 per pixel from the center: at a
     // width of 160 each slat is 0.16 px narrower than asked. Its edges are
-    // 1/16 px on (to the right, and down).
+    // 1/16 px on (to the right, and down); both ways when they are feathered.
     let step = floor(dir / width * 65536.0 + 0.5) / 65536.0;
     let on = select(1.0, -1.0, dir.x < -1e-6 || (dir.x <= 1e-6 && dir.y < 0.0));
-    let slats = dot(p - center - 0.5, step) - on / (16.0 * width);
+    let further = select(dir.x + dir.y, on, f.arg[2].x != 0.0);
+    let slats = dot(p - center - 0.5, step) - further / (16.0 * width);
     let local = (slats - floor(slats - t * 0.5 + 0.5)) * width;
     // What this slat and the ones beside it leave of the pixel.
     let gap = width * (1.0 - t);

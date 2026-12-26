@@ -632,7 +632,7 @@ fn an_effects_color_swatch_opens_the_color_picker() {
         click_at(h, swatch.center());
         assert!(h.query_by_label("Hex Color").is_some(), "picker not open");
         type_into(h, "Hex Color", "3366CC");
-        assert_eq!(shown(h).1, "#3366cc", "the effect does not follow");
+        assert_eq!(shown(h).1, "#3366CC", "the effect does not follow");
     };
     pick(&mut h);
     key(&mut h, Modifiers::NONE, Key::Escape);
@@ -641,7 +641,7 @@ fn an_effects_color_swatch_opens_the_color_picker() {
     pick(&mut h);
     key(&mut h, Modifiers::NONE, Key::Enter);
     assert!(h.query_by_label("Hex Color").is_none(), "picker still open");
-    assert_eq!(shown(&h).1, "#3366cc");
+    assert_eq!(shown(&h).1, "#3366CC");
     key(&mut h, Modifiers::COMMAND, Key::Z);
     assert_eq!(shown(&h).1, before, "one step to undo");
 }

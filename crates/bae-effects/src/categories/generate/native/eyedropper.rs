@@ -6,13 +6,13 @@ pub(super) struct EyedropperFill {
 
 pub(super) const SAMPLE: Pass = Pass {
     label: "bae.effects.eyedropper.sample",
-    shader: bae_gpu::wgsl!("eyedropper_sample.wgsl"),
+    shader: crate::wgsl!("eyedropper_sample.wgsl"),
     bytes: 112,
     filtered: false,
 };
 pub(super) const FILL: Pass = Pass {
     label: "bae.effects.eyedropper.fill",
-    shader: bae_gpu::wgsl!("eyedropper_fill.wgsl"),
+    shader: crate::wgsl!("eyedropper_fill.wgsl"),
     bytes: 96,
     filtered: false,
 };

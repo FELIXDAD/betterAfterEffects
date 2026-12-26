@@ -436,12 +436,19 @@ impl Command for Remove {
     }
 }
 
-/// The comps with a layer among `paths`, or something in one: those whose
-/// lists [`forget_deleted`] looks at after `paths` are deleted.
+/// The comps with a layer among `paths`, or something in one, and those that
+/// publish something of it from further out: whose lists [`forget_deleted`]
+/// looks at after `paths` are deleted.
 pub(crate) fn comps_around(stage: &Stage, paths: &[PrimPath]) -> Vec<PrimPath> {
     let mut out: Vec<PrimPath> = Vec::new();
     for comp in paths.iter().filter_map(|p| comp_of(stage, p)) {
         if !out.contains(&comp) {
+            out.push(comp);
+        }
+    }
+    let of_these = |e: &essential::Property| paths.iter().any(|p| p.is_prefix_of(&e.target));
+    for comp in crate::query::comps(stage) {
+        if !out.contains(&comp) && essential::properties(stage, &comp).iter().any(of_these) {
             out.push(comp);
         }
     }
@@ -475,35 +482,31 @@ pub(crate) fn follow_within(
     tx: &mut Transaction<'_>,
     moved: &[(PrimPath, PrimPath)],
 ) -> Result<(), CommandError> {
-    let Some(comp) = moved
-        .first()
-        .and_then(|(from, _)| comp_of(tx.stage(), from))
-    else {
-        return Ok(());
-    };
-    for p in essential::properties(tx.stage(), &comp) {
-        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
-        if let Some(target) = new {
-            set(tx, &p.path, "target", Value::PrimRef(target))?;
+    let from: Vec<PrimPath> = moved.iter().map(|(from, _)| from.clone()).collect();
+    for comp in comps_around(tx.stage(), &from) {
+        for p in essential::properties(tx.stage(), &comp) {
+            let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
+            if let Some(target) = new {
+                set(tx, &p.path, "target", Value::PrimRef(target))?;
+            }
         }
     }
     Ok(())
 }
 
 /// Layers of `from` moved into the new comp `to` (`moved`: their old and new
-/// paths): their published properties are now `to`'s, in the same order. AE
-/// also publishes them again from `from`, which BAE cannot; the values
-/// layers showing `from` gave them go.
+/// paths): `to` publishes their published properties, in the same order, and
+/// so does `from` still, as every comp further out that did. The layers showing
+/// those keep the values they gave them (AE 26.2.1).
 pub(crate) fn follow_moved(
     tx: &mut Transaction<'_>,
     from: &PrimPath,
     to: &PrimPath,
     moved: &BTreeMap<PrimPath, PrimPath>,
 ) -> Result<(), CommandError> {
-    let mut gone = Vec::new();
+    let new = |p: &essential::Property| moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
     for p in essential::properties(tx.stage(), from) {
-        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
-        let Some(target) = new else {
+        let Some(target) = new(&p) else {
             continue;
         };
         let (folder, parent) = entry_parent(tx, to, None)?;
@@ -512,10 +515,13 @@ pub(crate) fn follow_moved(
         set(tx, &path, "target", Value::PrimRef(target))?;
         set(tx, &path, "target_attr", Value::String(p.attr))?;
         set(tx, &path, "name", Value::String(p.name))?;
-        gone.push(p.path);
     }
-    if !gone.is_empty() {
-        tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths: gone }))?;
+    for comp in crate::query::comps(tx.stage()) {
+        for p in essential::properties(tx.stage(), &comp) {
+            if let Some(target) = new(&p) {
+                set(tx, &p.path, "target", Value::PrimRef(target))?;
+            }
+        }
     }
     Ok(())
 }

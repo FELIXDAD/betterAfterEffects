@@ -52,38 +52,13 @@ mod ui;
 mod ui_text;
 mod unlike_illustrator;
 mod view_state;
+mod windowless;
 
 use std::process::ExitCode;
 
 use bae_app::AppBuilder;
 
-/// Says so and is true if this processor lacks what the executable is built for
-/// (`.cargo/config.toml`).
-#[cfg(all(windows, target_arch = "x86_64"))]
-fn processor_too_old() -> bool {
-    // SSE 4.2, popcnt and cmpxchg16b. (`is_x86_feature_detected!` says yes to what the
-    // compiler may use.)
-    const NEEDED: u32 = 1 << 20 | 1 << 23 | 1 << 13;
-    if std::arch::x86_64::__cpuid(1).ecx & NEEDED == NEEDED {
-        return false;
-    }
-    use windows::{
-        Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW},
-        core::w,
-    };
-    let text = w!(
-        "BAE needs a processor with SSE4.2 (Intel since 2009, AMD since 2011).\n\nBAE 需要支持 SSE4.2 的处理器（Intel 2009 年、AMD 2011 年以后的基本都有）。"
-    );
-    // SAFETY: two static strings that end with a zero, and no window to belong to.
-    unsafe { MessageBoxW(None, text, w!("BAE"), MB_ICONERROR) };
-    true
-}
-
 fn main() -> ExitCode {
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if processor_too_old() {
-        return ExitCode::FAILURE;
-    }
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
@@ -150,6 +125,33 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
             eprintln!("Windows shader packaging: {err}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The names in the installed fonts' files, which a text with a font that is not installed waits
+/// for: seconds where Windows reads the files for the first time. On a thread of its own, the
+/// others do not wait for it.
+struct FontNames;
+
+impl bae_gpu::WarmUp for FontNames {
+    fn name(&self) -> &str {
+        "font names"
+    }
+    fn priority(&self) -> u8 {
+        0
+    }
+    fn run(&self, _: &std::sync::Arc<bae_gpu::GpuContext>) -> Result<(), String> {
+        let read = || {
+            let began = std::time::Instant::now();
+            let count = bae_text::read_font_names();
+            tracing::info!("the names of {count} fonts read in {:.0?}", began.elapsed());
+            // Texts that were drawn with other fonts so far are drawn again.
+            bae_gpu::warm_up::request_redraw();
+        };
+        let thread = std::thread::Builder::new().name("font names".into());
+        thread.spawn(read).map_err(|e| e.to_string())?;
+        bae_text::fonts_may_come_later();
+        Ok(())
     }
 }
 
@@ -238,6 +240,7 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
             std::sync::Arc::new(bae_text::render::VerticalGlyphWarmUp(text.clone())),
         ),
         ("bae.text.fonts", text),
+        ("bae.text.font-names", std::sync::Arc::new(FontNames)),
         (
             "bae.anim.expressions",
             std::sync::Arc::new(ExpressionWarmUp),

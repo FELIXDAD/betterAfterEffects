@@ -635,7 +635,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
                     std::time::UNIX_EPOCH.checked_add(duration)
                 }
             })
-            .map(bae_platform::utc_label)
+            .map(crate::dates::moment)
             .unwrap_or_default(),
         "Video Info" => {
             let size = describe(stage, &row.path, row.kind).1;

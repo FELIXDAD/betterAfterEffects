@@ -98,7 +98,10 @@ impl Features {
                 source: wgpu::ShaderSource::Wgsl(text.into()),
             })
         };
-        let copies = module("Camera track copies", bae_gpu::wgsl!("pyramid.wgsl"));
+        let copies = module(
+            "Camera track copies",
+            crate::packed::wgsl!("pyramid.wgsl").text(),
+        );
         let copy = |entry, layout| {
             d.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
@@ -122,7 +125,10 @@ impl Features {
                 cache: None,
             })
         };
-        let points = module("Camera track points", bae_gpu::wgsl!("features.wgsl"));
+        let points = module(
+            "Camera track points",
+            crate::packed::wgsl!("features.wgsl").text(),
+        );
         let points_layout = pipeline_layout(&layout);
         let compute = |entry| {
             d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
