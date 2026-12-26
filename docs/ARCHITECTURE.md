@@ -315,6 +315,8 @@ crates/
   bae-motion/            动效领域命令（预合成、关键帧助手……）
   bae-storyboard/        分镜/设计领域命令
   bae-edit/              剪辑领域命令
+  bae-actions/           请求应用做的事：执行命令、选文件；有没有界面都用它
+  bae-i18n/              中英文对照表，有没有界面都用它
   bae-ui/                界面外壳、主题、通用控件、快捷键
   bae-ui-motion/ bae-ui-design/ bae-ui-edit/   三个工作区的界面
   bae-interop-ae/ bae-interop-ai/              AE / Ai 互转

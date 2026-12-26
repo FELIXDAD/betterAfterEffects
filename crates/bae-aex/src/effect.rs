@@ -80,6 +80,8 @@ pub struct Plugin {
     asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
     asks_keys: std::sync::atomic::AtomicBool,
+    /// It calls the other effects on its layer (AEGP_EffectCallGeneric), as the others.
+    calls_effects: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
@@ -283,6 +285,39 @@ const WARM_UP_SIDE: u32 = 64;
 /// The instance that frame is rendered for: its own, so no effect
 /// instance's state sees it.
 const WARM_UP_INSTANCE: u64 = u64::MAX;
+
+/// What a plug-in said of a frame's picture in its pre-render.
+#[derive(Debug)]
+struct Said {
+    of: OfFrame,
+    /// It goes by the time itself.
+    varies: bool,
+    /// What the plug-in mixed into what the frame is kept under.
+    mixed: Option<u64>,
+}
+
+/// A frame of an effect: with the same parameters while the document is the same.
+#[derive(Debug, PartialEq)]
+struct OfFrame {
+    effect: PrimPath,
+    at: Time,
+    document: u64,
+    scale: u64,
+}
+
+impl Said {
+    /// Frames kept: planned at once are a few of a comp's.
+    const MOST: usize = 256;
+
+    fn of(params: &EffectParams<'_>) -> OfFrame {
+        OfFrame {
+            effect: params.effect.path.clone(),
+            at: params.comp_time,
+            document: params.document,
+            scale: params.scale.to_bits(),
+        }
+    }
+}
 
 /// The frame a runner started to render ahead renders first, off the render
 /// thread ([`Plugin::start_ahead_runners`]): a small grey ramp with the
@@ -1047,6 +1082,7 @@ impl Plugin {
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
             asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
+            calls_effects: learned.layers(&match_name, LayerDetail::Effects).into(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -1090,6 +1126,7 @@ impl Plugin {
             LayerDetail::Facts => &self.asks_layers,
             LayerDetail::Keys => &self.asks_keys,
             LayerDetail::Trees => &self.walks_layers,
+            LayerDetail::Effects => &self.calls_effects,
         };
         seen.store(true, std::sync::atomic::Ordering::Relaxed);
         self.learned.learn_layers(&self.match_name, what);
@@ -1714,6 +1751,8 @@ pub struct AexEffect {
     /// It read a layer at another time while it drew, without SmartFX and without having
     /// declared that it does.
     read_times: std::sync::atomic::AtomicBool,
+    /// What it said of the frames planned last ([`Effect::kept_by`]), newest last.
+    said: Mutex<std::collections::VecDeque<Said>>,
     /// The sounds it asked for.
     listening: Mutex<crate::sound::Listening>,
     /// It asked for one ([`Effect::listens`]).
@@ -1821,6 +1860,7 @@ impl AexEffect {
             values_off_first: Mutex::default(),
             values_again: Mutex::default(),
             read_times: Default::default(),
+            said: Default::default(),
             listening: Default::default(),
             listens: Default::default(),
             asked_comps: Default::default(),
@@ -1967,7 +2007,49 @@ impl AexEffect {
             shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
             sounds: Vec::new(),
             ahead: false,
+            place: Self::own_place(params).map(|(_, place)| place),
+            beside: Self::beside(params),
         }
+    }
+
+    /// The effect's layer in its comp, and which of the layer's effects it is.
+    fn own_place<'a>(
+        params: &EffectParams<'a>,
+    ) -> Option<(&'a bae_render::effect::SceneLayer, u32)> {
+        params.comp_layers.iter().find_map(|l| {
+            let at = l
+                .effects
+                .iter()
+                .position(|(path, _)| *path == params.effect.path)?;
+            Some((l, at as u32))
+        })
+    }
+
+    /// The effects on its layer as the plug-ins they are would get them, once the plug-in
+    /// called one ([`LayerDetail::Effects`]).
+    fn beside(params: &EffectParams<'_>) -> Vec<bae_aex_host::ipc::BesideEffect> {
+        let given = Self::own_place(params).and_then(|(layer, _)| layer.given.as_ref());
+        let given = given.map_or(&[][..], |g| g);
+        let one = |g: &bae_render::effect::GivenEffect| {
+            let Some(other) = dialog::find(&g.effect.effect) else {
+                return Default::default();
+            };
+            let params = EffectParams {
+                effect: &g.effect,
+                parameter_keys: &g.keys,
+                parameter_samples: &[],
+                seed: EffectParams::new(&g.effect).seed,
+                ..*params
+            };
+            bae_aex_host::ipc::BesideEffect {
+                plugin: Some((other.plugin.path.clone(), other.plugin.effect)),
+                instance: params.seed,
+                values: other.values(&params, 1.0 / params.scale),
+                params: other.animation(&params).params,
+                kept: Self::kept(&params),
+            }
+        };
+        given.iter().map(one).collect()
     }
 
     /// Whether arbitrary data is between two keyframes now: the plug-in says
@@ -2298,7 +2380,51 @@ impl AexEffect {
             params.comp_time.as_seconds(),
             ms(asked_at)
         );
+        if let Ok(pre) = &pre {
+            self.hear(params, pre);
+        }
         pre
+    }
+
+    /// Keeps what the plug-in said of whether the frame's picture is another one.
+    fn hear(&self, params: &EffectParams<'_>, pre: &PreRendered) {
+        if !self.says_when() {
+            return;
+        }
+        let mut said = self.said.lock();
+        let of = Said::of(params);
+        said.retain(|s| s.of != of);
+        if said.len() == Said::MOST {
+            said.pop_front();
+        }
+        said.push_back(Said {
+            of,
+            varies: match pre.varies {
+                // (Its other times are the plug-in's to ask for, by themselves.)
+                Some(varies) => {
+                    varies || self.caps.automatic_wide_time_input && !self.caps.wide_time_input
+                }
+                None => self.goes_by_time(),
+            },
+            mixed: pre.mixed,
+        });
+    }
+
+    /// It tells frames apart in its pre-render: by what it mixes in, or by whether it
+    /// varies as its parameters are.
+    fn says_when(&self) -> bool {
+        self.caps.smart_render && (self.caps.mix_guid_dependencies || self.caps.query_dynamic_flags)
+    }
+
+    /// Its pictures go by the time itself, as it said when it was set up.
+    fn goes_by_time(&self) -> bool {
+        self.caps.non_param_vary || self.caps.wide_time_input || self.caps.automatic_wide_time_input
+    }
+
+    /// What else than the plug-in's word makes the pictures of an effect go by the time.
+    /// Data of its own changes between keyframes too, where BAE has only the first one's.
+    fn moves(&self, params: &EffectParams<'_>) -> bool {
+        self.data_moves(params) || self.listening.lock().any(&params.effect.path)
     }
 
     /// The layers of the effect's comp, as AEGP's layer queries see them;
@@ -2930,7 +3056,12 @@ impl AexEffect {
                 ahead.discarded += 1;
                 // What it asked about layers for the first time the next ones get.
                 let asks = result.as_ref().err().and_then(|e| {
-                    let all = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
+                    let all = [
+                        LayerDetail::Facts,
+                        LayerDetail::Keys,
+                        LayerDetail::Trees,
+                        LayerDetail::Effects,
+                    ];
                     let says =
                         |what: &LayerDetail| *e == RunnerError::NeedsLayers(*what).to_string();
                     let untold = f.document.is_none() && *e == RunnerError::NeedsTimes.to_string();
@@ -3671,7 +3802,8 @@ fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     layers.iter().any(|l| l.ae_id.is_some())
         && (asked(LayerDetail::Facts) && layers.iter().all(|l| l.facts.is_none())
             || asked(LayerDetail::Keys) && layers.iter().all(|l| l.curves.is_none())
-            || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none()))
+            || asked(LayerDetail::Trees) && layers.iter().all(|l| l.tree.is_none())
+            || asked(LayerDetail::Effects) && layers.iter().all(|l| l.given.is_none()))
 }
 
 /// What AE's Layer suite reports of comp layer `l` besides its pixels.
@@ -3836,14 +3968,40 @@ impl Effect for AexEffect {
 
     /// AE's rule: a picture is reused across times unless the plug-in says
     /// its output varies with more than its parameters (`NON_PARAM_VARY`)
-    /// or it reads other times (`WIDE_TIME_INPUT`). Data of its own changes
-    /// between keyframes too, where BAE has only the first one's.
+    /// or it reads other times (`WIDE_TIME_INPUT`). One that says so frame by frame
+    /// ([`Self::kept_by`]) does as in its last two; not heard yet, it does.
     fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
-        self.caps.non_param_vary
-            || self.caps.wide_time_input
-            || self.caps.automatic_wide_time_input
-            || self.data_moves(params)
-            || self.listening.lock().any(&params.effect.path)
+        if self.moves(params) {
+            return true;
+        }
+        if !self.says_when() {
+            return self.goes_by_time();
+        }
+        let said = self.said.lock();
+        let mut last = said
+            .iter()
+            .rev()
+            .filter(|s| s.of.effect == params.effect.path);
+        match (last.next(), last.next()) {
+            (Some(a), Some(b)) => a.varies || a.mixed != b.mixed,
+            (Some(a), None) => a.varies || a.mixed.is_some(),
+            // (Where BAE draws in its place the plug-in is not asked.)
+            (None, _) => self.ours.is_none(),
+        }
+    }
+
+    /// AE 26.2.1 draws a frame again when the plug-in mixes something else into what it is
+    /// kept under (`GuidMixInPtr`), or says that it varies as its parameters are
+    /// (QUERY_DYNAMIC_FLAGS), whatever it said when it was set up. Not known: it does.
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        if !self.says_when() {
+            return (self.varies_with_time(params), 0);
+        }
+        let of = Said::of(params);
+        let said = self.said.lock();
+        let said = said.iter().find(|s| s.of == of);
+        let (varies, mixed) = said.map_or((true, 0), |s| (s.varies, s.mixed.unwrap_or(0)));
+        (varies || self.moves(params), mixed)
     }
 
     /// Effects say what they cover (SMART_PRE_RENDER, or FRAME_SETUP), in the same
@@ -3897,7 +4055,9 @@ impl Effect for AexEffect {
         use bae_render::effect::LayerDetail as Detail;
         let on =
             |flag: &std::sync::atomic::AtomicBool| flag.load(std::sync::atomic::Ordering::Relaxed);
-        if on(&self.plugin.walks_layers) {
+        if on(&self.plugin.calls_effects) {
+            Detail::Effects
+        } else if on(&self.plugin.walks_layers) {
             Detail::Trees
         } else if on(&self.plugin.asks_keys) {
             Detail::Keys
@@ -4052,7 +4212,12 @@ impl Effect for AexEffect {
                     return Ok(input.clone());
                 }
                 let own = self.own.as_ref();
-                let asks = [LayerDetail::Facts, LayerDetail::Keys, LayerDetail::Trees];
+                let asks = [
+                    LayerDetail::Facts,
+                    LayerDetail::Keys,
+                    LayerDetail::Trees,
+                    LayerDetail::Effects,
+                ];
                 let asks = asks.map(|what| RunnerError::NeedsLayers(what).to_string());
                 let own = own.filter(|_| !asks.contains(&e));
                 let Some(own) = own else {
@@ -5168,6 +5333,97 @@ mod tests {
         assert_eq!(varies(false, false), [false, true, true, false]);
         assert_eq!(varies(false, true), [false; 4]);
         assert_eq!(varies(true, false), [false; 4]);
+    }
+
+    /// AE 26.2.1 draws a frame of a still layer again when the plug-in mixes something else
+    /// into what it is kept under, or says that it varies as its parameters are now. What it
+    /// did not say yet is taken for another picture.
+    #[test]
+    fn a_frame_is_another_picture_when_the_plug_in_says_so() {
+        let def = EffectDef {
+            match_name: "TEST Says".into(),
+            name: "Says".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/says").unwrap(),
+            effect: "TEST Says".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let at = |frame: i32| EffectParams {
+            comp_time: Time::from_seconds(f64::from(frame)),
+            document: 1,
+            ..EffectParams::new(&instance)
+        };
+        // How the frames 0..4 are kept, and whether it goes by the time after them, for a
+        // plug-in with these flags that says this of each.
+        let kept = |caps: EffectCaps, says: fn(i32) -> (Option<bool>, Option<u64>)| {
+            let effect = AexEffect::new(def.clone(), unstartable("Says"), Vec::new(), caps);
+            let kept = [0, 1, 2, 3].map(|frame| {
+                let (varies, mixed) = says(frame);
+                let said = PreRendered {
+                    bounds: Rect::default(),
+                    times: Vec::new(),
+                    input: None,
+                    renders: Vec::new(),
+                    values_at: Vec::new(),
+                    varies,
+                    mixed,
+                };
+                effect.hear(&at(frame), &said);
+                effect.kept_by(&at(frame))
+            });
+            // Another edit, or a frame it was not asked about.
+            for unknown in [
+                at(9),
+                EffectParams {
+                    document: 2,
+                    ..at(1)
+                },
+            ] {
+                assert_eq!(effect.kept_by(&unknown).0, effect.says_when() || kept[0].0);
+            }
+            (kept, effect.varies_with_time(&at(3)))
+        };
+        let smart = EffectCaps {
+            smart_render: true,
+            ..EffectCaps::default()
+        };
+        let mixes = EffectCaps {
+            mix_guid_dependencies: true,
+            ..smart
+        };
+        let asked = EffectCaps {
+            non_param_vary: true,
+            query_dynamic_flags: true,
+            ..smart
+        };
+        let vary = EffectCaps {
+            non_param_vary: true,
+            ..smart
+        };
+        let quiet = |_| (None, None);
+        assert_eq!(kept(smart, quiet), ([(false, 0); 4], false));
+        assert_eq!(kept(vary, quiet), ([(true, 0); 4], true));
+        // Another picture at every frame, at every other one, at none.
+        let every = |f| (None, Some(f as u64 + 7));
+        let numbers = [(false, 7), (false, 8), (false, 9), (false, 10)];
+        assert_eq!(kept(mixes, every), (numbers, true));
+        let pairs = |f| (None, Some(f as u64 / 2));
+        let numbers = [(false, 0), (false, 0), (false, 1), (false, 1)];
+        assert_eq!(kept(mixes, pairs), (numbers, false));
+        assert_eq!(kept(mixes, |_| (None, Some(5))), ([(false, 5); 4], false));
+        // It varies as it said when it was set up, or not as its parameters are now.
+        let still = |_| (Some(false), None);
+        assert_eq!(kept(asked, still), ([(false, 0); 4], false));
+        let moves = |_| (Some(true), None);
+        assert_eq!(kept(asked, moves), ([(true, 0); 4], true));
+        assert_eq!(kept(asked, quiet), ([(true, 0); 4], true));
     }
 
     /// A project saved with BAE up to 0.2.1 has the value of a parameter that

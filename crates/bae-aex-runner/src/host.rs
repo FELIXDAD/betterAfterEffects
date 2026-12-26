@@ -35,6 +35,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+pub(crate) mod beside;
 mod blur;
 #[cfg(test)]
 mod copy_test;
@@ -989,7 +990,12 @@ impl Call {
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 renders_read: Vec::new(),
+                mixed: None,
                 missed: 0,
+                place: None,
+                beside: Vec::new(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: Vec::new(),
                 heard: Vec::new(),
                 handed: Vec::new(),
@@ -1269,8 +1275,18 @@ pub(crate) struct FrameCall {
     pub(crate) renders_wanted: Vec<LayerRender>,
     /// Those asked for while it drew ([`times::TimesRead`]).
     pub(crate) renders_read: Vec<LayerRender>,
+    /// What it mixed into what the frame is kept under (`GuidMixInPtr`).
+    mixed: Option<u64>,
     /// [`Instance::missed`].
     pub(crate) missed: u32,
+    /// Which of its layer's effects it is.
+    pub(crate) place: Option<u32>,
+    /// The effects on its layer ([`beside`]), and the calls of them it made: what they
+    /// handed it goes with the frame.
+    beside: Vec<bae_aex_host::ipc::BesideEffect>,
+    called: Vec<(&'static Module, Box<Call>)>,
+    /// The comp's layers as BAE sent them, which outlive the frame.
+    layers: *const [CompLayer],
     /// The sounds BAE sent, and what the plug-in asked for besides.
     pub(crate) sounds: Vec<Sound>,
     /// Which of them it asked for.
@@ -1707,6 +1723,15 @@ impl FrameCall {
 }
 
 impl FrameCall {
+    /// The depth of its pixels.
+    fn depth(&self) -> Depth {
+        match world_format(&self.input) {
+            ARGB128 => Depth::Float,
+            ARGB64 => Depth::Sixteen,
+            _ => Depth::Eight,
+        }
+    }
+
     /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
     /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
     /// before its layer starts too, empty ones, and none when it is set to none. Of a
@@ -2658,11 +2683,23 @@ unsafe extern "C" fn checkout_layer(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
+/// What the frame is kept under besides its parameters and input ([`FrameCall::mixed`]).
 unsafe extern "C" fn guid_mix_in(
-    _: ae::PF_ProgPtr,
-    _: ae::A_u_long,
-    _: *const c_void,
+    effect_ref: ae::PF_ProgPtr,
+    size: ae::A_u_long,
+    bytes: *const c_void,
 ) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    if let Some(frame) = unsafe { call(effect_ref) }.frame.as_mut() {
+        let bytes: &[u8] = match bytes.is_null() {
+            true => &[],
+            // SAFETY: the plug-in's bytes, as many as it says.
+            false => unsafe { std::slice::from_raw_parts(bytes.cast(), size as usize) },
+        };
+        let mut h = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&(frame.mixed, bytes), &mut h);
+        frame.mixed = Some(std::hash::Hasher::finish(&h));
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -5929,7 +5966,12 @@ impl Module {
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
                 renders_read: Vec::new(),
+                mixed: None,
                 missed: instance.missed,
+                place: context.place,
+                beside: context.beside.clone(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: context.sounds.clone(),
                 heard: vec![false; context.sounds.len()],
                 handed: Vec::new(),
@@ -5962,6 +6004,11 @@ impl Module {
             )
         };
         self.dispose_arbitrary(made);
+        // SAFETY: as above.
+        let called = unsafe { (*call).frame.as_mut() }.map(|f| std::mem::take(&mut f.called));
+        for (module, mut call) in called.unwrap_or_default() {
+            let _ = module.end_frame(&raw mut *call, Ok(()));
+        }
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
         }
@@ -6027,6 +6074,8 @@ impl Module {
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
+                varies: None,
+                mixed: None,
             });
         }
         let r = when.request(asked).unwrap_or(input);
@@ -6082,6 +6131,8 @@ impl Module {
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
+                varies: None,
+                mixed: None,
             };
             instance.keep_pre_render(LastPreRender {
                 key,
@@ -6098,8 +6149,11 @@ impl Module {
             right: r.right,
             bottom: r.bottom,
         };
+        let varies = self.varies_now(&mut in_data);
         let pre = self.pre_render(&mut in_data, request, depth, None);
         // SAFETY: the pre-render is over; `call` is live.
+        let mixed = unsafe { (*call).frame.as_ref() }.and_then(|f| f.mixed);
+        // SAFETY: as above.
         let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
         // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
@@ -6136,6 +6190,8 @@ impl Module {
             }),
             renders,
             values_at,
+            varies,
+            mixed,
         };
         // (Those it reads only when it draws are no checkouts of this.)
         let own = rendered.times.is_empty()
@@ -6297,6 +6353,39 @@ impl Module {
             instance.missed += 1;
         }
         ended
+    }
+
+    /// Whether the picture goes by the time itself, asked of a plug-in that says so by its
+    /// parameters (QUERY_DYNAMIC_FLAGS). It finds what it said when it was set up, and
+    /// what it leaves is so (AE 26.2.1).
+    fn varies_now(&self, in_data: &mut ae::PF_InData) -> Option<bool> {
+        if !self.caps().query_dynamic_flags {
+            return None;
+        }
+        let varies = (ae::PF_OutFlag_NON_PARAM_VARY | ae::PF_OutFlag_WIDE_TIME_INPUT) as u32;
+        let may =
+            varies | (ae::PF_OutFlag_PIX_INDEPENDENT | ae::PF_OutFlag_I_USE_SHUTTER_ANGLE) as u32;
+        let may2 = (ae::PF_OutFlag2_I_USE_3D_CAMERA
+            | ae::PF_OutFlag2_I_USE_3D_LIGHTS
+            | ae::PF_OutFlag2_DOESNT_NEED_EMPTY_PIXELS
+            | ae::PF_OutFlag2_REVEALS_ZERO_ALPHA
+            | ae::PF_OutFlag2_DEPENDS_ON_UNREFERENCED_MASKS
+            | ae::PF_OutFlag2_OUTPUT_IS_WATERMARKED) as u32;
+        // SAFETY: all-zero is a valid PF_OutData.
+        let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        out.out_flags = (self.out_flags & may) as _;
+        out.out_flags2 = (self.out_flags2 & may2) as _;
+        let none = std::ptr::null_mut();
+        let said = self.run_with(
+            ae::PF_Cmd_QUERY_DYNAMIC_FLAGS as u32,
+            "QUERY_DYNAMIC_FLAGS",
+            in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            none,
+            out,
+        );
+        Some(said.ok()?.out_flags as u32 & varies != 0)
     }
 
     /// Whether a plug-in without SmartFX may say at FRAME_SETUP that its picture is
@@ -8082,6 +8171,77 @@ pub(crate) mod tests {
         let refused = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
         let answers = std::mem::take(&mut *MIXED.lock().unwrap());
         assert_eq!(answers, [(true, 0), (false, refused)]);
+    }
+
+    /// What [`says_when`] found in its flags when it was asked, by the frame's time.
+    static FOUND: std::sync::Mutex<Vec<(i32, ae::A_long, ae::A_long)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    /// An effect that varies with time, but not before 100, and mixes in every other time.
+    unsafe extern "C" fn says_when(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.out_flags =
+                    (ae::PF_OutFlag_NON_PARAM_VARY | ae::PF_OutFlag_DEEP_COLOR_AWARE) as _;
+                o.out_flags2 = (ae::PF_OutFlag2_SUPPORTS_SMART_RENDER
+                    | ae::PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS
+                    | ae::PF_OutFlag2_REVEALS_ZERO_ALPHA
+                    | ae::PF_OutFlag2_I_MIX_GUID_DEPENDENCIES) as _;
+            }
+            if cmd as u32 == ae::PF_Cmd_QUERY_DYNAMIC_FLAGS as u32 {
+                let found = (i.current_time, o.out_flags, o.out_flags2);
+                FOUND.lock().unwrap().push(found);
+                if i.current_time < 100 {
+                    o.out_flags &= !(ae::PF_OutFlag_NON_PARAM_VARY as ae::A_long);
+                }
+            }
+            if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+                let extra = &*extra.cast::<ae::PF_PreRenderExtra>();
+                let mix = (*extra.cb).GuidMixInPtr.unwrap();
+                let key = i.current_time / 2;
+                assert_eq!(mix(i.effect_ref, 4, (&raw const key).cast()), 0);
+            }
+        }
+        0
+    }
+
+    /// What a plug-in says of whether a frame's picture is another one: by its parameters
+    /// now, and by what it mixes in. It finds the flags it set that may change (AE 26.2.1).
+    #[test]
+    fn a_plug_in_says_whether_the_picture_is_another_one() {
+        let module = super::dialog::tests::set_up("Says", says_when);
+        let mut when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        let context = FrameContext::default();
+        let said = [0, 1, 2, 100, 101].map(|time| {
+            when.at.time = time;
+            let pre = module
+                .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
+                .unwrap();
+            (pre.varies, pre.mixed.unwrap())
+        });
+        module.forget(instance);
+        let varies = [false, false, false, true, true].map(Some);
+        assert_eq!(said.map(|s| s.0), varies);
+        assert_eq!((said[0].1, said[3].1), (said[1].1, said[4].1));
+        assert_ne!(said[1].1, said[2].1);
+        let flags = (
+            ae::PF_OutFlag_NON_PARAM_VARY as ae::A_long,
+            ae::PF_OutFlag2_REVEALS_ZERO_ALPHA as ae::A_long,
+        );
+        let found = std::mem::take(&mut *FOUND.lock().unwrap());
+        assert_eq!(found, [0, 1, 2, 100, 101].map(|t| (t, flags.0, flags.1)));
     }
 
     /// How large the layer of [`its_own`]'s parameter is.
