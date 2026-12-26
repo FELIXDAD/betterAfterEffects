@@ -22,7 +22,7 @@ const UNIFORM: u32 = 112;
 /// Pixels of a tile each way; those of a group of samples are in no more.
 const TILE: u32 = 8;
 /// A tile of the result in the shader's `spans`.
-const SPAN: u64 = 13 * 4;
+const SPAN: u64 = 25 * 4;
 /// The most groups that has room for.
 const GROUPS: usize = 12 * 32;
 /// Preview Mode takes every fifth sample.
@@ -126,15 +126,16 @@ impl Controls {
         params.value(*id).or(default.as_ref())
     }
 
-    /// Whether BAE draws an effect with `values`, at all times.
+    /// Whether BAE draws an effect with `values`, at all times: what it does not know
+    /// stays as it comes, and has no keyframes.
     fn draws(&self, values: &[(u32, Value)], keys: &[ParameterKeys]) -> bool {
-        let other = |id: u32| self.others.iter().find(|o| o.0 == id);
+        let stays = |id: u32| self.others.iter().find(|o| o.0 == id).map(|o| &o.1);
         values
             .iter()
-            .all(|(id, value)| other(*id).is_none_or(|(_, stays)| stays.as_ref() == Some(value)))
+            .all(|(id, value)| stays(*id).is_none_or(|v| v.as_ref() == Some(value)))
             && keys
                 .iter()
-                .all(|k| k.keys.is_empty() && k.expression.is_none())
+                .all(|k| stays(k.id).is_none() || k.keys.is_empty() && k.expression.is_none())
     }
 }
 

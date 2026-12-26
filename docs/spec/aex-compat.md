@@ -485,7 +485,7 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 2. **先修 BAE 的。** 只修通用的路，不按插件名字修：别的图层不跟着等，画面留在显卡上，没变的用缓存，插件能同时算几帧就同时算几帧。
 3. **慢在插件自己，才考虑由 BAE 画。** 常用又慢、能做得像的才做，做之前由负责人定。
 
-由 BAE 画的都在一张表里：`bae_aex::catalog::REPLACEMENTS`。一行写明哪个效果、换成 BAE 的哪个、哪个首选项能换回去。参数怎么对，由画它的那个效果自己说（`Effect::stand_in`，按名字对）；哪些用法不换，也由它说（`Effect::resolve_alias_by_keys`，返回“画不了”，那个图层就由原插件画）。现在只有 Deep Glow 一条（[deep-glow.md](../effects/deep-glow.md)）。加一条的条件：
+由 BAE 画的都在一张表里：`bae_aex::catalog::REPLACEMENTS`。一行写明哪个效果、换成 BAE 的哪个、哪个首选项能换回去。参数怎么对，由画它的那个效果自己说（`Effect::stand_in`，按名字对）；哪些用法不换，也由它说（`Effect::resolve_alias_by_keys`，返回“画不了”，那个图层就由原插件画）。同一家的几个效果可以共用一个首选项。现在有两条：Deep Glow（[deep-glow.md](../effects/deep-glow.md)）和 LaForge 的 Crates Long Shadow（[laforge.md](../effects/laforge.md)）。加一条的条件：
 
 - 装了原插件才换。首选项里能换回去，更新记录里写明。
 - 参数、关键帧、表达式都认；遇到没做的参数或用法，用回原插件，不许画错。

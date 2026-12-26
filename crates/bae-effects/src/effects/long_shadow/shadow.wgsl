@@ -36,11 +36,12 @@ struct Shadow {
 @group(0) @binding(6) var<storage, read_write> spans: array<u32>;
 
 const TILE: i32 = 8;
-// A tile of the result: a bit for each group that finds alpha, or this in the first word.
+// A tile of the result: whether all of it is as dark as it gets; then a bit for each group
+// that finds alpha; then one for each that finds about the same all the way.
 const WORDS: i32 = 12;
-const FULL: u32 = 1u;
-// (Its groups start at the second word.)
-const HEAD: i32 = 1;
+const SPAN: i32 = 25;
+// (How much it may differ there. One sample half way between two stands for both then.)
+const EVEN: f32 = 0.1;
 
 // The alpha of pixel `q` of the picture, which has it.
 fn alpha(q: vec2<i32>) -> f32 {
@@ -96,8 +97,9 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
     let count = (u.dst.zw + TILE - 1) / TILE;
     let tile = vec2<i32>(id.xy);
     if any(tile >= count) { return; }
-    let at = (tile.y * count.x + tile.x) * (WORDS + HEAD);
-    var words: array<u32, 12>;
+    let at = (tile.y * count.x + tile.x) * SPAN;
+    var some: array<u32, 12>;
+    var even: array<u32, 12>;
     let size = u.counts.xy + 2;
     let corner = vec2<f32>(u.dst.xy + tile * TILE - u.src.xy) - u.way.xy;
     // Which samples can be in the picture at all.
@@ -132,17 +134,22 @@ fn march(@builtin(global_invocation_id) id: vec3<u32>) {
             if any(t < vec2(0)) || any(t >= size) { continue; }
             let both = around[t.y * size.x + t.x];
             if both.y <= 0.0 { continue; }
-            words[k >> 5u] |= 1u << (u32(k) & 31u);
+            let bit = 1u << (u32(k) & 31u);
+            some[k >> 5u] |= bit;
+            if both.y - both.x < EVEN { even[k >> 5u] |= bit; }
             // Each of the samples adds no less than this.
             sum += both.x * weight(end) * (end - first + 1.0);
             if sum >= 1.0 {
-                full = FULL;
+                full = 1u;
                 break;
             }
         }
     }
     spans[at] = full;
-    for (var i = 0; i < WORDS; i++) { spans[at + HEAD + i] = words[i]; }
+    for (var i = 0; i < WORDS; i++) {
+        spans[at + 1 + i] = some[i];
+        spans[at + 1 + WORDS + i] = even[i];
+    }
 }
 
 // The alpha of the picture at `p` (pixel centres are whole numbers), nothing around it.
@@ -158,19 +165,31 @@ fn sampled(p: vec2<f32>) -> f32 {
 
 fn shadow(id: vec2<i32>) -> f32 {
     let count = (u.dst.z + TILE - 1) / TILE;
-    let at = ((id.y >> 3u) * count + (id.x >> 3u)) * (WORDS + HEAD);
-    if spans[at] == FULL { return 1.0; }
+    let at = ((id.y >> 3u) * count + (id.x >> 3u)) * SPAN;
+    if spans[at] != 0u { return 1.0; }
     let place = vec2<f32>(id + u.dst.xy - u.src.xy) - u.way.xy;
     let group = u.counts.w;
     var sum = 0.0;
     for (var i = 0; i < WORDS; i++) {
-        var word = spans[at + HEAD + i];
+        var word = spans[at + 1 + i];
+        let even = spans[at + 1 + WORDS + i];
         while word != 0u {
-            let k = i32(countTrailingZeros(word)) + i * 32;
+            let bit = countTrailingZeros(word);
+            let k = i32(bit) + i * 32;
             word &= word - 1u;
-            let end = min((k + 1) * group, u.counts.z);
-            for (var j = k * group + 1; j <= end; j++) {
-                sum += weight(f32(j)) * sampled(place - f32(j) * u.way.zw);
+            var first = f32(k * group + 1);
+            let end = f32(min((k + 1) * group, u.counts.z));
+            var apart = 1.0;
+            if ((even >> bit) & 1u) != 0u && u.counts.w > 2 {
+                // (A last one that has no other is itself.)
+                if ((i32(end - first) + 1) & 1) != 0 {
+                    sum += weight(end) * sampled(place - end * u.way.zw);
+                }
+                apart = 2.0;
+                first += 0.5;
+            }
+            for (var j = first; j <= end; j += apart) {
+                sum += apart * weight(j) * sampled(place - j * u.way.zw);
             }
             if sum >= 1.0 { return 1.0; }
         }

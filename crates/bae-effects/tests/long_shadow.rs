@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bae_effects::effects::long_shadow::LongShadow;
 use bae_effects::{Standalone, TargetEffect};
 use bae_model::{EffectDef, EffectParamDef, ParamKind, Value};
-use bae_render::effect::LONG_SHADOW_ID;
+use bae_render::effect::{LONG_SHADOW_ID, ParameterKeys};
 use bae_render::{Effect, EffectParams, IRect, RenderEffect};
 use common::{F16, F32, Pixels, context, instance, software};
 
@@ -121,23 +121,30 @@ fn added_up(input: &Pixels, params: &[(u32, Value)], scale: f64, x: i32, y: i32)
     let of = |id| number(params, id);
     let (sin, cos) = of(DIRECTION).to_radians().sin_cos();
     let every = if of(PREVIEW) == 0.0 { 1 } else { 5 };
+    let (length, offset, fades) = (of(LENGTH), of(OFFSET), of(FADES) != 0.0);
     let mut full = 1.0;
-    if of(FADES) != 0.0 {
+    if fades {
         full = -1.2 * (of(FADE) / 100.0 + 0.01).ln() - 0.1;
         if every == 5 {
             full = 0.2 * full + 0.8;
         }
     }
     let mut sum = 0.0;
-    for j in 1..=of(LENGTH) as i32 / every + 1 {
+    for j in 1..=length as i32 / every + 1 {
         let i = f64::from(j * every);
-        let left = if of(FADES) == 0.0 {
-            1.0
+        let left = if fades {
+            (1.0 - i / length).max(0.0)
         } else {
-            (1.0 - i / of(LENGTH)).max(0.0)
+            1.0
         };
-        let far = (i + of(OFFSET)) * scale;
+        let far = (i + offset) * scale;
         let (px, py) = (f64::from(x) - sin * far, f64::from(y) + cos * far);
+        let r = input.rect.inflate(1);
+        if !(f64::from(r.x0)..=f64::from(r.x1)).contains(&px)
+            || !(f64::from(r.y0)..=f64::from(r.y1)).contains(&py)
+        {
+            continue;
+        }
         let (tx, ty) = (px - px.floor(), py - py.floor());
         for (dx, wx) in [(0, 1.0 - tx), (1, tx)] {
             for (dy, wy) in [(0, 1.0 - ty), (1, ty)] {
@@ -192,8 +199,9 @@ fn a_pixels_shadow_is_all_its_samples_together() {
         target.finish().unwrap();
         let out = Pixels::download(&gpu, &out);
         let mut worst = (0.0, 0, 0);
-        for y in roi.y0..roi.y1 {
-            for x in roi.x0..roi.x1 {
+        // (Not every pixel, but some at every place of a tile.)
+        for y in (roi.y0..roi.y1).step_by(3) {
+            for x in (roi.x0..roi.x1).step_by(5) {
                 let under = f64::from(input.get(x, y)[3]);
                 let shadow = added_up(&input, &params, scale, x, y) * (1.0 - under);
                 let off = (f64::from(out.get(x, y)[3]) - (under + shadow)).abs();
@@ -255,15 +263,25 @@ fn what_it_does_not_know_is_the_plug_ins() {
         ..more.params[4].clone()
     });
     let effect: Arc<dyn Effect> = Arc::new(LongShadow::of(&more).unwrap());
-    let drawn = |params| {
+    let drawn = |effect: &Arc<dyn Effect>, params, keyed: u32| {
         let inst = instance("PC_CratesLongShadow", params);
-        effect
-            .resolve_alias_by_keys(&inst, &mut |_| Vec::new())
-            .is_some()
+        let keys = |_: &[u32]| {
+            vec![ParameterKeys {
+                id: keyed,
+                keys: Vec::new(),
+                spatial: false,
+                expression: Some("time * 90".into()),
+            }]
+        };
+        effect.resolve_alias_by_keys(&inst, &mut { keys }).is_some()
     };
-    assert!(drawn(vec![(LENGTH, Value::Float(3.0))]));
-    assert!(drawn(vec![(30, Value::Float(50.0))]));
-    assert!(!drawn(vec![(30, Value::Float(51.0))]));
+    assert!(drawn(&effect, vec![(LENGTH, Value::Float(3.0))], DIRECTION));
+    assert!(drawn(&effect, vec![(30, Value::Float(50.0))], DIRECTION));
+    assert!(!drawn(&effect, vec![(30, Value::Float(51.0))], DIRECTION));
+    assert!(!drawn(&effect, vec![], 30));
+    // (Asked for the keyframes of no control, BAE has those of all.)
+    let known: Arc<dyn Effect> = Arc::new(LongShadow::of(&plugin()).unwrap());
+    assert!(drawn(&known, vec![], DIRECTION));
 }
 
 /// A frame of 4K. (`--ignored --nocapture`; a measurement.)
