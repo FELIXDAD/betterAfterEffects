@@ -1,0 +1,227 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-EXPORTLAYERS-001",
+      "covers": [
+        "ps:menu/file-d747"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 导出 → 将图层导出到文件",
+      "result": "窗口 632 × 693 物理像素，折算 421.33 × 462.0 px。目标为空。文件名前缀预填测试文档名。仅限可见图层关，类型 PSD，包含 ICC 配置文件和最大兼容开。右侧为运行和取消，未运行。",
+      "screenshot": "export-layers.png"
+    },
+    {
+      "id": "PS-EXPORTLAYERS-002",
+      "covers": [
+        "ps:menu/file-d747"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        632,
+        693
+      ],
+      "size": [
+        421.33,
+        462.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "目标",
+          "rect": [
+            24.67,
+            79.33,
+            156.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名前缀",
+          "rect": [
+            24.67,
+            139.33,
+            298.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "仅限可见图层",
+          "rect": [
+            22.67,
+            169.33,
+            114.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含 ICC 配置文件",
+          "rect": [
+            39.33,
+            246.67,
+            140.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "最大兼容",
+          "rect": [
+            126.67,
+            318.0,
+            92.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#474747",
+        "#282828",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "浏览",
+          "rect": [
+            192.67,
+            76.0,
+            90.67,
+            24.67
+          ]
+        },
+        {
+          "label": "运行",
+          "rect": [
+            340.0,
+            76.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            340.0,
+            112.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "文件类型",
+          "rect": [
+            40.0,
+            215.33,
+            99.33,
+            21.33
+          ]
+        },
+        {
+          "label": "底部提示区",
+          "rect": [
+            22.67,
+            400.0,
+            376.67,
+            40.0
+          ]
+        }
+      ],
+      "screenshot": "export-layers.png",
+      "fields": [
+        {
+          "label": "目标",
+          "display": null
+        },
+        {
+          "label": "文件名前缀",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 334079
+        },
+        {
+          "color": "#292929",
+          "pixels": 26284
+        },
+        {
+          "color": "#262626",
+          "pixels": 3566
+        },
+        {
+          "color": "#474747",
+          "pixels": 1879
+        },
+        {
+          "color": "#282828",
+          "pixels": 1589
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 615
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 474
+        },
+        {
+          "color": "#727272",
+          "pixels": 415
+        }
+      ]
+    }
+  ]
+}
