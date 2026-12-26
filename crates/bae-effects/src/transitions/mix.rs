@@ -5,6 +5,7 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
+use bae_render::effect::TransitionSides;
 use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
 
 use crate::gpu::{
@@ -14,79 +15,95 @@ use crate::target::EffectTarget;
 
 const WGSL: bae_gpu::Wgsl = crate::wgsl!("mix.wgsl");
 const LABEL: &str = "bae.effects.transition_mix";
-const UNIFORM: u32 = 112;
+const UNIFORM: u32 = 128;
 
 /// How much there is of what.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Mix {
     pub goes: f64,
     pub comes: f64,
-    /// How far it is from the shape of the one to that of the other: `color` is where they are.
-    pub over: f64,
     /// Black or white, and how much of it.
     pub color: (f64, f64),
-    /// Light is mixed (video's: 2.4), not the numbers it is written as.
-    pub light: bool,
+    /// Where that is: as far as the one that goes covers the frame, the one that comes, and
+    /// everywhere; so much of each.
+    pub there: [f64; 3],
+    pub what: What,
+}
+
+/// What is mixed (the numbers are the shader's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(super) enum What {
+    /// The numbers of the pictures.
+    Numbers,
+    /// Light, as video has it: 2.4.
+    Light,
+    /// Two that lie over each other, neither of them whole.
+    Over,
+    /// Two that are added; what one leaves free is added too.
+    Added,
 }
 
 impl Mix {
-    fn of(goes: f64, comes: f64) -> Self {
+    fn of(goes: f64, comes: f64, what: What) -> Self {
         Self {
             goes,
             comes,
-            over: 0.0,
             color: (0.0, 0.0),
-            light: false,
+            there: [0.0, 0.0, 1.0],
+            what,
         }
     }
 
     /// Evenly from the one to the other.
     pub fn dissolve(p: f64) -> Self {
-        Self::of(1.0 - p, p)
+        Self::of(1.0 - p, p, What::Numbers)
     }
 
-    pub fn in_light(self) -> Self {
-        Self {
-            light: true,
-            ..self
-        }
+    /// The same in light.
+    pub fn film(p: f64) -> Self {
+        Self::of(1.0 - p, p, What::Light)
     }
 
     /// The one that comes is all there in the middle, and the one that goes until then.
     pub fn add(p: f64) -> Self {
-        Self::of((2.0 - 2.0 * p).min(1.0), (2.0 * p).min(1.0))
+        let part = |x: f64| (2.0 * x).min(1.0);
+        Self::of(part(1.0 - p), part(p), What::Added)
     }
 
-    /// The same without its corner.
+    /// Without its corner. In between a little shows through, as in Premiere.
     pub fn add_softly(p: f64) -> Self {
-        let part = |x: f64| (2.0 - x) * x * (1.0 + (x * (1.0 - x)).powi(2));
-        Self::of(part(1.0 - p), part(p))
+        let part = |x: f64| (2.0 - x) * x;
+        Self::of(part(1.0 - p), part(p), What::Over)
     }
 
-    /// Down to `color` by the middle and up again.
+    /// Down to `color` by the middle and up again. All of the frame is of that colour then,
+    /// where the pictures are and where they are not.
     pub fn dip(p: f64, color: f64) -> Self {
         let part = (1.0 - 2.0 * p).abs();
-        let first = p < 0.5;
+        let (goes, comes) = if p < 0.5 { (part, 0.0) } else { (0.0, part) };
         Self {
-            over: if first { 0.0 } else { 1.0 },
             color: (color, 1.0 - part),
-            ..Self::of(
-                if first { part } else { 0.0 },
-                if first { 0.0 } else { part },
-            )
+            ..Self::of(goes, comes, What::Numbers)
         }
     }
 
-    /// In light, slowly at the ends, and from the one to the other in `time` around the middle.
-    pub fn dip_softly(p: f64, color: f64, time: f64) -> Self {
-        let part = (PI * p).cos().powi(2);
-        let t = ((p - 0.5) / time.max(1e-6) + 0.5).clamp(0.0, 1.0);
-        let over = t * t * (3.0 - 2.0 * t);
+    /// In light, slowly at the ends, and only where the pictures are. In between, for `time` of
+    /// the way, the one becomes the other; where there is only one, that is from or to nothing,
+    /// at the end where it is not, and its own way is the whole of it.
+    pub fn dip_softly(p: f64, color: f64, time: f64, sides: TransitionSides) -> Self {
+        let time = time.max(1e-6);
+        let (part, over) = match sides {
+            TransitionSides::Both => ((PI * p).cos(), (p - 0.5) / time + 0.5),
+            TransitionSides::Goes => ((PI * p / 2.0).cos(), (p - 1.0) / time + 1.0),
+            TransitionSides::Comes => ((PI * p / 2.0).sin(), p / time),
+        };
+        let (part, over) = (part * part, over.clamp(0.0, 1.0));
+        let over = over * over * (3.0 - 2.0 * over);
         Self {
-            over,
             color: (color, 1.0 - part),
-            light: true,
-            ..Self::of(part * (1.0 - over), part * over)
+            there: [1.0 - over, over, 0.0],
+            ..Self::of(part * (1.0 - over), part * over, What::Light)
         }
     }
 }
@@ -173,12 +190,10 @@ pub(super) fn draw(
         .u32(64, mode(goes))
         .u32(68, mode(comes))
         .u32(72, params.store() as u32)
-        .u32(76, u32::from(mix.light))
-        .f32s(
-            80,
-            &[mix.goes, mix.comes, 1.0 - mix.over, mix.over].map(|v| v as f32),
-        )
-        .f32s(96, &[color, color, color, rest].map(|v| v as f32));
+        .u32(76, mix.what as u32)
+        .f32s(80, &[mix.goes, mix.comes].map(|v| v as f32))
+        .f32s(96, &[color, color, color, rest].map(|v| v as f32))
+        .f32s(112, &mix.there.map(|v| v as f32));
     let offset = gpu::push_uniform(&rt, &w);
     let resources = [
         Resource::Uniform,
@@ -228,7 +243,7 @@ mod tests {
             (12.0, [0.0031, 0.0009]),
             (16.0, [0.0, 0.181]),
         ] {
-            let m = Mix::dip_softly(k / 25.0, 0.0, 0.1);
+            let m = Mix::dip_softly(k / 25.0, 0.0, 0.1, TransitionSides::Both);
             near([m.goes, m.comes], want);
         }
         for (k, want) in [
@@ -237,7 +252,9 @@ mod tests {
             (18.0, [0.3352, 0.9888]),
         ] {
             let m = Mix::add_softly(ease(k / 25.0, 0.4, 0.4));
-            near([m.goes, m.comes], want);
+            // (Seen by itself: as much as there is of either is what is taken for whole.)
+            let there = 1.0 - (1.0 - m.goes) * (1.0 - m.comes);
+            near([m.goes / there, m.comes / there], want);
         }
     }
 }

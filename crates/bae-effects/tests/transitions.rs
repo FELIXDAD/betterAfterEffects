@@ -153,31 +153,106 @@ fn they_are_premieres_to_a_level() {
                 return;
             };
             for (at, want) in want.into_iter().enumerate() {
-                let [v, _, _, alpha] = got.get(12 * at as i32 + 6, 16);
+                let [v, _, _, alpha] = unpremultiply(got.get(12 * at as i32 + 6, 16));
                 let off = v * 255.0 - f32::from(want);
-                assert!(
-                    off.abs() < 1.5 && alpha == 1.0,
-                    "{name}, {k}: {off} from {want}"
-                );
+                assert!(off.abs() < 1.5, "{name}, {k}: {off} from {want}");
+                // (The new Additive Dissolve is not whole in between.)
+                let whole = match name {
+                    "Impact_Additive_Dissolve" => [252, 239, 249][i],
+                    _ => 255,
+                };
+                let off = alpha * 255.0 - whole as f32;
+                assert!(off.abs() < 1.0, "{name}, {k}: alpha {off} from {whole}");
             }
         }
     }
 }
 
-/// Where neither picture is, there is no black either.
+/// One picture alone, (128, 129, 51) and whole: what Premiere has of it at frames 6, 12, 18 and
+/// 24 where it comes, and where it goes. (A colour that is not there at all is black here.)
+#[rustfmt::skip]
+const ALONE: [(&str, [[[u8; 4]; 4]; 2]); 7] = [
+    ("ADBE Cross Dissolve", [
+        [[128, 129, 51, 61], [128, 129, 51, 122], [128, 129, 51, 184], [128, 129, 51, 245]],
+        [[128, 129, 51, 194], [128, 129, 51, 133], [128, 129, 51, 71], [128, 129, 51, 10]],
+    ]),
+    ("ADBE Film Dissolve", [
+        [[128, 129, 51, 61], [128, 129, 51, 122], [128, 129, 51, 184], [128, 129, 51, 245]],
+        [[128, 129, 51, 194], [128, 129, 51, 133], [128, 129, 51, 71], [128, 129, 51, 10]],
+    ]),
+    ("ADBE Additive Dissolve", [
+        [[0, 0, 0, 0], [0, 0, 0, 0], [128, 129, 51, 112], [128, 129, 51, 235]],
+        [[128, 129, 51, 133], [128, 129, 51, 10], [0, 0, 0, 0], [0, 0, 0, 0]],
+    ]),
+    ("Impact_Additive_Dissolve", [
+        [[128, 129, 51, 64], [128, 129, 51, 183], [128, 129, 51, 247], [128, 129, 51, 255]],
+        [[128, 129, 51, 250], [128, 129, 51, 199], [128, 129, 51, 84], [128, 129, 51, 1]],
+    ]),
+    ("ADBE Dip To White", [
+        [[255, 255, 255, 122], [255, 255, 255, 245], [199, 199, 165, 255], [139, 139, 67, 255]],
+        [[189, 189, 149, 255], [250, 250, 247, 255], [255, 255, 255, 143], [255, 255, 255, 20]],
+    ]),
+    ("AE_Impact_Dip_To_Black", [
+        [[56, 56, 22, 255], [94, 94, 37, 255], [118, 118, 47, 255], [128, 128, 51, 255]],
+        [[121, 121, 48, 255], [99, 99, 39, 255], [63, 63, 25, 255], [13, 13, 5, 90]],
+    ]),
+    ("AE_Impact_Dip_To_White", [
+        [[243, 243, 240, 255], [209, 209, 197, 255], [162, 163, 130, 255], [129, 129, 55, 255]],
+        [[155, 155, 117, 255], [202, 202, 188, 255], [239, 239, 235, 255], [255, 255, 255, 90]],
+    ]),
+];
+
 #[test]
-fn a_dip_stays_where_the_pictures_are() {
-    let [_, b] = pictures();
+fn one_picture_alone_is_premieres_too() {
+    let one = Given::new(Pixels::new(SIZE, |_, _| {
+        [128.0 / 255.0, 129.0 / 255.0, 51.0 / 255.0, 1.0]
+    }));
+    for (name, sides) in ALONE {
+        for (comes, frames) in [true, false].into_iter().zip(sides) {
+            for (i, want) in frames.into_iter().enumerate() {
+                let k = 6 * (i + 1);
+                let two = if comes {
+                    [None, Some(&one)]
+                } else {
+                    [Some(&one), None]
+                };
+                let Some(got) = between(name, two, k as f64 / 25.0, F16) else {
+                    return;
+                };
+                let got = got.get(20, 10);
+                let alpha = f32::from(want[3]) / 255.0;
+                for (c, want) in want.into_iter().enumerate() {
+                    // (Seen with its alpha: where there is next to nothing its colour is not
+                    // known.)
+                    let part = if c == 3 { 1.0 } else { alpha };
+                    let off = got[c] * 255.0 - f32::from(want) * part;
+                    assert!(
+                        off.abs() < 1.3,
+                        "{name}, comes {comes}, {k}: {got:?}, {want}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Pictures smaller than the frame: Premiere's older dip turns all of it white, the newer only
+/// where they are.
+#[test]
+fn a_dip_of_two_smaller_pictures() {
     let part = IRect::new(8, 4, 40, 20);
-    let a = Given::new(Pixels::new(part, |_, _| [0.4, 0.4, 0.4, 0.8]));
-    for name in ["ADBE Dip To White", "AE_Impact_Dip_To_White"] {
-        let Some(got) = between(name, [Some(&a), Some(&b)], 0.25, F32) else {
+    let small = Given::new(Pixels::new(part, |_, _| [0.4, 0.4, 0.4, 1.0]));
+    for (name, around) in [("ADBE Dip To White", 0.96), ("AE_Impact_Dip_To_White", 0.0)] {
+        let two = [Some(&small), Some(&small)];
+        let Some(got) = between(name, two, 0.48, F32) else {
             return;
         };
-        assert_eq!(got.get(2, 2), [0.0; 4], "{name}");
+        let [v, _, _, alpha] = got.get(2, 2);
+        let off = (v - around).abs().max((alpha - around).abs());
+        assert!(off < 1e-5, "{name}: {v}, {alpha}");
         let [v, _, _, alpha] = got.get(20, 10);
         assert!(
-            (alpha - 0.8).abs() < 1e-5 && v > 0.4 && v < 0.8,
+            v > 0.95 && (alpha - 1.0).abs() < 1e-5,
             "{name}: {v}, {alpha}"
         );
     }

@@ -143,20 +143,20 @@ struct Transition {
 }
 
 impl Transition {
-    fn mix(&self, params: &EffectParams<'_>, p: f64) -> Mix {
+    fn mix(&self, params: &EffectParams<'_>, p: f64, sides: TransitionSides) -> Mix {
         let of = Params::new(&self.def, params);
         let part = |id| of.f(id) / 100.0;
         match self.way {
             Way::Dissolve => Mix::dissolve(p),
-            Way::Film => Mix::dissolve(p).in_light(),
+            Way::Film => Mix::film(p),
             Way::Additive => Mix::add(p),
             Way::Dip(color) => Mix::dip(p, color),
-            Way::SoftDip(color) => Mix::dip_softly(p, color, part(DISSOLVE_TIME)),
+            Way::SoftDip(color) => Mix::dip_softly(p, color, part(DISSOLVE_TIME), sides),
             Way::Eased(what, _) => {
                 let p = ease(p, part(EASE_IN), part(EASE_OUT));
                 match what {
                     Eased::Dissolve => Mix::dissolve(p),
-                    Eased::Film => Mix::dissolve(p).in_light(),
+                    Eased::Film => Mix::film(p),
                     Eased::Additive => Mix::add_softly(p),
                 }
             }
@@ -192,7 +192,7 @@ impl TargetEffect for Transition {
                     nothing
                 }
             };
-            let mix = self.mix(params, at.progress.min(1.0));
+            let mix = self.mix(params, at.progress.min(1.0), at.sides);
             mix::draw(target, params, [goes, &comes], mix, roi)
         })
     }
