@@ -553,6 +553,7 @@ dependencies = [
  "bae-ui",
  "bae-ui-motion",
  "flate2",
+ "objc2-foundation 0.3.2",
  "png",
  "serde_json",
  "tempfile",
