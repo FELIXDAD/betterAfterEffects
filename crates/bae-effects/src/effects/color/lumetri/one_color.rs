@@ -57,11 +57,7 @@ fn basic(v: Params<'_>, c: Rgb) -> Rgb {
             x if x > 0.0 && x <= 1.0 => 1.0 - (1.0 - x).powf(exposure),
             x => x,
         };
-        linear(
-            curves
-                .iter()
-                .fold(encoded(x), |x, curve| response(x, curve)),
-        )
+        linear(curves.iter().fold(encoded(x), response))
     };
     let mapped = between(
         c,
