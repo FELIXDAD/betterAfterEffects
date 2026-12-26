@@ -10415,6 +10415,9 @@
       "label": "减小画笔大小",
       "keys": [
         "["
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10423,6 +10426,9 @@
       "label": "增加画笔大小",
       "keys": [
         "]"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10431,6 +10437,9 @@
       "label": "减小画笔硬度",
       "keys": [
         "{"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10439,6 +10448,9 @@
       "label": "增加画笔硬度",
       "keys": [
         "}"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11028,6 +11040,9 @@
         "PS-BRUSHTOOL-007",
         "PS-BRUSHTOOL-008",
         "PS-BRUSHTOOL-009"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11041,6 +11056,9 @@
       "cases": [
         "PS-BRUSHTOOL-010",
         "PS-BRUSHTOOL-011"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11052,6 +11070,9 @@
       ],
       "cases": [
         "PS-BRUSHTOOL-012"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11064,6 +11085,9 @@
       "cases": [
         "PS-BRUSHTOOL-013",
         "PS-BRUSHTOOL-014"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11076,6 +11100,9 @@
       "cases": [
         "PS-BRUSHTOOL-017",
         "PS-BRUSHTOOL-018"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11088,6 +11115,9 @@
       "cases": [
         "PS-BRUSHTOOL-019",
         "PS-BRUSHTOOL-020"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     }
   ]

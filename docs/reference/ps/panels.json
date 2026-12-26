@@ -13,14 +13,21 @@
       "label": "工具",
       "menu": "window-1194",
       "shortcuts": [],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "toolbar",
+        "workspace"
+      ]
     },
     {
       "id": "static.options",
       "label": "选项",
       "menu": "window-1111",
       "shortcuts": [],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "workspace"
+      ]
     },
     {
       "id": "static.actions",
@@ -59,7 +66,10 @@
         "panels-073",
         "panels-074"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "actions"
+      ]
     },
     {
       "id": "static.gradients",
@@ -84,7 +94,10 @@
         "panels-147",
         "panels-148"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "gradients"
+      ]
     },
     {
       "id": "static.styles",
@@ -109,7 +122,10 @@
         "panels-400",
         "panels-401"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "styles"
+      ]
     },
     {
       "id": "static.swatches",
@@ -135,7 +151,10 @@
         "panels-185",
         "panels-186"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "swatches"
+      ]
     },
     {
       "id": "static.patterns",
@@ -160,7 +179,10 @@
         "panels-285",
         "panels-286"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "patterns"
+      ]
     },
     {
       "id": "static.histogram",
@@ -176,7 +198,10 @@
         "panels-408",
         "panels-409"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "histogram"
+      ]
     },
     {
       "id": "static.info",
@@ -188,7 +213,10 @@
         "panels-349",
         "panels-350"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "info"
+      ]
     },
     {
       "id": "static.paths",
@@ -207,7 +235,10 @@
         "panels-167",
         "panels-168"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paths"
+      ]
     },
     {
       "id": "static.customshapes",
@@ -231,7 +262,10 @@
         "panels-365",
         "panels-366"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "shapes"
+      ]
     },
     {
       "id": "static.toolpresets",
@@ -261,7 +295,10 @@
         "panels-108",
         "panels-109"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "tool-presets"
+      ]
     },
     {
       "id": "static.picker",
@@ -287,7 +324,11 @@
         "panels-383",
         "panels-384"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "color",
+        "workspace"
+      ]
     },
     {
       "id": "static.channels",
@@ -306,7 +347,10 @@
         "panels-268",
         "panels-269"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "channels"
+      ]
     },
     {
       "id": "static.layers",
@@ -358,7 +402,14 @@
         "panels-329",
         "panels-330"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "blend-modes",
+        "clipping",
+        "layer-style-order",
+        "layers",
+        "workspace"
+      ]
     },
     {
       "id": "static.comps",
@@ -382,7 +433,10 @@
         "panels-345",
         "panels-346"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "layer-comps"
+      ]
     },
     {
       "id": "static.animation",
@@ -460,7 +514,10 @@
         "panels-255",
         "panels-256"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "timeline"
+      ]
     },
     {
       "id": "static.clonesource",
@@ -481,7 +538,10 @@
         "panels-086",
         "panels-087"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "clone-source"
+      ]
     },
     {
       "id": "static.measurement",
@@ -500,7 +560,10 @@
         "panels-010",
         "panels-011"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "measurement-log"
+      ]
     },
     {
       "id": "static.transmutesandbox",
@@ -524,7 +587,10 @@
         "panels-156",
         "panels-157"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "history"
+      ]
     },
     {
       "id": "static.navigator",
@@ -535,7 +601,10 @@
         "panels-013",
         "panels-014"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "navigator"
+      ]
     },
     {
       "id": "static.patchmatchfillpreview",
@@ -549,42 +618,60 @@
       "label": "字符",
       "menu": "window-3300",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "character"
+      ]
     },
     {
       "id": "static.textparagraph",
       "label": "段落",
       "menu": "window-3350",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paragraph"
+      ]
     },
     {
       "id": "static.textcharstyle",
       "label": "字符样式",
       "menu": "window-9066",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "character-styles"
+      ]
     },
     {
       "id": "static.textparastyle",
       "label": "段落样式",
       "menu": "window-9067",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paragraph-styles"
+      ]
     },
     {
       "id": "static.textglyphspanel",
       "label": "字形",
       "menu": "window-9068",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "glyphs"
+      ]
     },
     {
       "id": "static.annotation",
       "label": "注释",
       "menu": "window-1355",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "notes"
+      ]
     },
     {
       "id": "static.properties",
@@ -594,7 +681,11 @@
         "panels-257",
         "panels-258"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "properties",
+        "workspace"
+      ]
     },
     {
       "id": "dynamic.uxp/com.adobe.cai.uxp/panel",
@@ -700,7 +791,10 @@
         "panels-042",
         "panels-043"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "adjustments"
+      ]
     },
     {
       "id": "dynamic.uxp/com.adobe.pluginspanel/pluginsPanel",
@@ -720,7 +814,11 @@
         "panels-130",
         "panels-131"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "brush-profile",
+        "brush-settings"
+      ]
     },
     {
       "id": "static.brushpresets",
@@ -746,7 +844,10 @@
         "panels-126",
         "panels-127"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "brushes"
+      ]
     },
     {
       "id": "static.ocio",

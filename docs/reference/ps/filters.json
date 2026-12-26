@@ -13,77 +13,336 @@
       "kind": "adjustment",
       "label": "亮度/对比度...",
       "en": "Brightness/Contrast",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "亮度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "brightness-contrast"
+      ]
     },
     {
       "id": "image-1801",
       "kind": "adjustment",
       "label": "色阶...",
       "en": "Levels",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "输入黑点",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "输入中间调",
+          "initialText": "1.00",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "输入白点",
+          "initialText": "255",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "输出黑点",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "输出白点",
+          "initialText": "255",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "levels"
+      ]
     },
     {
       "id": "image-1802",
       "kind": "adjustment",
       "label": "曲线...",
       "en": "Curves",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "curves"
+      ]
     },
     {
       "id": "image-3067",
       "kind": "adjustment",
       "label": "曝光度...",
       "en": "Exposure",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "曝光度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "位移",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "灰度系数校正",
+          "initialText": "+1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "exposure"
+      ]
     },
     {
       "id": "image-1827",
       "kind": "adjustment",
       "label": "自然饱和度...",
       "en": "Vibrance",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "自然饱和度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "饱和度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "vibrance"
+      ]
     },
     {
       "id": "image-1805",
       "kind": "adjustment",
       "label": "色相/饱和度...",
       "en": "Hue/Saturation",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "色相",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "饱和度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "明度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "hue-saturation"
+      ]
     },
     {
       "id": "image-1804",
       "kind": "adjustment",
       "label": "色彩平衡...",
       "en": "Color Balance",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "青转红",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "洋红转绿",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "黄转蓝",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "color-balance"
+      ]
     },
     {
       "id": "image-1824",
       "kind": "adjustment",
       "label": "黑白...",
       "en": "Black  White",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "红",
+          "initialText": "40%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "黄",
+          "initialText": "60%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "绿",
+          "initialText": "40%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "青",
+          "initialText": "60%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "蓝",
+          "initialText": "20%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "洋红",
+          "initialText": "80%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "色相",
+          "initialText": "42°",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "饱和度",
+          "initialText": "20%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "black-white"
+      ]
     },
     {
       "id": "image-3063",
       "kind": "adjustment",
       "label": "照片滤镜...",
       "en": "Photo Filter",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "浓度",
+          "initialText": "25%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "photo-filter"
+      ]
     },
     {
       "id": "image-3056",
       "kind": "adjustment",
       "label": "通道混合器...",
       "en": "Channel Mixer",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "红",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "绿",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "蓝",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "常量",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "channel-mixer"
+      ]
     },
     {
       "id": "image-3066",
       "kind": "adjustment",
       "label": "颜色查找...",
       "en": "Color Lookup",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "color-lookup"
+      ]
     },
     {
       "id": "image-3099",
@@ -104,35 +363,110 @@
       "kind": "adjustment",
       "label": "色调分离...",
       "en": "Posterize",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "色阶",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "posterize"
+      ]
     },
     {
       "id": "image-1703",
       "kind": "adjustment",
       "label": "阈值...",
       "en": "Threshold",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "阈值色阶",
+          "initialText": "128",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "threshold"
+      ]
     },
     {
       "id": "image-3062",
       "kind": "adjustment",
       "label": "渐变映射...",
       "en": "Gradient Map",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "gradient-map"
+      ]
     },
     {
       "id": "image-1807",
       "kind": "adjustment",
       "label": "可选颜色...",
       "en": "Selective Color",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "青",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "洋红",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "黄",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "黑",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "selective-color"
+      ]
     },
     {
       "id": "image-3065",
       "kind": "adjustment",
       "label": "阴影/高光...",
       "en": "Shadows/Highlights",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "阴影",
+          "initialText": "35%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高光",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "shadows-highlights"
+      ]
     },
     {
       "id": "image-d485",
@@ -153,14 +487,71 @@
       "kind": "adjustment",
       "label": "匹配颜色...",
       "en": "Match Color",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "明亮度",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颜色强度",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "渐隐",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "match-color"
+      ]
     },
     {
       "id": "image-1806",
       "kind": "adjustment",
       "label": "替换颜色...",
       "en": "Replace Color",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "颜色容差",
+          "initialText": "40",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "色相",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "饱和度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "明度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "replace-color"
+      ]
     },
     {
       "id": "image-1702",
@@ -189,21 +580,52 @@
       "kind": "filter",
       "label": "滤镜库...",
       "en": "Filter Gallery",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "filter-gallery"
+      ]
     },
     {
       "id": "filter-d487",
       "kind": "filter",
       "label": "自适应广角...",
       "en": "Adaptive Wide Angle",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "焦距",
+          "initialText": "15.00",
+          "unit": "mm",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "裁剪因子",
+          "initialText": "1.00",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "adaptive-wide-angle"
+      ]
     },
     {
       "id": "filter-d488",
       "kind": "filter",
       "label": "Camera Raw 滤镜...",
       "en": "Camera Raw Filter",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "camera-raw-filter"
+      ]
     },
     {
       "id": "filter-1777",
@@ -224,21 +646,89 @@
       "kind": "filter",
       "label": "镜头校正...",
       "en": "Lens Correction",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "网格大小",
+          "initialText": "64",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "lens-correction"
+      ]
     },
     {
       "id": "filter-d490",
       "kind": "filter",
       "label": "液化...",
       "en": "Liquify",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "大小",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "密度",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "压力",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "速率",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景不透明度",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "liquify"
+      ]
     },
     {
       "id": "filter-d491",
       "kind": "filter",
       "label": "消失点...",
       "en": "Vanishing Point",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "网格大小",
+          "initialText": "100",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "vanishing-point"
+      ]
     },
     {
       "id": "filter-d493",
@@ -252,35 +742,95 @@
       "kind": "filter",
       "label": "等高线...",
       "en": "Trace Contour",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "色阶",
+          "initialText": "128",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "trace-contour"
+      ]
     },
     {
       "id": "filter-d495",
       "kind": "filter",
       "label": "风...",
       "en": "Wind",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "wind"
+      ]
     },
     {
       "id": "filter-d496",
       "kind": "filter",
       "label": "浮雕效果...",
       "en": "Emboss",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "角度",
+          "initialText": "135",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高度",
+          "initialText": "3",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "数量",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "emboss"
+      ]
     },
     {
       "id": "filter-d497",
       "kind": "filter",
       "label": "扩散...",
       "en": "Diffuse",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "diffuse"
+      ]
     },
     {
       "id": "filter-d498",
       "kind": "filter",
       "label": "拼贴...",
       "en": "Tiles",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "拼贴数",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "最大位移",
+          "initialText": "10",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "tiles"
+      ]
     },
     {
       "id": "filter-d499",
@@ -294,14 +844,78 @@
       "kind": "filter",
       "label": "凸出...",
       "en": "Extrude",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "大小",
+          "initialText": "30",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "深度",
+          "initialText": "30",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "extrude"
+      ]
     },
     {
       "id": "filter-d501",
       "kind": "filter",
       "label": "油画...",
       "en": "Oil Paint",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边样式",
+          "initialText": "4.0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边清洁度",
+          "initialText": "2.3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "0.8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "硬毛刷细节",
+          "initialText": "10.0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "-60",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "闪亮",
+          "initialText": "1.3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "oil-paint"
+      ]
     },
     {
       "id": "filter-d502",
@@ -371,28 +985,86 @@
       "kind": "filter",
       "label": "表面模糊...",
       "en": "Surface Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "5",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阈值",
+          "initialText": "15",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "surface-blur"
+      ]
     },
     {
       "id": "filter-d514",
       "kind": "filter",
       "label": "动感模糊...",
       "en": "Motion Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "角度",
+          "initialText": "0",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "距离",
+          "initialText": "10",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "motion-blur"
+      ]
     },
     {
       "id": "filter-d515",
       "kind": "filter",
       "label": "方框模糊...",
       "en": "Box Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "10",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "box-blur"
+      ]
     },
     {
       "id": "filter-d516",
       "kind": "filter",
       "label": "高斯模糊...",
       "en": "Gaussian Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "1.0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gaussian-blur"
+      ]
     },
     {
       "id": "filter-d517",
@@ -406,14 +1078,78 @@
       "kind": "filter",
       "label": "径向模糊...",
       "en": "Radial Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "radial-blur"
+      ]
     },
     {
       "id": "filter-d519",
       "kind": "filter",
       "label": "镜头模糊...",
       "en": "Lens Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "模糊焦距",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "半径",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "叶片弯度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "旋转",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "亮度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阈值",
+          "initialText": "255",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "数量",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "lens-blur"
+      ]
     },
     {
       "id": "filter-d520",
@@ -434,14 +1170,43 @@
       "kind": "filter",
       "label": "特殊模糊...",
       "en": "Smart Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "3.0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阈值",
+          "initialText": "25.0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "smart-blur"
+      ]
     },
     {
       "id": "filter-d523",
       "kind": "filter",
       "label": "形状模糊...",
       "en": "Shape Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "10",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "shape-blur"
+      ]
     },
     {
       "id": "filter-2225",
@@ -483,14 +1248,78 @@
       "kind": "filter",
       "label": "波浪...",
       "en": "Wave",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "生成器数",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "最小波长",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "最大波长",
+          "initialText": "120",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "最小波幅",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "最大波幅",
+          "initialText": "35",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "水平比例",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直比例",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "wave"
+      ]
     },
     {
       "id": "filter-d527",
       "kind": "filter",
       "label": "波纹...",
       "en": "Ripple",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "ripple"
+      ]
     },
     {
       "id": "filter-d528",
@@ -511,14 +1340,28 @@
       "kind": "filter",
       "label": "极坐标...",
       "en": "Polar Coordinates",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "polar-coordinates"
+      ]
     },
     {
       "id": "filter-d531",
       "kind": "filter",
       "label": "挤压...",
       "en": "Pinch",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "50",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "pinch"
+      ]
     },
     {
       "id": "filter-d532",
@@ -532,42 +1375,128 @@
       "kind": "filter",
       "label": "切变...",
       "en": "Shear",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "shear"
+      ]
     },
     {
       "id": "filter-d534",
       "kind": "filter",
       "label": "球面化...",
       "en": "Spherize",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "spherize"
+      ]
     },
     {
       "id": "filter-d535",
       "kind": "filter",
       "label": "水波...",
       "en": "ZigZag",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "起伏",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "zigzag"
+      ]
     },
     {
       "id": "filter-d536",
       "kind": "filter",
       "label": "旋转扭曲...",
       "en": "Twirl",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "角度",
+          "initialText": "50",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "twirl"
+      ]
     },
     {
       "id": "filter-d537",
       "kind": "filter",
       "label": "置换...",
       "en": "Displace",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "水平比例",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直比例",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "displace"
+      ]
     },
     {
       "id": "filter-d539",
       "kind": "filter",
       "label": "USM 锐化...",
       "en": "Unsharp Mask",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "50",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "半径",
+          "initialText": "1.0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阈值",
+          "initialText": "0",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "unsharp-mask"
+      ]
     },
     {
       "id": "filter-d540",
@@ -595,7 +1524,39 @@
       "kind": "filter",
       "label": "智能锐化...",
       "en": "Smart Sharpen",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "200",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "半径",
+          "initialText": "1.0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "减少杂色",
+          "initialText": "10",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "角度",
+          "initialText": "0",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "smart-sharpen"
+      ]
     },
     {
       "id": "filter-d545",
@@ -609,7 +1570,10 @@
       "kind": "filter",
       "label": "逐行...",
       "en": "De-Interlace",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "de-interlace"
+      ]
     },
     {
       "id": "filter-d548",
@@ -763,28 +1727,100 @@
       "kind": "filter",
       "label": "彩色半调...",
       "en": "Color Halftone",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "最大半径",
+          "initialText": "8",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "通道1",
+          "initialText": "108",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "通道2",
+          "initialText": "162",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "通道3",
+          "initialText": "90",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "通道4",
+          "initialText": "45",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "color-halftone"
+      ]
     },
     {
       "id": "filter-d572",
       "kind": "filter",
       "label": "点状化...",
       "en": "Pointillize",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "单元格大小",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "pointillize"
+      ]
     },
     {
       "id": "filter-d573",
       "kind": "filter",
       "label": "晶格化...",
       "en": "Crystallize",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "单元格大小",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "crystallize"
+      ]
     },
     {
       "id": "filter-d574",
       "kind": "filter",
       "label": "马赛克...",
       "en": "Mosaic",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "单元格大小",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "mosaic"
+      ]
     },
     {
       "id": "filter-d575",
@@ -798,7 +1834,10 @@
       "kind": "filter",
       "label": "铜版雕刻...",
       "en": "Mezzotint",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "mezzotint"
+      ]
     },
     {
       "id": "filter-2231",
@@ -833,14 +1872,43 @@
       "kind": "filter",
       "label": "镜头光晕...",
       "en": "Lens Flare",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "亮度",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "lens-flare"
+      ]
     },
     {
       "id": "filter-d580",
       "kind": "filter",
       "label": "纤维...",
       "en": "Fibers",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "差异",
+          "initialText": "16",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "fibers"
+      ]
     },
     {
       "id": "filter-d581",
@@ -959,14 +2027,64 @@
       "kind": "filter",
       "label": "减少杂色...",
       "en": "Reduce Noise",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "强度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "保留细节",
+          "initialText": "60",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "减少杂色",
+          "initialText": "45",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "锐化细节",
+          "initialText": "25",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "reduce-noise"
+      ]
     },
     {
       "id": "filter-d600",
       "kind": "filter",
       "label": "蒙尘与划痕...",
       "en": "Dust  Scratches",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "1",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阈值",
+          "initialText": "0",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "dust-scratches"
+      ]
     },
     {
       "id": "filter-d601",
@@ -980,14 +2098,36 @@
       "kind": "filter",
       "label": "添加杂色...",
       "en": "Add Noise",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "数量",
+          "initialText": "12.5",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "add-noise"
+      ]
     },
     {
       "id": "filter-d603",
       "kind": "filter",
       "label": "中间值...",
       "en": "Median",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "1",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "median"
+      ]
     },
     {
       "id": "filter-d605",
@@ -1001,35 +2141,279 @@
       "kind": "filter",
       "label": "高反差保留...",
       "en": "High Pass",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "10.0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "high-pass"
+      ]
     },
     {
       "id": "filter-d607",
       "kind": "filter",
       "label": "位移...",
       "en": "Offset",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "水平",
+          "initialText": "0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "垂直",
+          "initialText": "0",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "offset"
+      ]
     },
     {
       "id": "filter-d608",
       "kind": "filter",
       "label": "自定...",
       "en": "Custom",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "矩阵1行1列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵1行2列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵1行3列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵1行4列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵1行5列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵2行1列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵2行2列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵2行3列",
+          "initialText": "-1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵2行4列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵2行5列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵3行1列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵3行2列",
+          "initialText": "-1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵3行3列",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵3行4列",
+          "initialText": "-1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵3行5列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵4行1列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵4行2列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵4行3列",
+          "initialText": "-1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵4行4列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵4行5列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵5行1列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵5行2列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵5行3列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵5行4列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "矩阵5行5列",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "位移",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "custom-filter"
+      ]
     },
     {
       "id": "filter-d609",
       "kind": "filter",
       "label": "最大值...",
       "en": "Maximum",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "1",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "maximum"
+      ]
     },
     {
       "id": "filter-d610",
       "kind": "filter",
       "label": "最小值...",
       "en": "Minimum",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "半径",
+          "initialText": "1",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "minimum"
+      ]
     }
   ]
 }

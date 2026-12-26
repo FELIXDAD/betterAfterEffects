@@ -16,7 +16,10 @@
       "shortcut": [
         "V"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "artboardTool",
@@ -36,7 +39,10 @@
       "shortcut": [
         "M"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "marqueeEllipTool",
@@ -72,7 +78,10 @@
       "shortcut": [
         "L"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "lassoTool",
@@ -112,7 +121,10 @@
       "shortcut": [
         "W"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "quickSelectTool",
@@ -142,7 +154,10 @@
       "shortcut": [
         "C"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "perspectiveCropTool",
@@ -182,7 +197,10 @@
       "shortcut": [
         "K"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "eyedropperTool",
@@ -192,7 +210,10 @@
       "shortcut": [
         "I"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "colorSamplerTool",
@@ -242,7 +263,10 @@
       "shortcut": [
         "J"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "removeTool",
@@ -302,7 +326,13 @@
       "shortcut": [
         "B"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "brush-profile",
+        "brush-settings",
+        "brush-tool",
+        "toolbar"
+      ]
     },
     {
       "id": "pencilTool",
@@ -332,7 +362,10 @@
       "shortcut": [
         "B"
       ],
-      "activeInGroup": false
+      "activeInGroup": false,
+      "observations": [
+        "brush-settings"
+      ]
     },
     {
       "id": "cloneStampTool",
@@ -342,7 +375,10 @@
       "shortcut": [
         "S"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "patternStampTool",
@@ -362,7 +398,10 @@
       "shortcut": [
         "Y"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "artBrushTool",
@@ -382,7 +421,10 @@
       "shortcut": [
         "E"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "backgroundEraserTool",
@@ -412,7 +454,10 @@
       "shortcut": [
         "G"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "bucketTool",
@@ -430,7 +475,10 @@
       "group": 14,
       "options": null,
       "shortcut": [],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "sharpenTool",
@@ -454,7 +502,10 @@
       "group": 15,
       "options": null,
       "shortcut": [],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "dodgeTool",
@@ -464,7 +515,10 @@
       "shortcut": [
         "O"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "burnInTool",
@@ -494,7 +548,10 @@
       "shortcut": [
         "P"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "freeformPenTool",
@@ -548,7 +605,10 @@
       "shortcut": [
         "T"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "typeVerticalCreateOrEditTool",
@@ -588,7 +648,10 @@
       "shortcut": [
         "A"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "directSelectTool",
@@ -608,7 +671,10 @@
       "shortcut": [
         "U"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "ellipseTool",
@@ -678,7 +744,10 @@
       "shortcut": [
         "H"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "rotateTool",
@@ -698,7 +767,10 @@
       "shortcut": [
         "Z"
       ],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "editToolbar",
@@ -706,7 +778,10 @@
       "group": 23,
       "options": null,
       "shortcut": [],
-      "activeInGroup": true
+      "activeInGroup": true,
+      "observations": [
+        "toolbar"
+      ]
     },
     {
       "id": "selectionLabLassoTool",

@@ -9,7 +9,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 | [menus.json](menus.json) | 11 个顶层菜单，按父路径和命令号区分出 782 项。包括条件出现、隐藏和动态项 | 其他文档类型、位深和工作模式，部分英文名 |
 | [tools.json](tools.json) | 110 个工具标识。23 个位置上有 72 项，含编辑工具栏入口。其余含专用工作区工具 | 选项栏、同组弹出顺序、初始值与上下限 |
 | [panels.json](panels.json) | 去掉第三方扩展后，47 个面板标识，另列画布 HUD 和上下文任务栏 | 面板菜单实测见各面板记录 |
-| [shortcuts.json](shortcuts.json) | 快捷键窗口的摘要。应用程序菜单 701 行，面板菜单 421 行，工具 103 行，任务空间 39 行。保留无绑定行 | 按键实测和焦点差别另记 |
+| [shortcuts.json](shortcuts.json) | 快捷键窗口的摘要。应用程序菜单 701 行，面板菜单 421 行，工具 103 行，任务空间 39 行。保留无绑定行 | contextual 收录画笔输入。其他焦点差别待核 |
 | [filters.json](filters.json) | 123 个滤镜入口、23 个图像调整。隐藏项和工作区入口也在内。上次滤镜和转换为智能滤镜单列在菜单 | 参数、单位、范围和初始值 |
 
 - 对照键由 `ps:menu/`、`ps:tool/`、`ps:panel/` 或 `ps:filter/` 加上文件内的 `id` 组成。快捷键表使用 `ps:shortcut/`。当前进度脚本只读取 AI 和 PR。
@@ -18,6 +18,13 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 - 菜单的 `keys` 是文档打开后的菜单提示。快捷键表来自“编辑 → 键盘快捷键 → Photoshop 默认值 → 摘要”。旧版还原、旧版通道均未勾选。多组绑定按显示次序保留，修饰键统一写成 Ctrl、Alt、Shift。表中有键位不代表已经按过。`occupied` 中的组合被别的程序占用，没有真按过。Camera Raw 滤镜的 Ctrl+Shift+A 属于这一类。
 - 工具的 `group` 按单列工具栏的实测纵坐标排列。组内先按快捷键窗口的工具次序列出。`activeInGroup` 表示该次会话的组内代表工具。面板的 `visible` 是首次创建文档后的读取值，`shortcuts` 只索引键表中对应的命令。它不能代表完整的面板菜单。
 - 实测数据不含截图。中文界面的截图只在实测机保留，文件名见各记录。颜色取屏幕 sRGB 字节值。尺寸在 100% 下用实测物理像素除以 1.5，保留两位小数。矩形均写作左、上、宽、高，右下边界不计入。字号仅在系统返回字体度量时标出。
+
+## 怎样从清单找到操作
+
+- 清单中每个 `observations` 名称都有 `interaction/<名称>.md` 和同名 JSON。先看每条的开始状态和操作，再比对结果。多个文件可能涉及同一 ID，例如图层既有[面板外观](interaction/layers.md)，也有[剪贴](interaction/clipping.md)、[叠加多个样式](interaction/layer-style-order.md)和[混合数值](interaction/blend-modes.md)。有记录只表示覆盖了其中一部分。
+- [工作区](interaction/workspace.md)、[单列和双列工具栏](interaction/toolbar.md)、[画笔设置](interaction/brush-settings.md)、[画笔键鼠](interaction/brush-tool.md)、[圆笔断面](interaction/brush-profile.md)均在实机核对。键表的 `contextual` 是手动实测的组合键鼠，`cases` 指向实际操作。它独立于快捷键窗口导出的四表。
+- 滤镜与调整的 `parameters` 先按打开时可见的数值框排列。`initialText` 保留当前显示的小数位和空框，空值不按 0 处理。单位仅在能确认时填写。未测上下限为 `null`。下拉框、开关和自绘控件见对应记录。比如[色阶](interaction/levels.md)、[液化](interaction/liquify.md)、[Camera Raw](interaction/camera-raw-filter.md)。
+- 面板菜单在各同名文件的 `menuGroups` 里。分组之间有分隔线。布尔值表示这次打开时是否可用、选中或带下一级。单独展开子菜单、焦点和拖放仍需逐项测。
 
 ## 怎样判断菜单什么时候变灰
 
@@ -38,3 +45,5 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 ## 复采
 
 用 [snapshot.jsx](../../../tools/ps/snapshot.jsx) 的 `snapshot(outputFile)` 从 COM 读取动作管理器。按上表分别保存七份同名 JSON。把快捷键窗口导出的摘要命名为 `bindings.html`。原始文件只留在本机私有临时目录。执行 `python tools/ps/inventory.py <输入目录> <新建的审核目录>`，逐项检查动态名称、用户信息和数量后再提交。工作区副本里的设置和截图不随仓库发布。
+
+审核基础清单后，运行 `python tools/ps/links.py docs/reference/ps`，从已复核的记录建立双向索引并补充空白数值参数。静态采集不会生成手工标注和键鼠记录。用 `python tools/ps/links.py docs/reference/ps --check` 检查重号、缺少对应清单 ID 和漏更新的索引。
