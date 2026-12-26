@@ -307,7 +307,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
             let own = t.tracks.iter().map(|t| &t.info);
             let own: Vec<_> = own.filter(|t| Some(t.kind) == kind).collect();
             let on = own.iter().all(|t| view.targeted(t));
-            for track in own.iter().filter(|t| view.targeted(t) == on) {
+            let turned = own.into_iter().filter(|t| view.targeted(t) == on);
+            for track in turned.collect::<Vec<_>>() {
                 view.turn(&track.path);
             }
         }
