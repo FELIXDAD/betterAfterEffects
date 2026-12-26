@@ -12,6 +12,8 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 - 视图中心在画板中心，脚本 View.zoom = 1，窗口显示 47.06%。用 A 的 160 × 100 pt 对应屏幕 160 × 100 px 校准。本机这个视图下，鼠标坐标和画板坐标相差一个固定的原点偏移。
 - 同层矩形用普通闭合路径。除 D 外，均有填色、无描边。A 红 (180,140,160,100)，B 蓝 (480,140,100,140)，C 与 A 同色 (710,140,160,100)。D 无填色、黑色描边 2 pt，路径框 (180,390,160,100)。
 - E 绿 (480,390,90,100)，F 蓝 (600,390,90,100)，G 紫 (720,390,90,100)。先把 E、F 编为 Inner，再把 Inner 和 G 编为 Outer。锁定 L (940,140,80,100)，隐藏 H (940,390,80,100)，两者与 A 同色。
+- 另用 Ctrl+1 切到 100%，测得 View.zoom = 2.125，A 宽 340 物理 px。下表的 100% 列按原点不变、每 pt 乘 2.125 折算，按各行从左到右列出坐标或位移，保留小数。折算只用于定位，未在 100% 重测吸附或命中范围。系统缩放保持 150%。
+- 100% 下左上和宽高的物理 px 分别为 A (382.5,297.5,340,212.5)，B (1020,297.5,212.5,297.5)，C (1508.75,297.5,340,212.5)，D (382.5,828.75,340,212.5)，E (1020,828.75,191.25,212.5)，F (1275,828.75,191.25,212.5)，G (1530,828.75,191.25,212.5)，L (1997.5,297.5,170,212.5)，H (1997.5,828.75,170,212.5)。
 - 初始显示定界框和边缘。智能参考线和对齐点开启，对齐网格、对齐像素关闭。下表每行按起始状态单独准备。
 - 每条矩形按左下、左上、右上、右下的顺序读四个 PathPoint.selected。A 表示锚点选中，L 或 R 表示左或右方向柄选中，N 表示未选。字母是脚本读数的缩写。
 - 拖动组中的左上点是 A 的 (180,140)。在拖动中按住修饰键时，先松鼠标再松键。智能参考线和对齐点均开，鼠标终点与锚点实际落点分别记录。
@@ -26,49 +28,49 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 
 ## 选点、选边、选整条路径
 
-| 编号 | 起始状态 | 操作 | 结果 | 撤销 | 清单 ID |
-|---|---|---|---|---|---|
-| AI-DIRECT-001 | 未选，画布有焦点 | 按 A，单击 (180,140) | 状态栏为直接选择。A 左上点实心，另三点空心。仅左上角显示圆角小圆点。四点状态 RALN。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-002 | A 左上点选中 | Shift 单击右下点 (340,240) | 左上、右下两点选中，LALA。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-003 | A 左上、右下已选 | Shift 单击左上点 | 只剩右下，LNRA。 | 原还原项保留 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-004 | 只选 A 右下 | 单击 (112,100) | 清空选区。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-005 | 未选 | 单击上边 (235,140) | 选中上边，四角空心，状态 NRLN。两端各有一个方向柄被选。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-006 | 只选上边 | 单击填色 (223,203) | 四点变实心，AAAA，四角各有圆角小圆点。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-007 | 选 A 整条 | 单击 E 填色 (550,438) | 只选 E，四点 AAAA。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-008 | 已选 E | Shift 单击 F 填色 (622,432) | 脚本只返回 Inner，E 和 F 都是 AAAA。G 未选。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-009 | 选 Inner | 从 (150,109) 框到 (206,169) | 只选 A 左上角，RALN。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-010 | 只选 A 左上 | Shift 从 (424,115) 框到 (513,186) | A、B 各选中左上角，两条都是 RALN。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-011 | A、B 各选中左上角 | Shift 从 (151,111) 框到 (214,164) | 移除 A 的左上角，只保留 B 左上角。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-012 | 只选 B 左上 | 从 (395,322) 框到 (627,519) | 选 E 全部点和 F 左侧两点。返回 F、E，F 为 AALR，E 为 AAAA。 | 原还原项保留 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-013 | 未选 | 单击锁定的 L (980,217) | 没有选区。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-014 | 未选 | 单击隐藏的 H 所在位置 (977,468) | 没有选区。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-015 | 未选 | 单击 D 内部 (256,444) | 没有选区。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-016 | 未选 | 单击 D 左边 (180,421) | D 为 RLNN，没有实心锚点。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-017 | 未选，每次在空白处清除上次结果 | 沿 y = 140，从 A 左上角向左偏 3、4、5、6、7、8 px 分别单击 | 3 和 4 px 得到 RALN。5 至 8 px 落空，4 和 5 px 间指针句柄改变，图案没看清。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
-| AI-DIRECT-018 | 只选 A 右下角 | 右击 (280,199)，再按 Esc | 保持 LNRA。设为像素级优化、透视灰显。隔离选中的路径、编组、连接、平均、简化、平滑和建立参考线可用。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| 编号 | 起始状态 | 操作 | 结果 | 100% 折算 (px) | 撤销 | 清单 ID |
+|---|---|---|---|---|---|---|
+| AI-DIRECT-001 | 未选，画布有焦点 | 按 A，单击 (180,140) | 状态栏为直接选择。A 左上点实心，另三点空心。仅左上角显示圆角小圆点。四点状态 RALN。 | (382.5,297.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-002 | A 左上点选中 | Shift 单击右下点 (340,240) | 左上、右下两点选中，LALA。 | (722.5,510) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-003 | A 左上、右下已选 | Shift 单击左上点 | 只剩右下，LNRA。 | — | 原还原项保留 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-004 | 只选 A 右下 | 单击 (112,100) | 清空选区。 | (238,212.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-005 | 未选 | 单击上边 (235,140) | 选中上边，四角空心，状态 NRLN。两端各有一个方向柄被选。 | (499.375,297.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-006 | 只选上边 | 单击填色 (223,203) | 四点变实心，AAAA，四角各有圆角小圆点。 | (473.875,431.375) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-007 | 选 A 整条 | 单击 E 填色 (550,438) | 只选 E，四点 AAAA。 | (1168.75,930.75) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-008 | 已选 E | Shift 单击 F 填色 (622,432) | 脚本只返回 Inner，E 和 F 都是 AAAA。G 未选。 | (1321.75,918) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-009 | 选 Inner | 从 (150,109) 框到 (206,169) | 只选 A 左上角，RALN。 | (318.75,231.625) → (437.75,359.125) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-010 | 只选 A 左上 | Shift 从 (424,115) 框到 (513,186) | A、B 各选中左上角，两条都是 RALN。 | (901,244.375) → (1090.125,395.25) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-011 | A、B 各选中左上角 | Shift 从 (151,111) 框到 (214,164) | 移除 A 的左上角，只保留 B 左上角。 | (320.875,235.875) → (454.75,348.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-012 | 只选 B 左上 | 从 (395,322) 框到 (627,519) | 选 E 全部点和 F 左侧两点。返回 F、E，F 为 AALR，E 为 AAAA。 | (839.375,684.25) → (1332.375,1102.875) | 原还原项保留 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-013 | 未选 | 单击锁定的 L (980,217) | 没有选区。 | (2082.5,461.125) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-014 | 未选 | 单击隐藏的 H 所在位置 (977,468) | 没有选区。 | (2076.125,994.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-015 | 未选 | 单击 D 内部 (256,444) | 没有选区。 | (544,943.5) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-016 | 未选 | 单击 D 左边 (180,421) | D 为 RLNN，没有实心锚点。 | (382.5,894.625) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-017 | 未选，每次在空白处清除上次结果 | 沿 y = 140，从 A 左上角向左偏 3、4、5、6、7、8 px 分别单击 | 3 和 4 px 得到 RALN。5 至 8 px 落空，4 和 5 px 间指针句柄改变，图案没看清。 | — | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
+| AI-DIRECT-018 | 只选 A 右下角 | 右击 (280,199)，再按 Esc | 保持 LNRA。设为像素级优化、透视灰显。隔离选中的路径、编组、连接、平均、简化、平滑和建立参考线可用。 | (595,422.875) | 未单独核对 | `ai:tool/Adobe Direct Select Tool` |
 
 ## 直接拖动
 
-| 编号 | 起始状态 | 操作 | 结果 | 撤销 | 清单 ID |
-|---|---|---|---|---|---|
-| AI-DIRECT-019 | 未选 | 从左上点拖到 (213,156) | 左上点落在 (210.5,154.5)，其余三点不动。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-020 | 未选 | 从左上点拖到 (226,166)，1/3 处按住 Shift | 只移左上点到 (213.5,173.5)，X、Y 同增 33.5。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-021 | 未选 | 从左上点拖到 (214,159)，中间 1/3 按 Shift 再释放 | 左上点到 (212.5,158.5)。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-022 | 未选 | 从左上点拖到 (224,162)，1/3 处按住 Ctrl | 只移左上点到 (220.5,160.5)。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-023 | 未选 | 从左上点拖到 (211,158)，中间 1/3 按 Ctrl 再释放 | 只移左上点到 (210.5,157.5)。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-024 | 未选 | 从左上点拖到 (240,170)，松鼠标前按 Esc，等 380 ms 再松开 | 拖动提示仍在。松手后左上点为 (240.5,170.5)。本次 Esc 没有取消锚点移动。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-025 | 未选 | 从上边 (254,140) 拖到 (293,179) | 上边两点变为 (215,175.5) 和 (375,175.5)，底边不变。仍为 NRLN。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-026 | 未选 | 从内部 (214,169) 拖到 (252,223) | 整条路径移到 (218,190)，宽高 160 × 100，AAAA。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-027 | 未选 | 从左上点拖到 (251,199)，1/3 处按住 Alt | 原 A 仍闭合，四点且未选。新增开放路径，依次为 (180,240)、(244.5,190)、(340,140)。仅选中副本，三个点全选。 | 还原复制，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-028 | 未选 | 从左上点拖到 (218,166)，中间 1/3 按 Alt 再释放 | 总数仍为 9。仅移动左上点到 (216.5,165.5)。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-029 | 先点 (240,199) 选 A 全部锚点 | 从左上点拖到 (233,179) | 整条路径移到 (233.5,180)，宽高不变。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-030 | 只选 A 左上 | 按 → | 左上点变为 (181,140)，另外三点不动。 | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
-| AI-DIRECT-031 | 接上条 | 按 Shift+↓ | 左上点到 (181,150)。先撤销回 (181,140)，再撤销回 (180,140)。 | 还原移动，本次一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| 编号 | 起始状态 | 操作 | 结果 | 100% 折算 (px) | 撤销 | 清单 ID |
+|---|---|---|---|---|---|---|
+| AI-DIRECT-019 | 未选 | 从左上点拖到 (213,156) | 左上点落在 (210.5,154.5)，其余三点不动。 | (452.625,331.5) → (447.3125,328.3125) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-020 | 未选 | 从左上点拖到 (226,166)，1/3 处按住 Shift | 只移左上点到 (213.5,173.5)，X、Y 同增 33.5。 | (480.25,352.75) → (453.6875,368.6875) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-021 | 未选 | 从左上点拖到 (214,159)，中间 1/3 按 Shift 再释放 | 左上点到 (212.5,158.5)。 | (454.75,337.875) → (451.5625,336.8125) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-022 | 未选 | 从左上点拖到 (224,162)，1/3 处按住 Ctrl | 只移左上点到 (220.5,160.5)。 | (476,344.25) → (468.5625,341.0625) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-023 | 未选 | 从左上点拖到 (211,158)，中间 1/3 按 Ctrl 再释放 | 只移左上点到 (210.5,157.5)。 | (448.375,335.75) → (447.3125,334.6875) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-024 | 未选 | 从左上点拖到 (240,170)，松鼠标前按 Esc，等 380 ms 再松开 | 拖动提示仍在。松手后左上点为 (240.5,170.5)。本次 Esc 没有取消锚点移动。 | (510,361.25) → (511.0625,362.3125) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-025 | 未选 | 从上边 (254,140) 拖到 (293,179) | 上边两点变为 (215,175.5) 和 (375,175.5)，底边不变。仍为 NRLN。 | (539.75,297.5) → (622.625,380.375) → (456.875,372.9375) → (796.875,372.9375) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-026 | 未选 | 从内部 (214,169) 拖到 (252,223) | 整条路径移到 (218,190)，宽高 160 × 100，AAAA。 | (454.75,359.125) → (535.5,473.875) → (463.25,403.75) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-027 | 未选 | 从左上点拖到 (251,199)，1/3 处按住 Alt | 原 A 仍闭合，四点且未选。新增开放路径，依次为 (180,240)、(244.5,190)、(340,140)。仅选中副本，三个点全选。 | (533.375,422.875) → (382.5,510) → (519.5625,403.75) → (722.5,297.5) | 还原复制，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-028 | 未选 | 从左上点拖到 (218,166)，中间 1/3 按 Alt 再释放 | 总数仍为 9。仅移动左上点到 (216.5,165.5)。 | (463.25,352.75) → (460.0625,351.6875) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-029 | 先点 (240,199) 选 A 全部锚点 | 从左上点拖到 (233,179) | 整条路径移到 (233.5,180)，宽高不变。 | (510,422.875) → (495.125,380.375) → (496.1875,382.5) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-030 | 只选 A 左上 | 按 → | 左上点变为 (181,140)，另外三点不动。 | (384.625,297.5) | 还原移动，一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
+| AI-DIRECT-031 | 接上条 | 按 Shift+↓ | 左上点到 (181,150)。先撤销回 (181,140)，再撤销回 (180,140)。 | (384.625,318.75) → (384.625,297.5) → (382.5,297.5) | 还原移动，本次一步 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/undo` |
 
 ## 临时编组选择
 
-| 编号 | 起始状态 | 操作 | 结果 | 撤销 | 清单 ID |
-|---|---|---|---|---|---|
-| AI-DIRECT-032 | 未选 | Alt 单击 (530,432) | 选 E 全部点。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
-| AI-DIRECT-033 | 上一步选 E，隔 610 ms 以上 | 再次 Alt 单击同一点 | 选 Inner，E、F 全选。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
-| AI-DIRECT-034 | 已选 Inner，隔 610 ms 以上 | 再次 Alt 单击同一点 | 选 Outer，E、F、G 全选。 | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
+| 编号 | 起始状态 | 操作 | 结果 | 100% 折算 (px) | 撤销 | 清单 ID |
+|---|---|---|---|---|---|---|
+| AI-DIRECT-032 | 未选 | Alt 单击 (530,432) | 选 E 全部点。 | (1126.25,918) | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
+| AI-DIRECT-033 | 上一步选 E，隔 610 ms 以上 | 再次 Alt 单击同一点 | 选 Inner，E、F 全选。 | — | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
+| AI-DIRECT-034 | 已选 Inner，隔 610 ms 以上 | 再次 Alt 单击同一点 | 选 Outer，E、F、G 全选。 | — | 未单独核对 | `ai:tool/Adobe Direct Select Tool`、`ai:tool/Adobe Direct Object Select Tool` |
