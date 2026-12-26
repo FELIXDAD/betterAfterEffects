@@ -30,7 +30,9 @@ def brushes(local, output):
     for line in (local / "brush-states.txt").read_text("utf-8-sig").splitlines():
         tag, descriptor = line.split("\t")
         states[tag] = json.loads(descriptor)["currentToolOptions"]
-    assert len(states) == 40
+    assert len(states) == 48
+    switches = ("useTipDynamics", "useScatter", "useTexture", "useColorDynamics", "usePaintDynamics",
+                "useBrushPose", "noise", "wetEdges", "repeat", "smoothing", "protectTexture")
     dots, lines, centers = [], [], []
     for tag, options in states.items():
         kind, *values = tag.split("-")
@@ -39,6 +41,9 @@ def brushes(local, output):
         assert tip["_obj"] == "computedBrush" and tip["roundness"]["_value"] == 100
         assert (tip["diameter"]["_value"], tip["hardness"]["_value"]) == (size, hardness)
         assert (options["flow"], tip["spacing"]["_value"]) == ((10,25) if kind == "line" else (100,400))
+        assert not any(options[k] for k in switches)
+        assert not options["dualBrush"]["useDualBrush"]
+        assert all(options["foregroundColor"][k] == 0 for k in ("red","grain","blue"))
         assert options["opacity"] == 100 and options["mode"]["_value"] == "normal"
         rgb = pixels(local / (tag + ".psd"))
         assert rgb.shape[0] == 3 and np.array_equal(rgb[0], rgb[1]) and np.array_equal(rgb[0], rgb[2])
@@ -60,6 +65,11 @@ def brushes(local, output):
                 lines.append((*key, i-center, value))
     save(output / "brush-dot.csv", ["bits","diameter","hardness","r","right","left","down","up"], dots)
     save(output / "brush-line.csv", ["bits","diameter","hardness","x","value"], lines)
+    columns = ("r", "h0", "h10", "h20", "h30", "h40", "h50", "h60", "h70", "h80", "h90", "h100")
+    scan = {(h, r): (a, b, c, d) for bits, size, h, r, a, b, c, d in dots if bits == 16 and size == 500}
+    assert all(len(set(v)) == 1 for v in scan.values())
+    save(output / "brush-hardness.csv", columns,
+         [[r] + [scan[h, r][0] for h in range(0,101,10)] for r in range(533)])
     print(len(dots), len(lines))
     for row in centers:
         print(*(int(v) for v in row))
