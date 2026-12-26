@@ -171,9 +171,8 @@ fn they_are_premieres_to_a_level() {
     }
 }
 
-/// The option of the side a transition comes from.
-const SIDE: u32 = 8;
 const MOVES: &str = include_str!("transitions/moves.txt");
+const NEWER: &str = include_str!("transitions/newer.txt");
 const PLACES: [(i32, i32); 8] = [
     (40, 20),
     (150, 20),
@@ -201,19 +200,29 @@ fn places(blue: f32) -> Given {
     }))
 }
 
-#[test]
-fn pictures_move_as_in_premiere() {
+/// What a line of `moves.txt` or `newer.txt` says: the transition, its settings, the colours.
+fn compared(file: &str, off_by: i32) {
     let (a, b) = (places(0.2), places(0.8));
-    let (mut wrong, mut seen) = (Vec::new(), Vec::new());
-    for line in MOVES.lines().filter(|l| !l.starts_with('#')) {
+    let mut wrong = Vec::new();
+    for line in file.lines().filter(|l| !l.starts_with('#')) {
         let of: Vec<_> = line.split('|').collect();
-        let name = of[0];
-        let option: i64 = of[1].parse().unwrap();
-        seen.push(name);
-        let params = match option {
-            0 => Vec::new(),
-            i => vec![(SIDE, Value::Int(i))],
-        };
+        let (name, settings) = (of[0], of[1]);
+        let number = |text: &str| text.parse::<f64>().unwrap();
+        let params: Vec<_> = (settings.split(',').filter(|s| !s.is_empty()))
+            .map(|s| {
+                let (id, value) = s.split_once('=').unwrap();
+                let value = match value.split_at(1) {
+                    ("i", i) => Value::Int(i.parse().unwrap()),
+                    ("b", _) => Value::Bool(true),
+                    ("c", at) => {
+                        let (x, y) = at.split_once(':').unwrap();
+                        Value::Vec2([number(x), number(y)])
+                    }
+                    _ => Value::Float(number(value)),
+                };
+                (id.parse().unwrap(), value)
+            })
+            .collect();
         for (k, want) in [6.0, 12.0, 18.0].into_iter().zip(&of[2..]) {
             let at = (k / 25.0, 0.04);
             let two = [Some(&a), Some(&b)];
@@ -226,8 +235,8 @@ fn pictures_move_as_in_premiere() {
                 });
                 let got = got.get(x, y);
                 let got: [i32; 3] = std::array::from_fn(|c| (got[c] * 255.0).round() as i32);
-                if (0..3).any(|c| (got[c] - want[c]).abs() > 2) {
-                    let place = format!("{name} {option}, frame {k}, {x} {y}");
+                if (0..3).any(|c| (got[c] - want[c]).abs() > off_by) {
+                    let place = format!("{name} {settings}, frame {k}, {x} {y}");
                     wrong.push(format!("{place}: {got:?}, not {want:?}"));
                 }
             }
@@ -239,7 +248,23 @@ fn pictures_move_as_in_premiere() {
         wrong.len(),
         wrong.join("\n")
     );
-    // Every transition is measured, here or above.
+}
+
+#[test]
+fn pictures_move_as_in_premiere() {
+    compared(MOVES, 2);
+}
+
+/// Its newer ones have soft edges: some of the places are on one.
+#[test]
+fn newer_ones_are_premieres_too() {
+    compared(NEWER, 6);
+}
+
+#[test]
+fn every_transition_is_compared() {
+    let of = |file: &'static str| file.lines().filter_map(|l| l.split('|').next());
+    let mut seen: Vec<_> = of(MOVES).chain(of(NEWER)).collect();
     seen.extend(PREMIERE.iter().map(|(name, _)| *name));
     for t in transitions::all() {
         let name = t.info.match_name.as_str();
