@@ -24,6 +24,7 @@ impl AppModule for EditUiModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
+        app.add_module(bae_edit::EditModule);
         bae_ui::i18n::register(ZH);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         for (id, title) in PANELS {

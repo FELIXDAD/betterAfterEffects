@@ -1,0 +1,531 @@
+//! What the commands do to a sequence. Every one is one undo step, and what
+//! was worked out before ([`Plan::on`]) is what is there afterwards.
+
+mod common;
+
+use bae_edit::{Draft, Edge, Timeline, Trim, Way};
+use bae_model::{AuthorId, Stage, Time, Value};
+use common::{
+    SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
+};
+use serde_json::json;
+
+const FRAME: i64 = Time::FLICKS_PER_SECOND / 25;
+
+/// Undo brings back what was there, redo what the command did.
+fn undone(stage: &mut Stage, before: &Timeline) {
+    let author = AuthorId::new("user:test").unwrap();
+    let after = read(stage);
+    assert!(stage.undo(&author).is_some());
+    assert_eq!(picture(&read(stage)), picture(before));
+    assert!(stage.redo(&author).is_some());
+    assert_eq!(picture(&read(stage)), picture(&after));
+}
+
+/// Film clips, each showing its source from 1 s on, with their sound linked.
+fn film(at: &[(f64, f64)]) -> Stage {
+    let mut stage = project();
+    for (i, (from, to)) in at.iter().enumerate() {
+        edit(&mut stage, |tx| {
+            for track in ["v1", "a1"] {
+                let name = format!("{track}/{track}_{i}");
+                place(tx, &name, *from, *to);
+                set(tx, &clip(&name), "source", Value::PrimRef(p("/film")));
+                set(tx, &clip(&name), "link", Value::String(format!("l{i}")));
+            }
+        });
+    }
+    stage
+}
+
+#[test]
+fn a_new_sequence() {
+    let mut stage = project();
+    let made = run(
+        &mut stage,
+        "sequence.create",
+        json!({"name": "My cut", "frame_rate": {"num": 30000, "den": 1001}, "video_tracks": 2, "audio_tracks": 1}),
+    );
+    assert_eq!(made["sequence"], "/sequences/My_cut");
+    let t = Timeline::read(&stage, &p("/sequences/My_cut")).unwrap();
+    assert_eq!(
+        (t.sequence.name.as_str(), t.sequence.size),
+        ("My cut", [1920, 1080])
+    );
+    let labels = |t: &Timeline| -> Vec<String> {
+        let tracks = t
+            .tracks
+            .iter()
+            .map(|t| format!("{}{}", t.info.kind.as_str(), t.info.number));
+        tracks.collect()
+    };
+    assert_eq!(labels(&t), ["video1", "video2", "audio1"]);
+    // Between V1 and V2, and above all.
+    let v2 = t.tracks[1].info.path.clone();
+    let add = json!({"sequence": "/sequences/My_cut", "kind": "video", "after": 1});
+    run(&mut stage, "track.add", add);
+    run(
+        &mut stage,
+        "track.add",
+        json!({"sequence": "/sequences/My_cut", "kind": "video"}),
+    );
+    run(
+        &mut stage,
+        "track.add",
+        json!({"sequence": "/sequences/My_cut", "kind": "audio"}),
+    );
+    let t = Timeline::read(&stage, &p("/sequences/My_cut")).unwrap();
+    assert_eq!(
+        labels(&t),
+        ["video1", "video2", "video3", "video4", "audio1", "audio2"]
+    );
+    assert_eq!(t.tracks[2].info.path, v2);
+    run(&mut stage, "track.remove", json!({"tracks": [v2.as_str()]}));
+    let mut t = t;
+    assert!(t.refresh(&stage));
+    assert_eq!(
+        labels(&t),
+        ["video1", "video2", "video3", "audio1", "audio2"]
+    );
+}
+
+#[test]
+fn a_source_on_the_tracks() {
+    let mut stage = project();
+    let put = |stage: &mut Stage, more: serde_json::Value| {
+        let mut params = json!({"source": "/film", "video": clip("v1"), "audio": clip("a1")});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        try_run(stage, "clip.place", params)
+    };
+    put(
+        &mut stage,
+        json!({"at": s(2.0), "source_in": s(1.0), "source_out": s(5.0)}),
+    )
+    .unwrap();
+    let t = read(&stage);
+    assert_eq!(picture(&t), ["v1: 2-6@1", "a1: 2-6@1"]);
+    let own = t.clip(&p(&names(&t, "v1")[0])).unwrap().1.path.clone();
+    assert_eq!(t.linked(&own).len(), 2);
+    // Over the middle: what goes on behind it goes on as it did.
+    let still = json!({"source": "/still", "at": s(3.0), "source_out": s(1.0), "audio": null});
+    put(&mut stage, still).unwrap();
+    assert_eq!(
+        picture(&read(&stage)),
+        ["v1: 2-3@1 3-4@0 4-6@3", "a1: 2-6@1"]
+    );
+    // Insert: later on all tracks in step, what goes over it is cut.
+    let before = read(&stage);
+    let insert = json!({"at": s(5.0), "source_out": s(2.0), "mode": "insert", "audio": null});
+    put(&mut stage, insert).unwrap();
+    let wanted = ["v1: 2-3@1 3-4@0 4-5@3 5-7@0 7-8@4", "a1: 2-5@1 7-8@4"];
+    assert_eq!(picture(&read(&stage)), wanted);
+    undone(&mut stage, &before);
+    // A comp has sound; without a length of its own a still gets five seconds.
+    put(&mut stage, json!({"source": "/comp", "at": s(20.0)})).unwrap();
+    put(&mut stage, json!({"source": "/still", "at": s(40.0)})).unwrap();
+    let t = read(&stage);
+    assert!(picture(&t)[0].ends_with(" 20-30@0 40-45@0"));
+    assert!(picture(&t)[1].ends_with(" 20-30@0"));
+    // Not into itself, not on a locked track, not where there is none.
+    let sequence = json!({"source": SEQUENCE, "at": 0});
+    assert!(put(&mut stage, sequence).unwrap_err().contains("itself"));
+    edit(&mut stage, |tx| {
+        let layer = "/comp/layers/l";
+        common::create(tx, layer, bae_model::PrimType::LAYER, &[]);
+        set(tx, layer, "source", Value::PrimRef(p(SEQUENCE)));
+    });
+    let comp = json!({"source": "/comp", "at": 0});
+    assert!(put(&mut stage, comp).unwrap_err().contains("itself"));
+    run(
+        &mut stage,
+        "track.set",
+        json!({"track": clip("v1"), "locked": true}),
+    );
+    assert!(
+        put(&mut stage, json!({"at": 0}))
+            .unwrap_err()
+            .contains("V1 is locked")
+    );
+    assert!(put(&mut stage, json!({"at": 0, "video": clip("a1")})).is_err());
+}
+
+#[test]
+fn moving() {
+    let mut stage = film(&[(0.0, 3.0), (4.0, 6.0), (8.0, 10.0)]);
+    let before = read(&stage);
+    let go = |stage: &mut Stage, more: serde_json::Value| {
+        let mut params = json!({"clips": [clip("v1/v1_1")]});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        run(stage, "clip.move", params)["by"].as_i64().unwrap()
+    };
+    // Its sound goes along; what is under it is covered.
+    assert_eq!(go(&mut stage, json!({"by": s(-2.0)})), s(-2.0).0);
+    let wanted = ["v1: 0-2@1 2-4@1 8-10@1", "a1: 0-2@1 2-4@1 8-10@1"];
+    assert_eq!(picture(&read(&stage)), wanted);
+    undone(&mut stage, &before);
+    // Not before the beginning; to the tracks above.
+    assert_eq!(go(&mut stage, json!({"by": s(-9.0), "up": 1})), s(-2.0).0);
+    let wanted = [
+        "v1: 0-2@1 8-10@1",
+        "v2: 0-2@1",
+        "a1: 0-2@1 8-10@1",
+        "a2: 0-2@1",
+    ];
+    assert_eq!(picture(&read(&stage)), wanted);
+    // Its picture alone, back down, with room made for it.
+    let alone = json!({"clips": [clip("v2/v1_1")], "by": s(1.0), "up": -1, "linked": false, "mode": "insert"});
+    go(&mut stage, alone);
+    let wanted = [
+        "v1: 0-1@1 1-3@1 3-4@2 10-12@1",
+        "a1: 0-1@1 3-4@2 10-12@1",
+        "a2: 0-1@1 3-4@2",
+    ];
+    assert_eq!(picture(&read(&stage)), wanted);
+
+    // A copy has its own link.
+    let mut stage = film(&[(0.0, 3.0)]);
+    let copy = json!({"clips": [clip("v1/v1_0")], "by": s(5.0), "copy": true});
+    run(&mut stage, "clip.move", copy);
+    let t = read(&stage);
+    assert_eq!(picture(&t), ["v1: 0-3@1 5-8@1", "a1: 0-3@1 5-8@1"]);
+    for name in names(&t, "v1") {
+        assert_eq!(t.linked(&p(&name)).len(), 2, "{name}");
+    }
+    let up = json!({"clips": [clip("v1/v1_0")], "up": 2});
+    assert!(
+        try_run(&mut stage, "clip.move", up)
+            .unwrap_err()
+            .contains("no track")
+    );
+}
+
+#[test]
+fn trimming() {
+    let start = [(0.0, 3.0), (4.0, 6.0), (6.0, 9.0)];
+    let go = |edge: &str, by: f64, mode: &str| {
+        let mut stage = film(&start);
+        let before = read(&stage);
+        let params =
+            json!({"ends": [{"clip": clip("v1/v1_1"), "edge": edge}], "by": s(by), "mode": mode});
+        let by = run(&mut stage, "clip.trim", params)["by"].as_i64().unwrap();
+        let after = picture(&read(&stage));
+        if by != 0 {
+            undone(&mut stage, &before);
+        }
+        // The sound is trimmed with it.
+        assert_eq!(after[0].replace("v1", ""), after[1].replace("a1", ""));
+        (Time(by).as_seconds(), after[0].clone())
+    };
+    let is = |by: f64, picture: &str| (by, format!("v1: {picture}"));
+    // Up to the next clip, and as far as its source goes.
+    assert_eq!(go("in", 0.4, "regular"), is(0.4, "0-3@1 4.4-6@1.4 6-9@1"));
+    assert_eq!(go("in", -5.0, "regular"), is(-1.0, "0-3@1 3-6@0 6-9@1"));
+    assert_eq!(go("out", 1.0, "regular"), is(0.0, "0-3@1 4-6@1 6-9@1"));
+    assert_eq!(
+        go("out", -9.0, "regular"),
+        is(-1.96, "0-3@1 4-4.04@1 6-9@1")
+    );
+    // What follows moves along; at its start the clip stays where it is.
+    assert_eq!(go("out", 1.0, "ripple"), is(1.0, "0-3@1 4-7@1 7-10@1"));
+    assert_eq!(go("out", -1.0, "ripple"), is(-1.0, "0-3@1 4-5@1 5-8@1"));
+    assert_eq!(
+        go("in", 0.4, "ripple"),
+        is(0.4, "0-3@1 4-5.6@1.4 5.6-8.6@1")
+    );
+    assert_eq!(
+        go("in", -0.4, "ripple"),
+        is(-0.4, "0-3@1 4-6.4@0.6 6.4-9.4@1")
+    );
+    // (Ten seconds of film: from 1 s on nine of them.)
+    assert_eq!(go("out", 20.0, "ripple"), is(7.0, "0-3@1 4-13@1 13-16@1"));
+    // The cut: one gives what the other takes.
+    assert_eq!(go("out", 1.0, "roll"), is(1.0, "0-3@1 4-7@1 7-9@2"));
+    assert_eq!(go("out", -1.0, "roll"), is(-1.0, "0-3@1 4-5@1 5-9@0"));
+    assert_eq!(go("out", -1.5, "roll"), is(-1.0, "0-3@1 4-5@1 5-9@0"));
+    assert_eq!(go("in", -0.4, "roll"), is(-0.4, "0-3@1 3.6-6@0.6 6-9@1"));
+    // Whole frames only.
+    let (by, _) = go("in", 0.51, "regular");
+    assert_eq!(by, 13.0 / 25.0);
+}
+
+/// Another track without room holds what follows back everywhere.
+#[test]
+fn ripple_keeps_the_tracks_in_step() {
+    let build = || {
+        let mut stage = film(&[(0.0, 4.0), (4.0, 8.0), (8.0, 9.0)]);
+        edit(&mut stage, |tx| {
+            place(tx, "v2/title", 1.0, 5.0);
+            place(tx, "v2/other", 7.0, 9.0);
+            // (All the time: nothing after it to move.)
+            place(tx, "a2/music", 0.0, 9.0);
+        });
+        stage
+    };
+    let mut stage = build();
+    let before = read(&stage);
+    let delete = json!({"clips": [clip("v1/v1_1")], "ripple": true});
+    run(&mut stage, "clip.delete", delete.clone());
+    // Four seconds are gone, but there were only two between the titles.
+    let wanted = [
+        "v1: 0-4@1 6-7@1",
+        "v2: 1-5@1 5-7@1",
+        "a1: 0-4@1 6-7@1",
+        "a2: 0-9@1",
+    ];
+    assert_eq!(picture(&read(&stage)), wanted);
+    undone(&mut stage, &before);
+    let mut stage = build();
+    run(
+        &mut stage,
+        "track.set",
+        json!({"track": clip("v2"), "sync_lock": false}),
+    );
+    run(&mut stage, "clip.delete", delete.clone());
+    let wanted = [
+        "v1: 0-4@1 4-5@1",
+        "v2: 1-5@1 7-9@1",
+        "a1: 0-4@1 4-5@1",
+        "a2: 0-9@1",
+    ];
+    assert_eq!(picture(&read(&stage)), wanted);
+    // Without ripple a gap stays.
+    let mut stage = build();
+    run(
+        &mut stage,
+        "clip.delete",
+        json!({"clips": [clip("v1/v1_1")]}),
+    );
+    assert_eq!(picture(&read(&stage))[0], "v1: 0-4@1 8-9@1");
+    // Two at once.
+    let mut stage = build();
+    run(
+        &mut stage,
+        "track.set",
+        json!({"track": clip("v2"), "sync_lock": false}),
+    );
+    let both = json!({"clips": [clip("v1/v1_0"), clip("v1/v1_1")], "ripple": true});
+    run(&mut stage, "clip.delete", both);
+    assert_eq!(picture(&read(&stage))[0], "v1: 0-1@1");
+}
+
+#[test]
+fn slipping() {
+    let mut stage = film(&[(0.0, 3.0), (4.0, 6.0)]);
+    let slip = |stage: &mut Stage, by: f64| {
+        let params = json!({"clips": [clip("v1/v1_0")], "by": s(by)});
+        let by = run(stage, "clip.slip", params)["by"].as_i64().unwrap();
+        (Time(by).as_seconds(), picture(&read(stage))[0].clone())
+    };
+    assert_eq!(slip(&mut stage, 2.0), (2.0, "v1: 0-3@3 4-6@1".into()));
+    assert_eq!(slip(&mut stage, 20.0), (4.0, "v1: 0-3@7 4-6@1".into()));
+    assert_eq!(slip(&mut stage, -20.0), (-7.0, "v1: 0-3@0 4-6@1".into()));
+    // Backwards, at twice the speed: six seconds of the ten.
+    edit(&mut stage, |tx| {
+        for name in ["v1/v1_0", "a1/a1_0"] {
+            set(tx, &clip(name), "reverse", Value::Bool(true));
+            set(tx, &clip(name), "speed", Value::Float(200.0));
+            set(tx, &clip(name), "anchor_source", Value::Time(s(7.96)));
+        }
+    });
+    assert_eq!(slip(&mut stage, 20.0).0, 2.0);
+    assert_eq!(slip(&mut stage, -20.0).0, -4.0);
+    let t = read(&stage);
+    let place = t.clip(&p(&clip("v1/v1_0"))).unwrap().1.place;
+    assert_eq!(place.source_range(Time(FRAME)), (s(0.0), s(6.0)));
+}
+
+/// Both halves keep everything: keyframes and effects need no change.
+#[test]
+fn cutting() {
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0)]);
+    edit(&mut stage, |tx| {
+        transition(tx, "v1/v1_0/transition_in", 0.0, 1.0, false);
+        transition(tx, "v1/v1_1/transition_in", 0.4, 0.6, false);
+        place(tx, "v2/title", 0.0, 9.0);
+        set(tx, &clip("v1/v1_0"), "speed", Value::Float(33.33));
+        set(
+            tx,
+            &clip("v1/v1_0"),
+            "transform:opacity",
+            Value::Float(40.0),
+        );
+    });
+    let before = read(&stage);
+    let razor = json!({"sequence": SEQUENCE, "at": s(1.0), "tracks": [clip("v1")]});
+    assert_eq!(run(&mut stage, "clip.razor", razor)["cuts"], 2);
+    let t = read(&stage);
+    assert_eq!(picture(&t)[0], "v1: 0-1@1 1-4@1.3333 4-8@1");
+    assert_eq!(picture(&t)[2], "a1: 0-1@1 1-4@2 4-8@1");
+    assert_eq!(picture(&t)[1], "v2: 0-9@1");
+    let halves: Vec<_> = names(&t, "v1")[..2]
+        .iter()
+        .map(|n| t.clip(&p(n)).unwrap().1.clone())
+        .collect();
+    assert!(halves[0].transition_in.is_some() && halves[1].transition_in.is_none());
+    // Exactly the same at every time, not only at the cut.
+    for n in 25..100 {
+        let time = Time(n * FRAME);
+        assert_eq!(
+            halves[1].place.clip_time(time),
+            before
+                .clip(&halves[0].path)
+                .unwrap()
+                .1
+                .place
+                .clip_time(time)
+        );
+    }
+    let opacity = |path: &bae_model::PrimPath| {
+        stage
+            .prim(path)
+            .unwrap()
+            .value("transform:opacity")
+            .cloned()
+    };
+    assert_eq!(opacity(&halves[1].path), Some(Value::Float(40.0)));
+    // The later halves belong together, and not to the earlier ones.
+    assert_eq!(halves[0].link.as_deref(), Some("l0"));
+    assert_eq!(t.linked(&halves[1].path).len(), 2);
+    assert_ne!(halves[1].link, halves[0].link);
+    undone(&mut stage, &before);
+    // On all tracks; a cut where one is already is none.
+    let all = json!({"sequence": SEQUENCE, "at": s(4.0)});
+    assert_eq!(run(&mut stage, "clip.razor", all)["cuts"], 1);
+}
+
+#[test]
+fn linking() {
+    let mut stage = film(&[(0.0, 3.0), (4.0, 6.0)]);
+    run(
+        &mut stage,
+        "clip.link",
+        json!({"clips": [clip("v1/v1_0")], "on": false}),
+    );
+    let t = read(&stage);
+    assert_eq!(t.linked(&p(&clip("v1/v1_0"))).len(), 1);
+    assert_eq!(t.linked(&p(&clip("a1/a1_0"))).len(), 1);
+    run(
+        &mut stage,
+        "clip.link",
+        json!({"clips": [clip("v1/v1_0"), clip("a1/a1_1")]}),
+    );
+    let t = read(&stage);
+    assert_eq!(t.linked(&p(&clip("a1/a1_1"))).len(), 2);
+    assert_eq!(t.linked(&p(&clip("v1/v1_1"))).len(), 1);
+}
+
+#[test]
+fn a_program_has_them() {
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_edit::EditModule);
+    let all = app.registry::<dyn bae_model::DynCommand>();
+    assert!(all.contains("clip.place") && all.contains("sequence.create"));
+}
+
+/// What the timeline shows while something is dragged is what is there when it
+/// is let go: thousands of edits, one after the other.
+#[test]
+fn what_is_shown_is_what_is_written() {
+    let mut stage = film(&[(0.0, 3.0), (3.0, 6.0), (8.0, 10.0), (10.0, 12.0)]);
+    edit(&mut stage, |tx| {
+        transition(tx, "v1/v1_1/transition_in", 0.4, 0.6, false);
+        place(tx, "v2/title", 2.0, 5.0);
+        place(tx, "a2/music", 0.0, 12.0);
+    });
+    let author = AuthorId::new("user:test").unwrap();
+    let mut random = 11_u64;
+    let mut next = |below: usize| {
+        random = random
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (random >> 33) as usize % below
+    };
+    let mut t = read(&stage);
+    let mut done = 0;
+    for step in 0..600 {
+        let all: Vec<_> = t.clips().map(|(_, c)| c.path.clone()).collect();
+        let time = Time(next(300) as i64 * FRAME);
+        let by = Time((next(200) as i64 - 100) * FRAME);
+        let plan = {
+            let mut draft = Draft::new(&stage, &t);
+            let one = all
+                .get(next(all.len().max(1)))
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>();
+            let (linked, sync) = (next(3) > 0, next(3) > 0);
+            let way = [Way::Overwrite, Way::Insert][next(2)];
+            let trims = [Trim::Regular, Trim::Ripple, Trim::Roll][next(3)];
+            let edge = [Edge::In, Edge::Out][next(2)];
+            let (video, audio) = (
+                p(&clip(["v1", "v2"][next(2)])),
+                p(&clip(["a1", "a2"][next(2)])),
+            );
+            let film = p("/film");
+            let what = if one.is_empty() { 0 } else { next(7) };
+            let said = match what {
+                0 => {
+                    let put = bae_edit::Put {
+                        source: &film,
+                        at: time,
+                        source_in: s(1.0),
+                        duration: Time((1 + next(60) as i64) * FRAME),
+                        video: Some(&video),
+                        audio: linked.then_some(&audio),
+                    };
+                    draft.put_source(&put, way, sync).map(|_| ())
+                }
+                1 => draft
+                    .move_clips(&one, linked, by, next(3) as i32 - 1, way, next(4) == 0)
+                    .map(|_| ()),
+                2 | 3 => draft
+                    .trim(&[(one[0].clone(), edge)], linked, by, trims, sync)
+                    .map(|_| ()),
+                4 => draft.slip(&one, linked, by).map(|_| ()),
+                5 => draft.razor(None, time, linked).map(|_| ()),
+                _ => draft.delete(&one, linked, next(2) == 0, sync),
+            };
+            if said.is_err() {
+                continue;
+            }
+            draft.plan()
+        };
+        let shown = plan.on(&t);
+        let written = stage.transact(&author, "edit", |tx| plan.write(tx));
+        written.unwrap();
+        assert!(t.refresh(&stage));
+        assert_eq!(t, read(&stage), "step {step}");
+        assert_eq!(picture(&shown), picture(&t), "step {step}: {plan:?}");
+        let links = |t: &Timeline| -> Vec<_> {
+            let mut all: Vec<_> = t
+                .clips()
+                .map(|(_, c)| (c.path.clone(), c.link.clone(), c.transition_in.is_some()))
+                .collect();
+            all.sort();
+            all
+        };
+        assert_eq!(links(&shown), links(&t), "step {step}");
+        // One person's edits never leave clips over each other, nor empty ones.
+        for track in &t.tracks {
+            for pair in track.clips().windows(2) {
+                assert!(
+                    pair[0].place.end() <= pair[1].place.start(),
+                    "step {step}: {plan:?}"
+                );
+            }
+            for c in track.clips() {
+                assert!(c.place.duration() > Time::ZERO && c.place.start() >= Time::ZERO);
+                assert_eq!(c.place.start().0 % FRAME, 0);
+                assert_eq!(c.place.end().0 % FRAME, 0);
+            }
+        }
+        done += 1;
+    }
+    assert!(done > 450, "{done}");
+}
