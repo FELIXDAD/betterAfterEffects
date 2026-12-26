@@ -5,21 +5,22 @@
 mod drag;
 mod paint;
 mod scale;
+mod waves;
 
 use std::sync::Arc;
 
-use bae_edit::query::TrackKind;
+use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{Edge, Timeline, Trim, nearest_frame};
 use bae_model::{PrimPath, PrimType, Time};
 use bae_ui::icons::Icon;
 use bae_ui::theme::color as colors;
-use bae_ui::widgets::TimeFormat;
 use bae_ui::{Panel, PanelContext, icons, tr};
 use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::actions;
 use crate::session::{EditSession, SharedEdit, Tool, View};
+use crate::timecode::timecode;
 use drag::{Drag, Grip, Held};
 use scale::{ROW, Scale, rows};
 
@@ -35,6 +36,7 @@ pub(crate) struct TimelinePanel {
     session: SharedEdit,
     grip: Option<Grip>,
     settling: Option<Settling>,
+    waves: waves::Waves,
 }
 
 /// What was let go: shown until the command for it has run, so that nothing jumps back in
@@ -52,6 +54,7 @@ impl TimelinePanel {
             session,
             grip: None,
             settling: None,
+            waves: waves::Waves::default(),
         }
     }
 
@@ -103,9 +106,8 @@ impl TimelinePanel {
         ui.scope_builder(inner, |ui| {
             ui.horizontal_centered(|ui| {
                 let rate = t.sequence.frame_rate;
-                let format = TimeFormat::timecode(rate.as_f64());
                 let at = session.playhead() + t.sequence.start_timecode;
-                let time = egui::RichText::new(format.format(rate.time_to_frame(at)));
+                let time = egui::RichText::new(timecode(rate, at));
                 ui.label(time.color(colors::ACCENT).monospace().size(14.0));
                 ui.add_space(8.0);
                 let mut snap = session.snap;
@@ -201,6 +203,16 @@ impl TimelinePanel {
             down: view.down,
         };
         look.tracks(&ui.painter_at(tracks), shown, &rows);
+        let of = (cx.stage, cx.resources);
+        let color = |clip: &Clip| look.sound(clip);
+        self.waves.draw(
+            &ui.painter_at(tracks),
+            of,
+            shown,
+            &rows,
+            (scale, view.down),
+            color,
+        );
         look.ruler(&ui.painter_at(ruler), ruler, shown);
         self.heads(ui, cx, &t, &rows, heads, view.down);
         if let Some(grip) = &self.grip

@@ -8,10 +8,10 @@ use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Timeline, Track};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
-use bae_ui::widgets::TimeFormat;
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::scale::{ROW, Scale, step};
+use crate::timecode::timecode;
 
 /// Premiere's own for picture and for sound, as numbers of the labels.
 const PICTURE: usize = 8;
@@ -58,6 +58,16 @@ impl Look<'_> {
             let line = Stroke::new(1.0, colors::DIVIDER);
             p.vline(end, self.scale.area.y_range(), line);
         }
+    }
+
+    /// The colour of a clip's waveform.
+    pub fn sound(&self, clip: &Clip) -> Color32 {
+        let on = self.selected.contains(&clip.path);
+        theme::lerp(
+            shade(TrackKind::Audio, clip.enabled, on),
+            Color32::BLACK,
+            0.6,
+        )
     }
 
     fn clips(&self, p: &Painter, track: &Track, row: Rect) {
@@ -175,7 +185,6 @@ impl Look<'_> {
     pub fn ruler(&self, p: &Painter, ruler: Rect, t: &Timeline) {
         p.rect_filled(ruler, 0.0, colors::PANEL);
         let rate = t.sequence.frame_rate;
-        let format = TimeFormat::timecode(rate.as_f64());
         let frame = rate.frame_duration().as_seconds() * self.scale.scale;
         let (big, parts) = step(frame, rate.as_f64().round() as i64, 90.0);
         let first = rate.time_to_frame(self.scale.from).div_euclid(big) * big;
@@ -186,7 +195,7 @@ impl Look<'_> {
             let x = self.scale.x(rate.frame_to_time(n));
             p.vline(x, ruler.bottom() - 9.0..=ruler.bottom(), line);
             let at = pos2(x + 4.0, ruler.top() + 3.0);
-            let text = format.format(n + zero);
+            let text = timecode(rate, rate.frame_to_time(n + zero));
             p.text(
                 at,
                 Align2::LEFT_TOP,
