@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "首选项 · 参考线和网格（Guides & Grid）",
+  "coverage": {
+    "total": 8,
+    "observed": 8,
+    "remaining": "只测了本页，未提交首选项更改。没有操作面积导览按钮。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-065",
+      "covers": [
+        "ai:tool/Adobe Measure Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "度量",
+      "slot": "21.2",
+      "before": "未选对象",
+      "action": "展开吸管组，点第 2 项。在高级工具栏双击度量工具 (55.33, 318.67)",
+      "result": "首选项直接定位到参考线和网格，网格线间隔被全选。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        318.67
+      ],
+      "statusBar": "tool-measure-before.png",
+      "dialogTitle": "首选项",
+      "evidence": [
+        "tool-measure.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-GRIDPREF-001",
+      "tool": "度量",
+      "dialog": "首选项",
+      "field": "网格线间隔",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "before": "网格线间隔 为 72 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "72 pt"
+    },
+    {
+      "id": "AI-GRIDPREF-002",
+      "tool": "度量",
+      "dialog": "首选项",
+      "field": "网格线间隔",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "before": "网格线间隔 为 1000 pt",
+      "action": "全选并键入 0，按 Tab",
+      "result": "0.01 pt",
+      "status": "实测",
+      "input": "0",
+      "initial": "72 pt"
+    },
+    {
+      "id": "AI-GRIDPREF-003",
+      "tool": "度量",
+      "dialog": "首选项",
+      "field": "次分隔线",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "before": "次分隔线 为 8",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000",
+      "status": "实测",
+      "input": "99999",
+      "initial": "8"
+    },
+    {
+      "id": "AI-GRIDPREF-004",
+      "tool": "度量",
+      "dialog": "首选项",
+      "field": "次分隔线",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "before": "次分隔线 为 1000",
+      "action": "全选并键入 0，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "0",
+      "initial": "8"
+    },
+    {
+      "id": "AI-GRIDPAGE-001",
+      "before": "测试文档，画布 47.06%。",
+      "action": "选择编辑、首选项、参考线和网格。",
+      "result": "出现同一页，原生文本框读到 72 pt、8。",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GRIDPAGE-002",
+      "before": "网格线间隔下限试验后。",
+      "action": "全选写回 72 并按 Tab。",
+      "result": "网格线间隔显示 72 pt。",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-GRIDPAGE-003",
+      "before": "次分隔线下限试验后。",
+      "action": "全选写回 8，按 Tab，核对并按 Esc。",
+      "result": "两框恢复 72 pt、8，首选项窗口关闭。",
+      "covers": [
+        "ai:menu/guidegridPref"
+      ],
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "度量",
+      "dialog": "首选项",
+      "size": [
+        764.67,
+        788.67
+      ],
+      "screenshot": "tool-measure.png",
+      "nativeEditBoxes": [
+        [
+          49.33,
+          55.33,
+          72.67,
+          15.33
+        ],
+        [
+          268.67,
+          284.0,
+          51.33,
+          16.0
+        ],
+        [
+          268.67,
+          315.33,
+          51.33,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#262626",
+        "#2E2E2E",
+        "#2F2F2F"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "两个入口",
+      "body": [
+        "第一次选择度量时出现面积导览。双击已高亮的度量后，实机进入首选项的参考线和网格页。再次从编辑菜单进入该页，字段初值相同。两次截图分别为 tool-measure.png 和 preferences-guides-grid.png。",
+        "首选项窗口标题条高 30、底色 #F3F3F3，主体 #323232。左上搜索框 (22.67,52,114.67,22)，下方分类列表约 (22.67,79.33,114.67,623.33)。每行高 20。本页是第 5 行，选中底色 #374E63。内容标题左 157.33、顶 54，横线 y≈72。"
+      ]
+    },
+    {
+      "heading": "参考线",
+      "body": [
+        "分组框 (157.33,95.33,570,84.67)。颜色和样式下拉从 x≈265.33 起，宽约 130、高约 21，顶 113.33、144。初值青色、直线。独立色块约 (405.33,112.67,21.33,21.33)，本机采样 #4AFFFF。"
+      ]
+    },
+    {
+      "heading": "网格",
+      "body": [
+        "分组框 (157.33,202,570,197.33)。颜色和样式框同宽，顶约 220 和 251.33。初值自定、直线。色块 (405.33,220,21.33,21.33)，中心 #CCCCCC。",
+        "网格线间隔与次分隔线的框左 265.33、顶 282 和 313.33，宽约 58、高约 21。前者打开时 72 pt 全选，失焦后限制在 0.01–1000 pt。后者初值 8，限制在 1–1000。",
+        "网格置后未勾，显示像素网格已勾，标签说明放大到 600% 及以上才显示。方框左 266.33、顶 345.33 和 370.67，边长约 12。未在画布上验证显示阈值。",
+        "右下确定和取消约 (553.33,726,92,26)、(650.67,726,92,26)。数值试验从菜单进入，两个字段逐项写回初值，核对为 72 pt 和 8 后再按 Esc。"
+      ]
+    }
+  ]
+}
