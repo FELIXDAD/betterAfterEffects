@@ -29,7 +29,7 @@ const BUTTONS: f32 = 34.0;
 
 /// Of the picture, in percent; 0: as large as fits.
 const ZOOMS: [u32; 9] = [0, 10, 25, 50, 75, 100, 150, 200, 400];
-/// Every how many pixels one is drawn, and what Premiere calls that.
+/// Every how many pixels one is drawn, and what that is called.
 const STEPS: [(u32, &str); 5] = [
     (1, "Full"),
     (2, "1/2"),
@@ -162,7 +162,7 @@ impl ProgramPanel {
             font,
             colors::TEXT_DIM,
         );
-        // Pictures came too late and were left out (Premiere's Dropped Frame Indicator).
+        // Pictures came too late and were left out.
         let late = self.screen.as_ref().map_or(0, Screen::late);
         if late > 0 {
             let at = inner.right_center() - vec2(100.0, 0.0);

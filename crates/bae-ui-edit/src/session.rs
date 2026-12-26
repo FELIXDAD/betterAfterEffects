@@ -5,9 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bae_app::Resources;
-use bae_edit::{Timeline, nearest_frame};
+use bae_edit::{Edge, Timeline, Trim, nearest_frame};
 use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 
+use crate::habits::{Habits, PREMIERE};
 use crate::play::Transport;
 
 /// The session, as a resource of the app.
@@ -20,7 +21,7 @@ impl SharedEdit {
     }
 }
 
-/// Premiere's tools, with its names inside for them.
+/// What the pointer does in the timeline.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tool {
     #[default]
@@ -66,21 +67,6 @@ impl Tool {
         }
     }
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Tool::Selection => "Selection Tool",
-            Tool::TrackForward => "Track Select Forward Tool",
-            Tool::TrackBackward => "Track Select Backward Tool",
-            Tool::Ripple => "Ripple Edit Tool",
-            Tool::Roll => "Rolling Edit Tool",
-            Tool::Razor => "Razor Tool",
-            Tool::Slip => "Slip Tool",
-            Tool::Slide => "Slide Tool",
-            Tool::Hand => "Hand Tool",
-            Tool::Zoom => "Zoom Tool",
-        }
-    }
-
     pub fn of(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
@@ -118,12 +104,23 @@ impl Default for View {
     }
 }
 
+/// Ends of clips, and what trimming them does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Points {
+    pub ends: Vec<(PrimPath, Edge)>,
+    pub how: Trim,
+}
+
 #[derive(Debug)]
 pub struct EditSession {
+    /// What things are called and how they are done.
+    pub habits: &'static Habits,
     pub open: Vec<PrimPath>,
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// Edit points that are selected, instead of clips.
+    pub points: Option<Points>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -141,9 +138,11 @@ pub struct EditSession {
 impl Default for EditSession {
     fn default() -> Self {
         EditSession {
+            habits: &PREMIERE,
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            points: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -187,6 +186,8 @@ impl EditSession {
             }
             if let Some(t) = self.timelines.get(&active) {
                 self.selected.retain(|c| t.clip(c).is_some());
+                let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
+                self.points = self.points.take().filter(there);
             }
         }
     }
@@ -200,6 +201,7 @@ impl EditSession {
             self.transport.stop();
             self.active = Some(sequence.clone());
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -210,6 +212,7 @@ impl EditSession {
             self.transport.stop();
             self.active = self.open.last().cloned();
             self.selected.clear();
+            self.points = None;
             self.synced = None;
         }
     }
@@ -353,6 +356,7 @@ impl EditSession {
             true => t.linked(clip).iter().map(|(_, c)| c.path.clone()).collect(),
             false => vec![clip.clone()],
         };
+        self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {
             (true, true) => self.selected.retain(|c| !group.contains(c)),

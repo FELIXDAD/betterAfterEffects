@@ -439,7 +439,7 @@ impl Track {
                 let cut = c.place.start();
                 let other = ends.get(&cut).copied().filter(on).filter(|_| t.both);
                 // Alone it cannot begin before its clip does, and it is never
-                // longer than what is there of a clip (Premiere shortens it
+                // longer than what is there of a clip (it is shortened
                 // when something is put over the rest).
                 let from = other.map_or(cut, |o| (cut - t.before).max(self.clips[o].place.start()));
                 let to = (cut + t.after).min(c.place.end());
