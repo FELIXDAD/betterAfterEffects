@@ -1089,7 +1089,14 @@
   function nodeError(code, syscall, path) {
     var names = { 3: "ENOENT", 4: "EACCES", 6: "EACCES", 8: "EISDIR", 9: "ENOTDIR", 10: "EEXIST" };
     var name = typeof code === "string" ? code : names[code] || "EIO";
-    var error = new Error(name + ": " + syscall + (path === undefined ? "" : " '" + path + "'"));
+    var says = {
+      ENOENT: "no such file or directory", EACCES: "permission denied", EEXIST: "file already exists",
+      EISDIR: "illegal operation on a directory", ENOTDIR: "not a directory", ENOTEMPTY: "directory not empty",
+      EINVAL: "invalid argument", EBADF: "bad file descriptor", ENOSPC: "no space left on device",
+      EROFS: "read-only file system", EXDEV: "cross-device link not permitted", EBUSY: "resource busy or locked",
+      ERR_FS_EISDIR: "Path is a directory", ERR_FS_CP_EEXIST: "Target already exists",
+    }[name];
+    var error = new Error(name + ": " + (says ? says + ", " : "") + syscall + (path === undefined ? "" : " '" + path + "'"));
     error.code = name;
     error.errno = code;
     error.syscall = syscall;
@@ -1109,21 +1116,55 @@
     return result.data;
   }
 
-  function stats(s) {
-    return {
-      isFile: function () {
-        return s.isFile;
-      },
-      isDirectory: function () {
-        return s.isDirectory;
-      },
-      isSymbolicLink: function () {
-        return false;
-      },
-      size: s.size,
-      mtime: new Date(s.mtime),
-      mtimeMs: s.mtime,
-    };
+  // Paths may be file: URLs and buffers too.
+  function pathText(path) {
+    if (path instanceof URL) return fileURLToPath(path);
+    return ArrayBuffer.isView(path) ? Buffer.from(path).toString() : String(path);
+  }
+
+  // What cep.fs has not ("files/<op>"): Node's rules and names for errors.
+  function files(op, syscall, path, args) {
+    path = pathText(path);
+    var result = host("files/" + op, Object.assign({ path: path }, args));
+    if (result.err) throw nodeError(result.err, syscall, path);
+    return result.data;
+  }
+
+  function Stats(about) {
+    Object.assign(this, about.unix || { dev: 0, ino: 0, nlink: 1, uid: 0, gid: 0, blksize: 4096, blocks: Math.ceil(about.size / 512) });
+    this.mode = about.mode;
+    this.size = about.size;
+    for (const time of ["atime", "mtime", "ctime", "birthtime"]) {
+      this[time + "Ms"] = about[time];
+      this[time] = new Date(about[time]);
+    }
+    kinds(this, about.kind);
+  }
+  function Dirent(name, path, kind) {
+    this.name = name;
+    this.path = this.parentPath = path;
+    kinds(this, kind);
+  }
+  // isFile() and the like, for Stats and Dirent. They are no properties of what is printed.
+  const KIND = Symbol("kind");
+  function kinds(entry, kind) {
+    Object.defineProperty(entry, KIND, { value: kind });
+  }
+  for (const type of [Stats, Dirent]) {
+    for (const [name, kind] of [["isFile", "file"], ["isDirectory", "dir"], ["isSymbolicLink", "link"], ["isFIFO"],
+                                ["isSocket"], ["isBlockDevice"], ["isCharacterDevice"]]) {
+      type.prototype[name] = function () { return this[KIND] === kind; };
+    }
+  }
+
+  function modeOf(mode, otherwise) {
+    return typeof mode === "string" ? parseInt(mode, 8) : mode ?? otherwise;
+  }
+  // Seconds since 1970, of a Date or a number.
+  function seconds(time) {
+    if (time instanceof Date) return time.getTime() / 1000;
+    if (!Number.isFinite(Number(time))) throw nodeError("EINVAL", "utime");
+    return Number(time);
   }
 
   var nodeFs = {
@@ -1136,17 +1177,24 @@
         while ((count = nodeFs.readSync(path, chunk)) > 0) chunks.push(Buffer.from(chunk.subarray(0, count)));
         bytes = Buffer.concat(chunks);
       } else {
-        bytes = Buffer.from(checked(fs("readFile", { path: String(path), encoding: "Base64" }), "open", path), "base64");
+        bytes = Buffer.from(checked(fs("readFile", { path: pathText(path), encoding: "Base64" }), "open", path), "base64");
       }
       return encoding ? bytes.toString(encoding) : bytes;
     },
     writeFileSync: function (path, data, options) {
-      var bytes = data instanceof Uint8Array ? Buffer.from(data) : Buffer.from(String(data), optionsEncoding(options) || "utf8");
+      var bytes = ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+        : Buffer.from(String(data), optionsEncoding(options) || "utf8");
       if (typeof path === "number") {
         nodeFs.writeSync(path, bytes);
         return;
       }
-      checked(fs("writeFile", { path: String(path), data: bytes.toString("base64"), encoding: "Base64" }), "open", path);
+      if (options && (options.flag || options.mode !== undefined)) {
+        var fd = nodeFs.openSync(path, options.flag || "w", options.mode);
+        try { nodeFs.writeSync(fd, bytes); }
+        finally { nodeFs.closeSync(fd); }
+        return;
+      }
+      checked(fs("writeFile", { path: pathText(path), data: bytes.toString("base64"), encoding: "Base64" }), "open", path);
     },
     appendFileSync: function (path, data, options) {
       if (typeof path === "number") return nodeFs.writeFileSync(path, data, options);
@@ -1154,35 +1202,79 @@
       try { nodeFs.writeFileSync(fd, data, options); }
       finally { nodeFs.closeSync(fd); }
     },
-    copyFileSync: function (from, to) {
-      nodeFs.writeFileSync(to, nodeFs.readFileSync(from));
+    copyFileSync(from, to, mode) {
+      files("copyFile", "copyfile", from, { to: pathText(to), exclusive: !!(mode & nodeFs.constants.COPYFILE_EXCL) });
     },
-    existsSync: function (path) {
-      return fs("stat", { path: String(path) }).err === 0;
+    cpSync(from, to, options = {}) {
+      from = pathText(from);
+      to = pathText(to);
+      var { recursive, force, errorOnExist, filter } = options;
+      if (filter && !filter(from, to)) return;
+      if (!filter || !nodeFs.statSync(from).isDirectory()) {
+        files("cp", "cp", from, { to, recursive, force, errorOnExist });
+        return;
+      }
+      // The page says of each what is copied.
+      if (!recursive) throw nodeError("ERR_FS_EISDIR", "cp", from);
+      nodeFs.mkdirSync(to, { recursive });
+      for (const name of nodeFs.readdirSync(from)) nodeFs.cpSync(nodePath.join(from, name), nodePath.join(to, name), options);
     },
-    accessSync: function (path) {
-      checked(fs("stat", { path: String(path) }), "access", path);
+    existsSync(path) {
+      try { return host("files/access", { path: pathText(path) }).err === undefined; }
+      catch { return false; }
     },
-    statSync: function (path) {
-      return stats(checked(fs("stat", { path: String(path) }), "stat", path));
+    accessSync(path, mode) { files("access", "access", path, { mode }); },
+    statSync: statOf("stat"),
+    lstatSync: statOf("lstat"),
+    readdirSync(path, options) {
+      var folder = pathText(path), recursive = !!options?.recursive;
+      var entries = files("readdir", "scandir", folder, { recursive });
+      var bytes = (typeof options === "string" ? options : options?.encoding) === "buffer";
+      var name = text => bytes ? Buffer.from(text) : text;
+      return entries.map(e => options?.withFileTypes
+        ? new Dirent(name(e.name), e.parent ? nodePath.join(folder, e.parent) : folder, e.kind)
+        : name(e.parent ? e.parent + sep + e.name : e.name));
     },
-    readdirSync: function (path) {
-      return checked(fs("readdir", { path: String(path) }), "scandir", path);
+    mkdirSync(path, options) {
+      var recursive = !!options?.recursive;
+      return files("mkdir", "mkdir", path, { recursive }) ?? undefined;
     },
-    mkdirSync: function (path) {
-      checked(fs("makedir", { path: String(path) }), "mkdir", path);
+    mkdtempSync(prefix) { return files("mkdtemp", "mkdtemp", prefix); },
+    rmdirSync(path, options) {
+      if (options?.recursive) files("rm", "rmdir", path, { recursive: true });
+      else files("rmdir", "rmdir", path);
     },
-    unlinkSync: function (path) {
-      checked(fs("deleteFile", { path: String(path) }), "unlink", path);
+    rmSync(path, options) {
+      files("rm", "rm", path, { recursive: !!options?.recursive, force: !!options?.force });
     },
-    renameSync: function (from, to) {
-      checked(fs("rename", { from: String(from), to: String(to) }), "rename", from);
+    unlinkSync(path) {
+      checked(fs("deleteFile", { path: pathText(path) }), "unlink", path);
     },
-    realpathSync: function (path) {
-      nodeFs.accessSync(path);
-      return nodePath.resolve(String(path));
+    renameSync(from, to) { files("rename", "rename", from, { to: pathText(to) }); },
+    truncateSync(path, length) {
+      if (typeof path === "number") return nodeFs.ftruncateSync(path, length);
+      files("truncate", "open", path, { length: length || 0 });
     },
+    chmodSync(path, mode) { files("chmod", "chmod", path, { mode: modeOf(mode) }); },
+    utimesSync(path, atime, mtime) {
+      files("utimes", "utime", path, { atime: seconds(atime), mtime: seconds(mtime) });
+    },
+    realpathSync(path) { return files("realpath", "realpath", nodePath.resolve(pathText(path))); },
+    readlinkSync(path) { return files("readlink", "readlink", path); },
+    symlinkSync(target, path, type) { files("symlink", "symlink", path, { target: pathText(target), type }); },
+    linkSync(target, path) { files("link", "link", path, { target: pathText(target) }); },
   };
+  // `throwIfNoEntry: false`: undefined for a path that is not there.
+  function statOf(op) {
+    return function (path, options) {
+      try { return new Stats(files(op, op, path)); }
+      catch (error) {
+        if (options?.throwIfNoEntry === false && (error.code === "ENOENT" || error.code === "ENOTDIR")) return undefined;
+        throw error;
+      }
+    };
+  }
+  nodeFs.realpathSync.native = nodeFs.realpathSync;
   // Keep the cursor and access rights on the native File for this page.
   function descriptor(op, args) {
     var result = host("fd/" + op, args);
@@ -1217,11 +1309,11 @@
   }
   Object.assign(nodeFs, {
     openSync(path, flags, mode) {
-      return descriptor("open", { path: nodePath.resolve(path instanceof URL ? fileURLToPath(path) : String(path)), ...openFlags(flags),
-        mode: (typeof mode === "string" ? parseInt(mode, 8) : mode ?? 0o666) & ~creationMask });
+      return descriptor("open", { path: nodePath.resolve(pathText(path)), ...openFlags(flags),
+        mode: modeOf(mode, 0o666) & ~creationMask });
     },
     closeSync(fd) { descriptor("close", { fd }); },
-    fstatSync(fd) { return stats(descriptor("stat", { fd })); },
+    fstatSync(fd) { return new Stats(descriptor("stat", { fd })); },
     fsyncSync(fd) { descriptor("sync", { fd }); },
     fdatasyncSync(fd) { descriptor("sync", { fd }); },
     ftruncateSync(fd, length = 0) { descriptor("truncate", { fd, length }); },
@@ -1251,6 +1343,18 @@
       later(() => nodeFs[op + "Sync"](fd, ...args), (err, n) => callback(err, n, args[0]));
     };
   }
+  class Dir {
+    constructor(path) {
+      this.path = pathText(path);
+      this.entries = nodeFs.readdirSync(path, { withFileTypes: true });
+    }
+    readSync() { return this.entries.shift() || null; }
+    async read() { return this.readSync(); }
+    closeSync() {}
+    async close() {}
+    async *[Symbol.asyncIterator]() { for (var entry; (entry = this.readSync());) yield entry; }
+  }
+  nodeFs.opendirSync = path => new Dir(path);
   class FileHandle {
     constructor(fd) { this.fd = fd; }
     async close() {
@@ -1273,10 +1377,10 @@
     async writeFile(data, options) { nodeFs.writeFileSync(this.fd, data, options); }
     async appendFile(data, options) { nodeFs.appendFileSync(this.fd, data, options); }
   }
-  nodeFs.lstatSync = nodeFs.statSync;
-  var fsNames = ["readFile", "writeFile", "appendFile", "copyFile", "access", "stat", "lstat", "readdir", "mkdir", "unlink", "rename", "realpath"];
+  var fsNames = ["readFile", "writeFile", "appendFile", "copyFile", "cp", "access", "stat", "lstat", "readdir", "mkdir", "mkdtemp",
+    "rmdir", "rm", "unlink", "rename", "truncate", "chmod", "utimes", "realpath", "readlink", "symlink", "link"];
   // The callback forms run the synchronous ones and answer on a later turn.
-  fsNames.concat(["open", "close", "fstat", "fsync", "fdatasync", "ftruncate"]).forEach(function (name) {
+  fsNames.concat(["opendir", "open", "close", "fstat", "fsync", "fdatasync", "ftruncate"]).forEach(function (name) {
     nodeFs[name] = function () {
       var args = Array.prototype.slice.call(arguments);
       var callback = typeof args[args.length - 1] === "function" ? args.pop() : function () {};
@@ -1292,12 +1396,79 @@
       }, 0);
     };
   });
+  // Looks again and again: a page has no notices of the system's.
+  var watched = new Map();
+  nodeFs.watchFile = function (path, options, listener) {
+    if (typeof options === "function") listener = options, options = {};
+    var none = { kind: "none", size: 0, mode: 0, atime: 0, mtime: 0, ctime: 0, birthtime: 0 };
+    var look = () => nodeFs.statSync(path, { throwIfNoEntry: false }) || new Stats(none);
+    var before = look(), key = pathText(path);
+    var timer = setInterval(function () {
+      var now = look();
+      if (now.mtimeMs === before.mtimeMs && now.size === before.size && now.ino === before.ino) return;
+      var last = before;
+      before = now;
+      listener(now, last);
+    }, options.interval || 5007);
+    watched.set(key, (watched.get(key) || []).concat({ timer, listener }));
+  };
+  nodeFs.unwatchFile = function (path, listener) {
+    var key = pathText(path);
+    var left = (watched.get(key) || []).filter(function (one) {
+      if (listener && one.listener !== listener) return true;
+      clearInterval(one.timer);
+      return false;
+    });
+    if (left.length) watched.set(key, left);
+    else watched.delete(key);
+  };
+  nodeFs.watch = function (path, options, listener) {
+    if (typeof options === "function") listener = options, options = {};
+    if (typeof options === "string") options = {};
+    options = options || {};
+    var watcher = new EventEmitter(), file = !nodeFs.statSync(path).isDirectory();
+    if (listener) watcher.on("change", listener);
+    // What is there: when it was changed, by its name.
+    var look = function () {
+      var there = new Map();
+      try {
+        if (file) there.set(nodePath.basename(pathText(path)), nodeFs.statSync(path));
+        else for (const name of nodeFs.readdirSync(path, { recursive: options.recursive })) {
+          var about = nodeFs.lstatSync(nodePath.join(pathText(path), name), { throwIfNoEntry: false });
+          if (about) there.set(name, about);
+        }
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      return new Map([...there].map(([name, about]) => [name, about.mtimeMs + " " + about.size]));
+    };
+    var before = look();
+    var timer = setInterval(function () {
+      var now = look(), last = before;
+      before = now;
+      for (const name of new Set([...last.keys(), ...now.keys()])) {
+        if (last.get(name) === now.get(name)) continue;
+        watcher.emit("change", last.has(name) && now.has(name) ? "change" : "rename", name);
+      }
+    }, 1000);
+    watcher.close = function () {
+      clearInterval(timer);
+      queueMicrotask(() => watcher.emit("close"));
+    };
+    watcher.ref = watcher.unref = () => watcher;
+    return watcher;
+  };
   nodeFs.exists = function (path, callback) {
     setTimeout(function () {
       callback(nodeFs.existsSync(path));
     }, 0);
   };
-  nodeFs.promises = { open: async (...args) => new FileHandle(nodeFs.openSync(...args)) };
+  nodeFs.promises = {
+    constants: nodeFs.constants,
+    open: async (...args) => new FileHandle(nodeFs.openSync(...args)),
+    opendir: async path => new Dir(path),
+  };
+  Object.assign(nodeFs, { Stats, Dirent, Dir, F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 });
   fsNames.forEach(function (name) {
     nodeFs.promises[name] = function () {
       var args = arguments;
@@ -2386,7 +2557,7 @@
     O_RDONLY: 0, O_WRONLY: 1, O_RDWR: 2, O_CREAT: windows ? 256 : 512, O_EXCL: windows ? 1024 : 2048,
     O_TRUNC: windows ? 512 : 1024, O_APPEND: 8, S_IFMT: 61440, S_IFREG: 32768, S_IFDIR: 16384,
     S_IFCHR: 8192, S_IFLNK: 40960, S_IWUSR: 128, S_IRUSR: 256, S_IXUSR: 64, S_IRWXU: 448,
-    COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4,
+    UV_FS_COPYFILE_EXCL: 1, COPYFILE_EXCL: 1, COPYFILE_FICLONE: 2, COPYFILE_FICLONE_FORCE: 4,
   });
   var v8 = {};
   if (performance.memory) {
