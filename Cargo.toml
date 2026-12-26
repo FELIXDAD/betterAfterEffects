@@ -368,6 +368,11 @@ opt-level = "s"
 opt-level = "s"
 [profile.release.package.bae-ui-motion]
 opt-level = "s"
+[profile.release.package.bae-ui-artwork]
+opt-level = "s"
+# A paste is a job done once; the layers it makes are drawn elsewhere.
+[profile.release.package.bae-artwork]
+opt-level = "s"
 [profile.release.package.bae-motion]
 opt-level = "s"
 # Scripts: one run per user action, never in the frame path.
