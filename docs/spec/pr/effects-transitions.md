@@ -287,12 +287,13 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 
 来源：2026-12-26 在 Premiere 26.0.2（中文界面，Windows）里用脚本把每个效果、过渡各加了一次，再从存下来的工程里读标识和参数（`bridges/pr/effects`，全部编号、初始值、范围在 `docs/reference/pr/effects.json`）。BAE 的参数来自 `bae-effects` 的 `effect_defs`。
 
-四条通用规则：
+五条通用规则：
 
 1. **标识**：去掉前面的 `AE.` 就是 AE 的标识。`PR.` 开头的是 Premiere 自己的，AE 没有；同名也不是同一个（`PR.ADBE Levels`、`PR.ADBE Extract` 和 AE 的参数不一样）。
 2. **下拉选项**：Premiere 从 0 数，AE 和 BAE 从 1 数，差一。D.1 里的 62 个下拉，61 个的初始选项正好差一；剩下的是 Cineon 转换器的“转换类型”，初始选项本来就不同（AE 第 3 项，Premiere 第 2 项）。
 3. **其余参数**：编号一样，342 个数字和开关的初始值也一样，只有 VR 效果的“自动 VR 属性”（10 个）不同：Premiere 开着，AE 关着。点的坐标 Premiere 存成画面的几分之几（0–1）。
 4. **过渡和效果会重名**：`AE.ADBE Radial Wipe` 是过渡，AE 的 `ADBE Radial Wipe` 是效果。BAE 里过渡单独一张表（`EffectLibrary::transition`）。
+5. **没有编号的**：`PR.` 开头的效果，工程里参数编号全是 −1。BAE 里按它们在列表里的位置编号，从 1 数：`PR.ADBE Levels` 的“(RGB) 灰度系数”是第 5 个，编号就是 5。
 
 **D.1 和 AE 是同一个（57 个），标识去掉 `AE.` 就能用**
 
