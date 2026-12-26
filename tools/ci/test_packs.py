@@ -2,11 +2,13 @@
 code says of itself adds up: `python3 -m unittest discover -s tools/ci`."""
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "packs"))
 import progress  # noqa: E402
+import size  # noqa: E402
 
 ENTRIES = {"ai:menu/group": "对象 ▸ 编组", "ai:menu/ungroup": "", "ai:tool/Adobe Pen Tool": "", "pr:feature/PR-TL-005": "缩放"}
 
@@ -80,6 +82,42 @@ class Lists(unittest.TestCase):
         want = {"ai:menu": 629, "ai:tool": 91, "ai:panel": 52, "ai:effect": 119}
         want |= {"ai:property": 779, "ai:method": 231, "pr:feature": 228}
         self.assertEqual({k: sum(table[k]) for k in want}, want)
+
+
+class Sizes(unittest.TestCase):
+    def test_every_pack_and_program_is_built(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for app in ("bae", "bai", "bpr"):
+                (root / "apps" / app).mkdir(parents=True)
+                (root / "apps" / app / "Cargo.toml").write_text('[package]\nname = "x"\n')
+            packs = '[features]\nbai = ["dep:a"]\nbpr = ["dep:b"]\n\n[dependencies]\na = "1"\n'
+            (root / "apps/bae/Cargo.toml").write_text(packs)
+            names = [(name, program) for name, _, program in size.builds(root)]
+        self.assertEqual(
+            names,
+            [("bae", "bae"), ("bae + bai", "bae"), ("bae + bpr", "bae"), ("bae + 全部", "bae")]
+            + [("bai", "bai"), ("bpr", "bpr")],
+        )
+        self.assertIn("bae + bai", [name for name, *_ in size.builds(progress.ROOT)])
+
+    def test_what_grew_and_what_is_too_much_is_said(self):
+        mib = 1 << 20
+        text = size.add("# head\n", "2026-12-26", [f"bae\t{60 * mib}", f"bae + bai\t{61 * mib}"])
+        now = [f"bae\t{60 * mib}", f"bae + bai\t{62 * mib}", f"bae + bpr\t{64 * mib}"]
+        now += [f"bae + 全部\t{66 * mib}", f"bai\t{40 * mib}", f"bpr\t{61 * mib}"]
+        text = size.add(text, "2026-12-27", now)
+        # Measured once more on the same day: the new numbers count.
+        text = size.add(text, "2026-12-27", now)
+        self.assertEqual(text.count("2026-12-27\tbae\t"), 1)
+        said = "\n".join(size.table(size.read(text)))
+        self.assertIn("| bae + bai | 62.00 | +1.00 | +2.00 |", said)
+        self.assertIn("| bai | 40.00 |  | -20.00 |", said)
+        self.assertEqual(said.count("超了"), 2, said)
+        self.assertIn("bpr 让 BAE 多了 4.00 MiB", said)
+        self.assertIn("单独的 bpr 比 BAE 大 1.00 MiB", said)
+        with self.assertRaises(ValueError):
+            size.add(text, "2026-12-28", ["error: no such thing"])
 
 
 if __name__ == "__main__":
