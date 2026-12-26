@@ -1,0 +1,8 @@
+PowerShell 5.1.26100.34029: 0 syntax errors
+Exception calling "Rows" with "4" argument(s): "Empty path name is not legal."
+At D:\a\betterAfterEffects\betterAfterEffects\check.ps1:6 char:3
++   $s = [Msi]::Rows($m.FullName, 'SELECT `Name` FROM `_Streams`', 1, $ ...
++   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : ArgumentException
+ 
