@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::place::{self, Placed};
 use crate::{LAYERS, MASK, query};
+use bae_model::PrimTree;
 use bae_model::commands::{DeletePrim, DeletePrimParams};
 use bae_model::outline::{ContourJson, Outline};
 use bae_vector::kurbo::{Affine, Point, Rect, Shape as _};
