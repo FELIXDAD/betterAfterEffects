@@ -347,6 +347,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Lighting Correction", "光照校正"),
     ("Range", "范围"),
     ("Work Area", "工作区域"),
+    ("Start of the Work Area", "工作区域开头"),
+    ("End of the Work Area", "工作区域结尾"),
     ("Create Reference Frame", "创建参照帧"),
     ("Generate Fill Layer", "生成填充图层"),
     ("Capture speed at:", "捕捉速度为:"),
