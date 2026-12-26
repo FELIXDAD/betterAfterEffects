@@ -166,10 +166,16 @@ fn registered(library: PathBuf) -> Result<PluginFile, Error> {
     let to = (&raw mut effects).cast();
     let suites = (&raw const BASIC_SUITE).cast_mut();
     let (host, version) = (c"After Effects".as_ptr(), c"26.2".as_ptr());
-    let [second, first] = binary::REGISTRATIONS;
-    // SAFETY: the SDK's signatures of the two functions; `effects` outlives the call.
+    let [third, second, first] = binary::REGISTRATIONS;
+    // SAFETY: the SDK's signatures of the functions (what the third says more comes last and
+    // is the plug-in's to clean up); `effects` outlives the call.
     let err = unsafe {
-        if let Ok(ask) = code.get::<Register<ae::PF_PluginDataCB2>>(second.as_bytes()) {
+        let newer = [third, second].into_iter();
+        let mut newer = newer.filter_map(|name| {
+            code.get::<Register<ae::PF_PluginDataCB2>>(name.as_bytes())
+                .ok()
+        });
+        if let Some(ask) = newer.next() {
             ask(to, Some(has_effect), suites, host, version)
         } else {
             let ask = code
@@ -181,7 +187,7 @@ fn registered(library: PathBuf) -> Result<PluginFile, Error> {
     match err {
         0 => Ok(PluginFile { library, effects }),
         e => Err(load_error(format!(
-            "{}: {second} failed ({e})",
+            "{}: {first} failed ({e})",
             library.display()
         ))),
     }
