@@ -118,6 +118,30 @@ def ink_bounds(image: Image, roi, dpi, *, background=50, threshold=10):
     return [round(n * 96 / dpi, 2) for n in (left+x, top+y, end_x-x, end_y-y)]
 
 
+def slider_tracks(image: Image, dpi):
+    """Locate the long gray slider tracks in the measured filter layouts."""
+    import numpy as np
+
+    pixels = np.asarray(image.convert("RGB"))
+    gray = (pixels[:, :, 0] == pixels[:, :, 1]) & (pixels[:, :, 0] == pixels[:, :, 2])
+    mask = gray & np.isin(pixels[:, :, 0], [71, 87])
+    result = []
+    rows = np.flatnonzero(mask.sum(axis=1) > 110)
+    for band in np.split(rows, np.flatnonzero(np.diff(rows) > 1) + 1):
+        if len(band) != round(5 * dpi / 144):
+            continue
+        xs = np.flatnonzero(mask[band].all(axis=0))
+        # A triangular thumb can cover the middle of a track.
+        for line in np.split(xs, np.flatnonzero(np.diff(xs) > 18) + 1):
+            if len(line) <= 110:
+                continue
+            box = [int(line[0]), int(band[0]), int(line[-1]-line[0]+1), len(band)]
+            colors = ["#%02X%02X%02X" % tuple(pixels[y, line[0]]) for y in band]
+            result.append(dict(rect=[round(v * 96 / dpi, 2) for v in box],
+                               colors=list(dict.fromkeys(colors))))
+    return result
+
+
 if __name__ == "__main__":
     _, process, hwnd, output, shot = sys.argv
     capture(int(process), int(hwnd), Path(output), Path(shot))
