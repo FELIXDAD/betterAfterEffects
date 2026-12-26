@@ -81,17 +81,14 @@ impl AppModule for DrawUiModule {
             }
         }
         for (order, item) in objects::ITEMS.iter().enumerate() {
-            let menu = match item.menu[0] {
-                "Edit" => 1,
-                "Object" => 2,
-                _ => 4,
-            };
+            // (After Cut, Copy and Paste.)
             let order = order as i32;
-            let own = MenuPos::new(if menu == 1 { 2 } else { order / 6 }, order);
-            let mut levels = vec![MenuPos::new(0, menu)];
-            levels.extend(vec![own; item.menu.len()]);
+            let own = match item.menu[0] {
+                "Edit" => MenuPos::new(1, 3 + order),
+                _ => MenuPos::new(order / 6, order),
+            };
             let mut spec = MenuItemSpec::new(item.menu, item.title, item.id)
-                .at(levels)
+                .at(vec![own; item.menu.len()])
                 .workspace(WORKSPACE);
             spec.title_zh = Some(item.title_zh.to_owned());
             if item.needs {
@@ -110,7 +107,7 @@ impl AppModule for DrawUiModule {
         }
         // Covers in part: `ai:menu/open`: .ai files only, from a menu item of its own
         let open = MenuItemSpec::new(&["File"], "Open Illustrator File...", open::OPEN)
-            .at(vec![MenuPos::new(0, 0), MenuPos::new(0, 1)])
+            .at(vec![MenuPos::new(0, 1)])
             .workspace(WORKSPACE);
         let info = ActionInfo {
             title: "Open Illustrator File...".to_owned(),
