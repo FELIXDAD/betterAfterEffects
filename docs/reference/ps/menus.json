@@ -356,6 +356,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-document"
       ]
     },
     {
@@ -871,6 +874,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "save-for-web"
       ]
     },
     {
@@ -1269,6 +1275,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "batch"
       ]
     },
     {
@@ -1293,6 +1302,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "pdf-presentation"
       ]
     },
     {
@@ -1317,6 +1329,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "create-droplet"
       ]
     },
     {
@@ -1869,6 +1884,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "print"
       ]
     },
     {
@@ -3106,6 +3124,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "define-brush"
       ]
     },
     {
@@ -3128,6 +3149,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "define-pattern"
       ]
     },
     {
@@ -3292,6 +3316,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "pdf-presets"
       ]
     },
     {
@@ -3389,6 +3416,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "color-settings"
       ]
     },
     {
@@ -3411,6 +3441,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "ocio-settings"
       ]
     },
     {
@@ -3433,6 +3466,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "assign-profile"
       ]
     },
     {
@@ -3455,6 +3491,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "convert-profile"
       ]
     },
     {
@@ -4191,7 +4230,10 @@
       ],
       "titles": {
         "empty": "索引颜色"
-      }
+      },
+      "observations": [
+        "indexed-color"
+      ]
     },
     {
       "id": "image-1010",
@@ -5595,6 +5637,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "measurement-scale"
       ]
     },
     {
@@ -5621,6 +5666,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "measurement-points"
       ]
     },
     {
@@ -5717,6 +5765,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "scale-marker"
       ]
     },
     {
@@ -5743,6 +5794,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-layer"
       ]
     },
     {
@@ -5794,6 +5848,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-group"
       ]
     },
     {
@@ -5842,6 +5899,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-artboard"
       ]
     },
     {
@@ -5890,6 +5950,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "artboard-from-layers"
       ]
     },
     {
@@ -6056,6 +6119,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "duplicate-layer"
       ]
     },
     {
@@ -11720,6 +11786,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "focus-area"
       ]
     },
     {
@@ -15293,6 +15362,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "custom-proof"
       ]
     },
     {
@@ -15635,6 +15707,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "custom-aspect"
       ]
     },
     {
@@ -16727,6 +16802,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "show-extras"
       ]
     },
     {
