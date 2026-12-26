@@ -1,0 +1,250 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-TILES-001",
+      "covers": [
+        "ps:menu/filter-d498",
+        "ps:filter/filter-d498"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 风格化 → 拼贴",
+      "result": "窗口 445 × 341 物理像素，折算 296.67 × 227.33 px。拼贴数 10，最大位移 10%。填充空白区域选背景色，另有前景颜色、反向图像和未改变的图像。",
+      "screenshot": "tiles.png"
+    },
+    {
+      "id": "PS-TILES-002",
+      "covers": [
+        "ps:menu/filter-d498",
+        "ps:filter/filter-d498"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        445,
+        341
+      ],
+      "size": [
+        296.67,
+        227.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "拼贴数 10",
+          "rect": [
+            80.67,
+            49.33,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "最大位移 10",
+          "rect": [
+            92.67,
+            85.33,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "背景色",
+          "rect": [
+            21.33,
+            126.0,
+            81.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "前景颜色",
+          "rect": [
+            21.33,
+            146.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "反向图像",
+          "rect": [
+            21.33,
+            166.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "未改变的图像",
+          "rect": [
+            21.33,
+            186.0,
+            117.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            177.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            177.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#171717",
+        "#3C3C3C",
+        "#262626",
+        "#D9D9D9"
+      ],
+      "ink": [
+        {
+          "label": "拼贴数标签",
+          "rect": [
+            24.0,
+            50.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "最大位移标签",
+          "rect": [
+            24.0,
+            86.67,
+            52.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "tiles.png",
+      "fields": [
+        {
+          "label": "拼贴数",
+          "display": "10"
+        },
+        {
+          "label": "最大位移",
+          "display": "10"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 103830
+        },
+        {
+          "color": "#292929",
+          "pixels": 2948
+        },
+        {
+          "color": "#262626",
+          "pixels": 578
+        },
+        {
+          "color": "#727272",
+          "pixels": 482
+        },
+        {
+          "color": "#616161",
+          "pixels": 401
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 392
+        },
+        {
+          "color": "#474747",
+          "pixels": 215
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 212
+        }
+      ]
+    }
+  ]
+}
