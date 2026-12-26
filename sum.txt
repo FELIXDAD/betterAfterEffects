@@ -1,0 +1,2 @@
+0  cargo test -p bae-script --test scripts
+0  cargo test -p bae-script --lib
