@@ -7,7 +7,7 @@
 //! - Layer attributes (and those of its masks, effects, shape contents, markers) that
 //!   carry keyframes use **layer time**; comp attributes use comp time.
 //! - The first child under a comp's `layers` folder is the topmost layer (AE index 1).
-//! - A layer's content comes from `source` (a comp or an `Asset`); `references` are for
+//! - A layer's content comes from `source` (a comp, an `Asset` or an edit's `Sequence`); `references` are for
 //!   instancing prims from other projects.
 //! - Attributes BAE does not know are kept as-is; AE-only ones use the `ae:` prefix.
 //!   Effect parameters are `param:NNNN` (see [`crate::effect`]).
@@ -176,6 +176,8 @@ const fn choice(
 }
 
 const SECOND: i64 = Time::FLICKS_PER_SECOND;
+/// The loudest a clip or track of a sequence goes, dB (Premiere).
+const CLIP_DB: f64 = 15.0;
 /// Text > More Options > Inter-Character Blending, in AE's order.
 const CHARACTER_BLEND: &[&str] = &[
     "normal",
@@ -1128,8 +1130,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
     },
     PrimSchema {
         prim_type: PrimType::MARKER,
-        doc: "Comp or layer marker (layer markers use layer time).",
+        doc: "Marker of a comp, layer, sequence or source (a layer's in layer time, a source's in source time).",
         attrs: &[
+            string("name").doc("Sequences and sources; the others have a comment only."),
             time("time", 0),
             time("duration", 0),
             string("comment"),
@@ -1141,6 +1144,13 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("protected_region", false),
             // Layer markers: Segmentation Marker instead of Comment Marker (AE 26).
             boolean("segment", false),
+            // Of sequences and sources.
+            choice(
+                "marker:type",
+                "comment",
+                &["comment", "chapter", "segmentation", "web_link", "flash_cue"],
+            ),
+            string("marker:cue_points").doc("Names and values of a Flash cue point, a JSON object."),
         ],
     },
     PrimSchema {
@@ -1267,8 +1277,24 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice(
                 "kind",
                 "footage",
-                &["footage", "solid", "placeholder", "sequence", "model", "vector", "data"],
-            ),
+                &[
+                    "footage",
+                    "solid",
+                    "placeholder",
+                    "sequence",
+                    "model",
+                    "vector",
+                    "data",
+                    "adjustment",
+                    "generator",
+                    "subclip",
+                ],
+            )
+            .doc("sequence: a picture sequence. An edit is a Sequence prim."),
+            string("generator:type").doc("generator: which picture (bars, black, countdown …)."),
+            prim_ref("subclip:of").doc("subclip: the asset it is a part of."),
+            time_none("subclip:in"),
+            time_none("subclip:out").doc("Exclusive."),
             string("file:relative"),
             string("file:original"),
             int("file:size", 0),
@@ -1366,33 +1392,121 @@ pub static SCHEMAS: &[PrimSchema] = &[
     },
     PrimSchema {
         prim_type: PrimType::SEQUENCE,
-        doc: "Edit sequence (framework only).",
+        doc: "An edit. Its tracks are its children, from the bottom up: V1, V2 …, then A1, A2 …; sequence markers live under `markers`.",
         attrs: &[
             string("name"),
             rate("frame_rate", 24, 1),
             int("width", 1920),
             int("height", 1080),
+            float("pixel_aspect", 1.0).fixed(),
+            time("start_timecode", 0).doc("The timecode of its first frame, as time."),
+            time_none("mark_in"),
+            time_none("mark_out").doc("Exclusive."),
+            time_none("work_in").doc("Work area of the timeline; none = all of it."),
+            time_none("work_out"),
+            int("audio_sample_rate", 48_000),
+            choice(
+                "audio:master_format",
+                "stereo",
+                &["mono", "stereo", "5.1", "multichannel"],
+            ),
+            int("audio:master_channels", 2).doc("For multichannel."),
         ],
     },
     PrimSchema {
         prim_type: PrimType::TRACK,
-        doc: "Edit track (framework only).",
+        doc: "A track of a sequence. Clips are its children; their order counts only where two overlap: the later one shows.",
         attrs: &[
-            string("name"),
-            choice("track_kind", "video", &["video", "audio"]),
+            string("name").doc("None: V1, A1 … by its place."),
+            choice(
+                "track_kind",
+                "video",
+                &["video", "audio", "caption", "submix", "master"],
+            ),
+            boolean("enabled", true).doc("Video: Toggle Track Output."),
             boolean("muted", false),
+            boolean("solo", false),
+            boolean("locked", false),
+            boolean("sync_lock", true),
+            choice(
+                "audio:channel_format",
+                "standard",
+                &["standard", "mono", "stereo", "5.1", "adaptive"],
+            ),
+            // Keyframes in sequence time.
+            float("audio:level", 0.0).within(f64::NEG_INFINITY, CLIP_DB),
+            float("audio:pan", 0.0).within(-100.0, 100.0),
         ],
     },
     PrimSchema {
         prim_type: PrimType::CLIP,
-        doc: "Edit clip (framework only).",
+        doc: "A piece of a source on a track. It begins at `anchor` + `head`, ends at `anchor` + `tail` and shows `anchor_source` + (t - `anchor`) * speed at sequence time t, backwards when `reverse`d. Everything an editor does changes one of these: moving `anchor`, slipping `anchor_source`, trimming `head` or `tail`. Keyframes are in source time. Only bae_edit::query computes with them.",
         attrs: &[
-            prim_ref("source"),
-            time("start", 0),
-            time("source_in", 0),
-            time("duration", SECOND),
-            float("speed", 100.0).fixed(),
+            string("name"),
+            prim_ref("source").doc("An asset, a comp, a sequence, a storyboard panel, or a drawing, artboard or art layer."),
+            time("anchor", 0).doc("Sequence time."),
+            time("anchor_source", 0).doc("The source time shown at the anchor; may be negative."),
+            time("head", 0).doc("From the anchor to where the clip begins."),
+            time("tail", SECOND).doc("From the anchor to where the clip ends (exclusive)."),
+            float("speed", 100.0).fixed().doc("Percent, more than 0."),
+            boolean("reverse", false),
+            boolean("enabled", true),
+            string("link").doc("Clips with the same one are linked."),
+            string("group").doc("Clips with the same one are grouped."),
+            AttrDef::new("label", ValueType::Int, DefaultValue::None, false)
+                .doc("None: the source's."),
+            pairs("source_channels").doc("Audio: which channels of the source, from 0. None: all."),
             prim_ref("shot"),
+            boolean("multicam", false).doc("Shows one video track of the sequence it is of."),
+            prim_ref("multicam:angle").doc("That track; none = the lowest."),
+            prim_ref("multicam:audio_angle").doc("None: the sound of the whole sequence."),
+            // Motion, in the sequence's pixels.
+            AttrDef::new("transform:position", ValueType::Vec2, DefaultValue::None, true)
+                .doc("None: the middle of the sequence."),
+            vec2("transform:scale", [100.0, 100.0]),
+            boolean("transform:uniform_scale", true),
+            float("transform:rotation", 0.0),
+            AttrDef::new("transform:anchor_point", ValueType::Vec2, DefaultValue::None, true)
+                .doc("In the source's pixels. None: its middle."),
+            float("transform:anti_flicker", 0.0).within(0.0, 1.0),
+            float("crop:left", 0.0).within(0.0, 100.0),
+            float("crop:top", 0.0).within(0.0, 100.0),
+            float("crop:right", 0.0).within(0.0, 100.0),
+            float("crop:bottom", 0.0).within(0.0, 100.0),
+            float("transform:opacity", 100.0).within(0.0, 100.0),
+            choice("blend_mode", "normal", BLEND_MODES),
+            choice("fit", "none", &["none", "scale_to_frame"]),
+            float("audio:gain", 0.0).fixed().doc("dB, before the level."),
+            float("audio:level", 0.0)
+                .within(f64::NEG_INFINITY, CLIP_DB)
+                .doc("dB."),
+            float("audio:pan", 0.0).within(-100.0, 100.0),
+            choice(
+                "frame_interp",
+                "frame_sampling",
+                &["frame_sampling", "frame_blend", "optical_flow"],
+            ),
+            boolean("maintain_pitch", false),
+            boolean("time:remap_enabled", false),
+            AttrDef::new("time:remap", ValueType::Time, DefaultValue::None, true)
+                .doc("The source time shown where the clip would show the key's time."),
+        ],
+    },
+    PrimSchema {
+        prim_type: PrimType::TRANSITION,
+        doc: "How a clip comes (`transition_in`, with the clip before it where one ends there) or goes (`transition_out`, by itself).",
+        attrs: &[
+            string("match_name").doc("Which one, in the effect registry."),
+            time("before", 0).doc("How long before the cut it begins."),
+            time("after", 0).doc("How long after the cut it ends."),
+            choice("sides", "both", &["both", "own"])
+                .doc("own: the clip on the other side of the cut is not part of it."),
+            float("start_percent", 0.0).fixed().within(0.0, 100.0),
+            float("end_percent", 100.0).fixed().within(0.0, 100.0),
+            boolean("reverse", false),
+            string("plugin:id"),
+            string("plugin:version"),
+            AttrDef::new(crate::effect::STATE_ATTR, ValueType::Bytes, DefaultValue::None, false),
         ],
     },
 ];

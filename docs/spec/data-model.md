@@ -221,11 +221,12 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 - **关键帧的时间基准**：图层上的属性（以及它下面的遮罩、效果、形状内容、标记）的关键帧用**图层时间**，移动图层时关键帧跟着走，和 AE 内部一致；`合成时间 = start_time + 图层时间 × stretch / 100`。合成上的属性用合成时间。03 求值时负责换算。
 - **AE 的十进制帧率**（回复 15 第 10 条）：AE 报告的 29.97、23.976、59.94 是十进制数（第 30 帧在 `30/29.97` 秒），不能被 flicks 整除。导入时一律换成 NTSC 有理数（`FrameRate::from_fps`：29.97 → 30000/1001 等），时间按帧号对齐（关键帧在第 n 帧就存 `frame_to_time(n)`）。两种算法一小时只差约 0.1 帧，以帧号为准，导回 AE 时也按帧号换算。不能被 flicks 整除的帧率也能用，`frame_to_time` 向上取整，保证 `time_to_frame` 能还原同一帧。
 - **图层顺序**：合成下 `layers` 文件夹里的第一个子 Prim 是最上面的图层（AE 序号 1）。
-- **图层来源**：预合成、素材、纯色都用图层的 `source` 属性（`prim_ref` 指向 Comp 或 Asset）。`references` 用于实例化其他工程（或本工程）里的 Prim 子树，例如链接的 Ai 画板、共享的角色资产。
+- **图层来源**：预合成、素材、纯色、剪辑序列都用图层的 `source` 属性（`prim_ref` 指向 Comp、Asset 或 Sequence）。`references` 用于实例化其他工程（或本工程）里的 Prim 子树，例如链接的 Ai 画板、共享的角色资产。
 - **属性命名**：图层变换是 `transform:anchor_point`、`transform:position`（vec3；`transform:separate_dimensions` 打开时用 `transform:position_x/_y/_z`）、`transform:scale`（vec3，百分比）、`transform:orientation`、`transform:rotation_x`、`transform:rotation_y`、`transform:rotation`、`transform:opacity`、`transform:point_of_interest`（摄像机、灯光）。图层设置是 `name`、`kind`、`source`、`start_time`、`in_point`、`out_point`、`stretch`、`parent`、`blend_mode`、`track_matte`、`track_matte_layer`、`three_d`、`adjustment_layer`、`effects_enabled`（效果开关 fx，默认 true；旧工程没有这个属性时按 true 读）、`motion_blur`……。按图层种类区分的属性带前缀：`text:source`、`camera:*`、`light:*`、`audio:levels`、`material:*`。遮罩是单独的 `Mask` Prim，属性不加前缀：`path`、`mode`、`inverted`、`feather`、`opacity`、`expansion`。完整列表以 `schema.rs` 为准。
 - **AE 专有、BAE 不认识的属性**以 `ae:` 开头原样保存（编码规则见 15 的交换格式文档 4.8），导回 AE 时不丢。
 - 文字图层的动画器组位于 `<layer>/animators/<name>`。`text.create_animator` 在一个撤销步骤里创建组及其 `range` 子选择器。只有已写入的 `animator:*` 属性参与组求值。多个 `TextSelector` 是组的有序直接子项。
 - 新增 Prim 类型：`Marker`（`time`、`duration`、`comment`、`chapter`、`url`……，图层标记用图层时间）、`TextAnimator`（`animator:*` 属性）、`TextSelector`（范围、摆动、表达式选择器）。
+- **剪辑**：`Sequence`、`Track`、`Clip`、`Transition` 的含义和规则在 [pr/edit-model.md](pr/edit-model.md)。片段的开始、结束、源时间要由 `anchor`、`anchor_source`、`head`、`tail`、`speed`、`reverse` 一起算，只用 `bae_edit::query`，不要自己算；片段上的关键帧用**源时间**。
 
 ## 11. 效果参数（PR D）
 

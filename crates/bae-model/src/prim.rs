@@ -71,9 +71,14 @@ prim_types! {
     BOARD = "Board";
     PANEL = "Panel";
     SHOT = "Shot";
+    /// An edit: tracks of clips, over and next to each other.
     SEQUENCE = "Sequence";
+    /// A track of a sequence; their order is V1, V2 …, then A1, A2 …
     TRACK = "Track";
+    /// A piece of a source on a track.
     CLIP = "Clip";
+    /// How a clip comes or goes: its `transition_in` or `transition_out` child.
+    TRANSITION = "Transition";
     ASSET = "Asset";
 }
 
