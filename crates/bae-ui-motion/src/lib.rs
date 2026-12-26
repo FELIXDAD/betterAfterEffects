@@ -231,6 +231,26 @@ impl AppModule for WindowlessModule {
         render_queue::register_templates(app);
         script_services::install_windowless(app);
     }
+
+    fn finish(&self, app: &mut AppBuilder) {
+        publish_effects(app);
+    }
+}
+
+/// The app's effects, for this crate and for expressions, which name an effect's
+/// parameters (`effect("Gaussian Blur")("Blurriness")`).
+fn publish_effects(app: &mut AppBuilder) -> effects::EffectRegistries {
+    let registries = effects::EffectRegistries {
+        defs: app.registry::<bae_model::EffectDef>(),
+        infos: app.registry::<bae_effects::EffectInfo>(),
+    };
+    // Process-wide copy for code without resources (timeline labels). An
+    // app without effect modules (tests) must not replace a real one.
+    if !registries.defs.is_empty() {
+        effects::set_global(registries.clone());
+    }
+    app.insert_resource(registries.clone());
+    registries
 }
 
 impl AppModule for MotionUiModule {
@@ -478,15 +498,7 @@ impl AppModule for MotionUiModule {
         let effect_impls = app.registry::<dyn bae_render::Effect>();
         app.insert_resource(PreviewEffects(effect_impls));
         // Effect definitions for the Effect menu and the effect panels.
-        let registries = effects::EffectRegistries {
-            defs: app.registry::<bae_model::EffectDef>(),
-            infos: app.registry::<bae_effects::EffectInfo>(),
-        };
-        // Process-wide copy for code without resources (timeline labels). An
-        // app without effect modules (tests) must not replace a real one.
-        if !registries.defs.is_empty() {
-            effects::set_global(registries.clone());
-        }
+        let registries = publish_effects(app);
         // Pseudo effects' definitions, from the projects that carry them.
         let _ = app.register_arc::<dyn bae_ui::DialogHost>(
             "effects.pseudo",
@@ -497,7 +509,6 @@ impl AppModule for MotionUiModule {
             "effects.renumber",
             std::sync::Arc::new(effects::renumber::Renumber::new(registries.defs.clone())),
         );
-        app.insert_resource(registries);
     }
 }
 
