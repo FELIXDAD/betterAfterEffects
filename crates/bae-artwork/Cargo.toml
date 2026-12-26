@@ -1,0 +1,28 @@
+[package]
+name = "bae-artwork"
+description = "Illustrator artwork into a BAE project, with or without a window: many small commands, one undo step"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-actions.workspace = true
+bae-interop-ai.workspace = true
+# A picture just written is known without being read again.
+bae-media.workspace = true
+bae-model.workspace = true
+bae-motion.workspace = true
+bae-platform.workspace = true
+bae-text.workspace = true
+bae-vector.workspace = true
+kurbo.workspace = true
+parking_lot.workspace = true
+png.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
