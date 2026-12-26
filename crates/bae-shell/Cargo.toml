@@ -54,6 +54,8 @@ half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true
+# The pictures of `bae screens` (already in the app via bae-ui-motion).
+png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

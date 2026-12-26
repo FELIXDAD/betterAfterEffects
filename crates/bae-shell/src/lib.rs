@@ -36,6 +36,7 @@ mod mcp_cli;
 mod misplaced;
 mod model_cli;
 mod pack_cli;
+mod screens;
 mod plugin_failures;
 mod recent;
 #[cfg(test)]
@@ -226,6 +227,7 @@ fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
         .add_module(mcp_cli::McpCliModule)
         // `bae pack`: one self-contained .baez (bae-package).
         .add_module(pack_cli::PackCliModule)
+        .add_module(screens::ScreensModule)
         .add_module(bae_render::RenderModule)
         // Built-in effects (07) in the effect registries renderers and the UI read.
         .add_module(bae_effects::EffectsModule)
