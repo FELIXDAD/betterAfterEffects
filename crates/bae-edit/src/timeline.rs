@@ -81,6 +81,27 @@ pub struct Mix<'t> {
     pub other: Option<(&'t Clip, Time)>,
 }
 
+/// A part of a track where the same is there all along, one after the other
+/// ([`Track::stretches`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch<'t> {
+    pub from: Time,
+    pub to: Time,
+    pub clip: &'t Clip,
+    pub between: Option<Between<'t>>,
+}
+
+/// The transition a [`Stretch`] is in, or in a part of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Between<'t> {
+    pub transition: &'t Transition,
+    pub from: Time,
+    pub to: Time,
+    /// The stretch's clip is the one that comes, not the one that goes.
+    pub comes: bool,
+    pub other: Option<&'t Clip>,
+}
+
 /// What a sequence is made of at a time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame<'t> {
@@ -293,6 +314,43 @@ impl Track {
 
     pub fn clips(&self) -> &[Clip] {
         &self.clips
+    }
+
+    /// What the track shows or plays from its beginning to its end: a clip
+    /// under another one is not there, nor is one that is turned off.
+    pub fn stretches(&self) -> impl Iterator<Item = Stretch<'_>> {
+        self.spans.iter().filter_map(|span| {
+            let (of, between) = match span.show {
+                Show::Clip(of) => (of, None),
+                Show::Mix {
+                    of,
+                    comes,
+                    from,
+                    to,
+                    other,
+                } => {
+                    let clip = &self.clips[of];
+                    let own = match comes {
+                        true => &clip.transition_in,
+                        false => &clip.transition_out,
+                    };
+                    let between = Between {
+                        transition: own.as_ref()?,
+                        from,
+                        to,
+                        comes,
+                        other: other.map(|o| &self.clips[o]),
+                    };
+                    (of, Some(between))
+                }
+            };
+            Some(Stretch {
+                from: span.from,
+                to: span.to,
+                clip: &self.clips[of],
+                between,
+            })
+        })
     }
 
     /// The clip that ends where `clip` begins, and the one that begins where it
