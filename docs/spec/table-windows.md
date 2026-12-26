@@ -1,0 +1,94 @@
+# 写成表的窗口
+
+面板、工具选项栏、对话框里有什么，写成一张表；一段公用代码（`bae-ui-panels` 的 `table`）把它们都画出来。BAI、BPR、BPS、BAE 用同一份代码，各写各的表。
+
+好处：没接功能的窗口也能先完整摆出来（没人接的控件自动变灰，鼠标放上去说“还没做”）；中英文写在一起，不会漏；几百个窗口在程序里只是几十 KB 压缩过的字。
+
+## 一张表长什么样
+
+表放在各自 crate 的 `windows/*.txt`。一行一个东西，往右缩进的在它里面，`#` 开头是说明。
+
+```
+dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview wide=300
+  number offset "Offset:" "位移：" -4000..4000 in=length decimals=4 is=10
+  choice joins "Joins:" "连接："
+    - miter "Miter" "斜接"
+    - round "Round" "圆角"
+    - bevel "Bevel" "斜角"
+  number miter_limit "Miter limit:" "斜接限制：" 1..500 is=4 when=joins:miter
+```
+
+次序是：种类、编号、英文名、中文名、其余的。两种语言一样的名字写一遍就行。单位、范围、默认值照原软件量到的写，没量到的在上面用 `#` 注明。
+
+**窗口**
+
+| 写法 | 是什么 |
+|---|---|
+| `panel` | 停靠的面板 |
+| `dialog` | 对话框，自带“确定”“取消”。`runs=命令`：确定时运行；`preview`：带“预览”；`wide=`：内容多宽 |
+| `bar` | 一行的选项栏 |
+
+**里面装别的**
+
+| 写法 | 是什么 |
+|---|---|
+| `row "Position:" "位置："` | 并排 |
+| `column wide=` | 分栏，挨着写的几个并排 |
+| `group "标题"`、`fold "标题"` | 带框的一组；能收起来的一组 |
+| `tabs 编号` 里面 `tab "名字"` | 分页 |
+| `menu` | 面板右上角的菜单，里面写 `item`、`line`、`menu` |
+
+**控件**
+
+| 写法 | 是什么 |
+|---|---|
+| `number` | 数。`0..100` 范围（可以只写一头）；`in=` 单位：`length`（按文档的单位显示，能打 `10 mm`）、`percent`、`angle`、`px`、`pt`、`ppi`、`seconds`；`decimals=` 最多几位小数；`by=` 拖一个点变多少；`slider` 左边带滑块；里面写 `- 12` 就多一个预设菜单 |
+| `check`、`toggle icon=` | 开关：带字的，带图标的 |
+| `choice`、`radio`、`icons` | 几个里面选一个：菜单、圆点、图标。里面一行一个：`- round "Round" "圆角" icon=`，`line` 是分隔线 |
+| `color`、`text`、`button` | 颜色、文字、按钮（可以带 `icon=`）。对话框里的按钮加 `ends`：等于另一个“确定”，命令多收到一个“编号 = true”，例如“复制” |
+| `note`、`line`、`space` | 一段说明、一条线、一段空 |
+| `own high=` | 表里写不了的（列表、预览、曲线），由各包自己画；没画之前是一块写着名字的灰 |
+
+谁都能加：`is=` 一开始的值；`wide=` 宽度；`bare` 名字不画出来，只给读屏和悬停用；`when=joins:miter` 只在那时能用，否则变灰；几个值写成 `joins:miter|round`；`when=dashed` 那个开着时，`when=!dashed` 关着时。`shown=` 写法一样，不是那时就不画出来。
+
+写错了，测试会报文件名和行号。图标只能用 `bae_ui::Icon` 里有的；没有的先不写 `icon=`，会显示名字。
+
+**菜单栏**：`menubar 编号 "…" "…"`，里面写 `menu`、`item`、`line`、`note`（灰色的小标题）。空的 `menu` 是运行时才填的（最近打开的文件）。
+
+```
+menubar ai.menus "Menu Bar" "菜单栏"
+  menu object "Object" "对象"
+    item group "Group" "编组" key=Cmd+G
+    item offset "Offset Path..." "偏移路径..." opens=ai.offset_path
+```
+
+- `opens=` 打开表里的一个面板或对话框（别处的面板写 `opens=panel:history`）；`runs=` 运行外壳或别处的一个动作（`file.save`）；两样都没有，就是本包自己的动作，编号前面加上本包的前缀（`draw.group`）。
+- `key=` 快捷键，`Cmd` 在 Windows 上是 Ctrl。`on=mac`、`on=windows`：只在那个系统上有。
+- 没人处理的菜单项自动变灰（`MenuItemSpec::needs_handler`），所以原软件的菜单可以一次写全。
+- 代码里建一个 `Menus`：`register` 登记菜单，`bindings` 给快捷键表，`check` 在测试里查打不开的窗口和重复的键。
+
+## 接上功能
+
+- **面板、选项栏**：实现 `Side`，交给 `TablePanel`（或自己调用 `table::show`）。`is` 说每个编号现在是什么：`Now(值)`、`Mixed`（选中的几个不一样）、`Idle`（没选中，变灰）、`NotDone`（还没做，默认就该给这个）。`set` 收到新值：`Going` 是拖到一半，只预览；`Done` 是定了，跑一条命令；`Back` 是取消。
+- **对话框**：一个包建一个 `TableDialogs`，登记成 `DialogHost`；菜单里那条调用 `open(编号)`。确定时把所有控件的值当参数跑 `runs=` 的命令，控件编号就是参数名。选中了什么，由 `DialogSide::runs` 补上；参数和控件不一样时也在那里换。命令还没有的，整个对话框是灰的，能看不能按。预览、取消时还原、下次打开记住上次的值，都是公用的。
+
+改名先问：控件编号写进了命令的参数和各包的代码，定了以后不随便改。
+
+## 装进程序
+
+`build.rs` 里：
+
+```rust
+#[path = "../bae-gpu/build_pack.rs"]
+mod build_pack;
+
+fn main() {
+    let mut files = build_pack::Files::default();
+    files.add_texts("windows", |p| p.extension().is_some_and(|e| e == "txt"));
+    files.write("windows.bin");
+}
+```
+
+写表的时候不用重编：调试版设 `BAE_WINDOWS=<放表的文件夹>`，启动时读那里的。
+
+代码里 `bae_ui_panels::tables!(windows);`，得到函数 `windows()`。写一条测试读一遍 `windows()`，表里写错的就都在测试里报出来。

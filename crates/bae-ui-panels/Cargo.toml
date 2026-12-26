@@ -1,6 +1,6 @@
 [package]
 name = "bae-ui-panels"
-description = "Panels the workspaces of BAE, BAI and BPR have in common: the Project panel"
+description = "Panels the workspaces of BAE, BAI and BPR have in common: the Project panel, windows written down as tables"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -19,6 +19,7 @@ bae-ui.workspace = true
 # Dates on this computer's clock.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 egui.workspace = true
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

@@ -1,0 +1,257 @@
+//! The dialogs of a craft's tables: they keep their values until OK, which runs one command.
+
+use std::collections::HashMap;
+
+use bae_app::Resources;
+use bae_model::PREVIEW;
+use bae_ui::action::ids::REVERT_PREVIEW;
+use bae_ui::dialog::{self, DialogHost, Outcome};
+use bae_ui::i18n::tr;
+use bae_ui::{Invocation, PanelContext, widgets};
+use egui::{Id, Ui};
+use parking_lot::Mutex;
+use serde_json::{Map, Value as Json, json};
+
+use super::{Is, Kind, Part, Side, Step, Tables, Unit, Value, Window};
+
+/// The values of a dialog's controls, by their ids.
+pub type Values = HashMap<&'static str, Value>;
+
+/// What a craft's dialogs have of it.
+pub trait DialogSide: Send + Sync + 'static {
+    /// Whether there is a command of this name. Where there is none all is grey.
+    fn knows(&self, command: &str) -> bool;
+
+    /// The dialog opens: `values` are those it had last, or the table's. What depends on what is
+    /// selected goes in here.
+    fn opens(&self, _: &PanelContext<'_>, _: &Window, _: &mut Values) {}
+
+    /// What OK runs: `command` with the values, by the controls' ids, and what it is about beside
+    /// them (`objects`: what is selected), or another command with what the craft makes of these.
+    /// `None`: there is nothing to do it to.
+    fn runs(
+        &self,
+        _: &PanelContext<'_>,
+        _: &Window,
+        command: &str,
+        values: Map<String, Json>,
+    ) -> Option<Invocation> {
+        Some(Invocation::with_params(command, Json::Object(values)))
+    }
+
+    /// A button of the dialog that does not end it, if it [takes](DialogSide::takes) it.
+    fn press(&self, _: &mut PanelContext<'_>, _: &Part, _: &mut Values) {}
+
+    /// Whether [`DialogSide::press`] takes this button.
+    fn takes(&self, _: &Part) -> bool {
+        false
+    }
+
+    /// As [`Side::own`], for a dialog.
+    fn own(&self, _: &mut Ui, _: &mut PanelContext<'_>, _: &Part, _: &mut Values) -> bool {
+        false
+    }
+
+    /// As [`Side::choices`].
+    fn choices(&self, _: &PanelContext<'_>, _: &Part) -> Option<Vec<(String, String)>> {
+        None
+    }
+
+    /// As [`Side::unit`].
+    fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
+        Unit::of(name)
+    }
+}
+
+/// Draws the dialogs of `tables`, one at a time.
+pub struct TableDialogs {
+    tables: &'static Tables,
+    side: Box<dyn DialogSide>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    open: Option<Open>,
+    /// What each was closed with (Illustrator starts with that the next time).
+    last: HashMap<&'static str, Values>,
+    preview: bool,
+}
+
+struct Open {
+    window: &'static Window,
+    /// `None`: it has not been drawn yet.
+    values: Option<Values>,
+    /// What is shown in the project now.
+    shown: Option<Invocation>,
+}
+
+impl TableDialogs {
+    pub fn new(tables: &'static Tables, side: impl DialogSide) -> Self {
+        TableDialogs {
+            tables,
+            side: Box::new(side),
+            state: Mutex::default(),
+        }
+    }
+
+    /// Opens a dialog, if there is one with this id.
+    pub fn open(&self, id: &str) -> bool {
+        let Some(window) = self.tables.get(id) else {
+            return false;
+        };
+        self.state.lock().open = Some(Open {
+            window,
+            values: None,
+            shown: None,
+        });
+        true
+    }
+}
+
+/// The values of a dialog while it is open.
+struct Draft<'d> {
+    side: &'d dyn DialogSide,
+    values: &'d mut Values,
+    /// The command is there.
+    works: bool,
+    /// The button that ended it.
+    ended: Option<&'static str>,
+}
+
+impl Side for Draft<'_> {
+    fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
+        match (self.values.get(control.id), control.kind) {
+            _ if !self.works => Is::NotDone,
+            (Some(value), _) => Is::Now(value.clone()),
+            (_, Kind::Button) if control.ends || self.side.takes(control) => {
+                Is::Now(Value::On(false))
+            }
+            _ => Is::NotDone,
+        }
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, control: &Part, value: Value, _: Step) {
+        self.values.insert(control.id, value);
+    }
+
+    fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
+        match control.ends {
+            true => self.ended = Some(control.id),
+            false => self.side.press(cx, control, self.values),
+        }
+    }
+
+    fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
+        self.works && self.side.own(ui, cx, part, self.values)
+    }
+
+    fn choices(&self, cx: &PanelContext<'_>, part: &Part) -> Option<Vec<(String, String)>> {
+        self.side.choices(cx, part)
+    }
+
+    fn unit(&self, cx: &PanelContext<'_>, name: &str) -> Unit {
+        self.side.unit(cx, name)
+    }
+}
+
+/// As the table has them.
+fn first_values(window: &'static Window) -> Values {
+    let mut values = Values::new();
+    window.each(&mut |part| {
+        if let Some(value) = &part.is
+            && part.kind != Kind::Option
+        {
+            values.insert(part.id, value.clone());
+        }
+    });
+    values
+}
+
+impl DialogHost for TableDialogs {
+    fn is_open(&self, _: &Resources) -> bool {
+        self.state.lock().open.is_some()
+    }
+
+    fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        let mut state = self.state.lock();
+        let Some(mut open) = state.open.take() else {
+            return;
+        };
+        let window = open.window;
+        let side = &*self.side;
+        let values = open.values.get_or_insert_with(|| {
+            let last = state.last.get(window.id).cloned();
+            let mut values = last.unwrap_or_else(|| first_values(window));
+            side.opens(cx, window, &mut values);
+            values
+        });
+        let works = window.runs.is_some_and(|c| side.knows(c));
+        let command = |cx: &PanelContext<'_>, values: &Values, ended: Option<&str>| {
+            let command = window.runs.filter(|_| works)?;
+            let mut all = Map::new();
+            all.extend(values.iter().map(|(id, v)| ((*id).to_owned(), v.json())));
+            all.extend(ended.map(|id| (id.to_owned(), json!(true))));
+            side.runs(cx, window, command, all)
+        };
+        let can = command(cx, values, None).is_some();
+        let mut preview = state.preview;
+        let mut ended = None;
+        let id = Id::new(("bae-ui-panels.table", window.id));
+        let outcome = dialog::window(ctx, id, window.title.get(), |ui| {
+            let mut draft = Draft {
+                side,
+                values,
+                works,
+                ended: None,
+            };
+            super::show(ui, cx, window, &mut draft);
+            ended = draft.ended.filter(|_| can);
+            ui.add_space(12.0);
+            if window.preview {
+                ui.add_enabled_ui(can, |ui| {
+                    widgets::checkbox(ui, &mut preview, tr("Preview"));
+                });
+                ui.add_space(8.0);
+            }
+            dialog::buttons(ui, can)
+        });
+        let outcome = match outcome {
+            Some(_) if ended.is_some() => Outcome::Ok,
+            Some(Outcome::None) => dialog::keys(ctx, can),
+            Some(outcome) => outcome,
+            None => Outcome::Cancel,
+        };
+        state.preview = preview;
+        match (outcome, command(cx, values, ended)) {
+            (Outcome::Ok, Some(does)) => {
+                cx.invoke_with(&does.id, does.params);
+                state
+                    .last
+                    .insert(window.id, open.values.unwrap_or_default());
+                return;
+            }
+            (Outcome::None, does) => {
+                let wanted = does.filter(|_| preview && window.preview);
+                if open.shown != wanted {
+                    if open.shown.is_some() {
+                        cx.invoke(REVERT_PREVIEW);
+                    }
+                    if let Some(does) = &wanted {
+                        let mut params = does.params.clone();
+                        params[PREVIEW] = json!(true);
+                        cx.invoke_with(&does.id, params);
+                    }
+                    open.shown = wanted;
+                }
+            }
+            _ => {
+                if open.shown.is_some() {
+                    cx.invoke(REVERT_PREVIEW);
+                }
+                return;
+            }
+        }
+        state.open = Some(open);
+    }
+}
