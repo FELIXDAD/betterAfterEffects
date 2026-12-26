@@ -1,0 +1,250 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DISPLACE-001",
+      "covers": [
+        "ps:menu/filter-d537",
+        "ps:filter/filter-d537"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 扭曲 → 置换",
+      "result": "窗口 512 × 362 物理像素，折算 341.33 × 241.33 px。水平和垂直比例均为 10。置换图选伸展以适合，未定义区域选重复边缘像素。",
+      "screenshot": "displace.png"
+    },
+    {
+      "id": "PS-DISPLACE-002",
+      "covers": [
+        "ps:menu/filter-d537",
+        "ps:filter/filter-d537"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        362
+      ],
+      "size": [
+        341.33,
+        241.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "水平比例 10",
+          "rect": [
+            109.33,
+            41.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "垂直比例 10",
+          "rect": [
+            109.33,
+            69.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "伸展以适合",
+          "rect": [
+            21.33,
+            110.0,
+            105.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "拼贴",
+          "rect": [
+            21.33,
+            130.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "折回",
+          "rect": [
+            21.33,
+            168.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "重复边缘像素",
+          "rect": [
+            21.33,
+            188.0,
+            117.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            222.0,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            222.0,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#3C3C3C",
+        "#171717",
+        "#D9D9D9"
+      ],
+      "ink": [
+        {
+          "label": "水平比例标签",
+          "rect": [
+            16.67,
+            42.67,
+            63.33,
+            11.33
+          ]
+        },
+        {
+          "label": "垂直比例标签",
+          "rect": [
+            16.0,
+            70.67,
+            64.0,
+            25.33
+          ]
+        }
+      ],
+      "screenshot": "displace.png",
+      "fields": [
+        {
+          "label": "水平比例",
+          "display": "10"
+        },
+        {
+          "label": "垂直比例",
+          "display": "10"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 126492
+        },
+        {
+          "color": "#292929",
+          "pixels": 7808
+        },
+        {
+          "color": "#262626",
+          "pixels": 1268
+        },
+        {
+          "color": "#727272",
+          "pixels": 417
+        },
+        {
+          "color": "#616161",
+          "pixels": 400
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 392
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 360
+        },
+        {
+          "color": "#474747",
+          "pixels": 359
+        }
+      ]
+    }
+  ]
+}
