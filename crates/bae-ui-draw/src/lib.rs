@@ -5,10 +5,12 @@
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
 mod canvas;
+mod i18n;
 mod layers;
 mod names;
 mod objects;
 mod open;
+mod properties;
 mod state;
 
 use std::sync::Arc;
@@ -36,12 +38,8 @@ impl AppModule for DrawUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_draw::DrawModule);
+        i18n::register();
         register_opening(app);
-        bae_ui::i18n::register(ZH);
-        bae_ui::i18n::register(layers::ZH);
-        bae_ui::i18n::register(names::ZH);
-        bae_ui::i18n::register(objects::ZH);
-        bae_ui::i18n::register(open::ZH);
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         app.insert_resource(state::SharedDraw::default());
         if let Err(error) = app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)) {
@@ -50,6 +48,12 @@ impl AppModule for DrawUiModule {
         for (id, title) in PANELS {
             let kind = match *id {
                 "canvas" => PanelKind::new(*title, |spawn| Box::new(canvas::Canvas::new(spawn))),
+                "draw_properties" => {
+                    let new = |spawn: &bae_ui::PanelSpawn<'_>| {
+                        Box::new(properties::Properties::new(spawn)) as _
+                    };
+                    PanelKind::new(*title, new).edits_project()
+                }
                 // Covers in part: `ai:panel/AdobeLayerPalette1`: no selecting, dragging, thumbnails, panel menu, layer options
                 "draw_layers" => {
                     let new =
@@ -192,14 +196,14 @@ impl ActionHandler for Views {
 }
 
 /// Illustrator's Essentials workspace, with those of its panels that are there: the tools go on
-/// the left and the properties before the layers once they are more than a placeholder.
+/// the left once they are more than a placeholder.
 fn workspace() -> WorkspacePreset {
     WorkspacePreset::new(
         TITLE,
         KEYMAP,
         Node::row(vec![
             (1442.0, Node::tabs(&["canvas"])),
-            (280.0, Node::tabs(&["draw_layers"])),
+            (280.0, Node::tabs(&["draw_properties", "draw_layers"])),
         ]),
     )
     .order(0)

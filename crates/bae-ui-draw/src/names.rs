@@ -1,8 +1,8 @@
 //! What new things are called: as Illustrator calls them, in the language of the interface.
 
+use crate::i18n::tr;
 use bae_draw::query;
 use bae_model::{PrimPath, Stage, Value};
-use bae_ui::i18n::tr;
 use serde_json::json;
 
 /// `what` with the first number in place of `{n}` that none of `taken` has.

@@ -4,10 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::i18n::tr;
 use bae_app::Resources;
 use bae_interop_ai::{AiImage, KeptKind, OpenedDrawing};
 use bae_ui::files::{OpenRequest, ProjectFile, SharedFilePicker};
-use bae_ui::i18n::tr;
 use bae_ui::{Actions, Invocation};
 use serde_json::json;
 

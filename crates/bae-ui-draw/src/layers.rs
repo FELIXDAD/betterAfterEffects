@@ -4,9 +4,9 @@
 
 use std::collections::HashSet;
 
+use crate::i18n::tr;
 use bae_draw::query;
 use bae_model::{PrimPath, PrimType, Stage, Value};
-use bae_ui::i18n::tr;
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color;
 use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn};
@@ -415,6 +415,18 @@ fn add(
             add(stage, &inside, open, depth + 1, off, color, out);
         }
     }
+}
+
+/// The name of an object, or what it is.
+pub fn name_of(stage: &Stage, art: &PrimPath) -> String {
+    let Some(view) = stage.prim(art) else {
+        return String::new();
+    };
+    let own = view
+        .value("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty());
+    own.unwrap_or_else(|| what(&view)).to_owned()
 }
 
 /// What is said of an object that BAI shows in another way than Illustrator, or only shows.

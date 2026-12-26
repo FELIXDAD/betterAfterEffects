@@ -1,7 +1,7 @@
 //! The canvas: artboards and artwork of the open drawing, that can be moved about and zoomed.
 
 mod rulers;
-mod select;
+pub mod select;
 mod sources;
 #[cfg(test)]
 mod tests;
@@ -10,12 +10,12 @@ mod tiles;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::tr;
 use bae_draw::query::{self, ArtboardInfo};
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{PrimPath, Stage};
 use bae_ui::dock::{DocumentTab, DocumentTabAction, TabInfo};
-use bae_ui::i18n::tr;
 use bae_ui::theme::color;
 use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn};
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
