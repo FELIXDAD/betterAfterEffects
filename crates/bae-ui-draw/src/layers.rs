@@ -59,6 +59,8 @@ pub struct Layers {
     naming: Option<(PrimPath, String)>,
     /// A switch the pointer goes over with the button down does as the first one did.
     sweeping: Option<(&'static str, bool)>,
+    /// The click still to come was one already when the button went down.
+    pressed: bool,
 }
 
 impl Layers {
@@ -70,6 +72,7 @@ impl Layers {
             of: None,
             naming: None,
             sweeping: None,
+            pressed: false,
         }
     }
 
@@ -128,6 +131,10 @@ impl Layers {
         let pressed = ui.input(|i| i.pointer.primary_pressed()) && response.contains_pointer();
         if pressed {
             self.sweeping = Some((attr, !on));
+            self.pressed = true;
+        } else if response.clicked() && !std::mem::take(&mut self.pressed) {
+            // (Not with the pointer: a screen reader, a key.)
+            cx.invoke_with("art.update", json!({"objects": [row.path], attr: !on}));
         }
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let over = pointer.is_some_and(|p| at.contains(p));
@@ -296,10 +303,9 @@ impl Layers {
                 view.is_some_and(|v| v.is_a(&PrimType::ART_LAYER))
             });
             let within = within.unwrap_or_else(|| drawing.clone());
-            cx.invoke_with(
-                "art.create_layer",
-                json!({"within": within, "above": layer}),
-            );
+            let name = crate::names::new_layer(cx.stage, &within);
+            let new = json!({"within": within, "above": layer, "name": name});
+            cx.invoke_with("art.create_layer", new);
         }
         if button(Icon::Folder, "Create New Sublayer", layer.is_some()).clicked()
             && let Some(layer) = layer
@@ -395,8 +401,11 @@ impl Panel for Layers {
             return;
         };
         self.read(cx.stage, &drawing);
-        if !ui.input(|i| i.pointer.primary_down()) {
+        let (down, released) =
+            ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_released()));
+        if !down {
             self.sweeping = None;
+            self.pressed &= released;
         }
         let chosen = self.state.lock().layer(cx.stage);
         let foot = Rect::from_min_max(pos2(whole.min.x, whole.max.y - FOOT), whole.max);
