@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bae_draw::place::{self, Placed};
@@ -73,7 +74,7 @@ pub(crate) fn save(
         stage,
         cmyk: was.cmyk,
         data: &data,
-        was,
+        was: Rc::new(was),
         out: data[cut.head.clone()].to_vec(),
         now: Lines::default(),
         names,
@@ -328,7 +329,8 @@ struct Save<'s, 'p> {
     stage: &'s Stage,
     cmyk: bool,
     data: &'p [u8],
-    was: Was<'p>,
+    /// (Counted: what is looked up in it stays while lines are written.)
+    was: Rc<Was<'p>>,
     out: Vec<u8>,
     now: Lines,
     names: Ids,
@@ -459,7 +461,7 @@ impl<'p> Save<'_, 'p> {
             }
             None => {
                 let on = |attr: &str, or: bool| u8::from(flag(view, attr, or));
-                let color = view.value("color").and_then(Value::as_i64).unwrap_or(0);
+                let color = view.value("color").and_then(Value::as_f64).unwrap_or(0.0) as i64;
                 let [r, g, b] = super::write::LAYER_COLORS[color.rem_euclid(7) as usize];
                 let dim = view.value("dim").and_then(Value::as_f64);
                 self.line("%AI5_BeginLayer");
@@ -595,14 +597,15 @@ impl<'p> Save<'_, 'p> {
             .collect();
         let (guide, clips) = (flag(view, "guide", false), flag(view, "clips", false));
         self.flags(view);
-        let was = own.and_then(|o| Some((o, self.was.stage.prim(&o.path)?)));
+        let before = self.was.clone();
+        let was = own.and_then(|o| Some((o, before.stage.prim(&o.path)?)));
         let was = was.filter(|(own, _)| {
             let kinds = [PartKind::Path, PartKind::Compound];
             kinds.contains(&own.part.kind)
         });
         // Only what is about it is another: its name, whether it is locked.
         let same_look = was.as_ref().filter(|(own, was)| {
-            let there = close(to, place::in_drawing(&self.was.stage, &own.path));
+            let there = close(to, place::in_drawing(&before.stage, &own.path));
             there && same_self(view, was, &["name", "visible", "locked"])
         });
         if let Some((own, _)) = same_look {
