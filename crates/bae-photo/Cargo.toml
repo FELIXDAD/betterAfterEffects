@@ -12,10 +12,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+bae-model.workspace = true
+rustc-hash.workspace = true
 
 [dev-dependencies]
 bae-gpu.workspace = true
-bae-model.workspace = true
 blake3.workspace = true
 bytemuck.workspace = true
 flate2.workspace = true

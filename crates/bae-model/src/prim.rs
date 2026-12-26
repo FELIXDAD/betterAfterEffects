@@ -91,6 +91,22 @@ prim_types! {
     BRUSH = "Brush";
     GRAPHIC_STYLE = "GraphicStyle";
     TEXT_STYLE = "TextStyle";
+    /// Photoshop-style document (`docs/spec/photo-model.md`): layers of pixels and more.
+    PHOTO = "Photo";
+    /// A layer of a photo document; what it is is its `kind`.
+    PHOTO_LAYER = "PhotoLayer";
+    /// Mask of pixels, of a layer or its smart filters.
+    PHOTO_MASK = "PhotoMask";
+    /// Path of the Paths panel, or a vector mask.
+    PHOTO_PATH = "PhotoPath";
+    /// Saved selection or spot color.
+    PHOTO_CHANNEL = "PhotoChannel";
+    /// Layer comp.
+    PHOTO_COMP = "PhotoComp";
+    PHOTO_GUIDE = "PhotoGuide";
+    PHOTO_SLICE = "PhotoSlice";
+    /// Note, color sampler or count mark.
+    PHOTO_NOTE = "PhotoNote";
     BOARD = "Board";
     PANEL = "Panel";
     SHOT = "Shot";
