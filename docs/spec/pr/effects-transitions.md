@@ -109,7 +109,7 @@
 - **行为要点：** Pr 26.2 的视频效果里，大部分是 AE 效果的移植（matchName `AE.ADBE …`），少数是 Pr 独有的：Lumetri 颜色、极致键、变形稳定器（AE 也有）、自动重新构图、SDR 遵从情况、简单文本、视频限幅器、ASC CDL、色彩空间变换，以及 Pr 26 内置的 Film Impact 系列（matchName `AE.AE_Impact_*`，附录中标 †）。
 - **优先级：** M4
 - **BAE 模块：** bae-effects (+ bae-interop-edit)
-- **数据模型：** 无新增。对照表：`AE.` 前缀去掉后就是 AE matchName，直接查 07 的实现；Pr 独有效果另行实现或保留为"缺失效果"占位（参数原样保留，data-model.md 第 11 节）。
+- **数据模型：** 无新增。对照表：附录 D；`AE.` 前缀去掉后就是 AE matchName，直接查 07 的实现；Pr 独有效果另行实现或保留为"缺失效果"占位（参数原样保留，data-model.md 第 11 节）。
 - **备注：** 07 排期时可以按附录的使用频率挑选：高斯模糊、裁剪、变换、投影、亮度和对比度、Lumetri 颜色、极致键、Alpha 调整、轨道遮罩键、黑白、色调、边角定位、镜像、偏移、基本 3D 覆盖了剪辑里绝大多数场景。
 
 ### PR-FX-014 · 变形稳定器与果冻效应修复（Warp Stabilizer / Rolling Shutter Repair）
@@ -282,3 +282,190 @@ Pr 的音频效果按文件夹分类（Pr 2022 起的分类方式）。中文名
 | 交叉淡化（Crossfade） | 恒定功率（Constant Power，默认音频过渡；效果面板里显示为"固定电源"）、恒定增益（Constant Gain，效果面板里显示为"固定增益"）、指数淡化（Exponential Fade） |
 
 恒定功率在过渡中间响度不下陷（两侧按等功率曲线交叉），恒定增益是线性交叉（中间会有可感知的音量下陷），指数淡化用对数曲线淡出淡入，适合淡入/淡出到静音。
+
+## 附录 D：逐个对过的表：哪些现成，哪些要新做
+
+来源：2026-12-26 在 Premiere 26.0.2（中文界面，Windows）里用脚本把每个效果、过渡各加了一次，再从存下来的工程里读标识和参数（`bridges/pr/effects`，全部编号、初始值、范围在 `docs/reference/pr/effects.json`）。BAE 的参数来自 `bae-effects` 的 `effect_defs`。
+
+四条通用规则：
+
+1. **标识**：去掉前面的 `AE.` 就是 AE 的标识。`PR.` 开头的是 Premiere 自己的，AE 没有；同名也不是同一个（`PR.ADBE Levels`、`PR.ADBE Extract` 和 AE 的参数不一样）。
+2. **下拉选项**：Premiere 从 0 数，AE 和 BAE 从 1 数，差一。D.1 里的 62 个下拉，61 个的初始选项正好差一；剩下的是 Cineon 转换器的“转换类型”，初始选项本来就不同（AE 第 3 项，Premiere 第 2 项）。
+3. **其余参数**：编号一样，342 个数字和开关的初始值也一样，只有 VR 效果的“自动 VR 属性”（10 个）不同：Premiere 开着，AE 关着。点的坐标 Premiere 存成画面的几分之几（0–1）。
+4. **过渡和效果会重名**：`AE.ADBE Radial Wipe` 是过渡，AE 的 `ADBE Radial Wipe` 是效果。BAE 里过渡单独一张表（`EffectLibrary::transition`）。
+
+**D.1 和 AE 是同一个（57 个），去掉 `AE.` 就能用**
+
+逐个核对过参数编号：BAE 一个不缺，除了变形稳定器的 302（分析进度，不影响画面）。
+
+| 效果 | 标识（去掉 `AE.`） | 参数 | 初始值不同的 |
+|---|---|---|---|
+| Brightness & Contrast | `ADBE Brightness & Contrast 2` | 2 |  |
+| 基本 3D | `ADBE Basic 3D` | 5 |  |
+| 块溶解 | `ADBE Block Dissolve` | 5 |  |
+| 广播颜色 | `ADBE Broadcast Colors` | 3 |  |
+| 画笔描边 | `ADBE Brush Strokes` | 7 |  |
+| Cineon 转换器 | `ADBE Cineon Converter` | 7 | 转换类型 |
+| 彩色浮雕 | `ADBE Color Emboss` | 4 |  |
+| 颜色平衡 (HLS) | `ADBE Color Balance (HLS)` | 3 |  |
+| 颜色键 | `ADBE Color Key` | 4 |  |
+| 四色渐变 | `ADBE 4ColorGradient` | 14 |  |
+| 边角定位 | `ADBE Corner Pin` | 4 |  |
+| 视频限制器 | `ADBE DigitalVideoLimiter` | 4 |  |
+| 定向模糊（旧版） | `ADBE Motion Blur` | 2 |  |
+| 投影 | `ADBE Drop Shadow` | 6 |  |
+| 残影 | `ADBE Echo` | 5 |  |
+| 快速模糊 | `ADBE Fast Blur` | 3 |  |
+| 减少交错闪烁 | `ADBE Reduce Interlace Flicker` | 1 |  |
+| 查找边缘 | `ADBE Find Edges` | 2 |  |
+| 高斯模糊（旧版） | `ADBE Gaussian Blur 2` | 3 |  |
+| 渐变擦除 | `ADBE Gradient Wipe` | 5 |  |
+| 反转 | `ADBE Invert` | 2 |  |
+| 镜头光晕 | `ADBE Lens Flare` | 4 |  |
+| 闪电 | `ADBE Lightning` | 25 |  |
+| 线性擦除（旧版） | `ADBE Linear Wipe` | 3 |  |
+| Lumetri 颜色 | `ADBE Lumetri` | 130 |  |
+| 放大（旧版） | `ADBE Magnify` | 10 |  |
+| 镜像 | `ADBE Mirror` | 2 |  |
+| 马赛克（旧版） | `ADBE Mosaic` | 3 |  |
+| 杂色 | `ADBE Noise2` | 3 |  |
+| 偏移 | `ADBE Offset` | 2 |  |
+| 色调分离 | `ADBE Posterize` | 1 |  |
+| 抽帧 | `ADBE Posterize Time` | 1 |  |
+| 渐变 | `ADBE Ramp` | 7 |  |
+| 像素运动模糊 | `ADBE OFMotionBlur` | 4 |  |
+| 果冻效应修复 | `ADBE Rolling Shutter` | 7 |  |
+| 时间扭曲 | `ADBE Timewarp` | 38 |  |
+| 粗糙边缘 | `ADBE Roughen Edges` | 15 |  |
+| 锐化 | `ADBE Sharpen` | 1 |  |
+| 球面化 | `ADBE Spherize` | 2 |  |
+| 变形稳定器 | `ADBE SubspaceStabilizer` | 32 |  |
+| 闪光灯 | `ADBE Strobe` | 8 |  |
+| 色彩 | `ADBE Tint` | 3 |  |
+| 变换 | `ADBE Geometry` | 12 |  |
+| 湍流置换 | `ADBE Turbulent Displace` | 14 |  |
+| 旋转扭曲 | `ADBE Twirl` | 3 |  |
+| 钝化蒙版 | `ADBE Unsharp Mask` | 4 |  |
+| VR 色差 | `Mettle SkyBox Chromatic Aberrations` | 10 | 自动 VR 属性；AE 里截成 31 个字母，BAE 认得 |
+| VR 颜色渐变 | `Mettle SkyBox Color Gradients` | 27 | 自动 VR 属性 |
+| VR 降噪 | `Mettle SkyBox Denoise` | 6 | 自动 VR 属性 |
+| VR 数字故障 | `Mettle SkyBox Digital Glitch` | 38 | 自动 VR 属性 |
+| VR 分形杂色 | `Mettle SkyBox Fractal Noise` | 26 | 自动 VR 属性 |
+| VR 模糊 | `Mettle SkyBox Blur` | 5 | 自动 VR 属性 |
+| VR 发光 | `Mettle SkyBox Glow` | 10 | 自动 VR 属性 |
+| VR 平面到球面 | `Mettle SkyBox Project 2D` | 17 | 自动 VR 属性 |
+| VR 旋转球面 | `Mettle SkyBox Rotate Sphere` | 8 | 自动 VR 属性 |
+| VR 锐化 | `Mettle SkyBox Sharpen` | 5 | 自动 VR 属性 |
+| 波形变形 | `ADBE Wave Warp` | 8 |  |
+
+**D.2 Premiere 自己的**
+
+**BAE 已经有同样的东西，导入时换过去**
+
+| 效果 | 标识 | 参数 | 说明 |
+|---|---|---|---|
+| 运动 | `ADBE Motion` | 11 | 片段自己的位置、缩放、旋转、锚点、裁剪 |
+| 不透明度 | `ADBE Opacity` | 3 | 片段自己的不透明度和混合模式 |
+| 蒙版 | `ADBE AEMask` | 18 | 片段和效果的蒙版（旧格式） |
+| Mask2 | `ADBE AEMask2` | 27 | 同上（26 的格式） |
+| 轨道遮罩键 | `ADBE Legacy Key Track Matte` | 3 | BAE 的轨道遮罩，引用的是轨道，不是图层 |
+| 矢量运动 | `ADBE Graphic Group` | 6 | 图形片段的图层变换，见 graphics-captions.md |
+| 组 | `ADBE Graphic SubGroup` | 6 | 同上 |
+| 形状 | `ADBE Shape` | 18 | 同上 |
+| 文本 | `ADBE Text` | 22 | 同上 |
+| 4 点无用信号遮罩 | `ADBE Garbage Matte` | 4 | 四点多边形，用蒙版画 |
+| 8 点无用信号遮罩 | `ADBE Garbage Matte 8` | 8 | 八点，直线和曲线相间，用蒙版画 |
+| 16 点无用信号遮罩 | `ADBE Garbage Matte 16` | 16 | 十六点，同上 |
+| VR 投影 | `ADBE VR Projection` | 17 | 和 AE 的 `Mettle SkyBox Converter` 接近，参数不同，要换算 |
+
+**算法简单，要新做（每个半天以内）**
+
+| 效果 | 标识 | 参数 | 说明 |
+|---|---|---|---|
+| 裁剪 | `ADBE AECrop` | 6 | 四边裁掉百分之几，可以缩放补满，边缘羽化 |
+| 水平翻转 | `ADBE Horizontal Flip` | 0 | 左右翻转 |
+| 垂直翻转 | `ADBE Vertical Flip` | 0 | 上下翻转 |
+| 黑白 | `ADBE Black & White` | 0 | 按明度变灰，没有参数 |
+| ProcAmp | `ADBE ProcAmp` | 6 | 亮度、对比度、色相、饱和度 |
+| Alpha 调整 | `ADBE Alpha Adjust` | 4 | 不透明度、忽略、反转、只看 Alpha |
+| ASC CDL | `ADBE AEASCCDL` | 10 | 斜率、偏移、幂、饱和度，公式是公开标准 |
+| 复制 | `ADBE Replicate` | 1 | 画面缩小后重复排满 |
+| 羽化边缘 | `ADBE Edge Feather` | 1 | 四边羽化 |
+| Camera Blur | `ADBE Camera Blur` | 1 | 一个数的模糊 |
+| Alpha 发光 | `ADBE Alpha Glow` | 6 | Alpha 外面一圈渐变色 |
+| 亮度键 | `ADBE Legacy Key Luma` | 2 | 按亮度抠像 |
+| 色阶 | `PR.ADBE Levels` | 20 | RGB 和三个通道的色阶 |
+| 灰度系数校正 | `PR.ADBE Gamma Correction` | 1 | 一个灰度系数 |
+| 颜色平衡 (RGB) | `PR.ADBE Color Balance` | 3 | 红绿蓝各乘一个数 |
+| 提取 | `PR.ADBE Extract` | 4 | 按亮度变成黑白 |
+| 颜色过滤 | `PR.ADBE Color Pass` | 3 | 留一种颜色，其余变灰 |
+| 颜色替换 | `PR.ADBE Color Replace` | 4 | 一种颜色换成另一种 |
+| 镜头扭曲 | `PR.ADBE Lens Distortion` | 7 | 镜头弯曲 |
+| 弯曲 | `PR.ADBE Bend` | 11 | 两个方向的波浪 |
+
+**要花力气新做**
+
+| 效果 | 标识 | 参数 | 说明 |
+|---|---|---|---|
+| 超级键 | `ADBE Ultra Key` | 27 | 抠像、遮罩清理、溢出抑制、颜色校正 |
+| 光照效果 | `ADBE LightingEffect` | 59 | 五盏灯和凹凸 |
+| Color Space Transform | `ADBE Color Space Transform` | 9 | 和色彩管理一起做，见 color.md |
+| SDR 遵从情况 | `ADBE AESDRConform` | 3 | HDR 压到 SDR，同上 |
+| 自动重构 | `ADBE AEFilterAutoFramer` | 14 | 要识别画面主体 |
+| 简单文本 | `ADBE PPro SimpleText` | 6 | 简单文本 |
+| 时间码 | `ADBE PPro Timecode` | 11 | 时间码（过时） |
+| 剪辑名称 | `ADBE PPro ClipName` | 8 | 剪辑名称（过时） |
+| 元数据和时间码刻录 | `ADBE PPro Metadata` | 67 | 元数据和时间码刻录 |
+| 色度键 | `ADBE Legacy Key Chroma` | 7 | 色度键（过时） |
+| 蓝屏键 | `ADBE Legacy Key BlueScreen` | 4 | 蓝屏键（过时） |
+| RGB 差值键 | `ADBE Legacy Key RGBDifference` | 5 | RGB 差值键（过时） |
+
+不做：MXF/ARRIRAW 开发设置、ARRIRAW 开发设置、Canon Cinema RAW Light 源设置、CinemaDNG 源设置、Cineon 源设置、Sony 原始源设置、MPEG 源设置、PRORES RAW 源设置、RED 源设置、Sony RAW MXF 源设置（素材自己的解码设置，跟着素材走）。
+
+**D.3 Film Impact（26 起自带，29 个效果）**
+
+算法要从画面里量，参数都不一样。“接近的”是 BAE 里能借来起步的。
+
+| 效果 | 标识 | 参数 | 接近的 |
+|---|---|---|---|
+| Logo Cutout | `Impact_Alpha_FX` | 22 |  |
+| Auto Align | `Impact_Auto_Align_FX` | 16 |  |
+| Gaussian Blur | `Impact_Blur_FX` | 18 | `ADBE Gaussian Blur 2` |
+| Bokeh Blur | `Impact_Bokeh_Blur_FX` | 20 | `ADBE Camera Lens Blur` |
+| Camera Shake | `Impact_Camera_Shake_FX` | 44 |  |
+| Channel Mix | `Impact_Channel_Mix_FX` | 26 | `ADBE CHANNEL MIXER` |
+| Clone | `Impact_Clone_FX` | 82 |  |
+| Compound Blur | `Impact_Compound_Blur_FX` | 22 | `ADBE Compound Blur` |
+| Rounded Crop | `Impact_Crop_FX` | 31 | 裁剪加圆角 |
+| Directional Blur | `Impact_Directional_Blur_FX` | 16 | `ADBE Motion Blur` |
+| Echo Glow | `Impact_Echo_Glow_FX` | 33 |  |
+| Edge Glow | `Impact_Edge_Glow_FX` | 26 |  |
+| Focus Blur | `Impact_Focus_Blur_FX` | 25 |  |
+| Glint | `Impact_Glint_FX` | 45 |  |
+| Grow | `Impact_Grow_FX` | 63 | `ADBE Geometry2` |
+| Light Leaks | `Impact_Light_Leaks_FX` | 28 |  |
+| Long Shadow | `Impact_Long_Shadow_FX` | 28 | BAE 自己画的长阴影 |
+| Mosaic | `Impact_Mosaic_FX` | 24 | `ADBE Mosaic` |
+| Move | `Impact_Move_FX` | 65 | `ADBE Geometry2` |
+| RGB Split | `Impact_RGB_Split_FX` | 22 |  |
+| 3D Rotate | `Impact_Rotate_FX` | 72 | `ADBE Basic 3D` |
+| Shrink | `Impact_Shrink_FX` | 63 | `ADBE Geometry2` |
+| Spacer | `Impact_Spacer_FX` | 72 | 空白 |
+| Spin | `Impact_Spin_FX` | 64 | `ADBE Geometry2` |
+| Stroke | `Impact_Stroke_FX` | 27 | 图层样式的描边 |
+| Vignette | `Impact_Vignette_FX` | 25 | `CC Vignette` |
+| Volumetric Rays | `Impact_Volumetric_Rays_FX` | 30 | `CC Light Rays`、`CC Light Burst 2.5` |
+| Wiggle | `Impact_Wiggle_FX` | 50 | `ADBE CM` 预设的摆动 |
+| Wonder Glow | `Impact_Wonder_Glow_FX` | 30 |  |
+
+**D.4 过渡（148 个）**
+
+过渡给两张图和一个进度（`bae_render::effect::TransitionAt`）。
+
+- **已经做了（11 个）**：交叉溶解 `AE_Impact_Dissolve`、交叉溶解（旧版） `ADBE Cross Dissolve`、渐隐为黑色（旧版） `ADBE Dip To Black`、渐隐为白色（旧版） `ADBE Dip To White`、叠加溶解 `Impact_Additive_Dissolve`、渐隐为黑色 `AE_Impact_Dip_To_Black`、渐隐为白色 `AE_Impact_Dip_To_White`、胶片溶解 `Impact_Film_Dissolve`、叠加溶解（旧版） `ADBE Additive Dissolve`、胶片溶解（旧版） `ADBE Film Dissolve`、交叉溶解（旧版） `ADBE Cross Dissolve New`。
+- **公式量好了，接着做（17 个）**：带状擦除 `ADBE Band Wipe`、交叉划像 `ADBE Iris Cross`、菱形划像 `ADBE Iris Diamond`、圆划像 `ADBE Iris Round`、盒形划像 `ADBE Iris Square`、百叶窗 `ADBE Venetian Blinds`、楔形擦除 `ADBE Wedge Wipe`、双侧平推门 `ADBE Barn Doors`、中心拆分 `ADBE Center Split`、时钟擦除（旧版） `ADBE Clock Wipe`、插入 `ADBE Inset`、径向擦除（旧版） `ADBE Radial Wipe`、拆分（旧版） `ADBE Split`、带状内滑 `ADBE Band Slide`、推动（旧版） `ADBE Push`、幻灯片（旧版） `ADBE Slide`、划出 `ADBE Wipe`。
+- **Premiere 自己的，还没量（49 个）**：交叉缩放（旧版） `ADBE Cross Zoom`、非叠加溶解 `ADBE Non-Additive Dissolve`、急摇（旧版） `ADBE Whip`、中心合并 `ADBE Center Merge`、中心剥落 `ADBE Center Peel`、声道映射 `ADBE Channel Map`、棋盘 `ADBE CheckerBoard`、棋盘擦除 `ADBE Checker Wipe`、交叉伸展 `ADBE Cross Stretch`、帘式 `ADBE Curtain`、置换 `ADBE Displace`、抖动溶解 `ADBE Dither Dissolve`、门 `ADBE Doors`、向上折叠 `ADBE Fold Up`、点划像 `ADBE Iris Points`、划像形状 `ADBE Iris Shapes`、星形划像 `ADBE Iris Star`、明亮度映射 `ADBE Luminance Map`、多旋转 `ADBE Multi-Spin`、翻页 `ADBE Page Turn`、油漆飞溅 `ADBE Paint Splatter`、剥开背面 `ADBE Peel Back`、风车 `ADBE Pinwheel`、随机块 `ADBE Random Blocks`、随机反转 `ADBE Random Invert`、随机擦除 `ADBE Random Wipe`、卷走 `ADBE Roll Away`、斜线内滑 `ADBE Slash Slide`、内滑带 `ADBE Sliding Bands`、内滑框 `ADBE Sliding Boxes`、旋转 `ADBE Spin`、旋转离开 `ADBE Spin Away`、螺旋框 `ADBE Spiral Boxes`、伸展 `ADBE Stretch`、伸展进入 `ADBE Stretch In`、伸展覆盖 `ADBE Stretch Over`、互换 `ADBE Swap`、摆入 `ADBE Swing In`、摆出 `ADBE Swing Out`、旋绕 `ADBE Swirl`、纹理化 `ADBE Texturize`、三维 `ADBE Three-D`、筋斗过渡 `ADBE Tumble Away`、水波块 `ADBE Zig-Zag Blocks`、缩放 `ADBE Zoom`、缩放框 `ADBE Zoom Boxes`、缩放轨迹 `ADBE Zoom Trails`、变形剪切 `ADBE MorphCut`、页面剥落（过时） `ADBE Page Peel`。大多在“过时”里，只在老工程里出现。
+- **Film Impact，还没量（63 个）**：模糊溶解 `AE_Impact_Blur_dissolve`、时钟式擦除 `AE_Impact_Clock_Wipe`、交叉缩放 `Impact_Cross_Zoom`、渐隐为颜色 `AE_Impact_Blur_To_Color`、线性擦除 `AE_Impact_Linear_Wipe`、亮度淡化 `AE_Impact_Luma_Fade`、推 `AE_Impact_Push`、径向擦除 `Impact_Radial_Wipe`、滚动 `AE_Impact_Roll`、拆分 `AE_Impact_Split`、百叶窗 `AE_Impact_3D_Blinds`、块状运动 `AE_Impact_3D_Block`、翻转运动 `AE_Impact_3D_Flip`、3D 卷 `AE_Impact_3D_Roll`、3D 旋转 `AE_Impact_3D_Rotate`、加深 Alpha `AE_Impact_Burn_Alpha`、加深色度 `AE_Impact_Burn_White`、行进运动 `AE_Impact_C-Push`、混乱 `AE_Impact_Chaos`、色度泄漏 `AE_Impact_Chroma_Leaks`、方向模糊 `AE_Impact_Directional_Blur`、地震 `AE_Impact_Earthquake`、胶卷 `AE_Impact_Film_Roll`、光晕 `AE_Impact_Flare`、Flash `AE_Impact_Flash`、闪烁 `AE_Impact_Flicker`、折叠运动 `AE_Impact_Fold`、帧 `AE_Impact_Frame`、玻璃 `AE_Impact_Glass`、花屏 `AE_Impact_Glitch`、发光 `AE_Impact_Glow`、垃圾摇滚 `AE_Impact_Grunge`、万花筒 `AE_Impact_Kaleido`、镜头模糊 `AE_Impact_Lens_Blur`、漏光 `AE_Impact_Light_Leaks`、光线扫描 `AE_Impact_Light_Sweep`、液态扭曲 `AE_Impact_Liquid_Distortion`、镜像 `AE_Impact_Mirror`、马赛克 `AE_Impact_Mosaic`、运动相机 `AE_Impact_Warp`、运动补间 `AE_Impact_Animate`、霓虹灯擦除 `AE_Impact_Copy_Machine`、页面剥落 `AE_Impact_Page_Peel`、面板擦除 `AE_Impact_PanelWipe`、磷光体 `AE_Impact_Phosphore`、高原式擦除 `AE_Impact_Plateau_Wipe`、弹跳运动 `AE_Impact_Pop`、牵引运动 `AE_Impact_Pull`、径向模糊 `AE_Impact_Radial_Blur`、射线 `AE_Impact_Rays`、形状流动 `AE_Impact_Shape_Flow`、切片 `AE_Impact_Slice`、曝光过度 `AE_Impact_Solarize`、旋转运动 `AE_Impact_Spin`、弹簧运动 `AE_Impact_Spring`、星形擦除 `AE_Impact_Star_Wipe`、拉伸擦除 `AE_Impact_Stretch_Wipe`、伸展 `AE_Impact_Stretch`、条纹 `AE_Impact_Stripes`、电视电源 `AE_Impact_TV_Power`、文本动画制作器 `AE_Impact_Text_Animator`、打字机 `AE_Impact_Typewriter`、VHS 损坏 `AE_Impact_VHS_Damage`。
+- **VR（8 个）**：VR 色度泄漏 `Mettle SkyBox Chroma Leaks`、VR 渐变擦除 `Mettle SkyBox Gradient Wipe`、VR 光圈擦除 `Mettle SkyBox Iris Wipe`、VR 漏光 `Mettle SkyBox Light Leaks`、VR 光线 `Mettle SkyBox Rays`、VR 默比乌斯缩放 `Mettle SkyBox Mobius Zoom`、VR 随机块 `Mettle SkyBox Random Blocks`、VR 球形模糊 `Mettle SkyBox Radial Blur`。
+
+附录 A 里列了、26.0.2 里没出现的：通道模糊、滑动、3D 回旋（Film Impact，看来是后来加的），立方体旋转、翻转（已经去掉）。
