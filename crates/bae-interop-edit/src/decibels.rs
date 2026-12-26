@@ -48,10 +48,11 @@ fn between(a: (f64, f64), b: (f64, f64), most: f64, depth: usize, out: &mut Vec<
         return;
     }
     between(a, middle, most, depth + 1, out);
-    out.push(Key::linear(
-        Time(middle.0.round() as i64),
-        Value::Number(real),
-    ));
+    let at = Time(middle.0.round() as i64);
+    out.push(Key {
+        added: true,
+        ..Key::linear(at, Value::Number(real))
+    });
     between(middle, b, most, depth + 1, out);
 }
 
