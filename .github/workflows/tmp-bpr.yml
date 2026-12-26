@@ -1,0 +1,24 @@
+name: tmp bpr item
+on: { push: { branches: ['tmp/bpr-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bpr-ubuntu-latest }
+      - if: '!cancelled()'
+        run: 'sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libfontconfig1-dev libfreetype-dev >/dev/null'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-edit'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-anim --test sequence'
+      - if: '!cancelled()'
+        run: 'cargo test --locked -p bae-media --test sequence_sound'
+      - if: '!cancelled()'
+        run: 'cargo clippy --locked --no-deps -p bae-edit -p bae-anim --all-targets -- -D warnings'
