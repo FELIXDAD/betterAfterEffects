@@ -633,7 +633,7 @@ impl AnimEvaluator {
             // Each child samples its own shutter when converted.
             let reads = self.frame_reads.as_mut();
             let at = (self.inner)
-                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, reads)
+                .evaluate_shutter(stage, &ec.path, (t, ec.time), instance, &ec.outer, reads)
                 .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
@@ -1267,6 +1267,10 @@ fn playing(stage: &Stage, l: &EvaluatedLayer, time: Time) -> Option<crate::input
 }
 
 impl CompEvaluator for AnimEvaluator {
+    fn project_file(&self) -> Option<std::path::PathBuf> {
+        self.assets.location().map(std::path::Path::to_owned)
+    }
+
     fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
         #[cfg(feature = "media")]
         if self.preview_audio.is_some() {

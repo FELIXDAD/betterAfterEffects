@@ -762,6 +762,55 @@ fn effects_text_and_expressions() {
     let _ = &fx.defs;
 }
 
+/// AE 26.2.1: an effect's checkbox is the number 1 or 0, whatever it was set with, at its
+/// keys and with an expression too, and its keys are hold; the switches of layers and
+/// effects are true and false.
+#[test]
+fn an_effects_checkbox_is_a_number_and_a_switch_is_not() {
+    let mut fx = Fx::new();
+    let checkbox = EffectDef {
+        match_name: "ADBE Checkbox Control".into(),
+        name: "Checkbox Control".into(),
+        category: "Expression Controls".into(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Checkbox".into(),
+            match_name: Some("ADBE Checkbox Control-0001".into()),
+            kind: bae_model::ParamKind::Checkbox,
+            default: Some(Value::Bool(false)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20Checkbox%20Control", checkbox)
+        .unwrap();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp('C', 100, 100, 1, 4, 25);
+        var l = c.layers.addSolid([1, 0, 0], 's', 100, 100, 1, 4);
+        var p = l.property("ADBE Effect Parade").addProperty("ADBE Checkbox Control").property(1);
+        var out = [p.value === 0, p.valueAtTime(0, false) === 0], give = [true, false, 1, 0, 0.4, 0.6, "1", [1], null];
+        for (var i = 0; i < give.length; i++) { p.setValue(0); p.setValue(give[i]); out.push(p.value); }
+        var refused = [2, -1, "true", [true]];
+        for (var i = 0; i < refused.length; i++) { try { p.setValue(refused[i]); out.push("taken"); } catch (e) { out.push("no"); } }
+        p.setValueAtTime(0, true); p.setValueAtTime(1, 0);
+        out.push(p.keyValue(1), p.keyValue(2), p.valueAtTime(0.5, false), p.value);
+        out.push(p.keyOutInterpolationType(1) === KeyframeInterpolationType.HOLD, p.keyInInterpolationType(2) === KeyframeInterpolationType.HOLD);
+        p.removeKey(1); p.removeKey(1);
+        p.expression = "true"; out.push(p.valueAtTime(0, false)); p.expression = "0.4"; out.push(p.value); p.expression = "";
+        out.concat([l.enabled, l.shy, l.motionBlur, l.effect(1).enabled]);
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true, true, 1, 0, 1, 0, 0, 1, 1, 1, 0, "no", "no", "no", "no", 1, 0, 1, 1, true, true,
+            1, 0, true, false, false, true
+        ]))
+    );
+}
+
 #[test]
 fn playheads_sample_expressions_and_expose_property_and_blend_enums() {
     let mut fx = Fx::new();

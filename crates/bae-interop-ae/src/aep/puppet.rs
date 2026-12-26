@@ -9,6 +9,8 @@
 use super::*;
 
 pub(super) const EFFECT: &str = "ADBE FreePin3";
+/// Said of such a pin.
+pub(super) const ON_NO_MESH: &str = "a pin on no mesh: AE ignores it";
 pub(super) const GROUP: &str = "ADBE FreePin3 ARAP Group";
 /// The effect's own parameters, which AE names instead of numbering them.
 pub(super) const PARAMS: [(&str, i32); 3] = [
@@ -314,7 +316,7 @@ fn read_pins(
                 (Some(v), _) => Value::Vec2(*v),
                 // AE does not use a pin that is on no mesh (made by a script).
                 (None, _) if *base == "pin" => {
-                    unsupported(report, &path, Some(&mn), "a pin on no mesh: AE ignores it");
+                    unsupported(report, &path, Some(&mn), ON_NO_MESH);
                     continue;
                 }
                 (None, Some(first)) => first,

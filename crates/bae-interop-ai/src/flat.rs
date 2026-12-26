@@ -224,6 +224,8 @@ pub(crate) fn objects(items: &[DrawItem], by: Affine) -> Vec<AiItem> {
                     _ => out.push(AiItem::Path(stroke)),
                 }
             }
+            // (Only a drawing of a file has pictures, clips and masks: that is footage.)
+            DrawItem::Image(_) => below = None,
             DrawItem::Layer(l) => {
                 below = None;
                 let mut inside = objects(&l.items, by);

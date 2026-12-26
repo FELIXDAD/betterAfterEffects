@@ -379,7 +379,12 @@ pub fn effect_def(
         def: EffectDef {
             match_name: desc.match_name.as_str().to_owned(),
             name: desc.name.clone(),
-            category: desc.category.clone(),
+            // Where AE lists an effect that says so of itself, whatever its own is.
+            category: match (caps.obsolete, caps.deprecated) {
+                (true, _) => bae_model::effect::UNLISTED.to_owned(),
+                (_, true) => "Obsolete".to_owned(),
+                _ => desc.category.clone(),
+            },
             plugin: Some(PluginRef {
                 id: COMPAT_PLUGIN_ID.to_owned(),
                 version: version_string(desc.version),

@@ -3603,6 +3603,7 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         label: c.label as i32,
         comment: c.comment.clone(),
         downsample: (1.0 / scale).round().max(1.0) as u32,
+        project: c.project.as_ref().map(|p| p.to_string_lossy().into_owned()),
     }
 }
 

@@ -2,14 +2,14 @@
 //! Whoever looks at a file off the UI thread has read all of it, so what it drew
 //! is handed on to who draws the footage next.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use bae_vector::VectorScene;
 
-use crate::Error;
+use crate::{Error, Lack};
 
 /// How long a file is and when it was written.
 pub type Stamp = (u64, Option<SystemTime>);
@@ -28,22 +28,36 @@ struct Read {
 
 /// The files read last that nobody has drawn yet.
 static READ: Mutex<VecDeque<Read>> = Mutex::new(VecDeque::new());
-/// As many of them. (An import reads hundreds that may never be drawn.)
+/// As many of them, and of files as long. (An import reads hundreds that may never be
+/// drawn, and there can be pictures in them.)
 const KEPT: usize = 8;
+const KEPT_BYTES: u64 = 64 << 20;
 
-/// Reads `file`: the size of its first artboard, whose artwork is kept for
-/// [`scene`]. A file being written is an error.
-pub fn read(file: &Path) -> Result<[f64; 2], Error> {
+/// What there is to know of a file that was read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Footage {
+    /// Of its first artboard.
+    pub size: [f64; 2],
+    /// What is in it and is not drawn.
+    pub lacks: BTreeSet<Lack>,
+}
+
+/// Reads `file`; the artwork of its first artboard is kept for [`scene`]. A file being
+/// written is an error.
+pub fn read(file: &Path) -> Result<Footage, Error> {
     let stamp = stamp(file);
-    let (size, scene) = draw(file)?;
+    let page = crate::draw_page(file)?;
+    let (size, lacks) = (page.size, page.lacks);
+    let scene = Arc::new(page.scene);
     let mut read = READ.lock().unwrap();
     read.retain(|r| r.file != file);
-    if read.len() == KEPT {
-        read.pop_front();
-    }
     let file = file.to_owned();
     read.push_back(Read { file, stamp, scene });
-    Ok(size)
+    let long = |r: &Read| r.stamp.map_or(0, |(length, _)| length);
+    while read.len() > KEPT || read.len() > 1 && read.iter().map(long).sum::<u64>() > KEPT_BYTES {
+        read.pop_front();
+    }
+    Ok(Footage { size, lacks })
 }
 
 /// The artwork of the first artboard of `file`, as it is since `stamp`.
@@ -56,16 +70,7 @@ pub fn scene(file: &Path, stamp: Option<Stamp>) -> Result<Arc<VectorScene>, Erro
         return Ok(read.scene);
     }
     drop(read);
-    Ok(draw(file)?.1)
-}
-
-fn draw(file: &Path) -> Result<([f64; 2], Arc<VectorScene>), Error> {
-    let document = crate::read_document(file)?;
-    let Some(board) = document.artboards.first() else {
-        return Err(Error::Unsupported("a file without artboards".into()));
-    };
-    let scene = VectorScene::from_group(&board.to_shape_group());
-    Ok((board.size, Arc::new(scene)))
+    Ok(Arc::new(crate::draw_page(file)?.scene))
 }
 
 /// Whether `file` ends as an Illustrator or PDF file does: one that is being
