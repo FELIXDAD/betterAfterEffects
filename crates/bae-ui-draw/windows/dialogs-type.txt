@@ -34,8 +34,8 @@ dialog ai.area_type "Area Type Options" "区域文字选项" runs=text.area_opti
       - justify "Justify" "对齐"
   group "Options" "选项"
     icons flow "Text Flow:" "文本排列："
-      - rows "By Rows, Left to Right" "按行，从左到右"
-      - columns "By Columns, Left to Right" "按列，从左到右"
+      - rows "By Rows, Left to Right" "按行，从左到右" icon=by_row
+      - columns "By Columns, Left to Right" "按列，从左到右" icon=by_column
     check auto_size "Auto Size" "自动调整大小"
 
 dialog ai.type_on_path "Type on a Path Options" "路径文字选项" runs=text.path_options preview

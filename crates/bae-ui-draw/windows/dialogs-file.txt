@@ -37,8 +37,8 @@ dialog ai.new_document "New Document" "新建文档" runs=drawing.create wide=64
       number height "Height:" "高度：" 0.1..16383 decimals=4 in=length is=841.89
       row
         icons orientation "Orientation:" "方向："
-          - portrait "Portrait" "纵向"
-          - landscape "Landscape" "横向"
+          - portrait "Portrait" "纵向" icon=portrait
+          - landscape "Landscape" "横向" icon=landscape
         number artboards "Artboards:" "画板：" 1..1000 is=1
       group "Bleed" "出血"
         row

@@ -336,8 +336,8 @@ dialog ai.fx.extrude "3D Extrude & Bevel Options (Classic)" "3D 凸出和斜角�
   group "Extrude & Bevel" "凸出与斜角"
     number depth "Extrude Depth:" "凸出厚度：" 0..2000 in=length decimals=2 is=50
     icons cap "Cap:" "端点："
-      - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
-      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+      - on "Turn cap on for solid appearance" "开启端点以建立实心外观" icon=cap_on
+      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观" icon=cap_off
     choice bevel "Bevel:" "斜角："
       - none "None" "无"
       - classic "Classic" "经典"
@@ -351,8 +351,8 @@ dialog ai.fx.extrude "3D Extrude & Bevel Options (Classic)" "3D 凸出和斜角�
       - tall_round "Tall-Round" "高圆角"
     number bevel_height "Height:" "高度：" 0..100 in=length decimals=2 is=4
     icons bevel_side "Bevel" "斜角" bare
-      - out "Bevel Extent Out" "斜角外扩"
-      - in "Bevel Extent In" "斜角内缩"
+      - out "Bevel Extent Out" "斜角外扩" icon=bevel_out
+      - in "Bevel Extent In" "斜角内缩" icon=bevel_in
   choice surface "Surface:" "表面：" is=plastic
     - wireframe "Wireframe" "线框"
     - none "No Shading" "无底纹"
@@ -371,8 +371,8 @@ dialog ai.fx.revolve "3D Revolve Options (Classic)" "3D 绕转选项（经典）
   group "Revolve" "绕转"
     number angle "Angle:" "角度：" 0..360 in=angle is=360
     icons cap "Cap:" "端点："
-      - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
-      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+      - on "Turn cap on for solid appearance" "开启端点以建立实心外观" icon=cap_on
+      - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观" icon=cap_off
     number offset "Offset:" "位移：" 0..1000 in=length decimals=2
     choice from "from:" "自："
       - left "Left Edge" "左边"

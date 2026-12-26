@@ -382,14 +382,14 @@ dialog ai.tool.symbolism "Symbolism Tools Options" "符号工具选项" runs=too
       - pressure "Pressure" "压力"
   number density "Symbol Set Density:" "符号组密度：" 1..10 is=5
   icons page "Tool" "工具" bare
-    - sprayer "Symbol Sprayer" "符号喷枪"
-    - shifter "Symbol Shifter" "符号移位器"
-    - scruncher "Symbol Scruncher" "符号紧缩器"
-    - sizer "Symbol Sizer" "符号缩放器"
-    - spinner "Symbol Spinner" "符号旋转器"
-    - stainer "Symbol Stainer" "符号着色器"
-    - screener "Symbol Screener" "符号滤色器"
-    - styler "Symbol Styler" "符号样式器"
+    - sprayer "Symbol Sprayer" "符号喷枪" icon=symbols
+    - shifter "Symbol Shifter" "符号移位器" icon=symbol_shift
+    - scruncher "Symbol Scruncher" "符号紧缩器" icon=symbol_scrunch
+    - sizer "Symbol Sizer" "符号缩放器" icon=symbol_size
+    - spinner "Symbol Spinner" "符号旋转器" icon=symbol_spin
+    - stainer "Symbol Stainer" "符号着色器" icon=symbol_stain
+    - screener "Symbol Screener" "符号滤色器" icon=symbol_screen
+    - styler "Symbol Styler" "符号样式器" icon=symbol_style
   row
     column
       choice scrunch "Scrunch:" "紧缩：" shown=page:sprayer
@@ -474,9 +474,9 @@ dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool
     row
       number line "Line weight:" "线条粗细：" 0.001..1000 in=pt decimals=3 is=1
       icons line_type "Line type:" "线条类型："
-        - solid "Solid" "实线"
-        - dashed "Dashed" "虚线"
-        - dotted "Dotted" "点线"
+        - solid "Solid" "实线" icon=line_solid
+        - dashed "Dashed" "虚线" icon=line_dashed
+        - dotted "Dotted" "点线" icon=line_dotted
       color line_color "Line Color" "线条颜色" bare wide=22
     row
       own arrow "Arrow style:" "箭头样式：" high=20 wide=54
@@ -485,9 +485,9 @@ dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool
     row
       number extension "Line weight:" "线条粗细：" 0.001..1000 in=pt decimals=3 is=0.5
       icons extension_type "Line type:" "线条类型："
-        - solid "Solid" "实线"
-        - dashed "Dashed" "虚线"
-        - dotted "Dotted" "点线"
+        - solid "Solid" "实线" icon=line_solid
+        - dashed "Dashed" "虚线" icon=line_dashed
+        - dotted "Dotted" "点线" icon=line_dotted
       color extension_color "Line Color" "线条颜色" bare wide=22
     row
       number offset "Offset:" "位移：" 0..1000 in=pt decimals=2 is=5
@@ -501,12 +501,12 @@ dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool
       color text_color "Text Color" "文本颜色" bare wide=22
     row "Position:" "位置："
       icons across "Direction" "方向" bare
-        - along "Along the line" "沿着线"
-        - level "Level" "水平"
+        - along "Along the line" "沿着线" icon=along_line
+        - level "Level" "水平" icon=level_text
       icons side "Place" "放在" bare is=middle
-        - above "Above" "上方"
-        - middle "In the middle" "中间"
-        - below "Below" "下方"
+        - above "Above" "上方" icon=text_above
+        - middle "In the middle" "中间" icon=text_middle
+        - below "Below" "下方" icon=text_below
       number text_offset "Offset:" "位移：" 0.1..1000 in=pt decimals=1 is=9
   button reset "Reset" "重置"
 
@@ -562,8 +562,8 @@ dialog ai.ask.spiral "Spiral" "螺旋线" runs=art.create
   number decay "Decay:" "衰减：" 5..150 in=percent is=80
   number segments "Segments:" "段数：" 2..1000 is=10
   icons style "Style:" "样式："
-    - counterclockwise "Counterclockwise" "逆时针"
-    - clockwise "Clockwise" "顺时针"
+    - counterclockwise "Counterclockwise" "逆时针" icon=spiral_left
+    - clockwise "Clockwise" "顺时针" icon=twirl
 
 dialog ai.ask.rectangular_grid "Rectangular Grid Tool Options" "矩形网格工具选项" runs=art.create
   group "Default Size" "默认大小"

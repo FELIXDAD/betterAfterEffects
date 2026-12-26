@@ -59,24 +59,24 @@ panel ai.align "Align" "对齐"
     line
     menu glyph_bounds "Align to Glyph Bounds" "对齐字形边界"
   row "Align Objects:" "对齐对象："
-    button left "Horizontal Align Left" "水平左对齐"
-    button center "Horizontal Align Center" "水平居中对齐"
-    button right "Horizontal Align Right" "水平右对齐"
+    button left "Horizontal Align Left" "水平左对齐" icon=AlignLeft
+    button center "Horizontal Align Center" "水平居中对齐" icon=AlignCenter
+    button right "Horizontal Align Right" "水平右对齐" icon=AlignRight
     space
-    button top "Vertical Align Top" "垂直顶对齐"
-    button middle "Vertical Align Center" "垂直居中对齐"
-    button bottom "Vertical Align Bottom" "垂直底对齐"
+    button top "Vertical Align Top" "垂直顶对齐" icon=AlignTop
+    button middle "Vertical Align Center" "垂直居中对齐" icon=AlignMiddle
+    button bottom "Vertical Align Bottom" "垂直底对齐" icon=AlignBottom
   row "Distribute Objects:" "分布对象："
-    button dist_top "Vertical Distribute Top" "垂直顶分布"
-    button dist_middle "Vertical Distribute Center" "垂直居中分布"
-    button dist_bottom "Vertical Distribute Bottom" "垂直底分布"
+    button dist_top "Vertical Distribute Top" "垂直顶分布" icon=DistributeTopEdge
+    button dist_middle "Vertical Distribute Center" "垂直居中分布" icon=DistributeVerticalCenter
+    button dist_bottom "Vertical Distribute Bottom" "垂直底分布" icon=DistributeBottomEdge
     space
-    button dist_left "Horizontal Distribute Left" "水平左分布"
-    button dist_center "Horizontal Distribute Center" "水平居中分布"
-    button dist_right "Horizontal Distribute Right" "水平右分布"
+    button dist_left "Horizontal Distribute Left" "水平左分布" icon=DistributeLeftEdge
+    button dist_center "Horizontal Distribute Center" "水平居中分布" icon=DistributeHorizontalCenter
+    button dist_right "Horizontal Distribute Right" "水平右分布" icon=DistributeRightEdge
   row "Distribute Spacing:" "分布间距："
-    button space_v "Vertical Distribute Space" "垂直分布间距"
-    button space_h "Horizontal Distribute Space" "水平分布间距"
+    button space_v "Vertical Distribute Space" "垂直分布间距" icon=space_v
+    button space_h "Horizontal Distribute Space" "水平分布间距" icon=space_h
     number spacing "Spacing" "间距" -16383..16383 in=length decimals=4 bare
   choice to "Align To:" "对齐：" is=selection
     - selection "Align to Selection" "对齐所选对象"
@@ -95,19 +95,19 @@ panel ai.pathfinder "Pathfinder" "路径查找器"
     item expand_shape "Expand Compound Shape" "扩展复合形状"
   note "Shape Modes:" "形状模式："
   row
-    button unite "Unite" "联集"
-    button minus_front "Minus Front" "减去顶层"
-    button intersect "Intersect" "交集"
-    button exclude "Exclude" "差集"
+    button unite "Unite" "联集" icon=unite
+    button minus_front "Minus Front" "减去顶层" icon=minus_front
+    button intersect "Intersect" "交集" icon=intersect
+    button exclude "Exclude" "差集" icon=exclude
     button expand "Expand" "扩展"
   note "Pathfinders:" "路径查找器："
   row
-    button divide "Divide" "分割"
-    button trim "Trim" "修边"
-    button merge "Merge" "合并"
-    button crop "Crop" "裁剪"
-    button outline "Outline" "轮廓"
-    button minus_back "Minus Back" "减去后方对象"
+    button divide "Divide" "分割" icon=divide
+    button trim "Trim" "修边" icon=trim
+    button merge "Merge" "合并" icon=merge
+    button crop "Crop" "裁剪" icon=crop_shape
+    button outline "Outline" "轮廓" icon=outline_shape
+    button minus_back "Minus Back" "减去后方对象" icon=minus_back
 
 panel ai.layers "Layers" "图层"
   menu
@@ -144,11 +144,11 @@ panel ai.layers "Layers" "图层"
   own list "Layers" "图层" high=260
   row
     note count
-    button export "Collect For Export" "收集以导出"
+    button export "Collect For Export" "收集以导出" icon=collect
     button locate "Locate Object" "定位对象" icon=Zoom
-    button mask "Make/Release Clipping Mask" "建立/释放剪切蒙版"
-    button new_sub "Create New Sublayer" "创建新子图层"
-    button new "Create New Layer" "创建新图层"
+    button mask "Make/Release Clipping Mask" "建立/释放剪切蒙版" icon=clip
+    button new_sub "Create New Sublayer" "创建新子图层" icon=new_sub
+    button new "Create New Layer" "创建新图层" icon=Add
     button delete "Delete Selection" "删除所选图层" icon=Trash
 
 panel ai.artboards "Artboards" "画板"
@@ -166,10 +166,10 @@ panel ai.artboards "Artboards" "画板"
     item rearrange "Rearrange..." "重新排列..."
   own list "Artboards" "画板" high=200
   row
-    button rearrange "Rearrange All Artboards" "重新排列所有画板"
-    button up "Move Up" "上移"
-    button down "Move Down" "下移"
-    button new "New Artboard" "新建画板"
+    button rearrange "Rearrange All Artboards" "重新排列所有画板" icon=rearrange
+    button up "Move Up" "上移" icon=up
+    button down "Move Down" "下移" icon=down
+    button new "New Artboard" "新建画板" icon=Add
     button delete "Delete Artboard" "删除画板" icon=Trash
 
 panel ai.links "Links" "链接"
@@ -200,10 +200,10 @@ panel ai.links "Links" "链接"
     item panel_options "Panel Options..." "面板选项..."
   own list "Links" "链接" high=160
   row
-    button relink "Relink" "重新链接"
-    button go_to "Go To Link" "转至链接"
-    button update "Update Link" "更新链接"
-    button edit "Edit Original" "编辑原稿"
+    button relink "Relink" "重新链接" icon=Link
+    button go_to "Go To Link" "转至链接" icon=go_to
+    button update "Update Link" "更新链接" icon=refresh
+    button edit "Edit Original" "编辑原稿" icon=Pencil
   fold "Link Info" "链接信息"
     note link_name
     note link_format
@@ -277,7 +277,7 @@ panel ai.asset_export "Asset Export" "资源导出"
   row
     button add_scale "+ Add Scale" "+ 添加缩放"
     space
-    button for_screens "Launch the Export for Screens dialog" "启动“导出为多种屏幕所用格式”对话框"
+    button for_screens "Launch the Export for Screens dialog" "启动“导出为多种屏幕所用格式”对话框" icon=list_view
     button export "Export..." "导出..."
 
 panel ai.variables "Variables" "变量"
@@ -305,36 +305,36 @@ panel ai.variables "Variables" "变量"
     item select_bound "Select Bound Object" "选择绑定对象"
     item select_all_bound "Select All Bound Objects" "选择所有绑定对象"
   row
-    button capture "Capture Data Set" "捕捉数据组"
+    button capture "Capture Data Set" "捕捉数据组" icon=capture
     choice data_set "Data Set" "数据组" bare
     button previous "Previous Data Set" "上一数据组" icon=ChevronLeft
     button next "Next Data Set" "下一数据组" icon=ChevronRight
-    button import "Import" "导入"
+    button import "Import" "导入" icon=place
   own list "Variables" "变量" high=150
   row
-    button lock "Lock Variables" "锁定变量"
-    button make_object "Make Object Dynamic" "建立动态对象"
-    button make_visibility "Make Visibility Dynamic" "建立动态的可视性"
-    button unbind "Unbind Variable" "取消绑定变量"
-    button new "New Variable" "新建变量"
+    button lock "Lock Variables" "锁定变量" icon=Lock
+    button make_object "Make Object Dynamic" "建立动态对象" icon=dynamic
+    button make_visibility "Make Visibility Dynamic" "建立动态的可视性" icon=Eye
+    button unbind "Unbind Variable" "取消绑定变量" icon=break_link
+    button new "New Variable" "新建变量" icon=Add
     button delete "Delete Variable" "删除变量" icon=Trash
 
 panel ai.3d "3D and Materials" "3D 和材质"
   tabs page
     tab "Object" "对象"
       icons type "3D Type" "3D 类型"
-        - plane "Plane" "平面"
-        - extrude "Extrude" "凸出"
-        - revolve "Revolve" "绕转"
-        - inflate "Inflate" "膨胀"
+        - plane "Plane" "平面" icon=plane
+        - extrude "Extrude" "凸出" icon=extrude
+        - revolve "Revolve" "绕转" icon=revolve
+        - inflate "Inflate" "膨胀" icon=inflate
       number depth "Depth:" "深度：" 0..2000 in=length slider is=50 when=type:extrude
       number twist "Twist:" "扭转：" 0..360 in=angle slider when=type:extrude
       number taper "Taper:" "锥度：" 1..100 in=percent slider is=100 when=type:extrude
       number volume "Volume:" "音量：" 0..100 in=percent slider is=25 when=type:inflate
       row "Cap:" "端点："
         icons cap "Cap" "端点" bare
-          - on "Turn cap on for solid appearance" "开启端点以建立实心外观"
-          - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观"
+          - on "Turn cap on for solid appearance" "开启端点以建立实心外观" icon=cap_on
+          - off "Turn cap off for hollow appearance" "关闭端点以建立空心外观" icon=cap_off
       check bevel "Bevel" "斜角"
       number bevel_width "Width:" "宽度：" 0..100 in=percent slider is=50 when=bevel
       number bevel_height "Height:" "高度：" 0..100 in=percent slider is=50 when=bevel
@@ -359,10 +359,10 @@ panel ai.3d "3D and Materials" "3D 和材质"
       number metallic "Metallic:" "金属感：" 0..100 slider
     tab "Lighting" "光照"
       icons light "Presets:" "预设："
-        - standard "Standard" "标准"
-        - diffuse "Diffuse" "扩散"
-        - top_left "Top Left" "左上"
-        - right "Right" "右"
+        - standard "Standard" "标准" icon=light_standard
+        - diffuse "Diffuse" "扩散" icon=light_diffuse
+        - top_left "Top Left" "左上" icon=light_left
+        - right "Right" "右" icon=light_right
       color light_color "Color:" "颜色："
       number intensity "Intensity:" "强度：" 0..100 in=percent slider is=100
       number light_rotation "Rotation:" "旋转：" -180..180 in=angle slider is=145
@@ -374,8 +374,8 @@ panel ai.3d "3D and Materials" "3D 和材质"
       number shadow_distance "Distance from Object:" "到对象的距离：" 0..100 in=percent slider when=shadows
       number shadow_bounds "Shadow Bounds:" "阴影边界：" 10..400 in=percent slider is=200 when=shadows
   row
-    toggle ray_tracing "Render with Ray Tracing" "使用光线追踪进行渲染"
-    button render "Render" "渲染"
+    toggle ray_tracing "Render with Ray Tracing" "使用光线追踪进行渲染" icon=Cube
+    button render "Render" "渲染" icon=render
 
 panel ai.separations "Separations Preview" "分色预览"
   check overprint "Overprint Preview" "叠印预览"
@@ -392,7 +392,7 @@ panel ai.flattener "Flattener Preview" "拼合器预览"
     item save_preset "Save Transparency Flattener Preset..." "存储透明度拼合器预设..."
     item redefine "Redefine Preset" "重新定义预设"
   row
-    button refresh "Refresh" "刷新"
+    button refresh "Refresh" "刷新" icon=refresh
     choice highlight "Highlight:" "突出显示："
       - none "None (Color Preview)" "无（彩色预览）"
       - rasterized "Rasterized Complex Regions" "光栅化的复杂区域"
@@ -462,10 +462,10 @@ panel ai.css "CSS Properties" "CSS 属性"
   own list "Styles" "样式" high=115
   own code "CSS" "CSS" high=200
   row
-    button options "Export Options" "导出选项"
-    button export "Export Selected CSS" "导出所选 CSS"
-    button copy "Copy Selected Style" "复制所选样式"
-    button generate "Generate CSS" "生成 CSS"
+    button options "Export Options" "导出选项" icon=Settings
+    button export "Export Selected CSS" "导出所选 CSS" icon=collect
+    button copy "Copy Selected Style" "复制所选样式" icon=duplicate
+    button generate "Generate CSS" "生成 CSS" icon=refresh
 
 panel ai.properties "Properties" "属性"
   note what
@@ -482,8 +482,8 @@ panel ai.properties "Properties" "属性"
       toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
     row
       number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2
-      button flip_h "Flip Along Horizontal Axis" "水平轴翻转"
-      button flip_v "Flip Along Vertical Axis" "垂直轴翻转"
+      button flip_h "Flip Along Horizontal Axis" "水平轴翻转" icon=Reflect
+      button flip_v "Flip Along Vertical Axis" "垂直轴翻转" icon=reflect_v
   fold "Appearance" "外观"
     row
       own fill "Fill" "填色" high=20 wide=26
@@ -496,23 +496,23 @@ panel ai.properties "Properties" "属性"
       number opacity "Opacity" "不透明度" 0..100 in=percent is=100
     row
       button effect "Choose an effect" "选取效果" icon=Fx
-      button more_appearance "Open the Appearance panel" "打开“外观”面板"
+      button more_appearance "Open the Appearance panel" "打开“外观”面板" icon=Menu
   fold "Text" "文字"
     own text "Character and Paragraph" "字符和段落" high=90
   fold "Align" "对齐"
     row
-      button left "Horizontal Align Left" "水平左对齐"
-      button center "Horizontal Align Center" "水平居中对齐"
-      button right "Horizontal Align Right" "水平右对齐"
-      button top "Vertical Align Top" "垂直顶对齐"
-      button middle "Vertical Align Center" "垂直居中对齐"
-      button bottom "Vertical Align Bottom" "垂直底对齐"
+      button left "Horizontal Align Left" "水平左对齐" icon=AlignLeft
+      button center "Horizontal Align Center" "水平居中对齐" icon=AlignCenter
+      button right "Horizontal Align Right" "水平右对齐" icon=AlignRight
+      button top "Vertical Align Top" "垂直顶对齐" icon=AlignTop
+      button middle "Vertical Align Center" "垂直居中对齐" icon=AlignMiddle
+      button bottom "Vertical Align Bottom" "垂直底对齐" icon=AlignBottom
   fold "Pathfinder" "路径查找器"
     row
-      button unite "Unite" "联集"
-      button minus_front "Minus Front" "减去顶层"
-      button intersect "Intersect" "交集"
-      button exclude "Exclude" "差集"
+      button unite "Unite" "联集" icon=unite
+      button minus_front "Minus Front" "减去顶层" icon=minus_front
+      button intersect "Intersect" "交集" icon=intersect
+      button exclude "Exclude" "差集" icon=exclude
   fold "Quick Actions" "快速操作"
     own actions "Quick Actions" "快速操作" high=70
 

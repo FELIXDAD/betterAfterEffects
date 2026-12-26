@@ -98,12 +98,12 @@ panel ai.character "Character" "字符"
       - 3/4 "3/4 em" "3/4 全角空格"
       - 1 "1 em" "1 全角空格"
   row
-    toggle all_caps "All Caps" "全部大写字母"
-    toggle small_caps "Small Caps" "小型大写字母"
-    toggle superscript "Superscript" "上标"
-    toggle subscript "Subscript" "下标"
-    toggle underline "Underline" "下划线"
-    toggle strikethrough "Strikethrough" "删除线"
+    toggle all_caps "All Caps" "全部大写字母" icon=caps
+    toggle small_caps "Small Caps" "小型大写字母" icon=SmallCaps
+    toggle superscript "Superscript" "上标" icon=TextSuperscript
+    toggle subscript "Subscript" "下标" icon=TextSubscript
+    toggle underline "Underline" "下划线" icon=underline
+    toggle strikethrough "Strikethrough" "删除线" icon=strike
   row
     choice language "Language" "语言" bare
     choice antialias "Anti-aliasing" "消除锯齿"
@@ -112,12 +112,12 @@ panel ai.character "Character" "字符"
       - crisp "Crisp" "明晰"
       - strong "Strong" "强"
   row "Snap to Glyph" "对齐字形"
-    toggle snap_baseline "Baseline" "基线"
-    toggle snap_x_height "x-height" "x 高度"
-    toggle snap_glyph "Glyph Bounds" "字形边界"
-    toggle snap_proximity "Proximity Guides" "邻近参考线"
-    toggle snap_angular "Angular Guides" "角度参考线"
-    toggle snap_anchor "Anchor Point" "锚点"
+    toggle snap_baseline "Baseline" "基线" icon=snap_baseline
+    toggle snap_x_height "x-height" "x 高度" icon=snap_x
+    toggle snap_glyph "Glyph Bounds" "字形边界" icon=snap_glyph
+    toggle snap_proximity "Proximity Guides" "邻近参考线" icon=snap_near
+    toggle snap_angular "Angular Guides" "角度参考线" icon=snap_angle
+    toggle snap_anchor "Anchor Point" "锚点" icon=snap_anchor
 
 panel ai.paragraph "Paragraph" "段落"
   menu
@@ -144,18 +144,18 @@ panel ai.paragraph "Paragraph" "段落"
     line
     item reset "Reset Panel" "重置面板"
   icons align "Alignment" "对齐方式" bare
-    - left "Align left" "左对齐"
-    - center "Align center" "居中对齐"
-    - right "Align right" "右对齐"
-    - justify_left "Justify with last line aligned left" "两端对齐，末行左对齐"
-    - justify_center "Justify with last line aligned center" "两端对齐，末行居中对齐"
-    - justify_right "Justify with last line aligned right" "两端对齐，末行右对齐"
-    - justify_all "Justify all lines" "全部两端对齐"
+    - left "Align left" "左对齐" icon=TextAlignLeft
+    - center "Align center" "居中对齐" icon=TextAlignCenter
+    - right "Align right" "右对齐" icon=TextAlignRight
+    - justify_left "Justify with last line aligned left" "两端对齐，末行左对齐" icon=justify_left
+    - justify_center "Justify with last line aligned center" "两端对齐，末行居中对齐" icon=justify_center
+    - justify_right "Justify with last line aligned right" "两端对齐，末行右对齐" icon=justify_right
+    - justify_all "Justify all lines" "全部两端对齐" icon=justify_all
   row
     icons bullets "Bullets and Numbering" "项目符号和编号"
-      - none "None" "无"
-      - bullets "Bullets" "项目符号"
-      - numbers "Numbers" "编号"
+      - none "None" "无" icon=no_list
+      - bullets "Bullets" "项目符号" icon=bullets
+      - numbers "Numbers" "编号" icon=numbers
     button list_options "Bullets and Numbering..." "项目符号和编号..."
   row
     number indent_left "Left indent" "左缩进" -1296..1296 in=pt decimals=3
@@ -193,7 +193,7 @@ panel ai.character_styles "Character Styles" "字符样式"
     item reset "Reset Normal Character Style" "重置正常字符样式"
   own list "Character Styles" "字符样式" high=160
   row
-    button new "Create New Style" "创建新样式"
+    button new "Create New Style" "创建新样式" icon=Add
     button delete "Delete Selected Styles" "删除所选样式" icon=Trash
 
 panel ai.paragraph_styles "Paragraph Styles" "段落样式"
@@ -218,7 +218,7 @@ panel ai.paragraph_styles "Paragraph Styles" "段落样式"
     item reset "Reset Normal Paragraph Style" "重置正常段落样式"
   own list "Paragraph Styles" "段落样式" high=160
   row
-    button new "Create New Style" "创建新样式"
+    button new "Create New Style" "创建新样式" icon=Add
     button delete "Delete Selected Styles" "删除所选样式" icon=Trash
 
 panel ai.opentype "OpenType" "OpenType"
@@ -252,15 +252,15 @@ panel ai.opentype "OpenType" "OpenType"
     - numerator "Numerator" "分子"
     - denominator "Denominator" "分母"
   row
-    toggle standard_ligatures "Standard Ligatures" "标准连字"
-    toggle contextual "Contextual Alternates" "上下文替代字"
-    toggle discretionary "Discretionary Ligatures" "自由连字"
-    toggle swash "Swash" "花饰字"
-    toggle stylistic "Stylistic Alternates" "文体替代字"
-    toggle titling "Titling Alternates" "标题替代字"
-    toggle ordinals "Ordinals" "序数字"
-    toggle fractions "Fractions" "分数字"
-    button stylistic_sets "Stylistic Sets" "风格组合"
+    toggle standard_ligatures "Standard Ligatures" "标准连字" icon=text_fi
+    toggle contextual "Contextual Alternates" "上下文替代字" icon=text_oc
+    toggle discretionary "Discretionary Ligatures" "自由连字" icon=text_st
+    toggle swash "Swash" "花饰字" icon=text_swash
+    toggle stylistic "Stylistic Alternates" "文体替代字" icon=text_alt
+    toggle titling "Titling Alternates" "标题替代字" icon=text_title
+    toggle ordinals "Ordinals" "序数字" icon=text_ord
+    toggle fractions "Fractions" "分数字" icon=text_half
+    button stylistic_sets "Stylistic Sets" "风格组合" icon=text_set
   line
   check proportional_metrics "Proportional Metrics" "等比公制字"
   check kana "Horizontal or Vertical Style" "水平或垂直样式字"
@@ -292,8 +292,8 @@ panel ai.glyphs "Glyphs" "字形"
   row
     own font "Font Family" "字体系列" high=22 wide=140
     choice style "Font Style" "字体样式" bare
-    button smaller "Zoom Out" "缩小"
-    button larger "Zoom In" "放大"
+    button smaller "Zoom Out" "缩小" icon=MountainSmall
+    button larger "Zoom In" "放大" icon=MountainLarge
 
 panel ai.tabs "Tabs" "制表符"
   menu
@@ -304,12 +304,12 @@ panel ai.tabs "Tabs" "制表符"
     item snap "Snap To Unit" "对齐单位"
   row
     icons kind "Tab" "制表符" bare
-      - left "Left-Justified Tab" "左对齐制表符"
-      - center "Center-Justified Tab" "居中对齐制表符"
-      - right "Right-Justified Tab" "右对齐制表符"
-      - decimal "Decimal-Justified Tab" "小数点对齐制表符"
+      - left "Left-Justified Tab" "左对齐制表符" icon=tab_left
+      - center "Center-Justified Tab" "居中对齐制表符" icon=tab_center
+      - right "Right-Justified Tab" "右对齐制表符" icon=tab_right
+      - decimal "Decimal-Justified Tab" "小数点对齐制表符" icon=tab_decimal
     number position "X:" "X：" 0..16383 in=length decimals=4
     text leader "Leader:" "前导符：" wide=50
     text align_on "Align On:" "对齐位置：" is=. wide=30 when=kind:decimal
-    button fit "Position Panel Above Text" "将面板置于文本上方"
+    button fit "Position Panel Above Text" "将面板置于文本上方" icon=fit_above
   own ruler "Tab Ruler" "定位标尺" high=40

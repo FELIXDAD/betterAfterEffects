@@ -253,17 +253,17 @@ dialog ai.repeat_options "Repeat Options" "重复选项" runs=repeat.set preview
       number horizontal "Horizontal spacing:" "水平间距：" -1000..16383 in=length decimals=4
       number vertical "Vertical spacing:" "垂直间距：" -1000..16383 in=length decimals=4
       icons type "Grid type:" "网格类型："
-        - grid "Grid" "网格"
-        - brick_row "Brick by row" "砖形（按行）"
-        - brick_column "Brick by column" "砖形（按列）"
+        - grid "Grid" "网格" icon=rearrange
+        - brick_row "Brick by row" "砖形（按行）" icon=brick_row
+        - brick_column "Brick by column" "砖形（按列）" icon=brick_column
       icons flip_row "Flip row:" "翻转行："
-        - none "None" "无"
-        - horizontal "Flip horizontal" "水平翻转"
-        - vertical "Flip vertical" "垂直翻转"
+        - none "None" "无" icon=clear
+        - horizontal "Flip horizontal" "水平翻转" icon=Reflect
+        - vertical "Flip vertical" "垂直翻转" icon=reflect_v
       icons flip_column "Flip column:" "翻转列："
-        - none "None" "无"
-        - horizontal "Flip horizontal" "水平翻转"
-        - vertical "Flip vertical" "垂直翻转"
+        - none "None" "无" icon=clear
+        - horizontal "Flip horizontal" "水平翻转" icon=Reflect
+        - vertical "Flip vertical" "垂直翻转" icon=reflect_v
     tab "Mirror" "镜像"
       number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90
 
@@ -282,8 +282,8 @@ dialog ai.blend_options "Blend Options" "混合选项" runs=blend.set preview
   number steps "Steps:" "步数：" 1..1000 is=8 when=spacing:steps
   number distance "Distance:" "距离：" 0.1..1000 in=length decimals=4 is=4 when=spacing:distance
   icons orientation "Orientation:" "取向："
-    - page "Align to Page" "对齐页面"
-    - path "Align to Path" "对齐路径"
+    - page "Align to Page" "对齐页面" icon=blend_page
+    - path "Align to Path" "对齐路径" icon=blend_path
 
 dialog ai.warp "Warp Options" "变形选项" runs=envelope.warp preview
   choice style "Style:" "样式："
@@ -352,15 +352,15 @@ dialog ai.graph_type "Graph Type" "图表类型" runs=graph.set_type wide=490
     - category "Category Axis" "类别轴"
   group "Type" "类型"
     icons type "Type" "类型" bare
-      - column "Column" "柱形图"
-      - stacked_column "Stacked Column" "堆积柱形图"
-      - bar "Bar" "条形图"
-      - stacked_bar "Stacked Bar" "堆积条形图"
-      - line "Line" "折线图"
-      - area "Area" "面积图"
-      - scatter "Scatter" "散点图"
-      - pie "Pie" "饼图"
-      - radar "Radar" "雷达图"
+      - column "Column" "柱形图" icon=GraphColumns
+      - stacked_column "Stacked Column" "堆积柱形图" icon=GraphColumnsStacked
+      - bar "Bar" "条形图" icon=GraphBars
+      - stacked_bar "Stacked Bar" "堆积条形图" icon=GraphBarsStacked
+      - line "Line" "折线图" icon=CurveTool
+      - area "Area" "面积图" icon=GraphArea
+      - scatter "Scatter" "散点图" icon=GraphScatter
+      - pie "Pie" "饼图" icon=GraphPie
+      - radar "Radar" "雷达图" icon=graph_radar
     choice axis "Value Axis:" "数值轴：" shown=type:column|stacked_column|line|area|scatter
       - left "On Left Side" "位于左侧"
       - right "On Right Side" "位于右侧"
@@ -505,8 +505,8 @@ dialog ai.artboard_options "Artboard Options" "画板选项" runs=artboard.set w
         number height "Height:" "高度：" 1..16383 in=length decimals=4 wide=84
         toggle constrain "Constrain Proportions" "约束比例" icon=Pickwhip
         icons orientation "Orientation:" "方向："
-          - portrait "Portrait" "纵向"
-          - landscape "Landscape" "横向"
+          - portrait "Portrait" "纵向" icon=portrait
+          - landscape "Landscape" "横向" icon=landscape
       column wide=24
         own origin "Reference Point" "参考点" high=20 wide=20
       column
@@ -532,11 +532,11 @@ dialog ai.artboard_options "Artboard Options" "画板选项" runs=artboard.set w
 
 dialog ai.rearrange_artboards "Rearrange All Artboards" "重新排列所有画板" runs=artboard.rearrange
   icons layout "Layout:" "版面："
-    - grid_row "Grid by Row" "按行设置网格"
-    - grid_column "Grid by Column" "按列设置网格"
-    - row "Arrange by Row" "按行排列"
-    - column "Arrange by Column" "按列排列"
-  toggle right_to_left "Change to Right-to-Left Layout" "更改为从右至左的版面"
+    - grid_row "Grid by Row" "按行设置网格" icon=by_row
+    - grid_column "Grid by Column" "按列设置网格" icon=by_column
+    - row "Arrange by Row" "按行排列" icon=one_row
+    - column "Arrange by Column" "按列排列" icon=one_column
+  toggle right_to_left "Change to Right-to-Left Layout" "更改为从右至左的版面" icon=right_to_left
   number columns "Columns:" "列数：" 1..1000 is=2
   number spacing "Spacing:" "间距：" 0..16383 in=length decimals=4 is=20
   check move_art "Move Artwork with Artboard" "随画板移动图稿" is=on
