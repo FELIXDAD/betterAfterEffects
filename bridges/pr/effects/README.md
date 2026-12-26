@@ -1,6 +1,6 @@
 # 在真的 Premiere 里问每个效果和过渡
 
-`docs/spec/pr/effects-transitions.md` 附录里的视频效果和过渡，逐个加一次：里面叫什么、有哪些参数；过渡把两张图变成什么。用的是 [`../check`](../check/README.md) 的那套办法：自己打开、自己跑、自己关，每一步有时限，不用人看着。估计 15–25 分钟，30 MB；结果大约 60 MB。
+`docs/spec/pr/effects-transitions.md` 附录里的视频效果和过渡，逐个加一次：里面叫什么、有哪些参数；过渡把两张图变成什么。用的是 [`../check`](../check/README.md) 的那套办法：自己打开、自己跑、自己关，每一步有时限，不用人看着。估计 15–25 分钟，不到 1 MB；结果大约 60 MB。
 
 ```
 powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects
