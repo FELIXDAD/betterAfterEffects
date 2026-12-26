@@ -32,6 +32,8 @@
 #[cfg(feature = "render")]
 pub mod batch;
 pub mod content;
+#[cfg(feature = "render")]
+mod load;
 pub mod operators;
 pub mod ops;
 pub mod paint;
