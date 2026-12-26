@@ -10,6 +10,9 @@
 //! * `Registry<EffectInfo>`: catalog entries (Chinese names, category,
 //!   keywords) for the Effect menu and the Effects & Presets panel.
 //!
+//! They are the process-wide ones too ([`crate::registries`]): reading and writing AE projects
+//! and expressions find an effect's parameters there, with or without a window.
+//!
 //! Renderers sync their [`bae_render::EffectLibrary`] from the registry
 //! ([`bae_render::EffectLibrary::sync`]), so effects loaded later (plugins)
 //! reach open viewers without a restart.
@@ -22,6 +25,7 @@ use bae_render::Effect;
 use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, registry_id};
 
 use crate::catalog::EffectInfo;
+use crate::registries::{self, EffectRegistries};
 
 /// App module of the built-in effects.
 #[derive(Debug, Default)]
@@ -119,6 +123,10 @@ impl AppModule for EffectsModule {
                 }
             }
         });
+        // For who asks by name: panels, AE projects, expressions.
+        let registries = EffectRegistries { defs, infos };
+        registries::publish_first(registries.clone());
+        app.insert_resource(registries);
     }
 }
 

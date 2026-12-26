@@ -57,6 +57,7 @@ mod project_warmup;
 #[cfg(windows)]
 pub use project_warmup::{prepare_distribution, prepare_project};
 pub mod profile;
+pub mod registries;
 mod target;
 #[cfg(test)]
 mod target_tests;
