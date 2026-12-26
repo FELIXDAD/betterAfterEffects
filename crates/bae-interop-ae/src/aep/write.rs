@@ -1852,9 +1852,9 @@ struct PsdLayer {
     canvas: bool,
 }
 
-/// The index of a PSD layer that cannot be found (the file is missing, or the
-/// layer gone): of no layer. AE goes by the name when the index is wrong.
-const NO_LAYER: u32 = 9999;
+/// For a PSD layer that cannot be found (the file is missing, or the layer
+/// gone): AE goes by the name when the index is wrong.
+use bae_model::psd::NO_LAYER;
 
 /// The layer of the PSD at `path` an asset is (`bae_model::psd`), with its
 /// name as the file has it now (else as BAE kept it). One BAE keys by
