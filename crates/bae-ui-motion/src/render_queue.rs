@@ -4039,6 +4039,27 @@ mod tests {
         assert_eq!((outputs(&q, a), outputs(&q, b)), (1, 2));
     }
 
+    /// A layer that could not be drawn is named as the Timeline names it, with its frames; an
+    /// effect that failed as before.
+    #[test]
+    fn a_layer_with_too_many_shapes_is_named() {
+        let project = Project::new();
+        let missing = |effect: &str, message: &str| bae_render::FailedEffect {
+            effect: effect.into(),
+            message: message.into(),
+            frames: vec![0, 1, 2, 7],
+        };
+        let layer = missing("/comps/main/layers/Map", bae_render::TOO_MANY_SHAPES);
+        assert_eq!(
+            failed_effect(&project.stage, &layer),
+            tr("Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}")
+                .replace("{layer}", "Map")
+                .replace("{frames}", "0–2, 7")
+        );
+        let effect = missing("Swarm", "SMART_RENDER failed (515)");
+        assert_eq!(failed_effect(&project.stage, &effect), effect.warning());
+    }
+
     fn comp_info(path: &str, name: &str) -> CompInfo {
         CompInfo {
             path: PrimPath::new(path).unwrap(),
