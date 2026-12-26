@@ -57,8 +57,14 @@ const KERNELS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "bae.effects.spatial",
-        &["directional", "matte_choke", "cartoon_smooth"],
-        "at most 72 and 8 taps, or the choker's radius, which is within its largest",
+        &[
+            "directional",
+            "matte_choke",
+            "cartoon_smooth",
+            "cartoon_rows",
+            "cartoon_shade",
+        ],
+        "at most 72 taps, or the choker's radius or Cartoon's, which are within their largest",
     ),
     (
         "bae.effects.spread columns",

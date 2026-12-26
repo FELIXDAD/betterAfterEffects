@@ -664,19 +664,6 @@ impl Spatial {
     }
 }
 
-fn blurred(
-    target: &mut dyn EffectTarget,
-    input: &GpuImage,
-    sigma: [f64; 2],
-    edge: Edge,
-    out: IRect,
-) -> Result<GpuImage, RenderError> {
-    if sigma.map(blur::radius) == [0, 0] {
-        return Ok(input.clone());
-    }
-    blur::plan_gaussian(input.rect, sigma, edge, out).encode(target, input)
-}
-
 /// Simplified Chinese popup labels in AE menu order (disk values start at one).
 pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static str]> {
     Some(match (match_name, param_id) {

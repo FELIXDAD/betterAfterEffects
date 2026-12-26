@@ -20,145 +20,170 @@ fn emboss(@builtin(global_invocation_id) id: vec3<u32>) {
     store(p, vec4<f32>(mix(colored, base, f.arg[0].w) * c.a, c.a));
 }
 
+// Cartoon (AE 26.2.1, read as floats). It works on coded colours, each channel to
+// the power 0.625, black where the layer is empty and past its edges.
+@compute @workgroup_size(8, 8)
+fn cartoon_code(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = f.out.xy + vec2<i32>(id.xy);
+    if any(p >= f.out.zw) { return; }
+    let c = load(src, f.src, p);
+    store(p, vec4<f32>(pow(max(straight(c), vec3<f32>(0.0)), vec3<f32>(0.625)), c.a));
+}
+
+// How far apart two colours are, squared: light and the two colour differences.
+fn cartoon_apart(d: vec3<f32>) -> f32 {
+    let light = dot(d, LUMA);
+    let v = vec3<f32>(light, (d.b - light) * (0.5 / 0.886), (d.r - light) * (0.5 / 0.701));
+    return dot(v, v);
+}
+
+// Detail Radius and Threshold: one line of a bilateral blur, along the rows and the
+// columns, twice for the strokes and three times for the shades. AE reads the weight
+// of a difference from a table of 101, down to 0.01.
 @compute @workgroup_size(8, 8)
 fn cartoon_smooth(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = f.out.xy + vec2<i32>(id.xy);
     if any(p >= f.out.zw) { return; }
-    let guide = load(src, f.src, p);
-    if guide.a == 0.0 {
-        store(p, guide);
-        return;
-    }
-    let range = max(0.001, f.arg[0].w);
-    let radius = f.arg[0].z;
-    let taps = min(i32(ceil(radius)), 8);
-    let step = radius / f32(taps);
-    let axis = f.arg[0].xy;
-    let integral = fract(step) == 0.0;
-    var sum = load(aux, f.aux, p);
+    let here = load(src, f.src, p);
+    let axis = vec2<i32>(f.arg[0].xy);
+    let radius = i32(f.arg[0].z);
+    var sum = here.rgb;
     var norm = 1.0;
-    for (var i = -taps; i <= taps; i++) {
-        if i == 0 { continue; }
-        let q = clamp_to_rect(vec2<f32>(p) + axis * (step * f32(i)), f.src);
-        var sample_guide: vec4<f32>;
-        var sample_pixel: vec4<f32>;
-        if integral {
-            sample_guide = load(src, f.src, vec2<i32>(q));
-            sample_pixel = load(aux, f.aux, vec2<i32>(q));
-        } else {
-            sample_guide = bilinear(src, f.src, q);
-            sample_pixel = bilinear(aux, f.aux, q);
-        }
-        let delta = straight(sample_guide) - straight(guide);
-        let spatial = f32(i) / f32(taps);
-        let weight = exp(-2.0 * spatial * spatial - dot(delta, delta) / (range * range)) * sample_guide.a;
-        sum += weight * sample_pixel;
+    for (var i = -radius; i <= radius; i++) {
+        let q = p + axis * i;
+        if i == 0 || any(q < f.src.xy) || any(q >= f.src.zw) { continue; }
+        let c = textureLoad(src, q - f.src.xy, 0).rgb;
+        let entry = floor(cartoon_apart(c - here.rgb) * f.arg[1].x);
+        if entry > 100.0 { continue; }
+        let weight = exp(-0.046 * entry - f32(i * i) * f.arg[0].w);
+        sum += weight * c;
         norm += weight;
     }
-    store(p, sum / norm);
+    store(p, vec4<f32>(sum / norm, here.a));
 }
 
-fn cartoon_brightness(rgb: vec3<f32>) -> f32 {
-    return dot(pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(0.625)), LUMA);
+fn cartoon_light(p: vec2<i32>) -> f32 {
+    return dot(load(src, f.src, p).rgb, LUMA);
 }
 
-fn cartoon_signal(p: vec2<i32>, fallback: f32) -> f32 {
-    let c = load(aux, f.aux, clamp(p, f.aux.xy, f.aux.zw - 1));
-    return select(fallback, cartoon_brightness(straight(c)), c.a > 0.0);
-}
-
+// The strokes come of the difference of two blurs, five times over: along the
+// rows first, each blur as a half float and what that leaves of it.
 @compute @workgroup_size(8, 8)
-fn cartoon_fill(@builtin(global_invocation_id) id: vec3<u32>) {
+fn cartoon_rows(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = f.out.xy + vec2<i32>(id.xy);
+    if any(p >= f.out.zw) { return; }
+    let radius = i32(f.arg[0].x);
+    var sum = vec2<f32>(cartoon_light(p));
+    var norm = vec2<f32>(1.0);
+    for (var i = 1; i <= radius; i++) {
+        let weight = exp(-f32(i * i) * f.arg[0].yz);
+        sum += weight * (cartoon_light(p - vec2<i32>(i, 0)) + cartoon_light(p + vec2<i32>(i, 0)));
+        norm += 2.0 * weight;
+    }
+    let blurs = sum / norm;
+    let halves = unpack2x16float(pack2x16float(blurs));
+    store(p, vec4<f32>(halves, blurs - halves));
+}
+
+fn cartoon_row(p: vec2<i32>) -> vec2<f32> {
+    let v = load(aux, f.aux, p);
+    return v.xy + v.zw;
+}
+
+// A shade `t` of the way from one step to the next, `width` of it a slope: a
+// smoothstep, and past a whole step the middle of a wider one.
+fn cartoon_step(t: f32, width: f32) -> f32 {
+    let z = (t - 0.5) / width;
+    if width < 1.0 { return smoothstep(0.0, 1.0, 0.5 + z); }
+    return 0.5 + z * width * (1.5 - 2.0 * z * z) / (1.5 - 0.5 / (width * width));
+}
+
+// The shades of `src` and the strokes of `aux` (`cartoon_rows`), still coded
+// unless nothing comes after it.
+@compute @workgroup_size(8, 8)
+fn cartoon_shade(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = f.out.xy + vec2<i32>(id.xy);
     if any(p >= f.out.zw) { return; }
     let c = load(src, f.src, p);
-    if c.a == 0.0 {
-        store(p, c);
-        return;
+    var rgb = vec3<f32>(1.0);
+    if f.arg[2].x > 0.0 {
+        rgb = c.rgb;
+        let light = dot(rgb, LUMA);
+        if light > 0.0 {
+            var near: array<f32, 9>;
+            for (var i = 0; i < 9; i++) { near[i] = cartoon_light(p + vec2<i32>(i % 3 - 1, i / 3 - 1)); }
+            let across = near[2] + 2.0 * near[5] + near[8] - near[0] - 2.0 * near[3] - near[6];
+            let down = near[6] + 2.0 * near[7] + near[8] - near[0] - 2.0 * near[1] - near[2];
+            // Shading Smoothness, less of it where the light changes.
+            let width = f.arg[2].y / max(1.0, 125.0 * length(vec2<f32>(across, down)));
+            let at = light * f.arg[2].x;
+            rgb *= (floor(at) + cartoon_step(fract(at), width)) / at;
+        }
     }
-
-    let xy = vec2<f32>(p);
-    let width = max(0.5, f.arg[0].z) * 2.5;
-    let dx = vec2<i32>(1, 0);
-    let dy = vec2<i32>(0, 1);
-    let center = cartoon_signal(p, cartoon_brightness(straight(c)));
-    let left = cartoon_signal(p - dx, center);
-    let right = cartoon_signal(p + dx, center);
-    let top = cartoon_signal(p - dy, center);
-    let bottom = cartoon_signal(p + dy, center);
-    let gradient = vec2<f32>(right - left, bottom - top);
-    let laplacian = left + right + top + bottom - 4.0 * center;
-    let warp = -sign(laplacian) * gradient * f.arg[0].w * width;
-    let fill = bilinear(aux, f.aux, clamp_to_rect(xy + warp, f.aux));
-    let rgb = select(straight(c), straight(fill), fill.a > 0.0);
-
-    // AE quantizes Rec.601 luma after encoding each straight channel to
-    // the power 0.625, then changes brightness without changing the hue.
-    let brightness = cartoon_brightness(rgb);
-    let steps = f.arg[0].x - 1.0;
-    let bins = brightness * steps;
-    let step = max(max(abs(left - center), abs(right - center)),
-                   max(abs(top - center), abs(bottom - center)));
-    let base_smooth = f.arg[0].y;
-    // At the default smoothness, flat regions keep their shade while the
-    // pixels immediately next to a contrast boundary still quantize.
-    let edge = smoothstep(0.018, 0.068, step) * (1.0 - smoothstep(0.70, 1.0, base_smooth));
-    let flat = (1.0 - smoothstep(0.001, 0.005, step)) * smoothstep(0.45, 0.60, base_smooth);
-    let smoothness = base_smooth - 0.31 * edge + 0.10 * flat;
-    let transition = max(0.001, pow(saturate((smoothness - 0.40) / 0.30), 1.6));
-    let q = floor(bins) + smoothstep(0.5 - transition * 0.5, 0.5 + transition * 0.5, fract(bins));
-    let shading = mix(q / steps, brightness, smoothstep(0.60, 0.70, smoothness));
-    let shade = pow(shading / max(1e-6, brightness), 1.6);
-    store(p, vec4<f32>(rgb * shade * c.a, c.a));
+    if f.arg[1].w > 0.0 {
+        let radius = i32(f.arg[0].x);
+        var sum = cartoon_row(p);
+        var norm = vec2<f32>(1.0);
+        for (var i = 1; i <= radius; i++) {
+            let weight = exp(-f32(i * i) * f.arg[0].yz);
+            sum += weight * (cartoon_row(p - vec2<i32>(0, i)) + cartoon_row(p + vec2<i32>(0, i)));
+            norm += 2.0 * weight;
+        }
+        let blurs = sum / norm;
+        let edge = max(0.0, f.arg[1].x * blurs.y - 5.0 * blurs.x + f.arg[1].y);
+        rgb *= 1.0 - f.arg[1].w * (2.0 / 3.14159265) * atan(f.arg[1].z * edge);
+    }
+    if f.arg[2].z == 0.0 { store(p, vec4<f32>(rgb, c.a)); return; }
+    store(p, vec4<f32>(pow(rgb, vec3<f32>(1.6)) * c.a, c.a));
 }
 
+// Edge Enhancement moves the picture along its slope, the mean one of the square
+// that ends 3.5 pixels from here: the light along its sides, upright and level.
 @compute @workgroup_size(8, 8)
-fn cartoon_luma(@builtin(global_invocation_id) id: vec3<u32>) {
+fn cartoon_sides(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = f.out.xy + vec2<i32>(id.xy);
     if any(p >= f.out.zw) { return; }
-    let c = load(src, f.src, p);
-    let luma = pow(cartoon_brightness(straight(c)), 0.97);
-    store(p, vec4<f32>(luma * c.a, 0.0, 0.0, c.a));
+    var sum = vec2<f32>(cartoon_light(p)) * f.arg[1].x;
+    for (var i = 1; i <= 4; i++) {
+        let level = vec2<i32>(i, 0);
+        let upright = vec2<i32>(0, i);
+        sum += f.arg[0][i - 1] * vec2<f32>(
+            cartoon_light(p - upright) + cartoon_light(p + upright),
+            cartoon_light(p - level) + cartoon_light(p + level),
+        );
+    }
+    store(p, vec4<f32>(sum, 0.0, 1.0));
 }
 
-@compute @workgroup_size(8, 8)
-fn cartoon_stroke(@builtin(global_invocation_id) id: vec3<u32>) {
-    let p = f.out.xy + vec2<i32>(id.xy);
-    if any(p >= f.out.zw) { return; }
-    let xy = vec2<f32>(p);
-    let shift = f.arg[1].x;
-    var small = straight(load(src, f.src, p)).r;
-    var large = straight(load(aux, f.aux, p)).r;
-    if shift != 0.0 {
-        let dx = vec2<i32>(1, 0);
-        let dy = vec2<i32>(0, 1);
-        let left = straight(load(src, f.src, clamp(p - dx, f.src.xy, f.src.zw - 1))).r;
-        let right = straight(load(src, f.src, clamp(p + dx, f.src.xy, f.src.zw - 1))).r;
-        let top = straight(load(src, f.src, clamp(p - dy, f.src.xy, f.src.zw - 1))).r;
-        let bottom = straight(load(src, f.src, clamp(p + dy, f.src.xy, f.src.zw - 1))).r;
-        let gradient = clamp(vec2<f32>(right - left, bottom - top), vec2<f32>(-1), vec2<f32>(1));
-        let laplacian = left + right + top + bottom - 4.0 * small;
-        let pos = xy - sign(laplacian) * shift * gradient;
-        small = straight(bilinear(src, f.src, clamp_to_rect(pos, f.src))).r;
-        large = straight(bilinear(aux, f.aux, clamp_to_rect(pos, f.aux))).r;
-    }
-    // Edge profiles from gray steps match the relative change between two
-    // smoothing scales, with strokes on the darker side of the transition.
-    let relative = (large - small) / (small + 0.119);
-    let response = max(0.0, relative * f.arg[0].x - f.arg[0].w);
-    let strength = pow(response * (1461.0 * f.arg[0].y), 1.31);
-    let stroke = (1.0 - pow(1.0 + strength, -1.09)) * f.arg[0].z;
-    store(p, vec4<f32>(stroke, 0.0, 0.0, 1.0));
+// The side of the square `far` from p, `t` of the way to the next pixel out.
+fn cartoon_side(p: vec2<i32>, far: vec2<i32>, out: vec2<i32>, t: f32) -> vec2<f32> {
+    return mix(load(aux, f.aux, p + far).xy, load(aux, f.aux, p + far + out).xy, t);
 }
 
 @compute @workgroup_size(8, 8)
 fn cartoon_finish(@builtin(global_invocation_id) id: vec3<u32>) {
     let p = f.out.xy + vec2<i32>(id.xy);
     if any(p >= f.out.zw) { return; }
-    let c = load(src, f.src, p);
-    let rgb = select(c.rgb, vec3<f32>(c.a), f.arg[0].x != 0.0);
-    let stroke = load(aux, f.aux, p).r;
-    store(p, vec4<f32>(rgb * (1.0 - stroke), c.a));
+    let far = i32(f.arg[0].y);
+    let t = f.arg[0].z;
+    let x = vec2<i32>(1, 0);
+    let y = vec2<i32>(0, 1);
+    let slope = vec2<f32>(
+        cartoon_side(p, x * far, x, t).x - cartoon_side(p, -x * far, -x, t).x,
+        cartoon_side(p, y * far, y, t).y - cartoon_side(p, -y * far, -y, t).y,
+    );
+    let moved = vec2<f32>(p) + clamp(f.arg[0].x * slope, vec2<f32>(-f.arg[0].w), vec2<f32>(f.arg[0].w));
+    let at = clamp_to_rect(moved, f.src);
+    let q = vec2<i32>(at);
+    let part = fract(at);
+    var sum = vec4<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<i32>(i & 1, i >> 1);
+        let c = load(src, f.src, min(q + o, f.src.zw - 1));
+        let weight = select(1.0 - part, part, o == vec2<i32>(1));
+        sum += weight.x * weight.y * vec4<f32>(c.rgb * c.a, c.a);
+    }
+    store(p, vec4<f32>(pow(sum.rgb / max(sum.a, 1e-6), vec3<f32>(1.6)) * sum.a, sum.a));
 }
 
 // Roughen Edges (AE 26.2.1, measured on 32-bpc ramps, steps and even alphas).

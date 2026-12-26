@@ -1,7 +1,7 @@
 //! Stylize and perspective filters with spatial sampling or intermediate images.
 mod definitions;
 
-use super::{blurred, color, dispatch};
+use super::{color, dispatch};
 use crate::{
     EffectTarget, TargetEffect,
     blur::{self, Edge},
@@ -70,37 +70,67 @@ fn relief(p: Params<'_>) -> [f32; 2] {
     [angle.sin(), -angle.cos()].map(|v| (v * distance) as f32)
 }
 
-fn cartoon_radius(p: Params<'_>) -> f64 {
-    p.f(2).clamp(0.001, 40.) * p.p.scale
+/// Where AE ends a Gaussian: at a tenth of its middle, this many sigmas out.
+fn cartoon_end() -> f64 {
+    (2. * 10_f64.ln()).sqrt()
 }
 
-fn cartoon_width(p: Params<'_>) -> f64 {
-    p.f(10).clamp(0.001, 20.) * p.p.scale
+/// What Cartoon reads around a pixel, in pixels.
+struct CartoonReach {
+    /// Of one line of the smoothing (Detail Radius); 0: none.
+    detail: i32,
+    /// Of the strokes' blurs, and at least of the shades' slope.
+    edge: i32,
+    /// How far Edge Enhancement moves the picture at most.
+    shift: f64,
 }
 
-fn cartoon_sigmas(width: f64) -> [[f64; 2]; 2] {
-    [[1.065 * width; 2], [1.47 * width; 2]]
-}
-
-fn cartoon_edge_shift(p: Params<'_>) -> f64 {
-    p.f(15).clamp(-100., 100.) * cartoon_width(p) * 0.06
-}
-
-fn cartoon_edge_roi(p: Params<'_>, roi: IRect) -> IRect {
-    roi.inflate((1. + cartoon_edge_shift(p).abs()).ceil() as i32)
-}
-
-fn cartoon_field(p: Params<'_>, roi: IRect) -> IRect {
-    let width = cartoon_width(p);
-    let mut field = roi.inflate((2.5 * width).ceil() as i32 + 2);
-    if p.popup(1) != 1 {
-        let edge_roi = cartoon_edge_roi(p, roi);
-        for sigma in cartoon_sigmas(width) {
-            field =
-                field.union(&blur::plan_gaussian(IRect::EMPTY, sigma, Edge::Repeat, edge_roi).read);
+impl CartoonReach {
+    fn new(p: Params<'_>) -> Self {
+        let scale = p.p.scale;
+        let detail = p.f(2).clamp(0., 40.) * scale;
+        let wide = p.f(10).clamp(0.001, 20.) * p.f(9).max(1.) * scale;
+        Self {
+            detail: if detail < 0.4 {
+                0
+            } else {
+                detail.ceil() as i32
+            },
+            edge: if p.popup(1) == 1 {
+                1
+            } else {
+                ((wide * cartoon_end()).ceil() as i32).max(1)
+            },
+            // Of light up to 8, brighter than white in float projects.
+            shift: 8. * cartoon_gain(p).abs(),
         }
     }
-    field
+
+    /// The picture that is moved, for `out`.
+    fn moved(&self, out: IRect) -> IRect {
+        if self.shift == 0. {
+            return out;
+        }
+        out.inflate(self.shift.ceil() as i32 + 1)
+    }
+
+    /// The picture whose slopes move it, for a `moved` one: they are read 4 pixels
+    /// out, along sides that go on for 4 more.
+    fn shaded(&self, moved: IRect) -> IRect {
+        moved.inflate(if self.shift == 0. { 0 } else { 9 })
+    }
+
+    /// The picture as it is after two rounds of smoothing: the strokes come of it, and
+    /// the shades of one round more.
+    fn smoothed(&self, moved: IRect) -> IRect {
+        self.shaded(moved).inflate(self.edge.max(1 + self.detail))
+    }
+}
+
+/// How many pixels Edge Enhancement moves the picture for each unit of light
+/// between two sides of the square its slope is measured on.
+fn cartoon_gain(p: Params<'_>) -> f64 {
+    p.f(15).clamp(-100., 100.) * p.p.scale * 0.25 / 7.
 }
 
 fn rough_border(p: Params<'_>) -> f64 {
@@ -139,6 +169,10 @@ impl Effect for Stylize {
                 let scales = [p.f(4), p.f(5)].map(|v| v.clamp(0., 30000.) * 0.01);
                 scaled(layer, rect_point(layer, 0.5), scales)
             }
+            // As far as the picture moves, where that shows.
+            Kind::Cartoon => input
+                .inflate((CartoonReach::new(p).shift / 8. - 0.05).ceil().max(0.) as i32)
+                .intersect(&layer(params, input)),
             // Beside what there is (1, 2), or as far as the blur (4).
             Kind::Roughen if matches!(p.popup(1), 1 | 2 | 4) && rough_border(p) > 0. => input
                 .inflate(if p.popup(1) == 4 {
@@ -165,7 +199,10 @@ impl Effect for Stylize {
                 let [x, y] = relief(p).map(|v| v.abs().ceil() as i32);
                 IRect::new(roi.x0 - x, roi.y0 - y, roi.x1 + x, roi.y1 + y)
             }
-            Kind::Cartoon => cartoon_field(p, roi).inflate(cartoon_radius(p).ceil() as i32),
+            Kind::Cartoon => {
+                let reach = CartoonReach::new(p);
+                reach.smoothed(reach.moved(roi)).inflate(2 * reach.detail)
+            }
             Kind::Roughen => blur::plan_shape(
                 blur::Shape::Boxes,
                 IRect::EMPTY,
@@ -330,84 +367,152 @@ fn cartoon(
     out: IRect,
     p: Params<'_>,
 ) -> Result<GpuImage, RenderError> {
-    let width = cartoon_width(p);
-    let radius = cartoon_radius(p) as f32;
+    let reach = CartoonReach::new(p);
+    let scale = p.p.scale;
     let mode = p.popup(1);
-    let field = cartoon_field(p, out).intersect(&input.rect);
-    let soft = if radius >= 1. && p.f(3) > 1. {
-        // Two 1D passes keep large detail radii bounded in cost.
-        let threshold = (p.f(3) * 0.0015) as f32;
-        let wide = dispatch(
-            target,
-            "cartoon_smooth",
-            input,
-            input,
-            field.inflate(radius.ceil() as i32).intersect(&input.rect),
-            &[[1., 0., radius, threshold]],
-            Store::All,
-        )?;
-        dispatch(
-            target,
-            "cartoon_smooth",
-            input,
-            &wide,
-            field,
-            &[[0., 1., radius, threshold]],
-            Store::All,
-        )?
-    } else {
-        input.clone()
-    };
-    let fill = if mode == 2 {
-        input.clone()
-    } else {
-        dispatch(
-            target,
-            "cartoon_fill",
-            input,
-            &soft,
-            out,
-            &[[
-                p.f(5) as f32,
-                (p.f(6) * 0.01) as f32,
-                width as f32,
-                (p.f(15).clamp(-100., 100.) * 0.01) as f32,
-            ]],
-            if mode == 3 { Store::All } else { p.p.store() },
-        )?
-    };
-    if mode == 1 {
-        return Ok(fill);
-    }
-    let luma = dispatch(target, "cartoon_luma", &soft, &soft, field, &[], Store::All)?;
-    let [narrow, wide] = cartoon_sigmas(width);
-    let edge_roi = cartoon_edge_roi(p, out).intersect(&input.rect);
-    let narrow = blurred(target, &luma, narrow, Edge::Repeat, edge_roi)?;
-    let wide = blurred(target, &luma, wide, Edge::Repeat, edge_roi)?;
-    let stroke = dispatch(
+    // Past the layer there is nothing to see, and black.
+    let layer = layer(p.p, input.rect).union(&input.rect);
+    let moved = reach.moved(out).intersect(&layer);
+    let slopes = reach.shaded(moved).intersect(&layer);
+    let smoothed = reach.smoothed(moved).intersect(&layer);
+
+    let mut picture = dispatch(
         target,
-        "cartoon_stroke",
-        &narrow,
-        &wide,
-        out,
-        &[
-            [
-                ((1. - 1. / p.f(9).max(1.)) / 0.375).powf(1.44) as f32,
-                (1. - p.f(11) * 0.01) as f32,
-                (p.f(12) * 0.01) as f32,
-                (0.009 - 0.0058 * p.f(16) + 0.14 * (p.f(17) - 0.5)) as f32,
-            ],
-            [cartoon_edge_shift(p) as f32, 0., 0., 0.],
-        ],
+        "cartoon_code",
+        input,
+        input,
+        smoothed.inflate(2 * reach.detail).intersect(&layer),
+        &[],
         Store::All,
     )?;
+    let sigma = p.f(2).clamp(0., 40.) * scale / cartoon_end();
+    // The weights' table has an entry each 0.092 of the squared difference.
+    let threshold = p.f(3).max(0.001) * 0.001;
+    let entries = 1. / (0.092 * threshold * threshold);
+    let round = |target: &mut dyn EffectTarget, picture: GpuImage, rect: IRect| {
+        if reach.detail == 0 {
+            return Ok(picture);
+        }
+        // The lines above and below are for the columns that follow.
+        let mut rows = rect;
+        rows.y0 -= reach.detail;
+        rows.y1 += reach.detail;
+        let mut picture = picture;
+        for (axis, rect) in [([1., 0.], rows), ([0., 1.], rect)] {
+            let falls = (0.5 / (sigma * sigma)) as f32;
+            picture = dispatch(
+                target,
+                "cartoon_smooth",
+                &picture,
+                &picture,
+                rect.intersect(&layer),
+                &[
+                    [axis[0], axis[1], reach.detail as f32, falls],
+                    [entries as f32, 0., 0., 0.],
+                ],
+                Store::All,
+            )?;
+        }
+        Ok::<_, RenderError>(picture)
+    };
+    picture = round(target, picture, smoothed.inflate(reach.detail))?;
+    picture = round(target, picture, smoothed)?;
+
+    let narrow = p.f(10).clamp(0.001, 20.) * scale;
+    let wide = narrow * p.f(9).max(1.);
+    let blurs = [
+        reach.edge as f32,
+        (0.5 / (narrow * narrow)) as f32,
+        (0.5 / (wide * wide)) as f32,
+        0.,
+    ];
+    let opacity = if mode == 1 { 0. } else { p.f(12) * 0.01 };
+    let rows = if opacity > 0. {
+        let mut rect = slopes;
+        rect.y0 -= reach.edge;
+        rect.y1 += reach.edge;
+        dispatch(
+            target,
+            "cartoon_rows",
+            &picture,
+            &picture,
+            rect.intersect(&layer),
+            &[blurs],
+            Store::All,
+        )?
+    } else {
+        picture.clone()
+    };
+    if mode != 2 {
+        picture = round(target, picture, slopes.inflate(1))?;
+    }
+    let last = reach.shift == 0.;
+    let shaded = dispatch(
+        target,
+        "cartoon_shade",
+        &picture,
+        &rows,
+        slopes,
+        &[
+            blurs,
+            [
+                (5.42 - p.f(17)) as f32,
+                (0.025 * p.f(16)) as f32,
+                (200. - 2. * p.f(11)).max(0.) as f32,
+                opacity as f32,
+            ],
+            [
+                if mode == 2 {
+                    0.
+                } else {
+                    p.f(5).max(2.) as f32 - 1.
+                },
+                10_f64.powf(0.12 * p.f(6) - 7.) as f32,
+                flag(last),
+                0.,
+            ],
+        ],
+        if last { p.p.store() } else { Store::All },
+    )?;
+    if last {
+        return Ok(shaded);
+    }
+
+    // The square's sides, at whole pixels: AE adds up eight points 3.5 pixels to
+    // either side, those at the ends by half.
+    let mut side = [0_f64; 5];
+    for i in 0..8 {
+        let at = (f64::from(i) - 3.5) * scale;
+        let weight = if matches!(i, 0 | 7) { 0.5 } else { 1. } / 7.;
+        let part = at - at.floor();
+        for (pixel, part) in [(at.floor(), 1. - part), (at.floor() + 1., part)] {
+            side[(pixel.abs() as usize).min(4)] += weight * part;
+        }
+    }
+    // (Those but the middle one are read twice.)
+    let [middle, near @ ..] = side.map(|v| v as f32);
+    let sides = dispatch(
+        target,
+        "cartoon_sides",
+        &shaded,
+        &shaded,
+        moved.inflate(5).intersect(&slopes),
+        &[near.map(|v| v * 0.5), [middle, 0., 0., 0.]],
+        Store::All,
+    )?;
+    let far = 3.5 * scale;
     dispatch(
         target,
         "cartoon_finish",
-        &fill,
-        &stroke,
+        &shaded,
+        &sides,
         out,
-        &[[flag(mode == 2), 0., 0., 0.]],
+        &[[
+            cartoon_gain(p) as f32,
+            far.floor() as f32,
+            far.fract() as f32,
+            reach.shift as f32,
+        ]],
         p.p.store(),
     )
 }
