@@ -10,7 +10,8 @@ use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, tr};
 use egui::{Align2, Color32, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::habits::{Button, Face, Mark};
+use crate::face;
+use crate::habits::{Button, Face};
 use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
 use crate::timecode::timecode;
@@ -350,7 +351,7 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
             Face::Icon(Icon::Play) if session.plays().is_some() => Face::Icon(Icon::Stop),
             face => face,
         };
-        draw(p, cell, face, color);
+        face::draw(p, cell, face, color);
         if r.on_hover_text(hint(b)).clicked() {
             pressed = invocation(b);
         }
@@ -375,7 +376,7 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
         });
     }
     let plus = cell(31.0);
-    draw(
+    face::draw(
         ui.painter(),
         plus,
         Face::Icon(Icon::Add),
@@ -384,56 +385,6 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
     ui.interact(plus, ui.id().with("editor"), Sense::hover())
         .on_hover_text(format!("{}: {}", tr("Button Editor"), tr("Not made yet")));
     pressed
-}
-
-fn draw(p: &Painter, cell: Rect, face: Face, color: Color32) {
-    let square = Rect::from_center_size(cell.center(), vec2(16.0, 16.0));
-    let c = square.center();
-    let line = Stroke::new(1.3, color);
-    match face {
-        Face::Icon(icon) => icons::paint(p, square, icon, color),
-        Face::Text(text) => {
-            p.text(c, Align2::CENTER_CENTER, text, theme::font(12.0), color);
-        }
-        Face::Brace { left, mark } => {
-            let text = if left { "{" } else { "}" };
-            // The arrow comes to the brace from inside of it.
-            let side = if left { 1.0 } else { -1.0 };
-            let off = if mark == Mark::Arrow { 4.0 * side } else { 0.0 };
-            let at = c - vec2(off, 1.0);
-            p.text(at, Align2::CENTER_CENTER, text, theme::font(17.0), color);
-            match mark {
-                Mark::Arrow => {
-                    p.line_segment([c, pos2(c.x + 7.0 * side, c.y)], line);
-                    for up in [-3.0, 3.0] {
-                        p.line_segment([c, pos2(c.x + 3.0 * side, c.y + up)], line);
-                    }
-                }
-                Mark::Off => {
-                    let ends = [square.left_bottom(), square.right_top()];
-                    p.line_segment(ends, line);
-                }
-                Mark::None => {}
-            }
-        }
-        Face::Film { out, closes } => {
-            // Two pieces of film: apart where a gap stays.
-            let apart = if closes { 1.0 } else { 4.0 };
-            for side in [-1.0, 1.0] {
-                let (from, to) = (c.x + side * apart, c.x + side * 9.5);
-                let y = c.y + 1.0..=c.y + 6.0;
-                let piece = Rect::from_x_y_ranges(from.min(to)..=from.max(to), y);
-                p.rect_stroke(piece, 0.0, line, egui::StrokeKind::Inside);
-            }
-            let (tip, tail) = if out { (-6.0, 0.0) } else { (0.0, -6.0) };
-            p.line_segment([pos2(c.x, c.y + tail), pos2(c.x, c.y + tip)], line);
-            let back = if out { 3.0 } else { -3.0 };
-            for side in [-3.0, 3.0] {
-                let end = pos2(c.x + side, c.y + tip + back);
-                p.line_segment([pos2(c.x, c.y + tip), end], line);
-            }
-        }
-    }
 }
 
 #[cfg(test)]

@@ -15,10 +15,10 @@ use crate::{actions, session};
 
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,
-    max: pos2(1176.0, 400.0),
+    max: pos2(1240.0, 400.0),
 };
 /// Where time zero is, and how many points a second is in these tests.
-const ZERO: f32 = 176.0;
+const ZERO: f32 = 206.0;
 const SECOND: f32 = 100.0;
 
 struct Bench {
@@ -237,16 +237,16 @@ impl Bench {
     }
 }
 
-/// The middle of a row, `seconds` in.
+/// The middle of a row, `seconds` in: the tracks are from 60 to 373, each half of them has 154.
 fn at(row: &str, seconds: f64) -> Pos2 {
     let y = match row {
-        "V2" => 0.0,
-        "V1" => 40.0,
-        "A1" => 86.0,
-        "A2" => 126.0,
+        "V2" => 152.5,
+        "V1" => 193.5,
+        "A1" => 239.5,
+        "A2" => 280.5,
         _ => panic!("{row}"),
     };
-    pos2(ZERO + seconds as f32 * SECOND, 52.0 + y + 20.0)
+    pos2(ZERO + seconds as f32 * SECOND, y)
 }
 
 #[test]
@@ -587,4 +587,80 @@ fn both_languages() {
         let title = &variant.item().title;
         assert!(bae_ui::i18n::has_translation(title), "{title}");
     }
+}
+
+/// What a track's head says is written, and the keys and the source go by it.
+#[test]
+fn the_heads_of_the_tracks() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    let info = |b: &Bench, track: &str| {
+        let kind = match track.starts_with('A') {
+            true => TrackKind::Audio,
+            false => TrackKind::Video,
+        };
+        let number = track[1..].parse().unwrap();
+        let path = b.track(kind, number);
+        let t = b.timeline();
+        let own = t.tracks.iter().find(|t| t.info.path == path);
+        own.unwrap().info.clone()
+    };
+    let head = |row: &str, x: f32| pos2(x, at(row, 0.0).y);
+    b.click(head("V2", 122.5));
+    assert!(!info(&b, "V2").enabled);
+    b.click(head("A1", 122.5));
+    b.click(head("A2", 147.0));
+    assert!(info(&b, "A1").muted && info(&b, "A2").solo);
+    b.click(head("V1", 98.5));
+    b.click(head("A2", 51.0));
+    assert!(!info(&b, "V1").sync_lock && info(&b, "A2").locked);
+    b.click(head("A2", 51.0));
+
+    // At first V1 and the sounds are targets: a cut is made there.
+    b.run(
+        "clip.place",
+        json!({
+            "source": "/film", "at": s(0.0), "source_in": s(0.0), "source_out": s(1.5),
+            "video": b.track(TrackKind::Video, 2),
+        }),
+    );
+    b.session.lock().go_to(s(1.0));
+    b.act("edit.add_edit", Value::Null);
+    assert_eq!(b.picture()[..2], ["V1 0-1@4 1-2@5 2-4@4", "V2 0-1.5@0"]);
+    assert!(b.stage.undo(&b.author).is_some());
+    b.click(head("V1", 74.0));
+    b.click(head("V2", 74.0));
+    b.act("edit.add_edit", Value::Null);
+    assert_eq!(b.picture()[..2], ["V1 0-2@4 2-4@4", "V2 0-1@0 1-1.5@1"]);
+    // The next cut is looked for on them too, or on any.
+    b.act("edit.target", json!({"of": "audio"}));
+    b.act("edit.go", json!({"to": "next"}));
+    assert_eq!(b.session.lock().playhead(), s(1.5));
+    b.act("edit.go", json!({"to": "next", "all": true}));
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+}
+
+/// The middle and the bars beside the tracks: how much room each half has, how high they are.
+#[test]
+fn the_room_of_the_tracks() {
+    let mut b = Bench::new();
+    b.plain();
+    b.drag(pos2(500.0, 216.5), pos2(500.0, 296.5));
+    let split = b.session.lock().view().unwrap().split;
+    assert!((split - 234.0 / 308.0).abs() < 0.01, "{split}");
+    b.drag(pos2(500.0, 296.5), pos2(500.0, 216.5));
+    // The upper end of the pictures' bar, down half of it: twice as high.
+    b.drag(pos2(1217.0, 64.0), pos2(1217.0, 139.0));
+    let zoom = b.session.lock().view().unwrap().zoom;
+    assert!((zoom[0] - 2.0).abs() < 0.05 && zoom[1] == 1.0, "{zoom:?}");
+    // The edge of one track alone.
+    b.act("edit.track_height", json!({"of": "video", "by": -1}));
+    let before = b.session.lock().view().unwrap().high.len();
+    b.drag(pos2(100.0, 260.0), pos2(100.0, 280.0));
+    let high = b.session.lock().view().unwrap().high.clone();
+    let own = b.track(TrackKind::Audio, 1);
+    assert_eq!((before, high.len()), (0, 1));
+    assert!((high[&own] - 61.0).abs() < 1.5, "{high:?}");
 }

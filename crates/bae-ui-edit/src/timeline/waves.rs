@@ -14,7 +14,7 @@ use bae_model::{AssetFile, PrimPath, Stage, Time};
 use bae_render::AssetFiles;
 use egui::{Color32, Painter, Rect, epaint::Mesh, pos2};
 
-use super::scale::{ROW, Scale};
+use super::scale::{Rows, Scale};
 
 /// Narrower clips have none.
 const LEAST: f32 = 8.0;
@@ -31,9 +31,8 @@ struct Sound {
 /// What is drawn, and where.
 pub(super) struct Shown<'a> {
     pub timeline: &'a Timeline,
-    pub rows: &'a [(usize, f32)],
+    pub rows: &'a Rows,
     pub scale: Scale,
-    pub down: f32,
 }
 
 /// The files of a project, opened on the reading thread when the first is looked for.
@@ -64,12 +63,14 @@ impl Waves {
         let scale = &shown.scale;
         let area = scale.area;
         let mut mesh = Mesh::default();
-        for (i, y) in shown.rows {
-            let top = area.top() + y - shown.down;
-            let row = Rect::from_x_y_ranges(area.x_range(), top + TOP..=top + ROW - 4.0);
-            let track = shown.timeline.tracks.get(*i);
+        for row in shown.rows.seen() {
+            let rect = row.rect;
+            let row_of = rect
+                .with_min_y(rect.top() + TOP)
+                .with_max_y(rect.bottom() - 4.0);
+            let track = shown.timeline.tracks.get(row.track);
             let track = track.filter(|t| t.info.kind == TrackKind::Audio);
-            let Some(track) = track.filter(|_| row.intersects(area)) else {
+            let Some(track) = track.filter(|_| row_of.height() > 4.0) else {
                 continue;
             };
             let clips = track.clips();
@@ -85,7 +86,14 @@ impl Waves {
                     continue;
                 };
                 let x = a.max(area.left()) + 1.0..b.min(area.right()) - 1.0;
-                wave(&mut mesh, clip, (&peaks, of), scale, (x, row), color(clip));
+                wave(
+                    &mut mesh,
+                    clip,
+                    (&peaks, of),
+                    scale,
+                    (x, row_of),
+                    color(clip),
+                );
             }
         }
         if !mesh.is_empty() {

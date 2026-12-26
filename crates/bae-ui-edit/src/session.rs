@@ -167,6 +167,24 @@ pub struct Points {
     pub how: Trim,
 }
 
+/// What of a clip is drawn in the timeline (Timeline Display Settings).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shows {
+    pub video_names: bool,
+    pub audio_names: bool,
+    pub waves: bool,
+}
+
+impl Default for Shows {
+    fn default() -> Self {
+        Shows {
+            video_names: true,
+            audio_names: true,
+            waves: true,
+        }
+    }
+}
+
 /// What a session is of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Deck {
@@ -200,6 +218,7 @@ pub struct EditSession {
     pub snap: bool,
     /// A clip brings what it is linked with (Linked Selection).
     pub linked: bool,
+    pub shows: Shows,
     /// Playing begins again at the end (Loop Playback).
     pub repeat: bool,
     pub(crate) transport: Transport,
@@ -223,6 +242,7 @@ impl Default for EditSession {
             tool: Tool::default(),
             snap: true,
             linked: true,
+            shows: Shows::default(),
             repeat: false,
             transport: Transport::default(),
             views: HashMap::new(),
@@ -466,6 +486,30 @@ impl EditSession {
         let view = self.views.get(self.active.as_ref()?);
         let on = move |track: &TrackInfo| every || view.is_none_or(|v| v.targeted(track));
         Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
+    }
+
+    /// The tracks that are targeted.
+    pub fn targets(&self) -> Vec<PrimPath> {
+        let view = self.active.as_ref().and_then(|p| self.views.get(p));
+        let on = |t: &&TrackInfo| view.is_none_or(|v| v.targeted(t));
+        let all = self.timeline().into_iter().flat_map(|t| t.tracks.iter());
+        all.map(|t| &t.info)
+            .filter(on)
+            .map(|t| t.path.clone())
+            .collect()
+    }
+
+    /// The tracks the picture and the sound of a source go to.
+    pub fn patched(&self) -> [Option<PrimPath>; 2] {
+        let (Some(t), Some(active)) = (self.timeline(), &self.active) else {
+            return [None, None];
+        };
+        let view = self.views.get(active).cloned().unwrap_or_default();
+        [false, true].map(|sound| {
+            let track = view.patched(t, sound)?;
+            let on = !view.patch[usize::from(sound)].off;
+            on.then(|| t.tracks[track].info.path.clone())
+        })
     }
 
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the

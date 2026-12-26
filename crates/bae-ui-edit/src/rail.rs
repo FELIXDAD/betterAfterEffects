@@ -30,7 +30,10 @@ pub(crate) fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option
     let (start, long) = (row.min[axis], row.size()[axis].max(1.0));
     let half = row.size()[1 - axis] / 2.0;
     let r = ui.interact(row.expand(1.0), id, Sense::click_and_drag());
-    let ends = [seen.0, seen.1].map(|part| start + long * part);
+    // (As they are drawn: there is always room for both ends.)
+    let [a, b] = [seen.0, seen.1].map(|part| start + long * part);
+    let a = a.min(start + long - 4.0 * half);
+    let ends = [a, b.max(a + 4.0 * half)];
     let mut new = None;
     match r
         .interact_pointer_pos()
@@ -42,7 +45,7 @@ pub(crate) fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option
                 *d.get_temp_mut_or_insert_with(id, || {
                     let far = ends.map(|end| (at - end).abs());
                     let grab = match far {
-                        [a, b] if a.min(b) > 2.0 * half => Grab::Whole,
+                        [a, b] if a.min(b) > 1.9 * half => Grab::Whole,
                         [a, b] if a <= b => Grab::From,
                         _ => Grab::To,
                     };
@@ -75,7 +78,6 @@ pub(crate) fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option
     let p = ui.painter();
     let across = row.center()[1 - axis];
     let [a, b] = ends;
-    let b = b.max(a + 4.0 * half);
     let place = |along: f32, beside: f32| match down {
         true => pos2(across + beside, along),
         false => pos2(along, across + beside),

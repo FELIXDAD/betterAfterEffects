@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+mod face;
 pub mod habits;
 mod meters;
 mod monitor;

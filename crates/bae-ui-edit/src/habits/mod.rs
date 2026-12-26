@@ -81,6 +81,9 @@ pub enum Face {
         out: bool,
         closes: bool,
     },
+    /// Tracks that stay together.
+    Sync,
+    Microphone,
     /// Two or three letters.
     Text(&'static str),
 }
@@ -106,6 +109,10 @@ pub struct Colors {
     pub picture: usize,
     pub sound: usize,
     pub transition: Color32,
+    /// Tracks that are a target or that a source goes to; one that is muted, and one alone.
+    pub on: Color32,
+    pub mute: Color32,
+    pub solo: Color32,
     /// Ends that are selected; where the rest moves along.
     pub end: Color32,
     pub ripple: Color32,

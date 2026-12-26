@@ -124,7 +124,7 @@ impl Rows {
 
     /// The one nearest to `y` of those that `is` wants.
     pub fn nearest(&self, y: f32, is: impl Fn(&Row) -> bool) -> Option<&Row> {
-        let far = |r: &&Row| r.rect.y_range().distance_to_point(y);
+        let far = |r: &&Row| (r.rect.y_range().clamp(y) - y).abs();
         let all = self.all.iter().filter(|r| is(r));
         all.min_by(|a, b| far(a).total_cmp(&far(b)))
     }
