@@ -20,6 +20,7 @@ kurbo.workspace = true
 bae-app.workspace = true
 bae-color.workspace = true
 bae-gpu.workspace = true
+bae-i18n.workspace = true
 bae-model.workspace = true
 bae-plugin.workspace = true
 bae-render.workspace = true

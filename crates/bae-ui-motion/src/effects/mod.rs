@@ -27,11 +27,7 @@ mod warp_grid;
 
 pub(crate) use plugin_ui::color_picker as plugin_color_picker;
 
-use std::sync::{Arc, RwLock};
-
-use bae_app::{Registry, Resources};
-use bae_effects::EffectInfo;
-use bae_model::{EffectDef, EffectParamDef, ParamKind, PrimPath, PrimType, Stage};
+use bae_model::{EffectDef, EffectParamDef, PrimPath, PrimType, Stage};
 use bae_render::effect::registry_id;
 use bae_ui::i18n::{self, Lang};
 use bae_ui::menu::{MenuItemSpec, MenuPos};
@@ -82,166 +78,10 @@ pub(crate) fn register_i18n() {
     )]);
 }
 
-/// The app's effect registries (definitions and catalog entries), as an app
-/// resource for the panels and menus.
-#[derive(Clone)]
-pub struct EffectRegistries {
-    /// Parameter definitions (built-in and plugin effects).
-    pub defs: Arc<Registry<EffectDef>>,
-    /// Catalog entries of built-in effects (Chinese names, keywords).
-    pub infos: Arc<Registry<EffectInfo>>,
-}
-
-impl std::fmt::Debug for EffectRegistries {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EffectRegistries").finish_non_exhaustive()
-    }
-}
-
-impl EffectRegistries {
-    /// The definition of `match_name`.
-    pub fn def(&self, match_name: &str) -> Option<Arc<EffectDef>> {
-        self.defs.get(&registry_id(match_name))
-    }
-
-    /// The catalog entry of `match_name` (built-in effects).
-    pub fn info(&self, match_name: &str) -> Option<Arc<EffectInfo>> {
-        self.infos.get(&registry_id(match_name))
-    }
-}
-
-/// The registries every panel sees; also kept process-wide for code without
-/// resources at hand (property labels in the timeline).
-static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
-
-pub(crate) fn set_global(registries: EffectRegistries) {
-    bae_anim::set_effect_params(Arc::new(ParamNames(registries.clone())));
-    *GLOBAL.write().unwrap() = Some(registries);
-}
-
-/// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
-/// `("模糊度")` as zh AE writes it) from the effect definitions.
-struct ParamNames(EffectRegistries);
-
-impl bae_anim::EffectParams for ParamNames {
-    fn id(&self, match_name: &str, name: &str) -> Option<u32> {
-        let def = self.0.def(match_name)?;
-        let named = |is: &dyn Fn(&EffectParamDef) -> bool| def.params.iter().find(|p| is(p));
-        // The effect's own Chinese names first: the shared translations have
-        // not all of them ("Contrast" is missing there).
-        let info = self.0.info(match_name);
-        let zh = |id: u32| {
-            let names = info.as_ref().map_or(&[][..], |i| &i.param_names_zh);
-            names.iter().any(|(i, zh)| *i == id && zh == name)
-        };
-        named(&|p| p.name == name || p.match_name.as_deref() == Some(name))
-            .or_else(|| named(&|p| zh(p.id)))
-            .or_else(|| named(&|p| i18n::translation(&p.name) == Some(name)))
-            .map(|p| p.id)
-    }
-
-    fn name(&self, match_name: &str, id: u32) -> Option<String> {
-        let def = self.0.def(match_name)?;
-        def.param(id).map(|p| p.name.clone())
-    }
-
-    fn count(&self, match_name: &str) -> Option<usize> {
-        Some(ae_params(&*self.0.def(match_name)?).count())
-    }
-
-    fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
-        let def = self.0.def(match_name)?;
-        ae_params(&def).nth(index.checked_sub(1)?).map(|p| p.id)
-    }
-
-    fn position(&self, match_name: &str, id: u32) -> Option<usize> {
-        param_position(&*self.0.def(match_name)?, id)
-    }
-
-    fn defaults(&self, match_name: &str) -> Vec<(u32, bae_model::Value)> {
-        let Some(def) = self.0.def(match_name) else {
-            return Vec::new();
-        };
-        // A point whose default is a fraction of the layer is not the same
-        // on every layer.
-        def.params
-            .iter()
-            .filter(|p| {
-                p.flags.point_default_space() == bae_model::effect::PointDefaultSpace::Pixels
-            })
-            .filter_map(|p| Some((p.id, p.default.clone()?)))
-            .collect()
-    }
-
-    fn counts(&self, match_name: &str, id: u32) -> bool {
-        let def = self.0.def(match_name);
-        let kind = def.as_ref().and_then(|def| Some(&def.param(id)?.kind));
-        matches!(kind, Some(ParamKind::Slider { integer: true, .. }))
-    }
-
-    fn shares(&self, match_name: &str) -> Vec<(u32, [f64; 2])> {
-        let Some(def) = self.0.def(match_name) else {
-            return Vec::new();
-        };
-        let range = |p: &EffectParamDef| match &p.kind {
-            ParamKind::Slider {
-                valid_min,
-                valid_max,
-                display,
-                ..
-            } if display == "fraction" => Some([*valid_min, *valid_max]),
-            _ => None,
-        };
-        // Those of 0 to 100 are percentages as they are.
-        def.params
-            .iter()
-            .filter_map(|p| Some((p.id, range(p)?)))
-            .filter(|(_, r)| r[1] > r[0] && *r != [0.0, 100.0])
-            .collect()
-    }
-
-    fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
-        self.0.def(match_name)?.param(id)?.kind.range()
-    }
-
-    fn is_plugin(&self, match_name: &str) -> bool {
-        // (BAE's own CC Particle World reads the Opacity Map there.)
-        let def = self.0.def(match_name);
-        def.is_some_and(|def| def.plugin.is_some() || match_name == "CC Particle World")
-    }
-}
-
-/// The parameters AE lists for `def`, in its order: `effect("X")(n)` is the
-/// n-th (group ends count, AE 26.2.1). BAE's own helpers have no place:
-/// a built-in effect's hidden parameters without an AE matchName (the
-/// Input Stage menu beside each layer parameter, the values Lumetri Color's
-/// custom controls edit). A plugin's parameters all count.
-pub(crate) fn ae_params(def: &EffectDef) -> impl Iterator<Item = &EffectParamDef> {
-    def.params
-        .iter()
-        .filter(|p| def.plugin.is_some() || p.match_name.is_some() || !p.flags.hidden)
-}
-
-/// AE's 1-based position of parameter `id` of `def` (`None`: a helper AE
-/// does not list, or no such parameter).
-pub(crate) fn param_position(def: &EffectDef, id: u32) -> Option<usize> {
-    ae_params(def).position(|p| p.id == id).map(|i| i + 1)
-}
-
-/// The effect registries of `resources`, or the process-wide ones.
-pub(crate) fn registries(resources: &Resources) -> Option<EffectRegistries> {
-    resources.get::<EffectRegistries>().cloned().or_else(global)
-}
-
-fn global() -> Option<EffectRegistries> {
-    GLOBAL.read().unwrap().clone()
-}
-
-/// The app's definition of `match_name` (the process-wide registries), for
-/// code without resources at hand (reading presets on a worker).
-pub(crate) fn definition(match_name: &str) -> Option<Arc<EffectDef>> {
-    global()?.def(match_name)
-}
+use bae_effects::registries::global;
+pub use bae_effects::registries::{
+    EffectRegistries, ae_params, definition, param_position, registries,
+};
 
 /// Whether the UI shows Chinese.
 fn chinese() -> bool {
@@ -1018,6 +858,8 @@ mod tests;
 
 #[cfg(test)]
 mod directory_tests {
+    use bae_app::Registry;
+
     use super::*;
 
     /// A plug-in effect AE does not list joins the Effect menu under its

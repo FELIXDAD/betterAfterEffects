@@ -2,6 +2,8 @@
 //! the apply actions, the Effect Controls panel and drag payloads.
 
 use bae_app::{AppBuilder, Resources};
+use bae_effects::EffectInfo;
+use bae_effects::registries::ParamNames;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Value};
 use bae_ui::menu::MenuContext;
 use bae_ui::{ActionHandler, Invocation, Panel, PanelContext, PanelId, PanelRequests};
@@ -28,7 +30,7 @@ impl Fx {
             defs: app.registry::<bae_model::EffectDef>(),
             infos: app.registry::<EffectInfo>(),
         };
-        set_global(registries.clone());
+        bae_effects::registries::publish(registries.clone());
         let mut reg = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         bae_motion::effect::register_effect_commands(&mut reg, registries.defs.clone());
