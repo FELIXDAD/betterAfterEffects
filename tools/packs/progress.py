@@ -26,7 +26,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/ai/reference"))
+sys.path[:0] = [str(ROOT / "tools/ai/reference"), str(ROOT / "tools/packs")]
+import size  # noqa: E402
 from build_ai_reference import is_dynamic_menu_path  # noqa: E402 (made the lists)
 
 OUT = "docs/packs-progress.md"
@@ -198,6 +199,7 @@ def markdown(entries, table, parts, out):
         else:
             lines.append(f"| {name} | 还没采 | | | | |")
     named = lambda name: f"`{name}`" + (f"（{entries[name]}）" if entries[name] else "")
+    lines += ["", "## 体积", "", *size.section(ROOT)]
     if parts:
         lines += ["", "## 做了一部分的，差什么", ""]
         for name, missing in sorted(parts.items()):

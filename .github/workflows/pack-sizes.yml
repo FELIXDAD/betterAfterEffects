@@ -1,0 +1,36 @@
+# How large BAE and the packs are on Windows (docs/packs.md 7a). Whoever merges dev into dev-0.3
+# pushes that to tmp/pack-sizes, and gives what this prints to `tools/packs/size.py --add`.
+name: pack sizes
+on:
+  push:
+    branches: [tmp/pack-sizes]
+concurrency:
+  group: pack-sizes
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - run: python tools/packs/size.py --build | tee sizes.txt
+        env:
+          PYTHONUTF8: "1"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sizes
+          path: sizes.txt

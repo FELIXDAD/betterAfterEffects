@@ -551,6 +551,8 @@ dependencies = [
  "bae-shell",
  "bae-sync",
  "bae-ui",
+ "bae-ui-draw",
+ "bae-ui-edit",
  "bae-ui-motion",
  "flate2",
  "objc2-foundation 0.3.2",
