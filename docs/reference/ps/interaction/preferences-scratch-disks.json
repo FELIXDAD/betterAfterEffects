@@ -1,0 +1,223 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESSCRATCHDISKS-001",
+      "covers": [
+        "ps:menu/edit-2328"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 暂存盘",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。四列为启用、驱动器、空闲空间和信息。三行中仅第一行已勾选。右侧有上移和下移。仅阅读，没有改值。",
+      "screenshot": "preferences-scratch-disks.png"
+    },
+    {
+      "id": "PS-PREFERENCESSCRATCHDISKS-002",
+      "covers": [
+        "ps:menu/edit-2328"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            844.0,
+            90.67,
+            16.0,
+            144.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "启动提示",
+          "rect": [
+            234.0,
+            248.0,
+            450.0,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#4A4A4A",
+        "#262626",
+        "#3C3C3C",
+        "#2F2F2F"
+      ],
+      "ink": [
+        {
+          "label": "磁盘表格",
+          "rect": [
+            205.33,
+            80.67,
+            655.33,
+            155.33
+          ]
+        },
+        {
+          "label": "排序箭头",
+          "rect": [
+            874.0,
+            139.33,
+            9.33,
+            27.33
+          ]
+        }
+      ],
+      "screenshot": "preferences-scratch-disks.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1175513
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 118539
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 9210
+        },
+        {
+          "color": "#262626",
+          "pixels": 5579
+        },
+        {
+          "color": "#292929",
+          "pixels": 5232
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 3791
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1954
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 1458
+        }
+      ]
+    }
+  ]
+}
