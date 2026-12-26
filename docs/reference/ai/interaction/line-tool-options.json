@@ -1,0 +1,888 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "直线段、弧形和两种网格的双击选项",
+  "coverage": {
+    "total": 39,
+    "observed": 39,
+    "remaining": "下拉菜单内容、画布单击和拖动另测。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-019",
+      "covers": [
+        "ai:tool/Adobe Line Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直线段",
+      "slot": "7",
+      "before": "未选对象",
+      "action": "在高级工具栏双击直线段工具 (55.33, 150.67)",
+      "result": "直线段工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "\\",
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-line-before.png",
+      "dialogTitle": "直线段工具选项",
+      "evidence": [
+        "tool-line.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-020",
+      "covers": [
+        "ai:tool/Adobe Arc Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "弧形",
+      "slot": "7.1",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 2 项。在高级工具栏双击弧形工具 (55.33, 150.67)",
+      "result": "弧线段工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-arc-before.png",
+      "dialogTitle": "弧线段工具选项",
+      "evidence": [
+        "tool-arc.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-021",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "螺旋线",
+      "slot": "7.2",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 3 项。在高级工具栏双击螺旋线工具 (55.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-shape-construction-spiral-before.png",
+      "evidence": [
+        "tool-shape-construction-spiral-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-022",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "矩形网格",
+      "slot": "7.3",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 4 项。在高级工具栏双击矩形网格工具 (55.33, 150.67)",
+      "result": "矩形网格工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-rectangular-grid-before.png",
+      "dialogTitle": "矩形网格工具选项",
+      "evidence": [
+        "tool-rectangular-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-023",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "极坐标网格",
+      "slot": "7.4",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 5 项。在高级工具栏双击极坐标网格工具 (55.33, 150.67)",
+      "result": "极坐标网格工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-polar-grid-before.png",
+      "dialogTitle": "极坐标网格工具选项",
+      "evidence": [
+        "tool-polar-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-LINEFIELDS-001",
+      "tool": "直线段",
+      "dialog": "直线段工具选项",
+      "field": "长度",
+      "covers": [
+        "ai:tool/Adobe Line Tool"
+      ],
+      "before": "长度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-002",
+      "tool": "直线段",
+      "dialog": "直线段工具选项",
+      "field": "长度",
+      "covers": [
+        "ai:tool/Adobe Line Tool"
+      ],
+      "before": "长度 为 16383 pt",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-003",
+      "tool": "直线段",
+      "dialog": "直线段工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Line Tool"
+      ],
+      "before": "角度 为 45°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "45°"
+    },
+    {
+      "id": "AI-LINEFIELDS-004",
+      "tool": "直线段",
+      "dialog": "直线段工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Line Tool"
+      ],
+      "before": "角度 为 360°",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "0°",
+      "status": "实测",
+      "input": "-99",
+      "initial": "45°"
+    },
+    {
+      "id": "AI-LINEFIELDS-005",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "X 轴长度",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "X 轴长度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-006",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "X 轴长度",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "X 轴长度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-007",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "Y 轴长度",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "Y 轴长度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-008",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "Y 轴长度",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "Y 轴长度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-009",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "斜率",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "斜率 为 50",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "initial": "50"
+    },
+    {
+      "id": "AI-LINEFIELDS-010",
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "field": "斜率",
+      "covers": [
+        "ai:tool/Adobe Arc Tool"
+      ],
+      "before": "斜率 为 100",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-100",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "50"
+    },
+    {
+      "id": "AI-LINEFIELDS-011",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "宽度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-012",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "宽度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-013",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "高度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-014",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "高度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-015",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "水平数量",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "水平数量 为 5",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "999",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-016",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "水平数量",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "水平数量 为 999",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-017",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "水平倾斜",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "水平倾斜 为 0%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "500%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-018",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "水平倾斜",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "水平倾斜 为 500%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-500%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-019",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "垂直数量",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "垂直数量 为 5",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "999",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-020",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "垂直数量",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "垂直数量 为 999",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-021",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "垂直倾斜",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "垂直倾斜 为 0%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "500%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-022",
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "field": "垂直倾斜",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool"
+      ],
+      "before": "垂直倾斜 为 500%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-500%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-023",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "宽度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-024",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "宽度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-025",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "高度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-026",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "高度 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-LINEFIELDS-027",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "同心圆数量",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "同心圆数量 为 5",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "999",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-028",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "同心圆数量",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "同心圆数量 为 999",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-029",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "同心圆倾斜",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "同心圆倾斜 为 0%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "500%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-030",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "同心圆倾斜",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "同心圆倾斜 为 500%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-500%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-031",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "径向数量",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "径向数量 为 5",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "999",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-032",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "径向数量",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "径向数量 为 999",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5"
+    },
+    {
+      "id": "AI-LINEFIELDS-033",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "径向倾斜",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "径向倾斜 为 0%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "500%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-LINEFIELDS-034",
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "field": "径向倾斜",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "径向倾斜 为 500%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-500%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0%"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "直线段",
+      "dialog": "直线段工具选项",
+      "size": [
+        234.0,
+        231.33
+      ],
+      "screenshot": "tool-line.png",
+      "nativeEditBoxes": [
+        [
+          84.67,
+          54.0,
+          90.67,
+          16.0
+        ],
+        [
+          125.33,
+          93.33,
+          52.0,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#262626",
+        "#CDCDCD",
+        "#0078D4"
+      ]
+    },
+    {
+      "tool": "弧形",
+      "dialog": "弧线段工具选项",
+      "size": [
+        364.0,
+        316.67
+      ],
+      "screenshot": "tool-arc.png",
+      "nativeEditBoxes": [
+        [
+          110.67,
+          54.0,
+          90.67,
+          16.0
+        ],
+        [
+          110.67,
+          85.33,
+          90.67,
+          15.33
+        ],
+        [
+          293.33,
+          178.0,
+          44.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FFFFFF",
+        "#2A2A2A",
+        "#262626",
+        "#FCFCFC"
+      ]
+    },
+    {
+      "tool": "矩形网格",
+      "dialog": "矩形网格工具选项",
+      "size": [
+        344.0,
+        523.33
+      ],
+      "screenshot": "tool-rectangular-grid.png",
+      "nativeEditBoxes": [
+        [
+          94.67,
+          79.33,
+          58.67,
+          15.33
+        ],
+        [
+          94.67,
+          110.0,
+          58.67,
+          16.0
+        ],
+        [
+          94.67,
+          186.0,
+          45.33,
+          16.0
+        ],
+        [
+          269.33,
+          217.33,
+          38.67,
+          15.33
+        ],
+        [
+          94.67,
+          302.0,
+          45.33,
+          16.0
+        ],
+        [
+          269.33,
+          333.33,
+          38.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#FCFCFC"
+      ]
+    },
+    {
+      "tool": "极坐标网格",
+      "dialog": "极坐标网格工具选项",
+      "size": [
+        344.0,
+        523.33
+      ],
+      "screenshot": "tool-polar-grid.png",
+      "nativeEditBoxes": [
+        [
+          94.67,
+          79.33,
+          58.67,
+          15.33
+        ],
+        [
+          94.67,
+          110.0,
+          58.67,
+          16.0
+        ],
+        [
+          94.67,
+          186.0,
+          45.33,
+          16.0
+        ],
+        [
+          269.33,
+          217.33,
+          38.67,
+          15.33
+        ],
+        [
+          94.67,
+          302.0,
+          45.33,
+          16.0
+        ],
+        [
+          269.33,
+          333.33,
+          38.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#FCFCFC"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "共用外观",
+      "body": [
+        "标题栏高约 30，#F3F3F3 底。深色内容区 #323232，输入区 #262626，首个字段的文字被全选，白底蓝选区 #0078D4。字段名可见字高约 12，复选框边长约 12。底部确定在左，取消在右，约 92 × 26，间距约 5，确定外框较粗。螺旋线没有弹出同类对话框。"
+      ]
+    },
+    {
+      "heading": "直线段（Line Segment）",
+      "body": [
+        "长度 100 pt，实测失焦后限制在 1–16383 pt。长度框约 (81.33,52,96.67,21.33)。角度 45°，失焦后 0–360°，圆盘 (82,84,34,34)，右侧角度框 (122.67,91.33,58,20)。线段填色未勾 (23.33,130,12,12)。底部两按钮从 (23.33,168) 开始。"
+      ]
+    },
+    {
+      "heading": "弧形（Arc）",
+      "body": [
+        "X 轴长度与 Y 轴长度均为 100 pt，失焦限制各为 1–16383 pt。两框从 x≈107.33 起，顶 52、83.33，宽约 96.67、高 21.33。四角参考点 (214,52,19.33,19.33) 中左上填实。右侧有白底方形预览 (243.33,60,98,98)。",
+        "类型为开放，基线轴为 X 轴。两个下拉框顶约 114、145.33，左边和宽度跟长度框一样。斜率滑杆从 (108.67,186) 到 (284,186)，左凹右凸。数值初值 50，实测 −100 至 100。弧线填色框约 (108,217.33,12,12) 未勾。底部按钮从 (153.33,252.67) 起。"
+      ]
+    },
+    {
+      "heading": "矩形网格与极坐标网格（Rectangular Grid / Polar Grid）",
+      "body": [
+        "两个窗口等大，默认大小、两类分隔线、勾选项和底部按钮的位置相同。上方三个分组框左约 22.67、宽 298，顶 y≈59.33、166、282。宽、高均为 100 pt，失焦后各为 1–16383 pt，四角参考点 (166,78,19.33,19.33) 中左上填实。",
+        "每个分隔线组都有数量框和倾斜滑杆。数量初值 5，失焦后 0–999。倾斜初值 0%，失焦后 −500% 至 500%。滑杆从 x≈92 到 260.67，中心 y≈225、341。右侧数值框约 44 × 20。",
+        "矩形网格先水平再垂直分隔线。第一条滑杆左下右上，第二条左端表示左方、右端表示右方。使用外部矩形作为框架已勾，填色网格未勾。",
+        "极坐标网格先同心圆再径向分隔线。第一条左内右外，第二条左下右上。从椭圆形创建复合路径、填色网格都未勾。两窗的勾选框均在 x≈23.33、y≈399.33 和 424。底部按钮从 (133.33,460) 开始。"
+      ]
+    }
+  ]
+}
