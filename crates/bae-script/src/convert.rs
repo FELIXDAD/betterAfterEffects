@@ -456,7 +456,8 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                 .into(),
             )
         }
-        Some(Value::FrameRate(_) | Value::Bytes(_)) => {
+        // (A drawing's path: by Illustrator's own objects, not as a property.)
+        Some(Value::FrameRate(_) | Value::Bytes(_) | Value::Outline(_)) => {
             return Err("this property cannot be set from a script".into());
         }
         None => match js {
