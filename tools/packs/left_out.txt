@@ -38,3 +38,39 @@ ps:tool/neuralGalleryTool	Neural Filters 靠 Adobe 的服务器下载和计算
 ps:tool/neuralGalleryBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算
 ps:tool/neuralGallerySelectionBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算
 ps:tool/neuralGallerySelectionRemovalBrushTool	Neural Filters 靠 Adobe 的服务器下载和计算
+pr:menu/file.new.production	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.open-production	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.close-production	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.import-premiere-mobile-project	Premiere 移动版的工程，只有 Adobe 自己的程序会写
+pr:menu/file.create-in-adobe-firefly	生成式 AI，靠 Adobe 的服务器
+pr:menu/file.brainstorm-in-firefly-boards	生成式 AI，靠 Adobe 的服务器
+pr:menu/file.search-adobe-stock	Adobe Stock，靠 Adobe 的服务器
+pr:menu/file.export.send-to-adobe-media-encoder	发送到 Adobe Media Encoder；我们用自己的渲染队列
+pr:menu/edit.team-project	Adobe 的团队项目；我们用自己的多人协同
+pr:menu/edit.edit-in-adobe-audition.clip	交给 Adobe Audition 编辑
+pr:menu/edit.edit-in-adobe-audition.sequence	交给 Adobe Audition 编辑
+pr:menu/edit.preferences.ai-models	生成式 AI，靠 Adobe 的服务器
+pr:menu/edit.preferences.cloud-media-download	Adobe 的云端存储和协作
+pr:menu/edit.preferences.collaboration	Adobe 的云端存储和协作
+pr:menu/graphics-and-titles.add-fonts-from-adobe-fonts	Adobe Fonts
+pr:menu/window.find-extensions-on-exchange	Adobe Exchange 商店
+pr:menu/window.new-adobe-stock	Adobe Stock，靠 Adobe 的服务器
+pr:menu/window.productions	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/window.frame-io.frame-io-v4	Frame.io 的服务
+pr:menu/window.frame-io.frame-io-legacy	Frame.io 的服务
+pr:menu/window.learn	Adobe 的教程，靠它的服务器
+pr:menu/window.libraries	Adobe 的库，靠它的服务器
+pr:menu/help.premiere-in-app-tutorials	Adobe 的教程，靠它的服务器
+pr:menu/help.premiere-online-tutorials	Adobe 的教程，靠它的服务器
+pr:menu/help.manage-my-account	Adobe 帐户
+pr:menu/help.sign-in	Adobe 帐户
+pr:menu/file.production-settings.general	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.production-settings.color	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.production-settings.scratch-disks	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:menu/file.production-settings.ingest-settings	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:panel/productions	Adobe 的作品（Productions）；我们用自己的多人协同
+pr:panel/frame-io-v4	Frame.io 的服务
+pr:panel/frame-io-legacy	Frame.io 的服务
+pr:panel/learn	Adobe 的教程，靠它的服务器
+pr:panel/libraries	Adobe 的库，靠它的服务器
+pr:tool/generative-extend	生成式 AI，靠 Adobe 的服务器
