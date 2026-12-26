@@ -14,7 +14,7 @@ use bae_ui_panels::columns::Column;
 use egui::{Color32, Modifiers};
 use serde_json::Value;
 
-use crate::session::Tool;
+use crate::session::{Deck, Tool};
 
 /// Something that is done, with parameters as JSON (empty: none).
 pub type Doing = (&'static str, &'static str);
@@ -42,6 +42,8 @@ pub struct Habits {
     pub under: (&'static [&'static str], &'static [&'static str]),
     /// Of the Project panel.
     pub columns: &'static [Column],
+    /// How many columns and rows the Button Editor has for each; the last is the space.
+    pub editor: ((usize, usize), (usize, usize)),
     pub colors: Colors,
     pub ends: Ends,
     pub held: Held,
@@ -68,6 +70,16 @@ pub enum Monitors {
     Both,
     Program,
     Source,
+}
+
+impl Monitors {
+    pub fn has(self, deck: Deck) -> bool {
+        match self {
+            Monitors::Both => true,
+            Monitors::Program => deck == Deck::Program,
+            Monitors::Source => deck == Deck::Source,
+        }
+    }
 }
 
 /// What a button shows.

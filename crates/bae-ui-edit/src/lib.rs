@@ -85,21 +85,28 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
-                "edit_program" => PanelKind::new(*title, move |_| {
+                "edit_program" => PanelKind::new(*title, move |spawn| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
                         program.clone(),
                         program,
                         kit.clone(),
+                        spawn.state,
                     ))
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
                 // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
-                "edit_source" => PanelKind::new(*title, move |_| {
+                "edit_source" => PanelKind::new(*title, move |spawn| {
                     let (source, program) = (source.clone(), session.clone());
-                    Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
+                    let kit = kit.clone();
+                    Box::new(monitor::MonitorPanel::new(
+                        source,
+                        program,
+                        kit,
+                        spawn.state,
+                    ))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no valleys
                 "edit_meters" => PanelKind::new(*title, move |_| {

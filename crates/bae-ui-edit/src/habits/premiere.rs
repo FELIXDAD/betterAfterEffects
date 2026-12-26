@@ -564,6 +564,7 @@ pub static PREMIERE: Habits = Habits {
         Column::new("File Path", 200.0, false, false),
         Column::new("Comment", 110.0, false, false),
     ],
+    editor: ((9, 5), (8, 4)),
     colors: Colors {
         picture: 8,
         sound: 14,
@@ -620,6 +621,8 @@ const ZH: &[(&str, &str)] = &[
     ("Step", "步进"),
     ("Play Video In to Out", "从入点到出点播放视频"),
     ("Go to Next Marker", "转到下一标记"),
+    ("Space", "空格"),
+    ("Reset Layout", "重置布局"),
     (
         "Go to Previous Edit Point on Any Track",
         "转到任意轨道上的上一个编辑点",
