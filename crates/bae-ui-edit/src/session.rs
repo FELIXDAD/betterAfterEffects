@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bae_app::Resources;
+use bae_edit::query::{TrackInfo, TrackKind};
 use bae_edit::{Edge, Timeline, Trim, nearest_frame, query};
 use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 
@@ -88,8 +89,17 @@ pub struct View {
     pub from: Time,
     /// Points a second.
     pub scale: f64,
-    /// Points the tracks are scrolled down.
-    pub down: f32,
+    /// Points the pictures' and the sounds' tracks are scrolled away from the middle.
+    pub down: [f32; 2],
+    /// How much of the height the pictures have.
+    pub split: f32,
+    /// How much larger the tracks of each half are, and those that are of another height.
+    pub zoom: [f32; 2],
+    pub high: HashMap<PrimPath, f32>,
+    /// Targets that were none at first, and the other way round.
+    turned: HashSet<PrimPath>,
+    /// Where the picture and the sound of a source go.
+    pub patch: [Patch; 2],
     /// What it was before all of it was asked for: that is gone back to.
     pub before_fit: Option<(f64, Time)>,
     /// It was not drawn yet: all of it is to be seen at first.
@@ -104,11 +114,49 @@ impl Default for View {
             playhead: Time::ZERO,
             from: Time::ZERO,
             scale: 40.0,
-            down: 0.0,
+            down: [0.0; 2],
+            split: 0.5,
+            zoom: [1.0; 2],
+            high: HashMap::new(),
+            turned: HashSet::new(),
+            patch: Default::default(),
             before_fit: None,
             fresh: true,
             wide: 800.0,
         }
+    }
+}
+
+/// Source Patching: the track one part of a source goes to, the first where none is named.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Patch {
+    pub track: Option<PrimPath>,
+    /// It is left out.
+    pub off: bool,
+}
+
+impl View {
+    /// Track Targeting: what goes by tracks is done on these. At first V1 and every sound.
+    pub fn targeted(&self, track: &TrackInfo) -> bool {
+        let first = track.kind != TrackKind::Video || track.number == 1;
+        first != self.turned.contains(&track.path)
+    }
+
+    pub fn turn(&mut self, track: &PrimPath) {
+        if !self.turned.remove(track) {
+            self.turned.insert(track.clone());
+        }
+    }
+
+    /// The track a source's picture, or its sound, goes to if it does.
+    pub fn patched(&self, t: &Timeline, sound: bool) -> Option<usize> {
+        let own = self.patch[usize::from(sound)].track.as_ref();
+        let kind = match sound {
+            true => TrackKind::Audio,
+            false => TrackKind::Video,
+        };
+        let find = |is: &dyn Fn(&TrackInfo) -> bool| t.tracks.iter().position(|t| is(&t.info));
+        find(&|t| t.kind == kind && Some(&t.path) == own).or_else(|| find(&|t| t.kind == kind))
     }
 }
 
@@ -401,14 +449,23 @@ impl EditSession {
     }
 
     /// The cut nearest to the playhead behind it, or before it.
-    pub fn next_edit(&self, back: bool) -> Option<Time> {
+    /// `every`: on any track, not only on those that are targeted.
+    pub fn next_edit(&self, back: bool, every: bool) -> Option<Time> {
         let now = self.playhead();
-        let clips = self.timeline()?.clips();
+        let clips = self.aimed(every)?;
         let ends = clips.flat_map(|(_, c)| [c.place.start(), c.place.end()]);
         match back {
             true => ends.filter(|t| *t < now).max(),
             false => ends.filter(|t| *t > now).min(),
         }
+    }
+
+    /// The clips on the targeted tracks; `every`: on all of them.
+    pub fn aimed(&self, every: bool) -> Option<impl Iterator<Item = (usize, &query::Clip)>> {
+        let t = self.timeline()?;
+        let view = self.views.get(self.active.as_ref()?);
+        let on = move |track: &TrackInfo| every || view.is_none_or(|v| v.targeted(track));
+        Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
     }
 
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the

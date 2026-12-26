@@ -10,6 +10,7 @@ pub mod habits;
 mod meters;
 mod monitor;
 mod play;
+mod rail;
 mod session;
 #[cfg(test)]
 mod tests;

@@ -8,9 +8,10 @@ use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color as colors};
 use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, tr};
-use egui::{Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::habits::{Button, Face, Mark};
+use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
 use crate::timecode::timecode;
 
@@ -38,16 +39,8 @@ const STEPS: [(u32, &str); 5] = [
 pub(super) struct Below {
     zoom: usize,
     step: usize,
-    /// The part of the time that the ruler shows, from 0 to 1, and which end of it is held.
-    seen: (f32, f32),
-    held: Option<Grab>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Grab {
-    From,
-    To,
-    Whole,
+    /// The part of the time that the ruler shows.
+    seen: Seen,
 }
 
 impl Default for Below {
@@ -56,7 +49,6 @@ impl Default for Below {
             zoom: 0,
             step: 0,
             seen: (0.0, 1.0),
-            held: None,
         }
     }
 }
@@ -97,7 +89,10 @@ impl Below {
         };
         if let Some(t) = t {
             self.ruler(ui, session, t, along(row(RULER, 18.0)));
-            self.bar(ui, along(row(BAR, 13.0)));
+            let id = ui.id().with("bar");
+            if let Some(seen) = rail(ui, id, along(row(BAR, 13.0)), self.seen, 0.02) {
+                self.seen = seen;
+            }
         }
         row_of_buttons(ui, session, along(row(BUTTONS, 26.0)))
     }
@@ -238,57 +233,6 @@ impl Below {
             ];
             let head = egui::Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE);
             p.add(head);
-        }
-    }
-
-    /// Under the ruler: which part of the time that shows. Its ends zoom, its middle moves it.
-    fn bar(&mut self, ui: &Ui, row: Rect) {
-        let r = ui.interact(
-            row.expand(1.0),
-            ui.id().with("bar"),
-            Sense::click_and_drag(),
-        );
-        let (from, to) = self.seen;
-        let ends = [from, to].map(|part| row.left() + row.width() * part);
-        if let Some(at) = r.interact_pointer_pos()
-            && r.is_pointer_button_down_on()
-        {
-            let grab = *self.held.get_or_insert_with(|| {
-                let far = ends.map(|end| (at.x - end).abs());
-                match far {
-                    [a, b] if a.min(b) > row.height() => Grab::Whole,
-                    [a, b] if a <= b => Grab::From,
-                    _ => Grab::To,
-                }
-            });
-            let by = ui.input(|i| i.pointer.delta().x) / row.width().max(1.0);
-            let least = 0.02;
-            self.seen = match grab {
-                Grab::From => ((from + by).clamp(0.0, to - least), to),
-                Grab::To => (from, (to + by).clamp(from + least, 1.0)),
-                Grab::Whole => {
-                    let by = by.clamp(-from, 1.0 - to);
-                    (from + by, to + by)
-                }
-            };
-        } else {
-            self.held = None;
-        }
-        if bae_ui::clicks::double_clicked(&r) {
-            self.seen = (0.0, 1.0);
-        }
-        if r.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        let p = ui.painter();
-        let y = row.center().y;
-        let [a, b] = [self.seen.0, self.seen.1].map(|part| row.left() + row.width() * part);
-        let high = row.height() / 2.0;
-        let body = Rect::from_x_y_ranges(a..=b.max(a + 2.0 * high), y - 3.0..=y + 3.0);
-        p.rect_filled(body, 3.0, colors::BUTTON_ON);
-        for x in [body.left() + high, body.right() - high] {
-            p.circle_filled(pos2(x, y), high - 0.5, colors::PANEL);
-            p.circle_stroke(pos2(x, y), high - 1.5, Stroke::new(1.5, colors::TEXT_DIM));
         }
     }
 }
