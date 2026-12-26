@@ -117,7 +117,7 @@ impl Default for Look {
     }
 }
 
-const BLENDS: [BlendMode; 16] = [
+pub(super) const BLENDS: [BlendMode; 16] = [
     BlendMode::Normal,
     BlendMode::Multiply,
     BlendMode::Screen,
@@ -201,7 +201,7 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
 }
 
 /// From y up to y down.
-const UP: Affine = Affine::scale_non_uniform(1.0, -1.0);
+pub(super) const UP: Affine = Affine::scale_non_uniform(1.0, -1.0);
 
 /// Where the ruler of the document begins on its canvas; `text` is up to its layers.
 pub(super) fn ruler(text: &str) -> Option<Vec2> {
@@ -401,7 +401,7 @@ impl Look {
 }
 
 /// Puts a gradient where `by` puts what it fills.
-pub(super) fn place_gradient(g: &mut Gradient, by: Affine) {
+pub(crate) fn place_gradient(g: &mut Gradient, by: Affine) {
     let whole = by * g.transform;
     match g.kind {
         GradientKind::Linear => {

@@ -333,7 +333,7 @@ fn run<C: Command>(
 
 /// Without the empty edges, and where that starts; `None` where nothing is drawn. `whole`: as
 /// it is.
-fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
+pub(super) fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
     let [w, h] = drawn.size.map(|v| v as usize);
     if whole {
         return Some(([0, 0], drawn));

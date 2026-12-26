@@ -409,6 +409,30 @@ impl AiText {
             hidden: false,
         }
     }
+
+    /// From the text's own space, y down, to the artboard; it is moved to its position after
+    /// that.
+    pub fn axes(&self) -> Affine {
+        let [wide, high] = self.scale.map(|v| v / 100.0);
+        let lean = -self.slant.to_radians().tan() * wide;
+        Affine::rotate(self.rotation.to_radians()) * Affine::new([wide, 0.0, lean, high, 0.0, 0.0])
+    }
+
+    /// Puts it where `by` puts its own space; `None`: that is not a place letters can have.
+    #[must_use]
+    pub fn placed(mut self, by: Affine) -> Option<Self> {
+        let [a, b, c, d, x, y] = by.as_coeffs();
+        let wide = a.hypot(b);
+        let high = (a * d - b * c) / wide;
+        if !(wide > 0.0 && high.abs() > 0.0 && high.is_finite()) {
+            return None;
+        }
+        self.position = [x, y];
+        self.rotation = b.atan2(a).to_degrees();
+        self.scale = [wide * 100.0, high * 100.0];
+        self.slant = -((a * c + b * d) / wide / wide).atan().to_degrees();
+        Some(self)
+    }
 }
 
 fn items_to_shapes(items: &[AiItem], out: &mut Vec<ShapeItem>) {

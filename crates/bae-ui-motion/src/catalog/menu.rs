@@ -225,6 +225,8 @@ const FILE: &[Node] = &[
             s(it(11665412, "Add to Render Queue", "motion.add_to_render_queue", "", B, Done)),
             it(super::BAE_ONLY, "AE Script (.jsx)...", "motion.file.export_ae_script", "", B, Done),
             it(super::BAE_ONLY, "Lottie (.json)...", "motion.file.export_lottie", "", B, Done),
+            it(super::BAE_ONLY, "Frame as PDF (.pdf)...", "motion.file.export_frame_pdf", "", B, Done),
+            it(super::BAE_ONLY, "Frame as SVG (.svg)...", "motion.file.export_frame_svg", "", B, Done),
         ],
     ),
     SEP,

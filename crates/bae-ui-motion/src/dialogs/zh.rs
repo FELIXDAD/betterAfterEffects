@@ -8,6 +8,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Slider Range", "滑块范围"),
     ("to:", "至:"),
     ("Value Range:", "数值范围:"),
+    // File ▸ Export ▸ Frame as PDF… / SVG….
+    ("Export Frame as PDF", "导出当前帧为 PDF"),
+    ("Export Frame as SVG", "导出当前帧为 SVG"),
+    ("Keep as text that can be edited", "保留为可以编辑的文字"),
+    ("Convert to outlines", "转换为轮廓"),
+    (
+        "Layers that cannot be outlines (effects, footage, 3D) are placed as pictures and listed afterwards.",
+        "变不成矢量的图层（效果、素材、三维）会画成图片放进去，导出后列出是哪些。",
+    ),
     // Interpret Footage (docs/reference/ae/ui/dialogs/interpret-footage.json).
     ("Interpret Footage", "解释素材"),
     ("Alpha", "Alpha"),

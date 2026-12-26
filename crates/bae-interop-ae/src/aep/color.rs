@@ -75,7 +75,7 @@ pub(super) fn written(project: Option<&PrimTree>) -> Option<([u8; 16], Vec<u8>)>
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-pub(super) fn base64(data: &[u8]) -> String {
+pub fn base64(data: &[u8]) -> String {
     let mut out = String::new();
     for c in data.chunks(3) {
         let n = c.iter().fold(0, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - c.len()));
@@ -102,7 +102,7 @@ fn profile_id(data: &str) -> Option<[u8; 16]> {
 
 /// An ICC profile (version 4, a matrix and a curve) of the space BAE takes
 /// AE's `name` for.
-pub(super) fn made(name: &str) -> Option<Vec<u8>> {
+pub fn made(name: &str) -> Option<Vec<u8>> {
     let space = bae_color::context::ae_working_space(name)?;
     let gamut = space.gamut()?;
     let fixed = |v: f64| ((v * 65536.0).round() as i32).to_be_bytes();
