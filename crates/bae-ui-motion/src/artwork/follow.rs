@@ -19,7 +19,7 @@ use bae_interop_ai::follow::{self, Changes, Link, Told};
 use bae_interop_ai::{Copied, read_own_data};
 use bae_model::{AssetFile, BY_ITSELF, Change, PrimPath, PrimType, Stage, Value, asset};
 use bae_ui::presence::Collaborators;
-use bae_ui::{Invocation, PanelContext, tr};
+use bae_ui::{PanelContext, tr};
 use serde_json::json;
 
 use bae_artwork::{Job, Placement, STACK, Target, find, folder, on_axes};
