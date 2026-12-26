@@ -748,6 +748,8 @@ fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
         end,
         kind,
         match_name: String::new(),
+        direction: 0,
+        border: 0.0,
         params: Vec::new(),
         raw: None,
         name: name.to_owned(),

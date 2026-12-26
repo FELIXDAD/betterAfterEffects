@@ -737,6 +737,7 @@ dependencies = [
  "bae-app",
  "bae-color",
  "bae-gpu",
+ "bae-interop-edit",
  "bae-media",
  "bae-model",
  "bae-motion",

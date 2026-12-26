@@ -10,13 +10,14 @@ use bae_model::{AttrSpec, PrimPath, PrimTree, PrimType, Time, Value};
 
 use crate::items::{
     Clock, Items, NOT_HERE, Names, attr, container, float, free_name, keep, marker, mask, point,
-    prim, put, remapped, scale, set, token,
+    prim, put, remapped, scale, set, setting, token,
 };
 use crate::timeline::{
     self as edit, Clip, FrameBlending, Param, Sequence, SourceKind, Timeline, Track, Transition,
     TransitionKind,
 };
 use crate::to_comp::Choice;
+use crate::transitions::known;
 
 /// The sequences `choice` names, and what they show, as BAE's own, with their
 /// footage and folders: the document `bae-interop-ae` imports. `file` is where
@@ -412,6 +413,8 @@ impl<'t> Maker<'t> {
             }
         };
         let mut t = prim(name, PrimType::TRANSITION);
+        let at = format!("{at}/{}/{name}", made.children[i].name);
+        let known = known(&x.match_name);
         // Premiere's own name, as an effect's: the older and the newer version
         // of one look different. Without one, what Premiere 26 adds.
         let usual = match x.kind {
@@ -422,8 +425,10 @@ impl<'t> Maker<'t> {
             TransitionKind::ConstantPower => "Constant Power",
             TransitionKind::ExponentialFade => "Exponential Fade",
             TransitionKind::OtherDissolve | TransitionKind::Other => {
-                let detail = "a transition BAE does not have yet: kept, a cross dissolve here";
-                self.items.note(at, x.name.clone(), detail);
+                if known.is_none() {
+                    let detail = "a transition BAE does not have yet: kept, a cross dissolve here";
+                    self.items.note(&at, x.name.clone(), detail);
+                }
                 &x.name
             }
         };
@@ -447,10 +452,26 @@ impl<'t> Maker<'t> {
             set(&mut t, "reverse", Value::Bool(true));
         }
         for p in &x.params {
-            let (Some(id), Some(v)) = (p.id, p.param.value.as_ref().and_then(float)) else {
+            let (Some(id), Some(v)) = (p.id, p.param.value.as_ref().and_then(setting)) else {
                 continue;
             };
-            put(&mut t, format!("param:{id:04}"), AttrSpec::with_value(v));
+            if known.is_none_or(|k| k.params.contains(&id)) {
+                put(&mut t, format!("param:{id:04}"), AttrSpec::with_value(v));
+            }
+        }
+        if let Some(known) = known {
+            if let Some(from) = known.option(x.direction) {
+                put(
+                    &mut t,
+                    "param:0008",
+                    AttrSpec::with_value(Value::Float(from)),
+                );
+            }
+            let not_drawn = known.not_drawn(x);
+            if !not_drawn.is_empty() {
+                let detail = format!("not drawn yet, kept: {}", not_drawn.join(", "));
+                self.items.note(&at, x.name.clone(), &detail);
+            }
         }
         keep(&mut t, x.raw.as_deref());
         made.children[i].children.push(t);

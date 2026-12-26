@@ -17,6 +17,7 @@ use crate::timeline::{
     Path, RemapKey, Sequence, Source, SourceKind, Timeline, Track, Transition, TransitionKind,
     Value,
 };
+use crate::transitions;
 
 mod write;
 pub use write::write;
@@ -550,7 +551,7 @@ impl<'a, 'x> Reader<'a, 'x> {
             let of = |name: &str| number(t, name).map(|v| v * 100.0);
             (of("StartPercent"), of("EndPercent"))
         };
-        Some(Transition {
+        let mut made = Transition {
             start: time_of(place, "Start").unwrap_or(Time::ZERO),
             end: time_of(place, "End")?,
             kind,
@@ -560,12 +561,20 @@ impl<'a, 'x> Reader<'a, 'x> {
             ease,
             percent: (percent.0.unwrap_or(0.0), percent.1.unwrap_or(100.0)),
             reverse: flag(t, "Reverse"),
+            direction: number(t, "Direction").map_or(0, |v| v as u32),
+            border: number(t, "BorderWidth").unwrap_or(0.0),
             match_name: match_name.to_owned(),
             params,
-            raw: matches!(kind, TransitionKind::OtherDissolve | TransitionKind::Other)
-                .then(|| self.raw(&[n]))
-                .flatten(),
-        })
+            raw: None,
+        };
+        let all = match transitions::known(match_name) {
+            Some(known) => known.not_drawn(&made).is_empty(),
+            None => !matches!(kind, TransitionKind::OtherDissolve | TransitionKind::Other),
+        };
+        if !all {
+            made.raw = self.raw(&[n]);
+        }
+        Some(made)
     }
 
     fn clip(&mut self, n: Node<'a, 'x>, audio: bool) -> Option<Clip> {

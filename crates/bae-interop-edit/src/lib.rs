@@ -31,6 +31,7 @@ pub mod prproj;
 pub mod timeline;
 mod to_comp;
 mod to_sequence;
+pub mod transitions;
 pub mod xmeml;
 
 pub use command::{

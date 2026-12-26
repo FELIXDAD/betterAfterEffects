@@ -471,13 +471,8 @@ impl<'t> Items<'t> {
                     continue;
                 }
                 let value = |v: &edit::Value| match v {
-                    // Menus start at 1 in After Effects.
-                    edit::Value::Choice(n) => Some(Value::Float((*n + 1) as f64)),
-                    edit::Value::Bool(b) => Some(Value::Bool(*b)),
-                    edit::Value::Number(n) => Some(Value::Float(*n)),
-                    edit::Value::Color(c) => Some(Value::Color([c[0], c[1], c[2], 1.0])),
                     edit::Value::Point(_) => point(size)(v),
-                    edit::Value::Path(_) | edit::Value::Text(_) => None,
+                    v => setting(v),
                 };
                 let own = clock.param(&p.param);
                 let a = attr(&own, |t| clock.comp(t), value);
@@ -492,6 +487,19 @@ impl<'t> Items<'t> {
         }
         out
     }
+}
+
+/// A parameter's value as BAE's has it, a point as it is.
+pub(crate) fn setting(v: &edit::Value) -> Option<Value> {
+    Some(match v {
+        // Menus start at 1 in After Effects.
+        edit::Value::Choice(n) => Value::Float((*n + 1) as f64),
+        edit::Value::Bool(b) => Value::Bool(*b),
+        edit::Value::Number(n) => Value::Float(*n),
+        edit::Value::Color(c) => Value::Color([c[0], c[1], c[2], 1.0]),
+        edit::Value::Point(p) => Value::Vec2(*p),
+        edit::Value::Path(_) | edit::Value::Text(_) => return None,
+    })
 }
 
 pub(crate) fn float(v: &edit::Value) -> Option<Value> {

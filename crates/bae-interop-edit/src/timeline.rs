@@ -601,6 +601,11 @@ pub struct Transition {
     /// How far it is at its start and at its end, in percent.
     pub percent: (f64, f64),
     pub reverse: bool,
+    /// Where it comes from, a bit for every side as Premiere has them (`transitions::Known`);
+    /// 0 where the file does not say.
+    pub direction: u32,
+    /// How wide the line between the two pictures is, in pixels.
+    pub border: f64,
     pub params: Vec<EffectParam>,
     pub raw: Option<String>,
 }

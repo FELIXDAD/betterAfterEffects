@@ -291,6 +291,85 @@ fn parts_of_transitions() {
     );
 }
 
+/// What a transition is set to, each as what it is; what BAE does not draw is named, one by one,
+/// and the file's own text of it stays.
+#[test]
+fn settings_of_transitions() {
+    const NUMBER: &str = "VideoComponentParam";
+    const CHOICE: &str = "VideoComponentParam 6e02e8bb-2569-46b2-8ab1-4ab11c43e9c8";
+    let key =
+        |v: &str| format!("<StartKeyframe>-91445760000000000,{v},0,0,0,0,0,0</StartKeyframe>");
+    let named = |v: &str, name: &str| format!("<Name>{name}</Name>{}", key(v));
+    let (off, on) = (key("false"), key("true"));
+    let push = [
+        (5, CHOICE, key("0")),
+        (6, NUMBER, key("26")),
+        (38, NUMBER, named("40", "Stretch")),
+        (36, NUMBER, named("0", "Chromatic Aberration")),
+        (33, NUMBER, key("250000")),
+    ];
+    let wipe = [
+        (3, NUMBER, on),
+        (4, "PointComponentParam", key("0.25:0.75")),
+        (11, NUMBER, off),
+    ];
+    let of = |all: &[(u32, &'static str, String)], name: &str, from, to| {
+        let all: Vec<_> = all.iter().map(|(id, e, x)| (*id, *e, x.as_str())).collect();
+        Item::transition(name, name, from, to, true, true).effect(name, &all)
+    };
+    let m = import(
+        project(|p| {
+            let a = p.media("a.mp4", 40.0);
+            let band = Item::transition("ADBE Band Wipe", "Bands", 5.5, 6.5, true, true)
+                .setting("<Direction>5</Direction><BorderWidth>12.</BorderWidth>");
+            let swing = Item::transition("ADBE Swing In", "Swing", 7.5, 8.5, true, true)
+                .setting("<Direction>2</Direction>");
+            p.video(&[
+                Item::clip(a, 0.0, 2.0, 2.0),
+                of(&push, "AE.AE_Impact_Push", 1.5, 2.5),
+                Item::clip(a, 2.0, 4.0, 5.0),
+                of(&wipe, "AE.AE_Impact_Linear_Wipe", 3.5, 4.5),
+                Item::clip(a, 4.0, 6.0, 8.0),
+                band,
+                Item::clip(a, 6.0, 8.0, 11.0),
+                swing,
+                Item::clip(a, 8.0, 10.0, 14.0),
+            ]);
+        })
+        .as_bytes(),
+    );
+    let t = m.read("/Edit");
+    let clips = t.tracks[0].clips();
+    let at = |i: usize| clips[i].path.child("transition_in").unwrap();
+    let value = |i: usize, id: &str| m.stage.prim(&at(i)).unwrap().value(id).cloned();
+    // An option counts from 1 here.
+    assert_eq!(value(1, "param:0005"), Some(Value::Float(1.0)));
+    assert_eq!(value(1, "param:0006"), Some(Value::Float(26.0)));
+    assert_eq!(value(1, "param:0038"), None);
+    assert_eq!(value(2, "param:0003"), Some(Value::Bool(true)));
+    assert_eq!(value(2, "param:0004"), Some(Value::Vec2([0.25, 0.75])));
+    // From top to bottom.
+    assert_eq!(value(3, "param:0008"), Some(Value::Float(2.0)));
+    let mut said: Vec<_> = (m.report.entries.iter())
+        .filter(|e| e.detail.starts_with("not drawn yet"))
+        .map(|e| (e.what.as_str(), e.detail.as_str()))
+        .collect();
+    said.sort_unstable();
+    assert_eq!(
+        said,
+        [
+            ("AE.AE_Impact_Push", "not drawn yet, kept: Stretch"),
+            ("Bands", "not drawn yet, kept: Border Width"),
+            ("Swing", "not drawn yet, kept: Direction"),
+        ]
+    );
+    let has = |i: usize, text: &str| kept(&m, &at(i)).is_some_and(|raw| raw.contains(text));
+    assert!(has(1, "Stretch"));
+    assert_eq!(kept(&m, &at(2)), None);
+    assert!(has(3, "<BorderWidth>12.</BorderWidth>"));
+    assert!(has(4, "<Direction>2</Direction>"));
+}
+
 #[test]
 fn sound_keeps_its_gain_and_its_keys() {
     let m = import(
