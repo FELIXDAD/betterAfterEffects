@@ -1,0 +1,452 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-LEVELS-001",
+      "covers": [
+        "ps:menu/image-1801",
+        "ps:filter/image-1801"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 色阶",
+      "result": "窗口 659 × 580 物理像素，折算 439.33 × 386.67 px。默认值预设，RGB 通道。输入黑点 0、中间调 1.00、白点 255，输出 0 到 255。直方图下有三个手柄，输出条下两个。右侧按钮后是黑、灰、白三支吸管。预览勾选。",
+      "screenshot": "levels.png"
+    },
+    {
+      "id": "PS-LEVELS-002",
+      "covers": [
+        "ps:menu/image-1801",
+        "ps:filter/image-1801"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        659,
+        580
+      ],
+      "size": [
+        439.33,
+        386.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            44.67,
+            52.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "默认值",
+          "rect": [
+            78.0,
+            41.33,
+            206.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "通道",
+          "rect": [
+            38.0,
+            84.67,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "RGB",
+          "rect": [
+            102.67,
+            82.0,
+            164.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "输入色阶",
+          "rect": [
+            27.33,
+            112.0,
+            77.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "输入黑点 0",
+          "rect": [
+            80.67,
+            253.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "输入中间调 1.00",
+          "rect": [
+            166.0,
+            253.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "输入白点 255",
+          "rect": [
+            252.0,
+            253.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "输出色阶",
+          "rect": [
+            27.33,
+            287.33,
+            81.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "输出黑点 0",
+          "rect": [
+            80.67,
+            340.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "输出白点 255",
+          "rect": [
+            252.0,
+            340.0,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            332.0,
+            40.0,
+            90.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            332.0,
+            74.0,
+            90.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "自动",
+          "rect": [
+            332.0,
+            115.33,
+            90.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选项...",
+          "rect": [
+            332.0,
+            157.33,
+            90.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            332.0,
+            239.33,
+            90.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#474747",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#171717",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "直方图",
+          "rect": [
+            31.33,
+            130.67,
+            258.0,
+            102.0
+          ]
+        },
+        {
+          "label": "输入黑手柄",
+          "rect": [
+            28.0,
+            233.33,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "输入灰手柄",
+          "rect": [
+            155.33,
+            234.0,
+            10.0,
+            10.0
+          ]
+        },
+        {
+          "label": "输入白手柄",
+          "rect": [
+            281.33,
+            234.0,
+            10.67,
+            10.0
+          ]
+        },
+        {
+          "label": "输出渐变",
+          "rect": [
+            31.33,
+            306.0,
+            258.0,
+            13.33
+          ]
+        },
+        {
+          "label": "输出黑手柄",
+          "rect": [
+            28.0,
+            320.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "输出白手柄",
+          "rect": [
+            281.33,
+            320.67,
+            10.67,
+            10.0
+          ]
+        },
+        {
+          "label": "黑吸管",
+          "rect": [
+            338.67,
+            204.0,
+            16.67,
+            16.0
+          ]
+        },
+        {
+          "label": "灰吸管",
+          "rect": [
+            368.67,
+            204.0,
+            16.67,
+            16.0
+          ]
+        },
+        {
+          "label": "白吸管",
+          "rect": [
+            398.67,
+            204.0,
+            16.67,
+            16.0
+          ]
+        }
+      ],
+      "screenshot": "levels.png",
+      "fields": [
+        {
+          "label": "输入黑点",
+          "display": "0"
+        },
+        {
+          "label": "输入中间调",
+          "display": "1.00"
+        },
+        {
+          "label": "输入白点",
+          "display": "255"
+        },
+        {
+          "label": "输出黑点",
+          "display": "0"
+        },
+        {
+          "label": "输出白点",
+          "display": "255"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 219329
+        },
+        {
+          "color": "#474747",
+          "pixels": 56224
+        },
+        {
+          "color": "#292929",
+          "pixels": 22833
+        },
+        {
+          "color": "#262626",
+          "pixels": 3743
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1246
+        },
+        {
+          "color": "#939393",
+          "pixels": 1147
+        },
+        {
+          "color": "#B9B9B9",
+          "pixels": 947
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 673
+        }
+      ]
+    }
+  ]
+}
