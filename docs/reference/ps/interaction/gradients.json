@@ -1,0 +1,509 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-GRADIENTS-001",
+      "covers": [
+        "ps:panel/static.gradients",
+        "ps:menu/window-7763"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开渐变",
+      "result": "485 × 407 物理像素。折算 323.33 × 271.33 px。同组标签为颜色、色板、渐变和图案。列表上方显示搜索和最近使用区。大缩览图已勾选。",
+      "screenshot": "gradients.png"
+    },
+    {
+      "id": "PS-GRADIENTS-002",
+      "covers": [
+        "ps:panel/static.gradients",
+        "ps:menu/window-7763"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 407 物理像素。折算 263.33 × 271.33 px。",
+      "screenshot": "gradients-min.png"
+    },
+    {
+      "id": "PS-GRADIENTS-003",
+      "covers": [
+        "ps:panel/static.gradients",
+        "ps:menu/window-7763"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 407 物理像素。折算 565.33 × 271.33 px。",
+      "screenshot": "gradients-wide.png"
+    },
+    {
+      "id": "PS-GRADIENTS-004",
+      "covers": [
+        "ps:panel/static.gradients",
+        "ps:menu/window-7763"
+      ],
+      "start": "前述文档，渐变在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 17 项。弹层折算 143.33 × 399.33 px。按 Esc 收起。",
+      "screenshot": "gradients-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        407
+      ],
+      "size": [
+        323.33,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索渐变",
+          "rect": [
+            24.67,
+            42.0,
+            288.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#D4D4D4"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "gradients.png",
+      "originPx": [
+        3355,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        240.67
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            224.0,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            252.67,
+            251.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            282.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        407
+      ],
+      "size": [
+        263.33,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索渐变",
+          "rect": [
+            24.67,
+            42.0,
+            228.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#292929",
+        "#2B2B2B",
+        "#212121",
+        "#474747",
+        "#D4D4D4"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "gradients-min.png",
+      "originPx": [
+        3445,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        240.67
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            164.0,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            192.67,
+            251.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            222.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        407
+      ],
+      "size": [
+        565.33,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            549.33,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            548.0,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索渐变",
+          "rect": [
+            24.67,
+            42.0,
+            530.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#D4D4D4"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "gradients-wide.png",
+      "originPx": [
+        2992,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        240.67
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            466.0,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            494.67,
+            251.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            524.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建渐变预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "新建渐变组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "重命名渐变",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除渐变",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "仅文本",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "小缩览图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "大缩览图",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "小列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "大列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "显示搜索栏",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "显示最近使用的项目",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "追加默认渐变",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导入渐变",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导出所选渐变",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "旧版渐变",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}
