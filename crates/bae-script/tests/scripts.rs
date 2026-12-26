@@ -1223,6 +1223,46 @@ fn engine_speed() {
     }
 }
 
+/// `Project.workingSpace`: a name After Effects 26.2.1 does not know is None there,
+/// without a word; so it is here, and the log says which.
+#[test]
+fn working_spaces_are_set_by_name() {
+    let mut fx = Fx::new();
+    let report = fx.script(
+        r#"
+        var p = app.project, got = [];
+        var names = ["Rec.709 Gamma 2.4", "Rec.2020 Gamma 2.4", "None", "", "Rec.709 gamma 2.4", null];
+        for (var i = 0; i < names.length; i++) {
+            p.workingSpace = "sRGB IEC61966-2.1"; p.workingSpace = names[i]; got.push(p.workingSpace);
+        }
+        try { p.workingSpace = undefined; } catch (e) { got.push(e.message); }
+        var all = p.listColorProfiles();
+        for (var i = 0; i < all.length; i++) { p.workingSpace = all[i]; if (p.workingSpace !== all[i]) got.push(all[i]); }
+        got
+    "#,
+        json!({}),
+    );
+    assert_eq!(report.error, None);
+    assert_eq!(
+        report.result,
+        json!([
+            "Rec.709 Gamma 2.4",
+            "Rec.2020 Gamma 2.4",
+            "None",
+            "None",
+            "None",
+            "None",
+            "After Effects error: Unable to set “workingSpace”. Value is undefined."
+        ])
+    );
+    let said = report.log.join("\n");
+    assert!(
+        said.contains("“Rec.709 gamma 2.4”; it is None now"),
+        "{said}"
+    );
+    assert_eq!(report.log.len(), 2, "{said}");
+}
+
 #[test]
 fn moved_items_track_mattes_selectors_indices_and_project_settings() {
     let mut fx = Fx::new();
