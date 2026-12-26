@@ -1,0 +1,39 @@
+name: shell linux
+on:
+  push:
+    branches: ['tmp/linux-*']
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: shell-linux, cache-all-crates: true }
+      - run: cargo test --no-fail-fast -p bae-ui-panels -p bae-model
+      - if: always()
+        run: cargo check -p bae-ui-motion --all-targets --keep-going
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib -- project item rename drag drop delete reveal missing context_menu import enter empty next_previous folder
+      - if: always()
+        run: cargo clippy -p bae-ui-panels --all-targets --no-deps -- -D warnings
+      - if: always()
+        run: cargo clippy -p bae-ui-motion --all-targets --no-deps -- -D warnings
+      - if: always()
+        run: cp Cargo.lock lock.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: lock, path: lock.txt }
