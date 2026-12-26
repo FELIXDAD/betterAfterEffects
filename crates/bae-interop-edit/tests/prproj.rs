@@ -219,7 +219,8 @@ fn keys_of_clips_at_another_speed() {
     let [fast, slow, back2] = &s.video[0].clips[..] else {
         panic!("{:?}", s.video[0].clips.len());
     };
-    // Keys are where the picture is, whatever the speed.
+    // Keys are where the picture is, whatever the speed: in Premiere too (its
+    // frames of `premiere_check.rs` say so).
     assert_eq!((fast.speed, fast.source_in.as_seconds()), (2.0, 0.8));
     same(
         &numbers(&fast.opacity),
