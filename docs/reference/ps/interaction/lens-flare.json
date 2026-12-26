@@ -1,0 +1,235 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-LENSFLARE-001",
+      "covers": [
+        "ps:menu/filter-d579",
+        "ps:filter/filter-d579"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 渲染 → 镜头光晕",
+      "result": "窗口 667 × 689 物理像素，折算 444.67 × 459.33 px。预览中有十字定位，亮度 100%。选 50 到 300 毫米变焦。另有 35 毫米聚焦、105 毫米聚焦和电影镜头。",
+      "screenshot": "lens-flare.png"
+    },
+    {
+      "id": "PS-LENSFLARE-002",
+      "covers": [
+        "ps:menu/filter-d579",
+        "ps:filter/filter-d579"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        667,
+        689
+      ],
+      "size": [
+        444.67,
+        459.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "亮度 100",
+          "rect": [
+            192.0,
+            319.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "50-300 毫米变焦",
+          "rect": [
+            19.33,
+            374.0,
+            135.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "35 毫米聚焦",
+          "rect": [
+            19.33,
+            390.0,
+            111.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "105 毫米聚焦",
+          "rect": [
+            19.33,
+            406.0,
+            117.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "电影镜头",
+          "rect": [
+            19.33,
+            422.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            285.33,
+            42.0,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            285.33,
+            76.0,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#262626",
+        "#171717",
+        "#292929"
+      ],
+      "ink": [
+        {
+          "label": "光晕预览",
+          "rect": [
+            15.33,
+            38.0,
+            258.0,
+            258.0
+          ]
+        }
+      ],
+      "screenshot": "lens-flare.png",
+      "fields": [
+        {
+          "label": "亮度",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 237182
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 74582
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 64422
+        },
+        {
+          "color": "#262626",
+          "pixels": 2452
+        },
+        {
+          "color": "#292929",
+          "pixels": 1683
+        },
+        {
+          "color": "#575757",
+          "pixels": 1362
+        },
+        {
+          "color": "#000000",
+          "pixels": 1114
+        },
+        {
+          "color": "#616161",
+          "pixels": 641
+        }
+      ],
+      "tracks": [
+        {
+          "rect": [
+            29.33,
+            343.33,
+            230.67,
+            3.33
+          ],
+          "colors": [
+            "#474747",
+            "#575757"
+          ]
+        }
+      ]
+    }
+  ]
+}
