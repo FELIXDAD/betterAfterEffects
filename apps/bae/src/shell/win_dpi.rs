@@ -1,14 +1,19 @@
-//! Keep the dragged window under the pointer when crossing a DPI boundary.
-//! winit 0.30 nudges its computed rectangle onto MonitorFromWindow, which
-//! can still be the source monitor during a move. That triggers a nested
-//! reverse DPI change and the window grows again on the next mouse move.
+//! Where a window goes when the display's scale changes under it: where Windows
+//! says, not where winit 0.30 works out, in two cases.
+//!
+//! - It is dragged over a DPI boundary. winit nudges its rectangle onto
+//!   MonitorFromWindow, which can still be the source monitor during a move. That
+//!   triggers a nested reverse DPI change and the window grows again on the next
+//!   mouse move.
+//! - It is maximized. winit keeps the size of its contents and adds the frame of
+//!   the new scale: from 150 to 100 % the window ended before the screen did.
 
 use std::cell::Cell;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SWP_NOMOVE, SWP_NOSIZE, WINDOWPOS, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_MOVING, WM_NCDESTROY,
-    WM_WINDOWPOSCHANGING,
+    IsZoomed, SWP_NOMOVE, SWP_NOSIZE, WINDOWPOS, WM_DPICHANGED, WM_EXITSIZEMOVE, WM_MOVING,
+    WM_NCDESTROY, WM_WINDOWPOSCHANGING,
 };
 
 const ID: usize = 3;
@@ -44,17 +49,17 @@ unsafe extern "system" fn window_proc(
                     let _ = RemoveWindowSubclass(hwnd, Some(window_proc), ID);
                 }
             }
-            WM_DPICHANGED if MOVING.get() == Some(hwnd) => {
+            WM_DPICHANGED if MOVING.get() == Some(hwnd) || IsZoomed(hwnd).as_bool() => {
                 // Let winit update its scale factor and notify egui. Use the
-                // OS drag rectangle for the SetWindowPos it calls in turn.
+                // OS rectangle for the SetWindowPos it calls in turn.
                 let previous = SUGGESTED.replace(Some(*(l.0 as *const RECT)));
                 let result = DefSubclassProc(hwnd, message, w, l);
                 SUGGESTED.set(previous);
                 return result;
             }
-            WM_WINDOWPOSCHANGING if MOVING.get() == Some(hwnd) => {
+            WM_WINDOWPOSCHANGING => {
                 if let Some(rect) = SUGGESTED.get() {
-                    apply_drag_rect(&mut *(l.0 as *mut WINDOWPOS), rect);
+                    apply_suggested(&mut *(l.0 as *mut WINDOWPOS), rect);
                 }
             }
             _ => {}
@@ -63,7 +68,7 @@ unsafe extern "system" fn window_proc(
     }
 }
 
-fn apply_drag_rect(pos: &mut WINDOWPOS, rect: RECT) {
+fn apply_suggested(pos: &mut WINDOWPOS, rect: RECT) {
     if !pos.flags.contains(SWP_NOMOVE) && !pos.flags.contains(SWP_NOSIZE) {
         pos.x = rect.left;
         pos.y = rect.top;
@@ -93,7 +98,7 @@ mod tests {
             right: 4201,
             bottom: 1203,
         };
-        apply_drag_rect(&mut pos, target);
+        apply_suggested(&mut pos, target);
         assert_eq!((pos.x, pos.y, pos.cx, pos.cy), (3076, 378, 1125, 825));
     }
 
@@ -110,7 +115,7 @@ mod tests {
                 flags,
                 ..Default::default()
             };
-            apply_drag_rect(&mut pos, target);
+            apply_suggested(&mut pos, target);
             assert_eq!((pos.x, pos.y, pos.cx, pos.cy), (0, 0, 0, 0));
         }
     }

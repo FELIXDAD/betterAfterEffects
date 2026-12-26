@@ -3,7 +3,7 @@
     python tools/windows/change_scale.py path/to/bae.exe out_folder [project.aep, not used]
 
 Starts BAE at 150 %, then 100, 125 and 150 % again, as Settings > Display > Scale does. After each step
-the rows between the menu bar and the content (the system leaves one or two there, and once the bar got
+the maximized window must fill the screen above the taskbar, and the rows between the menu bar and the content (the system leaves one or two there, and once the bar got
 lower the old letters stood in them) must be of one colour. Pictures of the bar, four times as large, are
 in the output folder. Changes the scale of this computer's display and puts it back: only for a computer
 nobody uses.
@@ -72,6 +72,22 @@ def below_the_bar(window):
     return bar.r, top.y
 
 
+def outside(window):
+    """How many pixels the maximized window's contents end from the screen above the taskbar: left, right and
+    bottom."""
+    work, inside, corner = W.RECT(), W.RECT(), W.POINT(0, 0)
+    assert U.SystemParametersInfoW(0x30, 0, C.byref(work), 0)
+    U.GetClientRect(W.HWND(window), C.byref(inside))
+    U.ClientToScreen(W.HWND(window), C.byref(corner))
+    frame = W.RECT()
+    U.GetWindowRect(W.HWND(window), C.byref(frame))
+    print("window", *(getattr(frame, e) for e in EDGES), "screen above the taskbar", *(getattr(work, e) for e in EDGES), flush=True)
+    return corner.x - work.left, corner.x + inside.right - work.right, corner.y + inside.bottom - work.bottom
+
+
+EDGES = ("left", "top", "right", "bottom")
+
+
 def main():
     from PIL import Image, ImageGrab
 
@@ -96,6 +112,11 @@ def main():
             time.sleep(8)
             bae.front()
             time.sleep(4)
+            if step == 0:
+                U.ShowWindow(W.HWND(bae.window), 3)
+                time.sleep(2)
+            off = outside(bae.window)
+            results.add(off == (0, 0, 0), f"{per_cent} %: the maximized window's contents end {off} pixels from the left, right and bottom")
             bar, content = below_the_bar(bae.window)
             screen = ImageGrab.grab()
             shown = screen.crop((bar.left, bar.top, min(bar.left + 900, bar.right), content + 6))
