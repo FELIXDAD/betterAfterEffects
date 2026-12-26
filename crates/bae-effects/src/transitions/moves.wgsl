@@ -198,7 +198,8 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
         case SHAPES: {
             let each = u.frame.z / u.shape.y;
             let x = q.x + 0.5 - (floor((q.x + 0.5) / each) + 0.5) * each;
-            m = f32(abs(x) / each + abs(d.y) / u.frame.w <= u.shape.x);
+            // (Every edge is a little farther out than it would be.)
+            m = f32((abs(x) - 0.72) / each + abs(d.y) / u.frame.w <= u.shape.x);
         }
         case STAR: {
             m = f32(in_star(d));
