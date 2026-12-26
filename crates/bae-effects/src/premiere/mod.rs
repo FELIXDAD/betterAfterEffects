@@ -22,7 +22,7 @@ use crate::{Builtin, rust_builtin};
 
 const WGSL: bae_gpu::Wgsl = crate::wgsl!("clip.wgsl");
 const LABEL: &str = "bae.effects.clip";
-const UNIFORM: u32 = 160;
+const UNIFORM: u32 = 176;
 
 /// An effect as Premiere's panel lists it.
 #[derive(Clone, Debug, PartialEq)]
@@ -173,6 +173,10 @@ enum Rule {
     AlphaAdjust,
     LumaKey,
     AscCdl,
+    Levels,
+    Gamma,
+    ColorBalance,
+    Extract,
 }
 
 /// The shapes of the shader (`Clip` there).
@@ -187,17 +191,20 @@ enum Kind {
     Cdl,
     Alpha,
     Luma,
+    Levels,
+    Extract,
 }
 
-/// What the shader goes by: where a pixel comes from, and four times four numbers.
+/// What the shader goes by: where a pixel comes from, and five times four numbers.
 struct Told {
     kind: Kind,
     from: [f64; 4],
     numbers: [[f64; 4]; 4],
+    more: [f64; 4],
 }
 
 impl Rule {
-    const ALL: [Rule; 10] = [
+    const ALL: [Rule; 14] = [
         Rule::Crop,
         Rule::HorizontalFlip,
         Rule::VerticalFlip,
@@ -208,6 +215,10 @@ impl Rule {
         Rule::AlphaAdjust,
         Rule::LumaKey,
         Rule::AscCdl,
+        Rule::Levels,
+        Rule::Gamma,
+        Rule::ColorBalance,
+        Rule::Extract,
     ];
 
     fn builtin(self) -> Builtin {
@@ -296,6 +307,74 @@ impl Rule {
                 let b = b.slider(10, "Saturation", "饱和度", 1.0, some, some, 2, "none");
                 (b, "asc-cdl", "ASC CDL")
             }
+            // (These four are Premiere's older ones: a project numbers their parameters by where
+            // they are, from 1.)
+            Rule::Levels => {
+                let mut b = DefBuilder::new("PR.ADBE Levels", "Levels", "Adjust");
+                let (byte, gamma) = ([0.0, 255.0], [0.0, 1000.0]);
+                for (i, of) in ["RGB", "R", "G", "B"].into_iter().enumerate() {
+                    let id = 5 * i as u32;
+                    let names = [
+                        ("Black Input Level", "输入黑色阶", 0.0, byte),
+                        ("White Input Level", "输入白色阶", 255.0, byte),
+                        ("Black Output Level", "输出黑色阶", 0.0, byte),
+                        ("White Output Level", "输出白色阶", 255.0, byte),
+                        ("Gamma", "灰度系数", 100.0, gamma),
+                    ];
+                    for (k, (en, zh, start, some)) in names.into_iter().enumerate() {
+                        let (en, zh) = (format!("({of}) {en}"), format!("({of}) {zh}"));
+                        let id = id + k as u32 + 1;
+                        b = b.slider(id, &en, &zh, start, some, some, 0, "none");
+                    }
+                }
+                (b, "levels", "色阶")
+            }
+            Rule::Gamma => {
+                let name = "Gamma Correction";
+                let b = DefBuilder::new("PR.ADBE Gamma Correction", name, "Image Control");
+                let some = [1.0, 28.0];
+                let b = b.slider(1, "Gamma", "灰度系数", 10.0, some, some, 0, "none");
+                (b, "gamma-correction", "灰度系数校正")
+            }
+            Rule::ColorBalance => {
+                let name = "Color Balance (RGB)";
+                let mut b = DefBuilder::new("PR.ADBE Color Balance", name, "Image Control");
+                let some = [0.0, 511.0];
+                let colors = [("Red", "红色"), ("Green", "绿色"), ("Blue", "蓝色")];
+                for (i, (en, zh)) in colors.into_iter().enumerate() {
+                    b = b.slider(i as u32 + 1, en, zh, 255.0, some, some, 0, "none");
+                }
+                (b, "color-balance", "颜色平衡 (RGB)")
+            }
+            Rule::Extract => {
+                let b = DefBuilder::new("PR.ADBE Extract", "Extract", "Adjust");
+                let byte = [0.0, 255.0];
+                let soft = [0.0, 100.0];
+                let b = b
+                    .slider(
+                        1,
+                        "Black Input Level",
+                        "输入黑色阶",
+                        64.0,
+                        byte,
+                        byte,
+                        0,
+                        "none",
+                    )
+                    .slider(
+                        2,
+                        "White Input Level",
+                        "输入白色阶",
+                        192.0,
+                        byte,
+                        byte,
+                        0,
+                        "none",
+                    )
+                    .slider(3, "Softness", "柔和度", 25.0, soft, soft, 0, "none")
+                    .checkbox(4, "Invert", "反转", false);
+                (b, "extract", "提取")
+            }
         };
         let (def, names) = b.build();
         let id = format!("premiere/{id}");
@@ -311,6 +390,7 @@ impl Rule {
             kind,
             from: [1.0, 1.0, 0.0, 0.0],
             numbers,
+            more: [0.0; 4],
         };
         let on = |yes| f64::from(u8::from(yes));
         let none = [0.0; 4];
@@ -377,6 +457,34 @@ impl Rule {
                 let of = |i: u32| [v.f(i), v.f(i + 3), v.f(i + 6), 0.0];
                 let [r, g, b, _] = of(1);
                 told(Kind::Cdl, [[r, g, b, v.f(10)], of(2), of(3), none])
+            }
+            Rule::Levels => {
+                // Red, green, blue and all of them, of one of the five.
+                let of = |k: u32| [6, 11, 16, 1].map(|id| v.f(id + k));
+                let part = |k| of(k).map(|v| v / 255.0);
+                let (low, high, dark) = (part(0), part(1), part(2));
+                let less = |a: [f64; 4], b: [f64; 4]| std::array::from_fn(|i| a[i] - b[i]);
+                let wide: [f64; 4] = less(high, low);
+                let times = wide.map(|d| 1.0 / if d.abs() < 1e-6 { 1e-6 } else { d });
+                Told {
+                    more: of(4).map(|v| 100.0 / v.max(0.1)),
+                    ..told(Kind::Levels, [low, times, dark, less(part(3), dark)])
+                }
+            }
+            Rule::Gamma => {
+                let power = [v.f(1) / 10.0, v.f(1) / 10.0, v.f(1) / 10.0, 0.0];
+                told(Kind::Cdl, [[1.0; 4], none, power, none])
+            }
+            Rule::ColorBalance => {
+                let [r, g, b] = [1, 2, 3].map(|id| v.f(id) / 255.0);
+                let rows = [[r, 0.0, 0.0, 0.0], [0.0, g, 0.0, 0.0], [0.0, 0.0, b, 0.0]];
+                let all = [f64::MAX, 0.0, 0.0, 0.0];
+                told(Kind::Matrix, [rows[0], rows[1], rows[2], all])
+            }
+            Rule::Extract => {
+                let soft = (v.f(3) / 255.0).max(1e-5);
+                let how = [v.f(1) / 255.0, v.f(2) / 255.0, soft, on(v.b(4))];
+                told(Kind::Extract, [how, none, none, none])
             }
             Rule::AlphaAdjust => {
                 let how = [part(1), on(v.b(2)), on(v.b(3)), on(v.b(4))];
@@ -480,6 +588,7 @@ impl TargetEffect for Own {
             let numbers: Vec<_> = (rect(layer).map(f64::from).iter())
                 .chain(&told.from)
                 .chain(told.numbers.as_flattened())
+                .chain(&told.more)
                 .map(|v| *v as f32)
                 .collect();
             let mut w = UniformWriter::with_size(UNIFORM as usize);
