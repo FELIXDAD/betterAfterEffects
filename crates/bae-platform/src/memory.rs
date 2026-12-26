@@ -32,6 +32,22 @@ pub fn graphics_card_used() -> Option<u64> {
     None
 }
 
+/// Asks for it once on a thread of its own, for nobody: the first question of a process
+/// takes Windows 0.1 to 0.2 seconds, as it reads the names of all its counters, the ones
+/// after that a tenth of a millisecond. For while there is something else to wait for.
+pub fn ask_ahead() {
+    #[cfg(windows)]
+    {
+        static ASKED: std::sync::Once = std::sync::Once::new();
+        ASKED.call_once(|| {
+            // (Without a thread the first who asks waits for it.)
+            _ = std::thread::Builder::new()
+                .name("bae-ask-ahead".into())
+                .spawn(|| _ = platform::graphics_card_used());
+        });
+    }
+}
+
 /// [`graphics_card_used`] of the card with this LUID (DXGI's, its high and low part).
 pub fn graphics_memory_used_on(luid: (i32, u32)) -> Option<u64> {
     #[cfg(windows)]
