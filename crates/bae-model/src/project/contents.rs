@@ -191,6 +191,15 @@ impl ProjectContents {
         self
     }
 
+    /// [`ProjectContents::embed`] and [`ProjectContents::without_files`] beside what was said
+    /// before.
+    #[must_use]
+    pub fn also(mut self, assets: Vec<BaezAsset>, forget: Vec<String>) -> Self {
+        self.assets.extend(assets);
+        self.forget.extend(forget);
+        self
+    }
+
     /// These contents with what `edit` changes, in documents of their own: a
     /// copy that says something else than the open project. Reads and writes
     /// every sublayer once.

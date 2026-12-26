@@ -13,6 +13,7 @@ use crate::outline::Outline;
 use crate::path::PrimPath;
 use crate::pieces::Change;
 use crate::prim::{PrimTree, PrimType, Reference, Specifier};
+use crate::tiles::TilesChange;
 use crate::time::Time;
 use crate::value::Value;
 
@@ -110,6 +111,7 @@ pub enum Op {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PiecesChange {
     Outline(Change<Outline>),
+    Tiles(TilesChange),
 }
 
 impl Op {

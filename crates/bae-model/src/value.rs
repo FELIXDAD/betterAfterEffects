@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::outline::Outline;
 use crate::path::PrimPath;
+use crate::tiles::Tiles;
 use crate::time::{FrameRate, Time};
 
 /// A value stored in an attribute or keyframe.
@@ -30,6 +31,8 @@ pub enum Value {
     Bezier(Arc<BezierPath>),
     /// The outline of a path of a drawing; several people can edit one at once.
     Outline(#[schemars(with = "Vec<crate::outline::ContourJson>")] Arc<Outline>),
+    /// Which block is where: the pixels of a layer. Several people can paint at once.
+    Tiles(#[schemars(with = "crate::tiles::TilesJson")] Arc<Tiles>),
     /// A token from a fixed set (blend mode, layer kind, popup menu entry …).
     Enum(String),
     /// Reference to an `Asset` prim.
@@ -65,6 +68,7 @@ pub enum ValueType {
     Color,
     Bezier,
     Outline,
+    Tiles,
     Enum,
     AssetRef,
     PrimRef,
@@ -126,6 +130,7 @@ impl Value {
             Value::Color(_) => ValueType::Color,
             Value::Bezier(_) => ValueType::Bezier,
             Value::Outline(_) => ValueType::Outline,
+            Value::Tiles(_) => ValueType::Tiles,
             Value::Enum(_) => ValueType::Enum,
             Value::AssetRef(_) => ValueType::AssetRef,
             Value::PrimRef(_) => ValueType::PrimRef,

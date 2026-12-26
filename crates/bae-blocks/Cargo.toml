@@ -1,0 +1,25 @@
+[package]
+name = "bae-blocks"
+description = "Blocks of pixels and other large data of a project, by name: in memory, on this computer, in the project's file, with others"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bae-model.workspace = true
+blake3.workspace = true
+# In the program already, through Loro.
+lz4_flex = { version = "0.11.7", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
+parking_lot.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
