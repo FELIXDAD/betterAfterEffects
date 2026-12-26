@@ -316,7 +316,7 @@ const PRESETS: &str = "* Animation Presets";
 /// plugins' (with or without a category) and BAE's own. Pseudo effects come
 /// with the projects that use them (AE lists only its own and the user's
 /// PresetEffects.xml), and AE's preset controls only with presets: no list
-/// shows either.
+/// shows either, nor plug-in effects whose makers took them out of use.
 fn registry_rows(defs: &bae_app::Registry<bae_model::EffectDef>) -> Vec<Row> {
     let catalogued: HashSet<_> = super::directory().iter().map(|e| e.match_name).collect();
     defs.snapshot()
@@ -324,6 +324,7 @@ fn registry_rows(defs: &bae_app::Registry<bae_model::EffectDef>) -> Vec<Row> {
         .map(|entry| entry.item())
         .filter(|def| {
             !catalogued.contains(def.match_name.as_str())
+                && def.category != bae_model::effect::UNLISTED
                 && !bae_model::effect::is_pseudo(&def.match_name)
                 && !bae_effects::is_preset_control(&def.match_name)
         })
@@ -666,11 +667,15 @@ mod tests {
         app.add_module(bae_effects::EffectsModule);
         let defs = app.build().registry::<bae_model::EffectDef>();
         let owner = bae_app::Owner::plugin("vendor");
-        for (m, plugin) in [("Vendor Glow", true), ("Vendor Edge", false)] {
+        for (m, plugin, category) in [
+            ("Vendor Glow", true, ""),
+            ("Vendor Edge", false, ""),
+            ("Vendor Old", true, bae_model::effect::UNLISTED),
+        ] {
             let def = bae_model::EffectDef {
                 match_name: m.into(),
                 name: m.into(),
-                category: String::new(),
+                category: category.into(),
                 plugin: plugin.then(|| bae_model::PluginRef {
                     id: "vendor".into(),
                     version: "1".into(),
@@ -694,6 +699,7 @@ mod tests {
             Some("Uncategorized")
         );
         assert!(listed("Vendor Edge").is_some());
+        assert!(listed("Vendor Old").is_none());
         for m in [
             "ADBE CM Throw",
             "ADBE Sample Image",

@@ -76,6 +76,52 @@ fn loose(graph: &RenderGraph, drawn: &[bool]) -> Vec<u64> {
         .collect()
 }
 
+/// The reduced picture a composite's layer may be drawn from ([`super::area`]).
+struct Reduced {
+    /// Which of its layers.
+    op: usize,
+    /// Those with the same share it.
+    of: u64,
+    bytes: u64,
+}
+
+/// By node, what its layers may be drawn from besides their images, in their order.
+fn reduced(graph: &RenderGraph, drawn: &[bool], loose: &[u64]) -> Vec<Vec<Reduced>> {
+    let of = |node: &crate::graph::Node, op: &crate::graph::LayerOp| {
+        let OpInput::Image(id) = op.input else {
+            return None;
+        };
+        let input = &graph.nodes[id.index()];
+        let scale = input.pixel_scale;
+        let texels = |from: f64, to: f64| ((to - from) / scale).ceil().max(0.0) as u32;
+        let c = &op.content;
+        let size = [
+            texels(c.x0, c.x1).min(input.rect.width() + 1),
+            texels(c.y0, c.y1).min(input.rect.height() + 1),
+        ];
+        let bytes = super::area::expected(op, size, scale, node.pixel_scale)?;
+        // Layers that show the same picture as it is kept have one texture.
+        let of = match &input.kind {
+            NodeKind::Source(s) if !s.source.takes_texture() && loose[id.index()] == 0 => {
+                s.source.content_hash(s.request.time)
+            }
+            _ => id.index() as u64,
+        };
+        Some((of, bytes))
+    };
+    (graph.nodes.iter().zip(drawn))
+        .map(|(node, drawn)| match &node.kind {
+            NodeKind::Composite(c) if *drawn => (c.ops.iter().enumerate())
+                .filter_map(|(at, op)| {
+                    let (of, bytes) = of(node, op)?;
+                    Some(Reduced { op: at, of, bytes })
+                })
+                .collect(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
 /// How often each node is read by the nodes that are drawn.
 pub(super) fn uses(graph: &RenderGraph, drawn: &[bool]) -> Vec<u32> {
     let mut uses = vec![0; graph.nodes.len()];
@@ -194,6 +240,8 @@ struct Planner<'a> {
     /// Masks are drawn with what reads them, not before the first step: the texels of a
     /// page of them ([`mask_page`]).
     masks: Option<u64>,
+    /// [`reduced`].
+    reduced: Vec<Vec<Reduced>>,
     budget: u64,
     /// Position in [`schedule`], by node.
     place: Vec<usize>,
@@ -222,7 +270,9 @@ pub(super) fn plan(
     for (at, &node) in order.iter().enumerate() {
         place[node] = at;
     }
+    let loose = loose(graph, drawn);
     let mut planner = Planner {
+        reduced: reduced(graph, drawn, &loose),
         graph,
         drawn,
         needed,
@@ -239,7 +289,7 @@ pub(super) fn plan(
             ..Memory::default()
         },
         plan: Plan {
-            loose: loose(graph, drawn),
+            loose,
             ..Plan::default()
         },
     };
@@ -306,6 +356,9 @@ impl Planner<'_> {
                 return Some((Use::Mask, in_rows(texels_of(m))));
             }
             NodeKind::Mask(_) | NodeKind::ShadowMap(_) => return None,
+            NodeKind::Source(s) if let Some(size) = s.source.whole_texture(&s.request) => {
+                return Some((Use::Written, size.map(bucket)));
+            }
             _ => Use::Written,
         };
         Some((of, [bucket(n.rect.width()), bucket(n.rect.height())]))
@@ -407,7 +460,10 @@ impl Planner<'_> {
             },
             _ => None,
         };
-        let besides: Vec<Kind> = besides.into_iter().chain(input).collect();
+        // All at the same time, whatever part of the composite they are for.
+        let reduced = self.reduced(step);
+        let reduced = (reduced > 0).then(|| (Use::Loose, in_rows(reduced)));
+        let besides: Vec<Kind> = (besides.into_iter().chain(input).chain(reduced)).collect();
         besides.iter().for_each(|kind| self.take(memory, *kind));
         besides.iter().for_each(|kind| self.give(memory, *kind));
         for_each_read(self.graph, step, |id| {
@@ -427,6 +483,18 @@ impl Planner<'_> {
                 }
             }
         });
+    }
+
+    /// Bytes of the reduced pictures `step` makes.
+    fn reduced(&self, step: &Step) -> u64 {
+        let all = &self.reduced[step.node];
+        let at = |op: usize| all.partition_point(|r| r.op < op);
+        let mut seen = rustc_hash::FxHashSet::default();
+        all[at(step.ops.start)..at(step.ops.end)]
+            .iter()
+            .filter(|r| seen.insert(r.of))
+            .map(|r| r.bytes)
+            .sum()
     }
 
     fn whole(&self, node: usize) -> Step {
@@ -702,7 +770,8 @@ impl Budget {
 /// What a frame on `gpu` may take before it is drawn in parts.
 /// `BAE_FRAME_MEMORY`: MiB instead, or `off` to draw every frame in one go.
 /// `spare`: what the pool keeps of them besides between frames.
-pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
+/// `idle`: bytes it has ready for textures.
+pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64, idle: u64) -> Budget {
     static SET: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
     let set = SET.get_or_init(|| set_budget(&std::env::var("BAE_FRAME_MEMORY").ok()?));
     match crate::testing::frame_budget().or(*set) {
@@ -710,12 +779,29 @@ pub(super) fn budget(gpu: &bae_gpu::GpuContext, spare: u64) -> Budget {
             must_save: crate::testing::parts_must_save(),
             ..Budget::exactly(bytes)
         },
-        None => Budget::of(
-            gpu_limit(),
-            gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu,
-            spare,
-        ),
+        None => {
+            let squeezed = SQUEEZED.load(std::sync::atomic::Ordering::Relaxed);
+            let [limit, used, _] = gpu_memory();
+            let own_memory = gpu.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu;
+            let budget = Budget::of(limit >> squeezed, own_memory, spare >> squeezed);
+            // Others have the rest: caches, decoders, and the other renderers, of which
+            // the preview has two that draw at a time.
+            let free = (limit + idle).saturating_sub(used);
+            Budget {
+                too_much: budget.too_much.min(free / 2),
+                ..budget
+            }
+        }
     }
+}
+
+/// How often a frame's share was halved because the card had no memory for it
+/// ([`squeeze`]).
+static SQUEEZED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Frames take a half, a quarter … of what they may otherwise: `times` halvings.
+pub(crate) fn squeeze(times: u32) {
+    SQUEEZED.store(times, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn set_budget(value: &str) -> Option<u64> {

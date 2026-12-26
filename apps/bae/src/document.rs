@@ -2134,6 +2134,7 @@ impl Document {
             self.save_notes.extend(notes);
             return Ok(());
         }
+        self.leave_ae()?;
         self.begin_save(path, Kind::Copy)
     }
 
@@ -2148,6 +2149,7 @@ impl Document {
             "{}",
             tr(crate::files::SHARED_TARGET).replace("{file}", &target.display().to_string())
         );
+        self.leave_ae()?;
         self.begin_save(target, Kind::Project)
     }
 
@@ -2194,6 +2196,7 @@ impl Document {
     /// ([`Document::leave_if_moved`]).
     fn write(&mut self, target: &Path) -> anyhow::Result<()> {
         if !crate::files::is_ae_project(target) {
+            self.leave_ae()?;
             return self.begin_save(target, Kind::Project);
         }
         let unsent_offline = self.unsent_offline();

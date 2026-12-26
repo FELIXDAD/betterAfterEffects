@@ -248,7 +248,13 @@ fn the_histogram_of_an_effect_is_taken_beside_the_window() {
             if let Some(h) = taken.filter(|h| h.time == time) {
                 break h;
             }
-            patience.check((), format_args!("the histogram of frame {frame}"));
+            // (A stamp of this time: an older histogram was taken for it. Of another
+            // time: none came.)
+            let stamp = session.lock().histogram_stamp.as_ref().map(|(_, t, _)| *t);
+            patience.check(
+                (),
+                format_args!("the histogram of frame {frame} ({time:?}; the last is of {stamp:?})"),
+            );
             std::thread::sleep(Duration::from_millis(1));
         };
         assert_eq!(histogram.effect, effect);

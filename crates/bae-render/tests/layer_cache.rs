@@ -24,6 +24,17 @@ struct Tint {
     def: EffectDef,
     renders: Arc<AtomicUsize>,
     timed: bool,
+    /// It tells its frames apart by itself: another picture every two seconds.
+    told: bool,
+}
+
+impl Tint {
+    fn pair(&self, params: &EffectParams<'_>) -> u64 {
+        match self.told {
+            true => (params.comp_time.as_seconds() / 2.0) as u64,
+            false => 0,
+        }
+    }
 }
 
 impl Effect for Tint {
@@ -35,6 +46,10 @@ impl Effect for Tint {
         self.timed
     }
 
+    fn kept_by(&self, params: &EffectParams<'_>) -> (bool, u64) {
+        (self.timed, self.pair(params))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -43,7 +58,7 @@ impl Effect for Tint {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         self.renders.fetch_add(1, Ordering::Relaxed);
-        let grey = params.float(1).unwrap_or(1.0);
+        let grey = params.float(1).unwrap_or(1.0) + 0.25 * self.pair(params) as f64;
         let s = input.pixel_scale;
         let px = |v: i32| (f64::from(v) * s).round() as i32;
         let out = ctx.allocate(
@@ -102,7 +117,7 @@ impl Setup {
 
     fn renderer_with(&self, config: RendererConfig) -> Renderer {
         let mut r = Renderer::with_config(self.gpu.clone(), config);
-        for (id, timed) in [("test.tint", false), ("test.tint_timed", true)] {
+        for id in ["test.tint", "test.tint_timed", "test.tint_told"] {
             r.effects_mut().register(Arc::new(Tint {
                 def: EffectDef {
                     match_name: id.into(),
@@ -114,7 +129,8 @@ impl Setup {
                     gpu: true,
                 },
                 renders: self.renders.clone(),
-                timed,
+                timed: id == "test.tint_timed",
+                told: id == "test.tint_told",
             }));
         }
         r
@@ -315,6 +331,24 @@ fn effects_varying_with_time_draw_at_every_time() {
     assert_eq!(s.renders(), 2);
 }
 
+/// An effect that tells its frames apart itself (`GuidMixInPtr` of an AE plug-in) is drawn
+/// again when it says that the picture is another one, and only then.
+#[test]
+fn effects_that_tell_their_frames_apart_draw_when_they_say_so() {
+    let Some(s) = Setup::new("/comps/told") else {
+        return;
+    };
+    let mut r = s.renderer(0, true);
+    let mut comp = s.comp(vec![s.layer(0, 0.25, "test.tint_told")]);
+    let [a, b, c, d] = [0.0, 1.0, 2.0, 3.0].map(|at| {
+        comp.time = Time::from_seconds(at);
+        pixels(&mut r, &comp).0
+    });
+    assert_eq!((&a, &c), (&b, &d));
+    assert_ne!(b, c, "what changes between two frames is drawn");
+    assert_eq!(s.renders(), 2);
+}
+
 #[test]
 fn a_changed_matte_reaches_the_layer_it_mattes() {
     let Some(s) = Setup::new("/comps/matte") else {
@@ -483,6 +517,63 @@ fn a_probe_reads_the_histogram_of_an_effects_input() {
     // Taken: the frame comes from the cache again.
     assert!(!r.histogram_pending());
     assert!(pixels(&mut r, &comp).1);
+}
+
+/// The histogram waited for is the one of the frame drawn last, though another thread
+/// (the window's, which polls every frame) took the finished read and is slow to store it.
+#[test]
+fn a_histogram_is_of_the_frame_drawn_last() {
+    use std::time::Duration;
+    let Some(s) = Setup::new("/comps/probed") else {
+        return;
+    };
+    let mut r = s.renderer(256 << 20, true);
+    r.set_histogram_probe(Some(p("/comps/probed/layers/l0/effects/tint")));
+    let comp = |n: i64| {
+        let mut layer = s.layer(0, 0.5, "test.tint");
+        if let LayerContent::Solid { color, .. } = &mut layer.content {
+            color[0] = n as f32 / 16.0;
+        }
+        let mut comp = s.comp(vec![layer]);
+        comp.time = Time(n);
+        comp
+    };
+    let start = std::time::Instant::now();
+    // (The binning pass is made in the background the first time.)
+    while !r.histogram_taken() {
+        r.render_frame(&comp(1), &RenderRequest::default()).unwrap();
+        assert!(start.elapsed().as_secs() < 20, "no histogram");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let first = r.wait_histogram().unwrap().unwrap();
+    assert_eq!(first.time, Time(1));
+    let here = std::thread::current().id();
+    for n in 2..6 {
+        r.render_frame(&comp(n), &RenderRequest::default()).unwrap();
+        // A read that nothing has to finish for comes before the histogram's: whoever
+        // takes both is busy with it before the histogram is stored.
+        let slow = s.gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 4,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let (busy, is_busy) = std::sync::mpsc::channel();
+        slow.slice(..).map_async(wgpu::MapMode::Read, move |_| {
+            if std::thread::current().id() != here {
+                let _ = busy.send(());
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        // The GPU is done with the frame.
+        std::thread::sleep(Duration::from_millis(30));
+        let found = std::thread::scope(|threads| {
+            threads.spawn(|| s.gpu.poll());
+            let _ = is_busy.recv_timeout(Duration::from_millis(500));
+            r.wait_histogram()
+        });
+        assert_eq!(found.unwrap().unwrap().time, Time(n));
+    }
 }
 
 /// Shape layers: an opaque card.

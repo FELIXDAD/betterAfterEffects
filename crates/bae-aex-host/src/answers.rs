@@ -147,6 +147,9 @@ mod tests {
             input: None,
             renders: Vec::new(),
             values_at: Vec::new(),
+            varies: None,
+            mixed: None,
+            whole: false,
         };
         let mut answers = Answers::default();
         assert_eq!(answers.to(&q), None);

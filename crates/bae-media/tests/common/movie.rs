@@ -54,7 +54,7 @@ pub enum Codec {
 
 // Each test crate uses a different part of them.
 #[allow(unused_imports)]
-pub use super::pattern::{ALPHA, BITS, CODE_ROWS, Content, code_pixel, frame_of, textured_pixel};
+pub use super::pattern::{ALPHA, BITS, CODE_ROWS, Content, OPAQUE, code_pixel, frame_of, pixel};
 
 fn any(obj: &impl AsRef<AnyObject>) -> &AnyObject {
     obj.as_ref()
@@ -86,16 +86,30 @@ fn pixel_buffer(
         for y in 0..height {
             let row = std::slice::from_raw_parts_mut(base.add(y * stride), width * 4);
             for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                let [r, g, b, a] = if content == Content::Textured && y as u32 >= CODE_ROWS {
-                    textured_pixel(frame, x as u32, y as u32)
-                } else {
-                    code_pixel(frame, x as u32, width as u32)
-                };
+                let [r, g, b, a] = pixel(content, frame, x as u32, y as u32, width as u32);
                 *px = [b, g, r, a];
             }
         }
         CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
         buffer
+    }
+}
+
+/// How many descriptions the pictures of a movie have. (The movie box is the
+/// last one.)
+pub fn descriptions(path: &Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    let find = |from: usize, name: &[u8; 4]| {
+        let at = bytes[from..].windows(4).position(|w| w == name);
+        at.map(|at| from + at)
+    };
+    let mut at = bytes.windows(4).rposition(|w| w == b"moov").unwrap();
+    loop {
+        at = find(at, b"stsd").unwrap() + 4;
+        let kind = &bytes[at + 12..at + 16];
+        if kind != b"tmcd" && kind != b"lpcm" && kind != b"mp4a" {
+            return u32::from_be_bytes(bytes[at + 4..at + 8].try_into().unwrap());
+        }
     }
 }
 

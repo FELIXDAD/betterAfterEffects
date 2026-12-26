@@ -103,6 +103,7 @@ fn stub_called(suite: usize, slot: usize, args: &Args) -> ae::PF_Err {
     if discovering() {
         return discovered_slot(&name, slot, args);
     }
+    nothing_given(&slot_functions(&name, slot), args);
     let suite = printable(&name);
     crate::gaps::once(crate::gaps::Key::Text(format!("{suite} #{slot}")), || {
         format!(
@@ -118,6 +119,10 @@ pub(crate) fn missing_called(path: &str, args: &Args) -> ae::PF_Err {
     if discovering() {
         return discovered_callback(path, args);
     }
+    let field = path.rsplit('.').next().unwrap_or(path);
+    let functions = crate::suite_table::FUNS.iter();
+    let functions: Vec<_> = functions.filter(|f| f.name == field).collect();
+    nothing_given(&functions, args);
     crate::gaps::once(crate::gaps::Key::Text(path.to_owned()), || {
         format!("callback not provided: {path}")
     });
@@ -271,6 +276,33 @@ fn note(call: String) {
             eprintln!("bae-aex-runner: discover: {call}");
             found.push((call, 1));
         }
+    }
+}
+
+/// The functions in `slot` of suite `name`, one of each version the plug-in got.
+fn slot_functions(name: &[u8], slot: usize) -> Vec<&'static Fun> {
+    let got = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
+    let versions = got.iter().filter(|(n, _)| n == name).map(|(_, v)| *v);
+    versions
+        .filter_map(|version| {
+            let mut suites = crate::suite_table::SUITES.iter();
+            let suite = suites.find(|s| s.name == name && s.version == version)?;
+            let function = *suite.fns.get(slot)?;
+            Some(&crate::suite_table::FUNS[usize::from(function)])
+        })
+        .collect()
+}
+
+/// A function that is not there gives no handle, nor whatever was in its place: a plug-in
+/// that does not look at the error would free that. (Where the versions it could be of have
+/// the same outputs: the call does not say which it is.)
+fn nothing_given(functions: &[&Fun], args: &Args) {
+    let Some((first, others)) = functions.split_first() else {
+        return;
+    };
+    if others.iter().all(|f| f.outs == first.outs) {
+        let handles = first.outs.iter().filter(|o| o.size == size_of::<usize>());
+        zero(&handles.copied().collect::<Vec<_>>(), args);
     }
 }
 
@@ -532,12 +564,18 @@ unsafe extern "C" fn effect_to_comp_time(
 ) -> ae::A_Err {
     // SAFETY: `effect_ref` is this command's `Call`; `comp_time` the
     // plug-in's out time.
-    match unsafe { (call(effect_ref).frame.as_ref(), comp_time.as_mut()) } {
-        (Some(frame), Some(out)) if time_scale > 0 => {
-            let layer = frame.when.layer;
+    let (call, out) = unsafe { (call(effect_ref), comp_time.as_mut()) };
+    // (AE answers in SEQUENCE_SETUP too.)
+    let when = match &call.frame {
+        Some(frame) => Some(&frame.when),
+        None => call.setup_layer.as_ref(),
+    };
+    match (when, out) {
+        (Some(when), Some(out)) if time_scale > 0 => {
+            let layer = when.layer;
             let seconds = f64::from(what_time) / f64::from(time_scale);
             let comp = layer.to_comp(seconds);
-            let scale = time_scale.max(frame.when.at.scale as ae::A_u_long);
+            let scale = time_scale.max(when.at.scale as ae::A_u_long);
             *out = ae::A_Time {
                 value: (comp * f64::from(scale)).round() as ae::A_long,
                 scale,
@@ -773,6 +811,14 @@ unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long)
             }
             None => bad(),
         },
+        // (In SEQUENCE_SETUP.)
+        (None, Some(when), Some(out)) => match crate::host::tree::place(when.layer.id) {
+            Some(i) => {
+                *out = i as ae::A_long;
+                ok()
+            }
+            None => bad(),
+        },
         _ => bad(),
     }
 }
@@ -873,11 +919,13 @@ mod layers;
 mod masks;
 mod places;
 mod project;
+mod register;
 pub(crate) mod render;
 mod script;
 mod streams;
 mod text;
 
+pub use register::over;
 pub use script::{Script, has_idle_hooks, idle, set_idle_stamp, with_scripts};
 
 /// Function `name` of `suite` at `version`, as a plug-in gets it.
@@ -915,9 +963,6 @@ pub(crate) fn suite(name: &[u8], version: i32) -> Option<*const c_void> {
         let stubs = STUBBED_SUITES.iter().position(|s| *s == name);
         stubs.map_or_else(|| spare(name), |i| Some((&raw const STUB_TABLES[i]).cast()))
     })?;
-    if name == ae::kAEGPLayerRenderOptionsSuite {
-        render::options_taken();
-    }
     let mut seen = ACQUIRED.lock().unwrap_or_else(|e| e.into_inner());
     if !seen.iter().any(|(n, v)| n == name && *v == version) {
         seen.push((name.to_vec(), version));
@@ -942,7 +987,13 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
         }
         n if n == ae::kAEGPUtilitySuite => utility_suite(version)?,
         n if n == ae::kAEGPRegisterSuite && v(ae::kAEGPRegisterSuiteVersion5) => {
-            (&raw const *REGISTER_SUITE5).cast()
+            (&raw const *register::REGISTER_SUITE5).cast()
+        }
+        n if n == ae::kAEGPCommandSuite && v(ae::kAEGPCommandSuiteVersion1) => {
+            (&raw const *register::COMMAND_SUITE1).cast()
+        }
+        b"AEGP Workspace Panel Suite\0" if version == 1 => {
+            (&raw const register::PANEL_SUITE1).cast()
         }
         n if n == ae::kPFAppSuite => app_suite(version)?,
         n if n == ae::kPFAdvAppSuite && v(ae::kPFAdvAppSuiteVersion1) => {
@@ -1005,12 +1056,12 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
     Some(found)
 }
 
-fn ok() -> ae::A_Err {
+pub(crate) fn ok() -> ae::A_Err {
     ae::A_Err_NONE as ae::A_Err
 }
 
 #[track_caller]
-fn bad() -> ae::A_Err {
+pub(crate) fn bad() -> ae::A_Err {
     crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err)
 }
 
@@ -1370,13 +1421,11 @@ unsafe extern "C" fn layer_to_world(
 /// runs a command.
 unsafe fn own_effect<'a>(effect: ae::AEGP_EffectRefH) -> Option<&'a mut Call> {
     // SAFETY: as the caller accepts.
-    let other = unsafe { running() }
-        .and_then(|c| c.frame.as_ref())
-        .is_some_and(|f| {
-            f.other_effects
-                .iter()
-                .any(|e| std::ptr::eq(&**e, effect.cast::<OtherEffect>()))
-        });
+    let other = unsafe { running() }.is_some_and(|c| {
+        c.other_effects
+            .iter()
+            .any(|e| std::ptr::eq(&**e, effect.cast::<OtherEffect>()))
+    });
     if other {
         // SAFETY: as the caller accepts; a handle just found.
         let (call, place) = unsafe { (running()?, &*effect.cast::<OtherEffect>()) };
@@ -1387,12 +1436,27 @@ unsafe fn own_effect<'a>(effect: ae::AEGP_EffectRefH) -> Option<&'a mut Call> {
     (!effect.is_null()).then(|| unsafe { call(effect.cast()) })
 }
 
-/// Whether the effect at `place` is the one `call` runs: the only one of its name
-/// on its layer.
+/// The other effect `effect` is: its layer and its place there.
+///
+/// # Safety
+/// As [`own_effect`].
+unsafe fn another_effect(effect: ae::AEGP_EffectRefH) -> Option<(u32, u32)> {
+    // SAFETY: as the caller accepts.
+    let call = unsafe { running() }?;
+    let mut all = call.other_effects.iter();
+    let place = all.find(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()))?;
+    (!is_own(call, place)).then_some((place.layer, place.index))
+}
+
+/// Whether the effect at `place` is the one `call` runs: BAE says which it is, or it is
+/// the only one of its name on its layer.
 fn is_own(call: &Call, place: &OtherEffect) -> bool {
     let Some(frame) = call.frame.as_ref() else {
         return false;
     };
+    if let Some(own) = frame.place {
+        return frame.when.layer.id == place.layer && own == place.index;
+    }
     let Some(name) = frame.names().map(|[match_name, ..]| match_name) else {
         return false;
     };
@@ -1416,12 +1480,12 @@ unsafe extern "C" fn installed_key(
         Some(call) => call.frame.as_ref().and_then(|f| f.names()),
         None => {
             // SAFETY: called in a command.
-            let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
-            frame.and_then(|f| {
-                let place = f.other_effects.iter();
+            unsafe { running() }.and_then(|c| {
+                let place = c.other_effects.iter();
                 let mut place = place.filter(|e| std::ptr::eq(&***e, effect.cast::<OtherEffect>()));
                 let place = place.next()?;
-                let name = f.layer_effects(place.layer)?.get(place.index as usize)?;
+                let effects = effects_on(c, place.layer)?;
+                let name = effects.get(place.index as usize)?;
                 // (BAE says its match name only.)
                 Some([name.clone(), name.clone(), String::new()])
             })
@@ -1471,6 +1535,64 @@ unsafe extern "C" fn installed_name<const WHICH: usize>(
     ok()
 }
 
+/// AEGP_GetNumInstalledEffects.
+unsafe extern "C" fn num_installed(count: *mut ae::A_long) -> ae::A_Err {
+    let all = every_installed();
+    // SAFETY: the plug-in's out value.
+    match unsafe { count.as_mut() } {
+        Some(out) => {
+            *out = all.len() as ae::A_long;
+            ok()
+        }
+        None => bad(),
+    }
+}
+
+/// AEGP_GetNextInstalledEffect: after 0 the first, after the last 0.
+unsafe extern "C" fn next_installed(
+    key: ae::AEGP_InstalledEffectKey,
+    next: *mut ae::AEGP_InstalledEffectKey,
+) -> ae::A_Err {
+    let all = every_installed();
+    let there = usize::try_from(key).is_ok_and(|key| key <= all.len());
+    // SAFETY: the plug-in's out value.
+    match unsafe { next.as_mut() } {
+        Some(out) if there => {
+            *out = match key as usize == all.len() {
+                true => 0,
+                false => key + 1,
+            };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// The effects of the plug-in file served here: BAE may not know them yet.
+pub(crate) fn installed_here(effects: &[bae_aex_host::pipl::PluginDescriptor]) {
+    let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+    for e in effects {
+        let match_name = e.match_name.as_str();
+        if e.kind == bae_aex_host::pipl::PluginKind::Effect
+            && all.iter().all(|n| n[0] != match_name)
+        {
+            all.push([match_name.to_owned(), e.name.clone(), e.category.clone()]);
+        }
+    }
+}
+
+/// [`INSTALLED`] with every effect BAE has; those that have a key keep it.
+fn every_installed() -> std::sync::MutexGuard<'static, Vec<[String; 3]>> {
+    static ASKED: std::sync::Once = std::sync::Once::new();
+    ASKED.call_once(|| {
+        let every = crate::general::effects();
+        let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+        let known: std::collections::HashSet<String> = all.iter().map(|n| n[0].clone()).collect();
+        all.extend(every.into_iter().filter(|n| !known.contains(&n[0])));
+    });
+    INSTALLED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// AEGP_GetEffectFlags: BAE sends the effects that are on.
 unsafe extern "C" fn effect_flags(
     effect: ae::AEGP_EffectRefH,
@@ -1483,6 +1605,15 @@ unsafe extern "C" fn effect_flags(
             ok()
         }
         _ => bad(),
+    }
+}
+
+/// The match names of the effects on layer `id`: of the frame's comp, or, where an effect is
+/// only set up, of the one it is set up in.
+fn effects_on(call: &Call, id: u32) -> Option<Vec<String>> {
+    match &call.frame {
+        Some(frame) => frame.layer_effects(id).map(<[String]>::to_vec),
+        None => crate::host::tree::effects_on(id),
     }
 }
 
@@ -1500,12 +1631,7 @@ unsafe extern "C" fn layer_num_effects(
     ) else {
         return bad();
     };
-    let effects = call
-        .frame
-        .as_ref()
-        .and_then(|f| f.layer_effects(when.layer.id))
-        .map(<[String]>::len);
-    match effects {
+    match effects_on(call, when.layer.id).map(|all| all.len()) {
         Some(n) => {
             *out = n as ae::A_long;
             ok()
@@ -1532,18 +1658,14 @@ unsafe extern "C" fn layer_effect_by_index(
         return bad();
     };
     let id = when.layer.id;
-    let Some(frame) = call.frame.as_mut() else {
-        return bad();
-    };
-    let count = frame.layer_effects(id).map(<[String]>::len);
-    match count {
+    match effects_on(call, id).map(|all| all.len()) {
         Some(n) if (0..n as ae::AEGP_EffectIndex).contains(&index) => {
             let mut handle = Box::new(OtherEffect {
                 layer: id,
                 index: index as u32,
             });
             *out = (&raw mut *handle).cast();
-            frame.other_effects.push(handle);
+            call.other_effects.push(handle);
             ok()
         }
         Some(_) => bad(),
@@ -1566,6 +1688,45 @@ unsafe extern "C" fn new_effect_for_effect(
         }
         _ => bad(),
     }
+}
+
+/// AEGP_EffectCallGeneric: what the plug-in says to another effect on its layer, or to
+/// itself ([`crate::host::beside`]). Before version 3 of the suite the command was always
+/// PF_Cmd_COMPLETELY_GENERAL.
+unsafe extern "C" fn effect_call(
+    _: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    time: *const ae::A_Time,
+    cmd: ae::PF_Cmd,
+    extra: *mut c_void,
+) -> ae::A_Err {
+    // SAFETY: a handle the runner gave out, in a command; the plug-in's time.
+    let (caller, time, other) =
+        unsafe { (running(), time.as_ref().copied(), another_effect(effect)) };
+    let Some(caller) = caller else {
+        return bad();
+    };
+    let frame = caller.frame.as_ref();
+    let own = frame.and_then(|f| f.place.map(|place| (f.when.layer.id, place)));
+    match (other.or(own), own) {
+        (Some((layer, place)), Some((here, _))) if layer == here => {
+            // SAFETY: the running call; `extra` is between the two plug-ins.
+            unsafe { crate::host::beside::call(caller, place, time, cmd, extra) }
+        }
+        (Some(_), _) => unsupported(caller, "a call of an effect on another layer"),
+        _ => bad(),
+    }
+}
+
+unsafe extern "C" fn effect_call_v2(
+    plugin: ae::AEGP_PluginID,
+    effect: ae::AEGP_EffectRefH,
+    time: *const ae::A_Time,
+    extra: *mut c_void,
+) -> ae::A_Err {
+    let general = ae::PF_Cmd_COMPLETELY_GENERAL as ae::PF_Cmd;
+    // SAFETY: as the plug-in's call.
+    unsafe { effect_call(plugin, effect, time, general, extra) }
 }
 
 /// AEGP_DisposeEffect: effect handles are the commands' own calls.
@@ -1626,6 +1787,23 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
         unsafe extern "C" fn(ae::AEGP_EffectRefH, *mut ae::AEGP_InstalledEffectKey) -> ae::A_Err;
     type Name =
         unsafe extern "C" fn(ae::AEGP_InstalledEffectKey, *mut std::ffi::c_char) -> ae::A_Err;
+    type Message = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        *const ae::A_Time,
+        ae::PF_Cmd,
+        *mut c_void,
+    ) -> ae::A_Err;
+    type MessageV2 = unsafe extern "C" fn(
+        ae::AEGP_PluginID,
+        ae::AEGP_EffectRefH,
+        *const ae::A_Time,
+        *mut c_void,
+    ) -> ae::A_Err;
+    let message = match version {
+        ..=2 => slot!(effect_call_v2, MessageV2),
+        _ => slot!(effect_call, Message),
+    };
     by_name(
         ae::kAEGPEffectSuite,
         version,
@@ -1639,11 +1817,29 @@ fn effect_suite(version: i32) -> Option<*const c_void> {
                 "AEGP_GetEffectParamUnionByIndex",
                 slot!(effect_param, Param),
             ),
+            ("AEGP_EffectCallGeneric", message),
             ("AEGP_DisposeEffect", slot!(dispose_effect, Dispose)),
             ("AEGP_GetEffectFlags", slot!(effect_flags, Flags)),
             (
                 "AEGP_GetInstalledKeyFromLayerEffect",
                 slot!(installed_key, Key),
+            ),
+            (
+                "AEGP_GetNumInstalledEffects",
+                slot!(
+                    num_installed,
+                    unsafe extern "C" fn(*mut ae::A_long) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetNextInstalledEffect",
+                slot!(
+                    next_installed,
+                    unsafe extern "C" fn(
+                        ae::AEGP_InstalledEffectKey,
+                        *mut ae::AEGP_InstalledEffectKey,
+                    ) -> ae::A_Err
+                ),
             ),
             ("AEGP_GetEffectMatchName", slot!(installed_name::<0>, Name)),
             ("AEGP_GetEffectName", slot!(installed_name::<1>, Name)),
@@ -2546,7 +2742,7 @@ unsafe extern "C" fn end_undo_group() -> ae::A_Err {
     ok()
 }
 
-/// AEGP_RegisterWithAEGP: one plug-in per runner, id 1.
+/// AEGP_RegisterWithAEGP: another number each time.
 unsafe extern "C" fn register_with_aegp(
     refcon: ae::AEGP_GlobalRefcon,
     _: *const std::ffi::c_char,
@@ -2555,10 +2751,7 @@ unsafe extern "C" fn register_with_aegp(
     // SAFETY: `id` is the plug-in's out value.
     match unsafe { id.as_mut() } {
         Some(out) => {
-            *out = 1;
-            *script::GLOBAL_REFCON
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = refcon as usize;
+            *out = crate::general::number_effect(refcon as usize);
             ok()
         }
         None => bad(),
@@ -2641,25 +2834,35 @@ fn utility_suite(version: i32) -> Option<*const c_void> {
                 "AEGP_ExecuteScript",
                 slot!(script::execute_script, ExecuteScript),
             ),
+            (
+                "AEGP_GetPluginPaths",
+                slot!(
+                    register::plugin_paths,
+                    unsafe extern "C" fn(
+                        ae::AEGP_PluginID,
+                        ae::AEGP_GetPathTypes,
+                        *mut ae::AEGP_MemHandle,
+                    ) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetPluginPlatformRef",
+                slot!(
+                    register::platform_ref,
+                    unsafe extern "C" fn(ae::AEGP_PluginID, *mut *mut c_void) -> ae::A_Err
+                ),
+            ),
+            (
+                "AEGP_GetSuppressInteractiveUI",
+                slot!(
+                    register::no_windows,
+                    unsafe extern "C" fn(*mut ae::A_Boolean) -> ae::A_Err
+                ),
+            ),
         ],
         &UTILITY_TABLES,
     )
 }
-
-// ---------------------------------------------------------------- register
-
-/// Slots of AEGP_RegisterSuite5 (version 6).
-static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::LazyLock::new(|| {
-    type Idle = unsafe extern "C" fn(
-        ae::AEGP_PluginID,
-        ae::AEGP_IdleHook,
-        ae::AEGP_IdleRefcon,
-    ) -> ae::A_Err;
-    table(
-        stubs_of(ae::kAEGPRegisterSuite),
-        &[(8, slot!(script::register_idle_hook, Idle))],
-    )
-});
 
 // ---------------------------------------------------------------- application
 
@@ -3254,6 +3457,108 @@ mod tests {
                     flags & ae::AEGP_LayerFlag_LAYER_IS_3D as ae::AEGP_LayerFlags != 0,
                     three_d
                 );
+            }
+        }
+    }
+
+    /// AE says when the effect's time is in the comp when it is just being added too.
+    #[test]
+    fn sequence_setup_knows_the_time_in_the_comp() {
+        let mut call = Call::default();
+        let mut time = ae::A_Time {
+            value: -7,
+            scale: 7,
+        };
+        // SAFETY: the call and the output live throughout the queries.
+        unsafe {
+            let effect = (&raw mut call).cast();
+            assert_ne!(effect_to_comp_time(effect, 0, 25, &mut time), ok());
+            let mut when = query_layer();
+            (when.layer.start, when.layer.stretch) = (0.4, 1.0);
+            when.at.scale = 25600;
+            call.setup_layer = Some(when);
+            // (What AE 26.2.1 says of a layer that starts at 0.4 s.)
+            for (t, scale, says) in [(0, 25, 10240), (12, 25, 22528), (1, 1, 35840)] {
+                let effect = (&raw mut call).cast();
+                assert_eq!(effect_to_comp_time(effect, t, scale, &mut time), ok());
+                assert_eq!((time.value, time.scale), (says, 25600));
+            }
+        }
+    }
+
+    /// Where its layer is, too, and what effects are on it: AE has the comp by then.
+    #[test]
+    fn sequence_setup_knows_the_layer_and_its_effects() {
+        let layer = |id| bae_aex_host::ipc::CompLayer {
+            id,
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 1.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            kind: LayerKind::Av,
+            to_world: None,
+            effects: Vec::new(),
+            streams: Vec::new(),
+            facts: None,
+            tree: None,
+            text_outlines: Vec::new(),
+            nested: None,
+            definitions: Vec::new(),
+            keys: None,
+        };
+        let mut when = query_layer();
+        let mut own = layer(when.layer.id);
+        own.effects = vec!["Vendor Glow".into(), "Vendor Edge".into()];
+        crate::host::receive_effects(&mut [layer(when.layer.id + 1), own]);
+        assert_eq!(
+            effects_on(&Call::default(), when.layer.id + 1),
+            Some(vec![])
+        );
+        let on = effects_on(&Call::default(), when.layer.id).unwrap();
+        assert_eq!(on, ["Vendor Glow", "Vendor Edge"]);
+        assert_eq!(effects_on(&Call::default(), when.layer.id + 7), None);
+        let _one = crate::host::ONE_CALL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let mut index = -1;
+        // SAFETY: a layer handle and an out value.
+        unsafe {
+            assert_eq!(layer_index((&raw mut when).cast(), &mut index), ok());
+            assert_eq!(index, 1);
+            when.layer.id += 7;
+            assert_ne!(layer_index((&raw mut when).cast(), &mut index), ok());
+        }
+    }
+
+    /// A function BAE does not have gives no handle: a plug-in that does not look at the
+    /// error frees what is there. What it would free is looked at too.
+    #[test]
+    fn what_is_not_there_leaves_no_handle() {
+        if !cfg!(any(windows, target_arch = "aarch64")) {
+            return;
+        }
+        let suite = ae::kAEGPFootageSuite;
+        let path = function(suite, 11, "AEGP_GetFootagePath");
+        let mut handle: usize = 0x1234;
+        // SAFETY: a stub reads its integer arguments and writes the output of this one.
+        let err = unsafe { path(0, 0, 0, (&raw mut handle) as usize, 0, 0, 0, 0) };
+        assert_ne!(err, ok());
+        assert_eq!(handle, 0);
+
+        let memory = |name| function(ae::kAEGPMemorySuite, 1, name);
+        let mut size: usize = 0;
+        for garbage in [0_usize, 2, 0x1234_5678] {
+            // SAFETY: handles that are none, and an out value.
+            unsafe {
+                assert_ne!(
+                    memory("AEGP_FreeMemHandle")(garbage, 0, 0, 0, 0, 0, 0, 0),
+                    ok()
+                );
+                let out = (&raw mut size) as usize;
+                let lock = memory("AEGP_LockMemHandle");
+                assert_ne!(lock(garbage, out, 0, 0, 0, 0, 0, 0), ok());
             }
         }
     }

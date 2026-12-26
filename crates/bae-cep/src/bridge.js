@@ -1,14 +1,21 @@
 // BAE's window.__adobe_cep__: what CSInterface.js calls in a CEP panel.
 // `BAE` holds the answers known when the page loads (host environment,
 // system paths, extensions, resource bundle); everything else goes to BAE
-// through window.ipc.postMessage and comes back through window.__bae_cep.
+// through `BAE.hostOrigin + "/__post"` and comes back through window.__bae_cep.
 (function (BAE) {
   "use strict";
   if (window.__adobe_cep__) {
     return;
   }
+  // (wry's window.ipc takes nothing from file: pages. In the order they were posted: BAE
+  // takes them as they come in. What a page makes of XMLHttpRequest later changes nothing.)
+  var Request = window.XMLHttpRequest;
+  var open = Request.prototype.open;
+  var send = Request.prototype.send;
   var post = function (message) {
-    window.ipc.postMessage(JSON.stringify(message));
+    var request = new Request();
+    open.call(request, "POST", BAE.hostOrigin + "/__post", true);
+    send.call(request, JSON.stringify(message));
   };
   var callbacks = {};
   var nextCallback = 1;

@@ -35,6 +35,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+pub(crate) mod beside;
 mod blur;
 #[cfg(test)]
 mod copy_test;
@@ -118,7 +119,7 @@ fn load_error(e: impl fmt::Display) -> Error {
 ///
 /// # Safety
 /// Runs the library's initialisers.
-unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
+pub(crate) unsafe fn open_library(path: &Path) -> Result<libloading::Library, Error> {
     #[cfg(windows)]
     // SAFETY: as the caller accepts.
     let opened = unsafe {
@@ -166,10 +167,16 @@ fn registered(library: PathBuf) -> Result<PluginFile, Error> {
     let to = (&raw mut effects).cast();
     let suites = (&raw const BASIC_SUITE).cast_mut();
     let (host, version) = (c"After Effects".as_ptr(), c"26.2".as_ptr());
-    let [second, first] = binary::REGISTRATIONS;
-    // SAFETY: the SDK's signatures of the two functions; `effects` outlives the call.
+    let [third, second, first] = binary::REGISTRATIONS;
+    // SAFETY: the SDK's signatures of the functions (what the third says more comes last and
+    // is the plug-in's to clean up); `effects` outlives the call.
     let err = unsafe {
-        if let Ok(ask) = code.get::<Register<ae::PF_PluginDataCB2>>(second.as_bytes()) {
+        let newer = [third, second].into_iter();
+        let mut newer = newer.filter_map(|name| {
+            code.get::<Register<ae::PF_PluginDataCB2>>(name.as_bytes())
+                .ok()
+        });
+        if let Some(ask) = newer.next() {
             ask(to, Some(has_effect), suites, host, version)
         } else {
             let ask = code
@@ -181,7 +188,7 @@ fn registered(library: PathBuf) -> Result<PluginFile, Error> {
     match err {
         0 => Ok(PluginFile { library, effects }),
         e => Err(load_error(format!(
-            "{}: {second} failed ({e})",
+            "{}: {first} failed ({e})",
             library.display()
         ))),
     }
@@ -683,6 +690,7 @@ pub(crate) fn given(name: &[u8], version: i32) -> Option<*const c_void> {
     }
     let found: Option<*const c_void> = match name {
         n if n == ae::kSPBasicSuite => Some((&raw const BASIC_SUITE).cast()),
+        b"SP Suites Suite\0" => Some((&raw const crate::general::SUITES_SUITE).cast()),
         n if n == ae::kPFHandleSuite => Some((&raw const HANDLE_SUITE).cast()),
         n if n == ae::kPFWorldSuite && version == ae::kPFWorldSuiteVersion1 as i32 => {
             Some((&raw const WORLD_SUITE1).cast())
@@ -787,11 +795,20 @@ unsafe extern "C" fn acquire_suite(
     suite: *mut *const c_void,
 ) -> ae::SPErr {
     // SAFETY: suite names are NUL-terminated strings.
-    let name = unsafe { CStr::from_ptr(name) }.to_bytes_with_nul();
-    match given(name, version) {
+    let plain = unsafe { CStr::from_ptr(name) };
+    let name = plain.to_bytes_with_nul();
+    if let Some(p) = given(name, version) {
+        // SAFETY: `suite` is the plug-in's out pointer.
+        unsafe { *suite = crate::spy::suite(name, version, p) };
+        return ae::kSPNoError as ae::SPErr;
+    }
+    // One of another plug-in's: that is started first.
+    let offered = crate::general::offered(plain, version)
+        .or_else(|| crate::general::offered_by_another(plain, version));
+    match offered {
         Some(p) => {
             // SAFETY: `suite` is the plug-in's out pointer.
-            unsafe { *suite = crate::spy::suite(name, version, p) };
+            unsafe { *suite = p };
             ae::kSPNoError as ae::SPErr
         }
         None => {
@@ -811,8 +828,13 @@ unsafe extern "C" fn acquire_suite(
     }
 }
 
-unsafe extern "C" fn release_suite(_: *const c_char, _: i32) -> ae::SPErr {
-    ae::kSPNoError as ae::SPErr
+unsafe extern "C" fn release_suite(name: *const c_char, version: i32) -> ae::SPErr {
+    if name.is_null() {
+        return ae::kSPNoError as ae::SPErr;
+    }
+    // SAFETY: suite names are NUL-terminated strings.
+    let name = unsafe { CStr::from_ptr(name) };
+    crate::general::released(name, version).unwrap_or(ae::kSPNoError as ae::SPErr)
 }
 
 unsafe extern "C" fn is_equal(a: *const c_char, b: *const c_char) -> ae::SPBoolean {
@@ -855,6 +877,11 @@ unsafe extern "C" {
     fn libc_realloc(p: *mut c_void, size: usize) -> *mut c_void;
 }
 
+/// The basic suite, as plug-ins are handed it.
+pub(crate) fn suites() -> *mut ae::SPBasicSuite {
+    (&raw const BASIC_SUITE).cast_mut()
+}
+
 static BASIC_SUITE: ae::SPBasicSuite = ae::SPBasicSuite {
     AcquireSuite: Some(acquire_suite),
     ReleaseSuite: Some(release_suite),
@@ -886,6 +913,10 @@ pub(crate) struct Call {
     pub(crate) setup_layer: Option<When>,
     /// The frame being rendered.
     pub(crate) frame: Option<FrameCall>,
+    /// Handles to other layers' effects handed out (boxed: the handles
+    /// stay valid while more are added).
+    #[allow(clippy::vec_box)]
+    pub(crate) other_effects: Vec<Box<OtherEffect>>,
     /// What the plug-in asked for that BAE does not give yet.
     unsupported: Option<String>,
     /// It stands for no command: the plug-in asked between commands.
@@ -951,14 +982,21 @@ impl Call {
                 others: Vec::new(),
                 layer_ids: Vec::new(),
                 input_asked: None,
+                asks_whole: false,
                 wanted: Vec::new(),
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 default_camera: None,
-                other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                renders_read: Vec::new(),
+                mixed: None,
+                missed: 0,
+                place: None,
+                beside: Vec::new(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: Vec::new(),
                 heard: Vec::new(),
                 handed: Vec::new(),
@@ -967,7 +1005,6 @@ impl Call {
                 ahead: false,
                 told_old: false,
                 rendering,
-                rehearsing: false,
                 read: Vec::new(),
                 late: false,
             }),
@@ -987,6 +1024,7 @@ impl Call {
 impl Default for Call {
     fn default() -> Self {
         Call {
+            other_effects: Vec::new(),
             added: Vec::new(),
             strings: Vec::new(),
             custom_ui: None,
@@ -1218,6 +1256,9 @@ pub(crate) struct FrameCall {
     pub(crate) layer_ids: Vec<(usize, u32)>,
     /// What of the input the plug-in checked out (SMART_PRE_RENDER).
     input_asked: Option<ae::PF_LRect>,
+    /// It asked for its layer with `preserve_rgb_of_zero_alpha`
+    /// ([`PreRendered::whole`]).
+    asks_whole: bool,
     /// The layers asked for at other times that BAE did not send: the
     /// parameter (0: the effect's own layer) and when.
     wanted: Vec<(u32, LayerTime)>,
@@ -1232,14 +1273,24 @@ pub(crate) struct FrameCall {
     /// The camera of a comp without one, once a plug-in asked for it (boxed: its
     /// handle stays).
     pub(crate) default_camera: Option<Box<CompSlot>>,
-    /// Handles to other layers' effects handed out (boxed: the handles
-    /// stay valid while more are added).
-    #[allow(clippy::vec_box)]
-    pub(crate) other_effects: Vec<Box<OtherEffect>>,
     /// The layer renders BAE sent.
     pub(crate) renders: Vec<(LayerRender, ae::PF_EffectWorld)>,
     /// Layer renders asked for that BAE did not send.
     pub(crate) renders_wanted: Vec<LayerRender>,
+    /// Those asked for while it drew ([`times::TimesRead`]).
+    pub(crate) renders_read: Vec<LayerRender>,
+    /// What it mixed into what the frame is kept under (`GuidMixInPtr`).
+    mixed: Option<u64>,
+    /// [`Instance::missed`].
+    pub(crate) missed: u32,
+    /// Which of its layer's effects it is.
+    pub(crate) place: Option<u32>,
+    /// The effects on its layer ([`beside`]), and the calls of them it made: what they
+    /// handed it goes with the frame.
+    beside: Vec<bae_aex_host::ipc::BesideEffect>,
+    called: Vec<(&'static Module, Box<Call>)>,
+    /// The comp's layers as BAE sent them, which outlive the frame.
+    layers: *const [CompLayer],
     /// The sounds BAE sent, and what the plug-in asked for besides.
     pub(crate) sounds: Vec<Sound>,
     /// Which of them it asked for.
@@ -1256,9 +1307,6 @@ pub(crate) struct FrameCall {
     /// The frame is rendered, not only asked about (SMART_PRE_RENDER for
     /// its bounds).
     pub(crate) rendering: bool,
-    /// The plug-in renders empty pixels, for what it asks for then
-    /// ([`Module::rehearse`]).
-    rehearsing: bool,
     /// The layers at other times it read while it drew ([`times::TimesRead`]).
     read: Vec<times::AtTime>,
     /// It asked for a layer at a time BAE did not send, too late to get it.
@@ -1679,6 +1727,15 @@ impl FrameCall {
 }
 
 impl FrameCall {
+    /// The depth of its pixels.
+    fn depth(&self) -> Depth {
+        match world_format(&self.input) {
+            ARGB128 => Depth::Float,
+            ARGB64 => Depth::Sixteen,
+            _ => Depth::Eight,
+        }
+    }
+
     /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
     /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
     /// before its layer starts too, empty ones, and none when it is set to none. Of a
@@ -1919,7 +1976,10 @@ pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
         return crate::gaps::refused(ae::PF_Err_INTERNAL_STRUCT_DAMAGED as ae::PF_Err);
     }
     call.unsupported.get_or_insert_with(|| what.to_owned());
-    crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err)
+    crate::gaps::once(crate::gaps::Key::Text(what.to_owned()), || {
+        format!("refused: {what}")
+    });
+    ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err
 }
 
 /// The call of the command a plug-in is in, for suite functions that are
@@ -2577,7 +2637,9 @@ unsafe extern "C" fn checkout_layer(
     };
     if checkout == Checkout::Input {
         // SAFETY: the plug-in's request, or null.
-        if let Some(r) = unsafe { req.as_ref() }.map(|r| r.rect) {
+        if let Some(request) = unsafe { req.as_ref() } {
+            frame.asks_whole |= request.preserve_rgb_of_zero_alpha != 0;
+            let r = request.rect;
             frame.input_asked = Some(match frame.input_asked {
                 Some(a) => ae::PF_LRect {
                     left: a.left.min(r.left),
@@ -2627,11 +2689,23 @@ unsafe extern "C" fn checkout_layer(
     ae::PF_Err_NONE as ae::PF_Err
 }
 
+/// What the frame is kept under besides its parameters and input ([`FrameCall::mixed`]).
 unsafe extern "C" fn guid_mix_in(
-    _: ae::PF_ProgPtr,
-    _: ae::A_u_long,
-    _: *const c_void,
+    effect_ref: ae::PF_ProgPtr,
+    size: ae::A_u_long,
+    bytes: *const c_void,
 ) -> ae::PF_Err {
+    // SAFETY: `effect_ref` is this command's `Call`.
+    if let Some(frame) = unsafe { call(effect_ref) }.frame.as_mut() {
+        let bytes: &[u8] = match bytes.is_null() {
+            true => &[],
+            // SAFETY: the plug-in's bytes, as many as it says.
+            false => unsafe { std::slice::from_raw_parts(bytes.cast(), size as usize) },
+        };
+        let mut h = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&(frame.mixed, bytes), &mut h);
+        frame.mixed = Some(std::hash::Hasher::finish(&h));
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -2669,8 +2743,6 @@ unsafe extern "C" fn checkout_layer_pixels(
     *out = match asked.1 {
         _ if let Some((_, part)) = part => &raw mut *part.0,
         Checkout::Input | Checkout::Other(_) | Checkout::Nothing => std::ptr::null_mut(),
-        // Noted: BAE sends it with the frame.
-        Checkout::Missing if frame.rehearsing => std::ptr::null_mut(),
         Checkout::Missing => return unsupported(call, "the layer at a time it was not rendered"),
     };
     trace!(
@@ -4796,6 +4868,22 @@ static SEQUENCE_DATA_SUITE: ae::PF_EffectSequenceDataSuite1 = ae::PF_EffectSeque
 /// `get_platform_data` says its code and resources are.
 static PLUGIN_PATHS: std::sync::Mutex<Option<(PathBuf, PathBuf)>> = std::sync::Mutex::new(None);
 
+/// The plug-in file served here, as it is loaded.
+pub(crate) fn plugin_file() -> Option<PathBuf> {
+    let paths = PLUGIN_PATHS.lock().unwrap_or_else(|e| e.into_inner());
+    paths.as_ref().map(|(exe, _)| exe.clone())
+}
+
+/// The module loaded from `path`, the full path used to load it; null if there is none.
+#[cfg(windows)]
+pub(crate) fn module_of(path: &Path) -> *mut c_void {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let name: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: name is a NUL-terminated UTF-16 path.
+    unsafe { GetModuleHandleW(name.as_ptr()) }
+}
+
 /// Some effects (e.g. Mocha Pro) cancel a render without a valid host HWND.
 /// Commands run on the runner thread. Give it a message-only window on first
 /// use, independent of the editor and valid until the thread exits.
@@ -4847,13 +4935,9 @@ unsafe extern "C" fn get_platform_data(
     let (path, wide) = match which as u32 {
         #[cfg(windows)]
         x if x == ae::PF_PlatData_RES_DLLINSTANCE as u32 => {
-            use std::os::windows::ffi::OsStrExt;
-            use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
             // The AEX contains its own resources. Borrow its handle while
-            // Module owns the library, using the full path used to load it.
-            let name: Vec<_> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-            // SAFETY: name is a NUL-terminated UTF-16 path.
-            let instance = unsafe { GetModuleHandleW(name.as_ptr()) };
+            // Module owns the library.
+            let instance = module_of(exe);
             if instance.is_null() {
                 return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
             }
@@ -5199,6 +5283,7 @@ impl Module {
     /// setup.
     pub fn load(path: &Path, effect: usize) -> Result<Module, Error> {
         let file = read_plugin(path)?;
+        crate::aegp::installed_here(&file.effects);
         let descriptor = file
             .effects
             .get(effect)
@@ -5879,14 +5964,21 @@ impl Module {
                 },
                 layer_ids,
                 input_asked: None,
+                asks_whole: false,
                 wanted: Vec::new(),
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 default_camera: None,
-                other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
+                renders_read: Vec::new(),
+                mixed: None,
+                missed: instance.missed,
+                place: context.place,
+                beside: context.beside.clone(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: context.sounds.clone(),
                 heard: vec![false; context.sounds.len()],
                 handed: Vec::new(),
@@ -5895,7 +5987,6 @@ impl Module {
                 ahead: context.ahead,
                 told_old: false,
                 rendering: false,
-                rehearsing: false,
                 read: Vec::new(),
                 late: false,
             }),
@@ -5920,6 +6011,11 @@ impl Module {
             )
         };
         self.dispose_arbitrary(made);
+        // SAFETY: as above.
+        let called = unsafe { (*call).frame.as_mut() }.map(|f| std::mem::take(&mut f.called));
+        for (module, mut call) in called.unwrap_or_default() {
+            let _ = module.end_frame(&raw mut *call, Ok(()));
+        }
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
         }
@@ -5985,6 +6081,9 @@ impl Module {
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
+                varies: None,
+                mixed: None,
+                whole: false,
             });
         }
         let r = when.request(asked).unwrap_or(input);
@@ -6040,6 +6139,9 @@ impl Module {
                 input: Some(input),
                 renders: Vec::new(),
                 values_at: Vec::new(),
+                varies: None,
+                mixed: None,
+                whole: false,
             };
             instance.keep_pre_render(LastPreRender {
                 key,
@@ -6056,16 +6158,13 @@ impl Module {
             right: r.right,
             bottom: r.bottom,
         };
+        let varies = self.varies_now(&mut in_data);
         let pre = self.pre_render(&mut in_data, request, depth, None);
-        // Which part of its input it needs, it has said.
-        let rehearsed = match &pre {
-            // SAFETY: the pre-render is over; `call` is live.
-            Ok(pre) if asked.is_none() => unsafe {
-                self.rehearse(&mut in_data, call, pre, request, depth)
-            },
-            _ => false,
-        };
         // SAFETY: the pre-render is over; `call` is live.
+        let (mixed, whole) = unsafe { (*call).frame.as_ref() }
+            .map(|f| (f.mixed, f.asks_whole))
+            .unwrap_or_default();
+        // SAFETY: as above.
         let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
         // SAFETY: as above.
         let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
@@ -6102,10 +6201,12 @@ impl Module {
             }),
             renders,
             values_at,
+            varies,
+            mixed,
+            whole,
         };
         // (Those it reads only when it draws are no checkouts of this.)
-        let own = !rehearsed
-            && rendered.times.is_empty()
+        let own = rendered.times.is_empty()
             && rendered.values_at.is_empty()
             && rendered.renders.is_empty()
             && checkouts
@@ -6114,6 +6215,16 @@ impl Module {
         for read in instance.times.of(when.at) {
             if !rendered.times.contains(&read) {
                 rendered.times.push(read);
+            }
+        }
+        for ((layer, effects), time) in instance.renders.of(when.at) {
+            let r = LayerRender {
+                layer,
+                effects,
+                time,
+            };
+            if !rendered.renders.contains(&r) {
+                rendered.renders.push(r);
             }
         }
         instance.keep_pre_render(LastPreRender {
@@ -6215,21 +6326,78 @@ impl Module {
             instance.handed = std::mem::take(&mut (*frame).handed);
             (std::mem::take(&mut (*frame).read), (*frame).late, sounds)
         };
-        let ended = self.end_frame(call, rendered);
-        if instance.times.drawn(when.at, read, late) {
-            // What was said of this frame before is without them.
-            instance.forget_pre_renders(when.at, values);
-            return Err(Error::NeedsTimes);
-        }
-        if !sounds.is_empty() && !matches!(ended, Err(Error::NeedsLayers(_))) {
+        // SAFETY: as above.
+        let (renders, unsent) = unsafe {
+            let read = std::mem::take(&mut (*frame).renders_read);
+            let read = read.iter().map(|r| ((r.layer, r.effects), r.time));
+            (read.collect(), !(*frame).renders_wanted.is_empty())
+        };
+        let again = instance.times.drawn(when.at, read, late)
+            | instance.renders.drawn(when.at, renders, unsent);
+        let rendered = match rendered {
+            // It drew without the layer, once more.
+            Ok(()) if unsent && !again => Err(Error::Plugin {
+                command: "SMART_RENDER",
+                // SAFETY: the commands are over; `call` is live.
+                code: unsupported(unsafe { &mut *call }, "a layer render BAE did not send"),
+                message: String::new(),
+            }),
+            rendered => rendered,
+        };
+        let ended = match self.end_frame(call, rendered) {
+            _ if again => Err(Error::NeedsTimes),
+            Err(Error::NeedsLayers(what)) => Err(Error::NeedsLayers(what)),
             // It drew with silence.
-            instance.forget_pre_renders(when.at, values);
-            return Err(Error::NeedsSounds(sounds));
-        }
-        if late {
+            _ if !sounds.is_empty() => Err(Error::NeedsSounds(sounds)),
+            ended => ended,
+        };
+        if late && !again {
             crate::gaps::as_now("a layer");
         }
+        if matches!(
+            ended,
+            Err(Error::NeedsTimes | Error::NeedsLayers(_) | Error::NeedsSounds(_))
+        ) {
+            // What was said of this frame before is without them.
+            instance.forget_pre_renders(when.at, values);
+            instance.missed += 1;
+        } else if !instance.asked_values.is_empty() {
+            instance.missed += 1;
+        }
         ended
+    }
+
+    /// Whether the picture goes by the time itself, asked of a plug-in that says so by its
+    /// parameters (QUERY_DYNAMIC_FLAGS). It finds what it said when it was set up, and
+    /// what it leaves is so (AE 26.2.1).
+    fn varies_now(&self, in_data: &mut ae::PF_InData) -> Option<bool> {
+        if !self.caps().query_dynamic_flags {
+            return None;
+        }
+        let varies = (ae::PF_OutFlag_NON_PARAM_VARY | ae::PF_OutFlag_WIDE_TIME_INPUT) as u32;
+        let may =
+            varies | (ae::PF_OutFlag_PIX_INDEPENDENT | ae::PF_OutFlag_I_USE_SHUTTER_ANGLE) as u32;
+        let may2 = (ae::PF_OutFlag2_I_USE_3D_CAMERA
+            | ae::PF_OutFlag2_I_USE_3D_LIGHTS
+            | ae::PF_OutFlag2_DOESNT_NEED_EMPTY_PIXELS
+            | ae::PF_OutFlag2_REVEALS_ZERO_ALPHA
+            | ae::PF_OutFlag2_DEPENDS_ON_UNREFERENCED_MASKS
+            | ae::PF_OutFlag2_OUTPUT_IS_WATERMARKED) as u32;
+        // SAFETY: all-zero is a valid PF_OutData.
+        let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        out.out_flags = (self.out_flags & may) as _;
+        out.out_flags2 = (self.out_flags2 & may2) as _;
+        let none = std::ptr::null_mut();
+        let said = self.run_with(
+            ae::PF_Cmd_QUERY_DYNAMIC_FLAGS as u32,
+            "QUERY_DYNAMIC_FLAGS",
+            in_data,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            none,
+            out,
+        );
+        Some(said.ok()?.out_flags as u32 & varies != 0)
     }
 
     /// Whether a plug-in without SmartFX may say at FRAME_SETUP that its picture is
@@ -6561,72 +6729,6 @@ impl Module {
                 )
                 .map(drop),
         }
-    }
-
-    /// Has the plug-in render empty pixels after `pre`, for the layers it
-    /// renders only then (Swarm Builder): AE renders them on the spot, BAE has
-    /// to know them before the frame. They are noted as in a pre-render, and
-    /// nobody sees the picture. Whether it was needed: the plug-in can render
-    /// layers and asked for none so far.
-    ///
-    /// # Safety
-    /// `call` is live, its frame asked about (not rendering); no command runs.
-    unsafe fn rehearse(
-        &self,
-        in_data: &mut ae::PF_InData,
-        call: *mut Call,
-        pre: &ae::PF_PreRenderOutput,
-        wanted: ae::PF_LRect,
-        depth: Depth,
-    ) -> bool {
-        // SAFETY: as the caller accepts.
-        let frame: *mut FrameCall = match unsafe { (*call).frame.as_mut() } {
-            Some(f) if f.renders_wanted.is_empty() && crate::aegp::render::renders_layers() => f,
-            _ => return false,
-        };
-        let result = rendered_rect(pre, wanted);
-        if intersect(result, wanted).right <= intersect(result, wanted).left {
-            return false;
-        }
-        // SAFETY: as the caller accepts.
-        let aspect = unsafe { (*frame).input.pix_aspect_ratio };
-        let empty = |[left, top, right, bottom]: [i32; 4], format| {
-            // SAFETY: all-zero is a valid PF_EffectWorld.
-            let mut world: ae::PF_EffectWorld = unsafe { std::mem::zeroed() };
-            make_world(right - left, bottom - top, format, &mut world);
-            (world.origin_x, world.origin_y) = (left, top);
-            world.pix_aspect_ratio = aspect;
-            world
-        };
-        // SAFETY: as the caller accepts; `run` reaches the frame through `call`
-        // only while the plug-in runs. The worlds are freed after it.
-        unsafe {
-            let (input, output) = ((*frame).input, (*frame).output);
-            let format = world_format(&input);
-            let (x, y) = (input.origin_x, input.origin_y);
-            let mut blank = empty([x, y, x + input.width, y + input.height], format);
-            let mut drawn = empty(
-                [result.left, result.top, result.right, result.bottom],
-                format,
-            );
-            for def in &mut (*frame).defs {
-                // The input, and parameters set to the effect's own layer.
-                if def.param_type == ae::PF_Param_LAYER && def.u.ld.width > 0 {
-                    def.u.ld = blank;
-                }
-            }
-            ((*frame).input, (*frame).output) = (blank, drawn);
-            // What fails here fails again with the pixels, and is told then.
-            let missed = (*call).unsupported.take();
-            (*frame).rehearsing = true;
-            let _ = self.run_smart_render(in_data, frame, pre, wanted, depth, None);
-            (*frame).rehearsing = false;
-            (*call).unsupported = missed;
-            ((*frame).input, (*frame).output) = (input, output);
-            free_world(&mut blank);
-            free_world(&mut drawn);
-        }
-        true
     }
 
     /// The plug-in's GPU, set up on first use (GPU_DEVICE_SETUP): only
@@ -7037,6 +7139,12 @@ pub struct Instance {
     handed: Vec<sound::Given>,
     /// The layers at other times it reads when it draws.
     times: times::TimesRead,
+    /// The layers it has rendered when it draws: which, and how many of its effects.
+    renders: times::TimesRead<(u32, u32)>,
+    /// How many frames it drew without something it asked for. What a plug-in keeps of
+    /// such a frame it keeps under the states it was told
+    /// ([`crate::param_utils`]): no later frame has the same.
+    missed: u32,
 }
 
 /// Pre-renders an instance keeps.
@@ -7519,8 +7627,8 @@ pub(crate) mod tests {
         // pointer.
         let got = unsafe {
             (*(*in_data).pica_basicP).AcquireSuite.unwrap()(
-                c"SP Suites Suite".as_ptr(),
-                2,
+                c"Combustion Basic Suite".as_ptr(),
+                1,
                 &mut suite,
             )
         };
@@ -7559,7 +7667,7 @@ pub(crate) mod tests {
         assert_eq!(told(), [setup]);
         assert_eq!(
             why,
-            format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2")
+            format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}Combustion Basic Suite v1")
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -8075,6 +8183,88 @@ pub(crate) mod tests {
         let refused = ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err;
         let answers = std::mem::take(&mut *MIXED.lock().unwrap());
         assert_eq!(answers, [(true, 0), (false, refused)]);
+    }
+
+    /// What [`says_when`] found in its flags when it was asked, by the frame's time.
+    static FOUND: std::sync::Mutex<Vec<(i32, ae::A_long, ae::A_long)>> =
+        std::sync::Mutex::new(Vec::new());
+
+    /// An effect that varies with time, but not before 100, and mixes in every other time.
+    unsafe extern "C" fn says_when(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
+                o.out_flags =
+                    (ae::PF_OutFlag_NON_PARAM_VARY | ae::PF_OutFlag_DEEP_COLOR_AWARE) as _;
+                o.out_flags2 = (ae::PF_OutFlag2_SUPPORTS_SMART_RENDER
+                    | ae::PF_OutFlag2_SUPPORTS_QUERY_DYNAMIC_FLAGS
+                    | ae::PF_OutFlag2_REVEALS_ZERO_ALPHA
+                    | ae::PF_OutFlag2_I_MIX_GUID_DEPENDENCIES) as _;
+            }
+            if cmd as u32 == ae::PF_Cmd_QUERY_DYNAMIC_FLAGS as u32 {
+                let found = (i.current_time, o.out_flags, o.out_flags2);
+                FOUND.lock().unwrap().push(found);
+                if i.current_time < 100 {
+                    o.out_flags &= !(ae::PF_OutFlag_NON_PARAM_VARY as ae::A_long);
+                }
+            }
+            if cmd as u32 == ae::PF_Cmd_SMART_PRE_RENDER as u32 {
+                let extra = &*extra.cast::<ae::PF_PreRenderExtra>();
+                let mix = (*extra.cb).GuidMixInPtr.unwrap();
+                let key = i.current_time / 2;
+                assert_eq!(mix(i.effect_ref, 4, (&raw const key).cast()), 0);
+                // At one time it asks for its layer with the colours under transparent pixels.
+                let mut request = (*extra.input).output_request;
+                request.preserve_rgb_of_zero_alpha = (i.current_time == 2) as _;
+                let mut result = std::mem::zeroed();
+                let (at, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let checkout = (*extra.cb).checkout_layer.unwrap();
+                let err = checkout(i.effect_ref, 0, 0, &request, at, step, scale, &mut result);
+                assert_eq!(err, 0);
+            }
+        }
+        0
+    }
+
+    /// What a plug-in says of whether a frame's picture is another one: by its parameters
+    /// now, and by what it mixes in. It finds the flags it set that may change (AE 26.2.1).
+    /// And whether it asks for the colours under transparent pixels.
+    #[test]
+    fn a_plug_in_says_whether_the_picture_is_another_one() {
+        let module = super::dialog::tests::set_up("Says", says_when);
+        let mut when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        let context = FrameContext::default();
+        let said = [0, 1, 2, 100, 101].map(|time| {
+            when.at.time = time;
+            let pre = module
+                .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
+                .unwrap();
+            (pre.varies, pre.mixed.unwrap(), pre.whole)
+        });
+        module.forget(instance);
+        let varies = [false, false, false, true, true].map(Some);
+        assert_eq!(said.map(|s| s.0), varies);
+        assert_eq!((said[0].1, said[3].1), (said[1].1, said[4].1));
+        assert_ne!(said[1].1, said[2].1);
+        let whole = [false, false, true, false, false];
+        assert_eq!(said.map(|s| s.2), whole);
+        let flags = (
+            ae::PF_OutFlag_NON_PARAM_VARY as ae::A_long,
+            ae::PF_OutFlag2_REVEALS_ZERO_ALPHA as ae::A_long,
+        );
+        let found = std::mem::take(&mut *FOUND.lock().unwrap());
+        assert_eq!(found, [0, 1, 2, 100, 101].map(|t| (t, flags.0, flags.1)));
     }
 
     /// How large the layer of [`its_own`]'s parameter is.
@@ -8723,10 +8913,11 @@ pub(crate) mod tests {
         0
     }
 
-    /// The layers a plug-in renders only while it renders are known before the
-    /// frame, and what it made of the empty ones is not kept.
+    /// A plug-in that has a layer rendered only while it renders draws the frame again
+    /// with it, and the next one has it from the start; what it made without the layer
+    /// is not kept.
     #[test]
-    fn layers_rendered_while_rendering_are_asked_for_before() {
+    fn layers_rendered_while_rendering_come_with_the_next_frame() {
         let dir = std::env::temp_dir().join(format!("bae-aex-late-{}", std::process::id()));
         let path = dir.join("Late.plugin");
         bae_aex_host::testing::effect_bundle(&path, "Late", "Late", 1);
@@ -8737,8 +8928,6 @@ pub(crate) mod tests {
         #[cfg(windows)]
         let this = libloading::os::windows::Library::this().unwrap();
         let module = Module::set_up(late, descriptor, this.into()).unwrap();
-        // That it took all its suites when it started says nothing.
-        assert!(!crate::aegp::render::renders_layers());
         let when = still_frame();
         let mut instance = module
             .instance(1, &when, [4, 2], &Default::default())
@@ -8769,39 +8958,34 @@ pub(crate) mod tests {
             },
             ..Default::default()
         };
-        let mut frame = |time, document, red: u8| {
+        // The layers BAE renders for the frame, what the plug-in made of them, and how
+        // often it drew.
+        let mut frame = |time, document, red: u8, send: bool| {
             let mut when = when;
             when.at.time = time;
             let context = context(document);
             let all = Rect::sized(4, 2);
-            let pre = module
-                .bounds(
-                    &mut instance,
-                    &when,
-                    &[],
-                    all,
-                    None,
-                    Depth::Eight,
-                    &comp,
-                    &context,
-                )
-                .unwrap();
-            let mut below = [255, red, 0, 0].repeat(8);
-            fn world(pixels: &mut [u8]) -> World<'_> {
-                World {
-                    width: 4,
-                    height: 2,
-                    depth: Depth::Eight,
-                    origin: [0, 0],
-                    pixels,
+            for drawn in 1.. {
+                let eight = Depth::Eight;
+                let pre = module
+                    .bounds(&mut instance, &when, &[], all, None, eight, &comp, &context)
+                    .unwrap();
+                let mut below = [255, red, 0, 0].repeat(8);
+                fn world(pixels: &mut [u8]) -> World<'_> {
+                    World {
+                        width: 4,
+                        height: 2,
+                        depth: Depth::Eight,
+                        origin: [0, 0],
+                        pixels,
+                    }
                 }
-            }
-            let mut sent: Vec<_> = (pre.renders.iter().copied())
-                .zip([world(&mut below)])
-                .collect();
-            let (mut input, mut output) = ([255, 77, 0, 0].repeat(8), [0; 32]);
-            module
-                .render(
+                let mut sent: Vec<_> = (pre.renders.iter().copied())
+                    .zip([world(&mut below)])
+                    .filter(|_| send)
+                    .collect();
+                let (mut input, mut output) = ([255, 77, 0, 0].repeat(8), [0; 32]);
+                let ended = module.render(
                     &mut instance,
                     &when,
                     &[],
@@ -8811,19 +8995,133 @@ pub(crate) mod tests {
                     &comp,
                     &context,
                     &mut world(&mut output),
-                )
-                .unwrap();
-            assert_eq!(output[5], 77);
-            (
-                pre.renders.iter().map(|r| r.layer).collect::<Vec<_>>(),
-                output[1],
-            )
+                );
+                assert_eq!(output[5], 77);
+                match ended {
+                    Err(Error::NeedsTimes) => assert!(drawn < 9, "again and again"),
+                    ended => {
+                        let ended = ended.map_err(|e| e.to_string());
+                        let layers = pre.renders.iter().map(|r| r.layer).collect::<Vec<_>>();
+                        return (layers, ended.map(|()| output[1]), drawn);
+                    }
+                }
+            }
+            unreachable!()
         };
-        assert_eq!(frame(0, 1, 50), (vec![9], 50));
-        // The next frame: it has what it computed and asks for no layer.
-        assert_eq!(frame(1, 1, 50), (vec![], 50));
+        assert_eq!(frame(0, 1, 50, true), (vec![9], Ok(50), 2));
+        // The next frame gets it from the start. (It has what it computed, and asks for
+        // no layer: the one after gets none.)
+        assert_eq!(frame(1, 1, 50, true), (vec![9], Ok(50), 1));
+        assert_eq!(frame(2, 1, 50, true), (vec![], Ok(50), 1));
         // The project changed: so may the layer have.
-        assert_eq!(frame(1, 2, 60), (vec![9], 60));
+        assert_eq!(frame(2, 2, 60, true), (vec![9], Ok(60), 2));
+        // Never sent: it is not drawn again for ever.
+        let (_, ended, drawn) = frame(3, 3, 60, false);
+        assert!(
+            ended
+                .unwrap_err()
+                .contains("a layer render BAE did not send")
+        );
+        assert_eq!(drawn, 5);
+    }
+
+    /// How often [`keeps_its_input`] drew.
+    static DREW: AtomicI32 = AtomicI32::new(0);
+
+    /// An effect that keeps its input for as long as its state stays the same, as the
+    /// LaForge effects do, and takes the Layer Render Options suite in its pre-render
+    /// without having a layer rendered.
+    unsafe extern "C" fn keeps_its_input(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        static KEPT: std::sync::Mutex<Option<([ae::A_long; 4], u8)>> = std::sync::Mutex::new(None);
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&*in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let _: &ae::AEGP_LayerRenderOptionsSuite2 =
+                        taken(i, ae::kAEGPLayerRenderOptionsSuite, 2);
+                    let extra = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                    let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                    let request = &(*extra.input).output_request;
+                    let (now, scale) = (i.current_time, i.time_scale);
+                    let checkout = (*extra.cb).checkout_layer.unwrap();
+                    checkout(i.effect_ref, 0, 0, request, now, 1, scale, &mut result);
+                    (*extra.output).result_rect = lrect(4, 2);
+                    (*extra.output).max_result_rect = lrect(4, 2);
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    DREW.fetch_add(1, Ordering::Relaxed);
+                    let extra = &mut *extra.cast::<ae::PF_SmartRenderExtra>();
+                    let (mut input, mut out) = (std::ptr::null_mut(), std::ptr::null_mut());
+                    (*extra.cb).checkout_layer_pixels.unwrap()(i.effect_ref, 0, &mut input);
+                    (*extra.cb).checkout_output.unwrap()(i.effect_ref, &mut out);
+                    let utils: &ae::PF_ParamUtilsSuite3 = taken(i, ae::kPFParamUtilsSuite, 3);
+                    let mut state: ae::PF_State = std::mem::zeroed();
+                    let ask = utils.PF_GetCurrentState.unwrap();
+                    let (at, long) = (std::ptr::null(), std::ptr::null());
+                    assert_eq!(ask(i.effect_ref, 0, at, long, &mut state), 0);
+                    let mut kept = KEPT.lock().unwrap();
+                    let red = match *kept {
+                        Some((then, red)) if then == state.reservedAL => red,
+                        _ => (*(*input).data).red,
+                    };
+                    *kept = Some((state.reservedAL, red));
+                    (*(*out).data).red = red;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// What a plug-in keeps by the state of its input is of the input's pixels, and a
+    /// frame is drawn once (AE 26.2.1: the LaForge effects showed only their watermark).
+    #[test]
+    fn what_is_kept_by_state_is_of_the_frames_pixels() {
+        let module = super::dialog::tests::set_up("Keeps", keeps_its_input);
+        let when = still_frame();
+        let kept = bae_aex_host::ipc::Kept::default();
+        let mut instance = module.instance(1, &when, [4, 2], &kept).unwrap();
+        let (all, eight) = (Rect::sized(4, 2), Depth::Eight);
+        let context = FrameContext::default();
+        module
+            .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
+            .unwrap();
+        fn world(pixels: &mut [u8]) -> World<'_> {
+            World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            }
+        }
+        let (mut input, mut output) = ([255, 77, 0, 0].repeat(8), [0; 32]);
+        module
+            .render(
+                &mut instance,
+                &when,
+                &[],
+                &mut world(&mut input),
+                &mut [],
+                &mut [],
+                &[],
+                &context,
+                &mut world(&mut output),
+            )
+            .unwrap();
+        assert_eq!((output[1], DREW.load(Ordering::Relaxed)), (77, 1));
+        module.forget(instance);
     }
 
     /// Pixels asked for at a depth they do not have: null, and no error, so a

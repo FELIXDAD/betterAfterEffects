@@ -225,7 +225,9 @@ impl AudioMix {
                         Some(item) => comp_item(stage, item)?,
                         None => precomp(stage, l)?,
                     };
-                    let inner = essential::media_shown(stage, l);
+                    // A layer further out goes first: its comp can publish media of a
+                    // comp further in.
+                    let inner = [media.to_vec(), essential::media_shown(stage, l)].concat();
                     let mix = Self::nested(stage, &source, &inner, (place, solo), outer);
                     if mix.is_empty() {
                         return None;

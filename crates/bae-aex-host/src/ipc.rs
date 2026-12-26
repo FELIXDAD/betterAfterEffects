@@ -28,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::answers::{Answers, Question};
 use crate::caps::EffectCaps;
 use crate::definitions::{Definition, Told};
+use crate::general::{Answer, General, Question as Asked};
 use crate::keys::{KeySet, KeysHeld};
 use crate::memory::{self, Watch};
 use crate::params::{ParamDescriptor, ParamValue};
@@ -382,6 +383,28 @@ pub struct FrameContext {
     /// ([`Reply::NeedsTimes`]): it is rendered when its time comes.
     #[serde(default)]
     pub ahead: bool,
+    /// Which of its layer's effects it is, the first one 0.
+    #[serde(default)]
+    pub place: Option<u32>,
+    /// The effects on its layer, itself among them, for a plug-in that calls the others
+    /// ([`LayerDetail::Effects`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<BesideEffect>,
+}
+
+/// An effect on the layer of the one that renders, which may call it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BesideEffect {
+    /// Its plug-in's file, and which of the file's effects it is; `None` for one of BAE's.
+    pub plugin: Option<(PathBuf, u32)>,
+    /// Which use of the effect.
+    pub instance: u64,
+    /// One value per parameter.
+    pub values: Vec<ParamValue>,
+    /// Its parameters over time ([`Animation::params`]).
+    pub params: Vec<ParamKeys>,
+    /// What the plug-in keeps of it besides its parameters.
+    pub kept: Kept,
 }
 
 impl FrameContext {
@@ -396,6 +419,8 @@ impl FrameContext {
             shutter: self.shutter,
             sounds: Vec::new(),
             ahead: self.ahead,
+            place: self.place,
+            beside: self.beside.clone(),
         }
     }
 }
@@ -570,6 +595,9 @@ pub struct CompInfo {
     /// Its comment in the Project panel.
     #[serde(default)]
     pub comment: String,
+    /// The file the project is in; none before it is saved.
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 /// What the effect's parameters do over time, for AE's Param Utils suite:
@@ -942,6 +970,18 @@ pub struct PreRendered {
     /// expression at, that BAE did not send ([`ParamKeys::samples`]).
     #[serde(default)]
     pub values_at: Vec<f64>,
+    /// Whether its picture goes by the time itself, as the parameters are now
+    /// (`NON_PARAM_VARY`, `WIDE_TIME_INPUT` after QUERY_DYNAMIC_FLAGS); `None`: it was
+    /// not asked, or does not say.
+    #[serde(default)]
+    pub varies: Option<bool>,
+    /// What the plug-in mixed into what the frame is kept under (`GuidMixInPtr`).
+    #[serde(default)]
+    pub mixed: Option<u64>,
+    /// It asks for its layer with the colours under transparent pixels
+    /// (`preserve_rgb_of_zero_alpha`): AE tells it of all of a masked layer then.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -1281,6 +1321,8 @@ pub enum Request {
     },
     /// The answer to [`Reply::PickColor`].
     Picked(Option<Rgba>),
+    /// The answer to [`Reply::Asks`].
+    Answer(Answer),
     /// An instance is no longer used.
     Forget {
         /// Which.
@@ -1336,6 +1378,9 @@ pub enum Reply {
         /// The script.
         source: String,
     },
+    /// While a command runs: the plug-in wants to know of others installed with it.
+    /// Answered with [`Request::Answer`].
+    Asks(Asked),
 }
 
 /// What a plug-in may ask about the comp's layers besides where they are:
@@ -1349,6 +1394,8 @@ pub enum LayerDetail {
     Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
+    /// All that the effects on its own layer are set to ([`FrameContext::beside`]).
+    Effects,
 }
 
 /// Why a call did not complete.
@@ -1410,6 +1457,12 @@ impl std::fmt::Display for RunnerError {
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
+            RunnerError::NeedsLayers(LayerDetail::Effects) => {
+                write!(
+                    f,
+                    "the plug-in calls the effects beside it, which BAE did not send"
+                )
             }
             RunnerError::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
             RunnerError::NeedsTimes => {
@@ -1646,6 +1699,8 @@ pub struct Runner {
     /// The plug-in file, and what [`log_runner_output`] found once its error output
     /// ended; none for a runner without CUDA.
     cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
+    /// The general plug-in it starts for its own ([`crate::general`]).
+    starting: Option<PathBuf>,
 }
 
 /// [`Runner::serves`].
@@ -1743,6 +1798,7 @@ impl Runner {
             restores: None,
             answers: Answers::default(),
             cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
+            starting: None,
         })
     }
 
@@ -1941,6 +1997,18 @@ impl Runner {
         self.alive = false;
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(plugin) = self.starting.take()
+            && let Some(general) = General::installed()
+        {
+            tracing::warn!(
+                "{}: stopped when it was started for a plug-in that asks for its suite ({why}); \
+                 plug-ins do without it from now on",
+                plugin.display()
+            );
+            general.failed(&plugin);
+            // (It is no fault of what the plug-in keeps.)
+            self.restores = None;
+        }
         if let Some(id) = self.restores.take() {
             tracing::warn!(
                 "{}: stopped when it took back what it keeps in the project ({why}); it starts \
@@ -1967,7 +2035,7 @@ impl Runner {
             ));
         }
         match request {
-            Request::Bounds { .. } => {}
+            Request::Bounds { .. } | Request::Answer(_) => {}
             Request::Render { instance, at, .. } => self.answers.drawn(*instance, *at),
             _ => self.answers.clear(),
         }
@@ -2009,12 +2077,15 @@ impl Runner {
         loop {
             let left = until.saturating_duration_since(std::time::Instant::now());
             match self.replies.recv_timeout(left.min(memory::EVERY)) {
-                Ok(message) => return Ok(Some(message)),
+                Ok(message) => match self.answered(message)? {
+                    None => continue,
+                    message => return Ok(message),
+                },
                 Err(RecvTimeoutError::Disconnected) => return Err(self.crashed()),
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if let Some(bytes) = watch.look(&self.child) {
-                self.restores = None;
+                (self.restores, self.starting) = (None, None);
                 self.stop("it took too much memory".into());
                 return Err(RunnerError::TooMuchMemory(bytes));
             }
@@ -2022,6 +2093,35 @@ impl Runner {
                 return Ok(None);
             }
         }
+    }
+
+    /// Answers `message` if it is a question of its plug-in's ([`Reply::Asks`]); what else
+    /// it is is for others.
+    fn answered(
+        &mut self,
+        message: io::Result<Vec<u8>>,
+    ) -> Result<Option<io::Result<Vec<u8>>>, RunnerError> {
+        // (Few are as short as this, and none so often that reading them twice matters.)
+        const QUESTION: &[u8] = b"{\"Asks\":";
+        let Ok(bytes) = &message else {
+            return Ok(Some(message));
+        };
+        if !bytes.starts_with(QUESTION) {
+            return Ok(Some(message));
+        }
+        let Ok(Reply::Asks(question)) = bae_model::read_json::<Reply>(bytes) else {
+            return Ok(Some(message));
+        };
+        self.starting = None;
+        let answer = match General::installed() {
+            Some(general) => general.answer(&question),
+            None => question.unknown(),
+        };
+        if let Answer::Plugin(plugin) = &answer {
+            self.starting = plugin.clone();
+        }
+        self.send(&Request::Answer(answer))?;
+        Ok(None)
     }
 
     /// The runner's reply to a frame, waited for with [`Patience`]: as long
@@ -2053,7 +2153,7 @@ impl Runner {
                 return Err(self.stop(why));
             }
             if now - asked >= p.min && self.wanted.as_ref().is_some_and(|w| !w()) {
-                self.restores = None;
+                (self.restores, self.starting) = (None, None);
                 self.stop("the frame was no longer wanted".into());
                 return Err(RunnerError::Abandoned);
             }
@@ -2067,7 +2167,7 @@ impl Runner {
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };
-        self.restores = None;
+        (self.restores, self.starting) = (None, None);
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
             Reply::Cancelled => Err(RunnerError::Cancelled),

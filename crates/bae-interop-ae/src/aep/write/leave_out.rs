@@ -22,7 +22,15 @@ pub fn without_unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Interchan
                 let attrs = &mut t.spec.attrs;
                 attrs.retain(|k, _| k != "ae:workingGamma" || !check::odd_gamma(doc));
             }
-            "comps" => t.children.iter_mut().for_each(|c| comp(c, &defs)),
+            "comps" => {
+                t.children.iter_mut().for_each(|c| comp(c, &defs));
+                // (What a comp publishes can be in another one.)
+                let known = |c| essential::known_entries(c, &t.children, &defs);
+                let known: Vec<_> = t.children.iter().map(known).collect();
+                for (c, known) in t.children.iter_mut().zip(known) {
+                    published(c, &known);
+                }
+            }
             _ => {}
         }
     }
@@ -37,8 +45,10 @@ fn comp(t: &mut PrimTree, defs: &Definitions<'_>) {
             self::layer(layer, defs);
         }
     }
-    let path = format!("/comps/{}", t.name);
-    let known = essential::known_entries(t, &path, defs);
+}
+
+/// The comp `t` with only the `known` entries of its Essential Graphics.
+fn published(t: &mut PrimTree, known: &[String]) {
     fn keep(list: &mut Vec<PrimTree>, known: &[String]) {
         let property = |e: &PrimTree| {
             let ty = e.spec.prim_type.as_ref();
@@ -50,7 +60,7 @@ fn comp(t: &mut PrimTree, defs: &Definitions<'_>) {
         }
     }
     for list in t.children.iter_mut().filter(|c| c.name == "essential") {
-        keep(&mut list.children, &known);
+        keep(&mut list.children, known);
     }
 }
 

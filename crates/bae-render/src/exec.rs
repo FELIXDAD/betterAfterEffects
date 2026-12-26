@@ -50,6 +50,7 @@ mod pose;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+pub(crate) use steps::squeeze;
 pub(crate) mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
@@ -494,6 +495,7 @@ pub(crate) fn execute(
         blendable,
         draw_calls: 0,
         passes: 0,
+        pyramids: 0,
         mask_outs: vec![None; graph.nodes.len()],
         incomplete: false,
         mesh_depths: Default::default(),
@@ -537,7 +539,7 @@ pub(crate) fn execute(
     let may_wait = paced || pool.is_output();
     let shared = steps::shared_memory(gpu);
     let spare = pool.spare(steps::gpu_limit(), may_wait, shared);
-    let budget = steps::budget(gpu, spare);
+    let budget = steps::budget(gpu, spare, pooled.bytes - pooled.bytes_in_use);
     let plan = steps::plan(
         graph,
         &needed,
@@ -1305,6 +1307,7 @@ pub(crate) fn execute(
             ctx.pipelines.forget_textures();
             dropped += gone;
         }
+        dropped += std::mem::take(&mut ctx.pyramids);
         // A part of an effect is drawn before the next is recorded: what thousands of
         // them read would be there at the same time all the same.
         let part = matches!(&node.kind, NodeKind::Effect(fx) if fx.part.is_some_and(|p| !p.last));
@@ -1784,6 +1787,8 @@ struct ExecCtx<'a> {
     blendable: bool,
     draw_calls: usize,
     passes: usize,
+    /// Bytes of the reduced pictures made since the last step ([`area::Pyramids`]).
+    pyramids: u64,
     /// Where each mask node's output lives (by node index).
     mask_outs: Vec<Option<masks::MaskOut>>,
     /// A pipeline was still compiling for the UI thread (incomplete frame).
@@ -2076,6 +2081,7 @@ impl ExecCtx<'_> {
         let mut planned: Vec<Planned> = Vec::with_capacity(ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
+        let mut pyramids = area::Pyramids::default();
         let mut drawn_any = below == Below::Layers;
         for op in ops {
             let mut kind = self.blend_kind(c, op);
@@ -2167,15 +2173,8 @@ impl ExecCtx<'_> {
                     return None;
                 }
                 data.mode[1] |= flags::AREA;
-                let (view, passes) = area::reduce(
-                    device,
-                    encoder,
-                    self.pipelines.area_pipeline(device),
-                    src,
-                    data.rect,
-                );
-                self.passes += passes;
-                Some(view)
+                let pipe = self.pipelines.area_pipeline(device);
+                Some(pyramids.of(device, pipe, src, data.rect))
             });
             // A plane over 3D models reads their depth in the matte slot.
             let occlusion = op
@@ -2331,6 +2330,10 @@ impl ExecCtx<'_> {
             });
             drawn_any = true;
         }
+        if pyramids.bytes > 0 {
+            self.passes += pyramids.draw(encoder, self.pipelines.area_pipeline(device));
+            self.pyramids += pyramids.bytes;
+        }
         if planned.is_empty() && below != Below::Unset {
             return Ok(drawn_any);
         }
@@ -2474,15 +2477,40 @@ impl ExecCtx<'_> {
                     }
                 }
                 let variant = p.variant;
+                // Layers of one image that are not drawn one by one.
                 #[cfg(target_os = "macos")]
-                let one_by_one = variant.batches_images() && {
+                let small = |run: &[Planned]| {
                     let pixels =
                         |p: &Planned| u64::from(p.bounds.width()) * u64::from(p.bounds.height());
-                    let count = (end - i) as u64;
-                    count == 1
-                        || planned[i..end].iter().map(pixels).sum::<u64>()
-                            >= ONE_IMAGE_PIXELS * count
+                    let count = run.len() as u64;
+                    count > 1 && run.iter().map(pixels).sum::<u64>() < ONE_IMAGE_PIXELS * count
                 };
+                // Side by side in an atlas some are drawn a hair larger than they are, some
+                // smaller (layers in space): what draws the smaller draws both.
+                #[cfg(target_os = "macos")]
+                let variant = if batchable && variant.batches_images() && !p.backdrop {
+                    let mut all = end;
+                    while all < seg_end
+                        && planned[all].textures == p.textures
+                        && !planned[all].backdrop
+                        && planned[all].kind == p.kind
+                        && planned[all].mode == p.mode
+                        && planned[all].kept == p.kept
+                        && planned[all].variant.batches_images()
+                    {
+                        all += 1;
+                    }
+                    if all > end && small(&planned[i..all]) {
+                        end = all;
+                        Variant::AffineImage
+                    } else {
+                        variant
+                    }
+                } else {
+                    variant
+                };
+                #[cfg(target_os = "macos")]
+                let one_by_one = variant.batches_images() && !small(&planned[i..end]);
                 #[cfg(target_os = "macos")]
                 let variant = if one_by_one {
                     variant.of_one()
@@ -2527,7 +2555,7 @@ impl ExecCtx<'_> {
                 };
                 // These do not clip themselves.
                 #[cfg(target_os = "macos")]
-                let scissor = if p.variant == Variant::WholeImage {
+                let scissor = if variant == Variant::WholeImage {
                     canvas.intersect(&scissor)
                 } else {
                     scissor

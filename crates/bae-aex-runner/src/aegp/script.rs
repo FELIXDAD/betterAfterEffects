@@ -4,6 +4,7 @@
 //! which answers with the result. Memory handles carry the result, as in AE.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::Mutex;
 
@@ -16,12 +17,9 @@ use crate::host::{running, unsupported};
 /// Runs a script in BAE: its result as text, or its error.
 pub type Script<'a> = dyn FnMut(&str) -> Result<String, String> + 'a;
 
-/// The idle hooks registered (AEGP_RegisterIdleHook): the hook and its
+/// The idle hooks registered (AEGP_RegisterIdleHook): whose, the hook and its
 /// refcon.
-static HOOKS: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
-
-/// The refcon given to AEGP_RegisterWithAEGP, handed to idle hooks.
-pub(super) static GLOBAL_REFCON: Mutex<usize> = Mutex::new(0);
+static HOOKS: Mutex<Vec<(ae::AEGP_PluginID, usize, usize)>> = Mutex::new(Vec::new());
 
 /// What AE would say while the hooks run: the active comp and the
 /// project's timestamp.
@@ -71,10 +69,10 @@ pub fn has_idle_hooks() -> bool {
 /// project's timestamp; `script` runs the scripts they ask for.
 pub fn idle(active_comp: Option<CompInfo>, stamp: u64, script: &mut Script<'_>) {
     let hooks = HOOKS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let refcon = *GLOBAL_REFCON.lock().unwrap_or_else(|e| e.into_inner());
     with_idle(active_comp, stamp, script, || {
         let _doing = crate::crash::doing("an idle hook");
-        for (hook, hook_refcon) in hooks {
+        for (plugin, hook, hook_refcon) in hooks {
+            let refcon = crate::general::refcon(plugin);
             // SAFETY: a hook the plug-in registered, with the refcons it gave.
             let hook: ae::AEGP_IdleHook = unsafe { std::mem::transmute(hook) };
             let mut sleep: ae::A_long = 0;
@@ -133,19 +131,23 @@ pub fn set_idle_stamp(stamp: u64) {
     }
 }
 
-/// AEGP_RegisterIdleHook.
+/// AEGP_RegisterIdleHook. (One of a general plug-in that is here for its suites does not
+/// run: there is a copy of it for each effect that uses them.)
 pub(super) unsafe extern "C" fn register_idle_hook(
-    _: ae::AEGP_PluginID,
+    plugin: ae::AEGP_PluginID,
     hook: ae::AEGP_IdleHook,
     refcon: ae::AEGP_IdleRefcon,
 ) -> ae::A_Err {
     let Some(f) = hook else {
         return bad();
     };
+    if crate::general::is_guest(plugin) {
+        return ok();
+    }
     HOOKS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push((f as usize, refcon as usize));
+        .push((plugin, f as usize, refcon as usize));
     ok()
 }
 
@@ -156,8 +158,18 @@ struct Block {
     bytes: Vec<u8>,
 }
 
+/// The blocks there are: a plug-in can come with a handle it never got (it did not look at an
+/// error) or gave back before.
+static BLOCKS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
+
+fn blocks() -> std::sync::MutexGuard<'static, BTreeSet<usize>> {
+    BLOCKS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub(super) fn new_block(bytes: Vec<u8>) -> ae::AEGP_MemHandle {
-    Box::into_raw(Box::new(Block { bytes })).cast()
+    let block = Box::into_raw(Box::new(Block { bytes }));
+    blocks().insert(block as usize);
+    block.cast()
 }
 
 /// A memory handle holding `text` as NUL-terminated UTF-16 (AE's
@@ -171,11 +183,14 @@ pub(super) fn utf16_handle(text: &str) -> ae::AEGP_MemHandle {
     new_block(bytes)
 }
 
+/// The block `handle` is, if it is one.
+///
 /// # Safety
-/// `handle` is a block from `new_block`, not freed.
+/// It is not freed while it is used.
 unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
-    // SAFETY: as the caller accepts.
-    unsafe { handle.cast::<Block>().as_mut() }
+    let there = blocks().contains(&(handle as usize));
+    // SAFETY: a block of `new_block`, as the caller accepts.
+    there.then(|| unsafe { &mut *handle.cast::<Block>() })
 }
 
 /// The bytes of `handle`, which is freed.
@@ -184,6 +199,7 @@ unsafe fn block<'a>(handle: ae::AEGP_MemHandle) -> Option<&'a mut Block> {
 /// As [`block`].
 #[cfg(test)]
 pub(super) unsafe fn taken_block(handle: ae::AEGP_MemHandle) -> Vec<u8> {
+    assert!(blocks().remove(&(handle as usize)));
     // SAFETY: a box `new_block` made, freed once.
     unsafe { Box::from_raw(handle.cast::<Block>()) }.bytes
 }
@@ -208,7 +224,7 @@ unsafe extern "C" fn new_mem(
 
 /// AEGP_FreeMemHandle.
 unsafe extern "C" fn free_mem(handle: ae::AEGP_MemHandle) -> ae::A_Err {
-    if handle.is_null() {
+    if !blocks().remove(&(handle as usize)) {
         return bad();
     }
     // SAFETY: a block `new_block` made, freed once.

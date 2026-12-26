@@ -250,6 +250,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(ImportItems),
         r.register(NewItem),
         r.register(photoshop::ImportPhotoshop),
+        r.register(photoshop::ReloadPhotoshop),
         r.register(ReplaceFile),
         r.register(ReloadFiles),
         r.register(CreateLayer),

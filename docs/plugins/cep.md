@@ -32,7 +32,7 @@ BAE 读 AE 用的同一套扩展文件夹，装给 AE 的扩展不用再装一�
 
 ## 面板
 
-CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮动，布局随工作区保存，下次启动还在。manifest 写了 `<Size>` 的面板，第一次打开时和 AE 一样是这个大小的浮动面板（当前工作区放了它的除外）；`<MinSize>` 是面板的最小尺寸。页面从扩展文件夹里读，相对路径的脚本、样式、图片照常可用。
+CEP 面板和 BAE 自己的面板一样：可以停靠、拖成标签页、浮动，布局随工作区保存，下次启动还在。manifest 写了 `<Size>` 的面板，第一次打开时和 AE 一样是这个大小的浮动面板（当前工作区放了它的除外）；`<MinSize>` 是面板的最小尺寸。页面和 CEP 一样是 `file:` 页面（`file:///…/扩展文件夹/index.html`）：很多扩展从 `location.href` 里截出自己的文件夹，也直接用 `file:` 地址的图片。相对路径的脚本（包括 `type="module"`）、样式、图片照常可用，页面读自己文件夹里的文件（XHR、`fetch`）不用另外声明。只有写了内容安全策略（`Content-Security-Policy`）的页面例外：它只许访问 `'self'`，从 `file:` 页面就找不到 BAE 了，所以由 BAE 从 `bae-cep://` 给它，`location.href` 不是文件路径。
 
 面板菜单（☰）的最后是页面用 `setPanelFlyoutMenu` 设的项目（子菜单、分隔线、勾选都照 XML），点了发 `com.adobe.csxs.events.flyoutMenuClicked`（`data` 是 `{menuId, menuName}`），打开、关上发 `flyoutMenuOpened`、`flyoutMenuClosed`；`updatePanelMenuItem` 改启用和勾选。页面用 `setContextMenu` 或 `setContextMenuByJSON` 设了右键菜单时，右键弹出系统原生菜单，选中的项目的 id 交给回调；没设时只在文本框里有剪切、拷贝、粘贴这类菜单。`setWindowTitle` 改标签上的名字，`resizeContent` 改浮动面板的大小（停靠的面板大小不变，和 AE 一样）。
 
@@ -81,7 +81,7 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 
 | 模块 | 有的 |
 |---|---|
-| `fs` | `readFileSync`、`writeFileSync`、`appendFileSync`、`copyFileSync`、`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`、`mkdirSync`、`unlinkSync`、`renameSync`、`realpathSync`、`constants`，以及对应的回调版和 `fs.promises`；读到的是 `Buffer` |
+| `fs` | 读写：`readFileSync`、`writeFileSync`、`appendFileSync`、`truncateSync`、`openSync` 这类按编号读写的、`createReadStream`、`createWriteStream`。整理：`copyFileSync`、`cpSync`、`renameSync`（目标有同名文件时盖掉）、`unlinkSync`、`rmSync`、`rmdirSync`、`mkdirSync`、`mkdtempSync`、`symlinkSync`、`linkSync`。查看：`existsSync`、`accessSync`、`statSync`、`lstatSync`、`readdirSync`（`withFileTypes`、`recursive`）、`opendirSync`、`realpathSync`、`readlinkSync`、`chmodSync`、`utimesSync`、`constants`。以上都有回调版和 `fs.promises`；读到的是 `Buffer`。`watch`、`watchFile` 靠隔一会儿看一次，`watch` 每秒一次。没有的：改所有者（`chown`）、`glob`、`statfs`、`readv` / `writev` |
 | `path` | `join`、`resolve`、`relative`、`normalize`、`dirname`、`basename`、`extname`、`parse`、`format`、`isAbsolute`、`sep`、`delimiter` |
 | `os` | `platform()`、`type()`、`arch()`、`endianness()`、`homedir()`、`tmpdir()`、`cpus()`（只有个数）、`userInfo()`、`EOL` |
 | `child_process` | `exec`、`execSync`、`spawn`（`stdout` / `stderr` 的 `data`，`exit` / `close`） |
@@ -92,9 +92,11 @@ manifest 里有 `--enable-nodejs` 的扩展和在 AE 26.2（CEP 12，Node 17.7.2
 | `url` | `URL`、`URLSearchParams`、`parse`、`format`、`resolve`、`fileURLToPath`、`pathToFileURL` |
 | `querystring`、`assert`、`string_decoder`、`timers`、`module` | 常用的函数（`module.createRequire`、`builtinModules`） |
 
-`http`、`https`、`net`、`zlib`、`stream`、`worker_threads` 这些模块和原生插件（`.node`）没有，`require` 时报 `MODULE_NOT_FOUND`；页面要联网请用 `fetch` 或 `XMLHttpRequest`。
+`stream`、`zlib`、`readline`、`dns` 有常用的函数；`http`、`https` 只有 `request` 和 `get`。`net` 只能连本机的端口、开本机的服务。`tls`、`cluster`、`worker_threads` 能 `require`，开线程、开进程这些一调用就报 `ERR_METHOD_NOT_IMPLEMENTED`。原生插件（`.node`）没有。
 
-manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `--allow-file-access`）的扩展，页面可以用 `file:` 地址经 XHR 和 `fetch` 读本机文件，和 CEP 一样：CEP 的页面本身就是 `file:` 页面，BAE 的页面不是，这类地址由 BAE 代读。没写这个参数的扩展照旧读不到。
+manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `--allow-file-access`）的扩展，页面可以用 `file:` 地址经 XHR 和 `fetch` 读本机文件，和 CEP 一样，这类地址由 BAE 代读。没写这个参数的扩展只读得到自己文件夹里的。
+
+BAE 0.2.4 和以前，页面都在 `bae-cep://` 下。换成 `file:` 以后，页面存在 `localStorage` 里的东西（登录、偏好）换了地方，BAE 在第一次打开面板时搬过来一次（记在 `state/cep-stored.json`）；`IndexedDB` 里的不搬。
 
 页面里没有被捕获的错误和没有处理的 Promise 拒绝会写进 BAE 的日志（带扩展 id），方便查面板为什么没反应；BAE 不带 CEP 的远程调试控制台。
 
@@ -104,6 +106,6 @@ manifest 的 `<CEFCommandLine>` 写了 `--allow-file-access-from-files`（或 `-
 
 ## 和 AE 的差别
 
-- 没有完整的 Node 运行时：内置模块只有上面这些替身，`http`、`https`、`net`、`zlib`、`stream` 等和原生插件不能用。
+- 没有完整的 Node 运行时：内置模块只有上面这些替身，原生插件不能用。
 - 时间戳只核对它盖的是这份签名、时间在证书有效期内，不验证签发时间戳的机构；签名证书也不核对吊销状态。
 - AE 26.2 实测不给 CEP 扩展发 `documentAfterActivate`、`documentAfterSave`、`applicationBeforeQuit` 这类工程和退出事件（新建、打开、保存、关闭工程和脚本退出 AE 时都没有），BAE 也不发；所以后台扩展只能随启动、由面板的事件或 `requestOpenExtension` 启动。AE 在打开、保存工程和退出时会给浮动面板多发一次 `WindowVisibilityChanged`（`false`），之后不再补发 `true`，BAE 不照做。

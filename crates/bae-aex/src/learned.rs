@@ -20,6 +20,10 @@ struct Stored {
     #[serde(default)]
     asks_keys: BTreeSet<String>,
     #[serde(default)]
+    whole_layers: BTreeSet<String>,
+    #[serde(default)]
+    calls_effects: BTreeSet<String>,
+    #[serde(default)]
     several: BTreeMap<String, Several>,
 }
 
@@ -60,6 +64,7 @@ impl Stored {
             LayerDetail::Facts => &mut self.asks_layers,
             LayerDetail::Keys => &mut self.asks_keys,
             LayerDetail::Trees => &mut self.walks_layers,
+            LayerDetail::Effects => &mut self.calls_effects,
         }
     }
 }
@@ -92,6 +97,20 @@ impl Learned {
     pub fn learn_layers(&self, match_name: &str, what: LayerDetail) {
         let mut stored = self.stored.lock();
         if stored.of(what).insert(match_name.to_owned()) {
+            self.save(&stored);
+        }
+    }
+
+    /// Whether effect `match_name` asks for all of its layer, whatever masks leave of it
+    /// ([`bae_aex_host::ipc::PreRendered::whole`]).
+    pub fn whole(&self, match_name: &str) -> bool {
+        self.stored.lock().whole_layers.contains(match_name)
+    }
+
+    /// Effect `match_name` asks for all of its layer.
+    pub fn learn_whole(&self, match_name: &str) {
+        let mut stored = self.stored.lock();
+        if stored.whole_layers.insert(match_name.to_owned()) {
             self.save(&stored);
         }
     }
@@ -160,6 +179,10 @@ mod tests {
         let next = Learned::load(path.clone());
         assert!(next.layers("com.swarm.builder", trees));
         assert!(next.layers("PEDG2", facts) && !next.layers("PEDG2", trees));
+        // Which want all of a masked layer.
+        assert!(!next.whole("PEDG2"));
+        next.learn_whole("PEDG2");
+        assert!(next.whole("PEDG2") && Learned::load(path.clone()).whole("PEDG2"));
         // Several processes: until the plug-in or the card is another one.
         let found = Found {
             at_once: AtOnce::One,

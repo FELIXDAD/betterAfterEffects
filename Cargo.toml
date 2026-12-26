@@ -32,7 +32,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -67,7 +67,9 @@ bae-interop-psd = { path = "crates/bae-interop-psd" }
 effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
 rust-motion-psd = { version = "1.1.0", default-features = false }
 # ---- internal crates (path deps; add one line per crate as it lands) ----
+bae-actions = { path = "crates/bae-actions" }
 bae-app = { path = "crates/bae-app" }
+bae-i18n = { path = "crates/bae-i18n" }
 bae-platform = { path = "crates/bae-platform" }
 bae-prefs = { path = "crates/bae-prefs" }
 bae-gpu = { path = "crates/bae-gpu" }
@@ -356,6 +358,15 @@ opt-level = "s"
 opt-level = "s"
 # Preferences: schema, validation and storage, read once per change.
 [profile.release.package.bae-prefs]
+opt-level = "s"
+# What was in bae-ui until it became crates of its own.
+[profile.release.package.bae-i18n]
+opt-level = "s"
+[profile.release.package.bae-actions]
+opt-level = "s"
+# AE plug-ins: which there are, their dialogs, what each frame hands them. The pixels are
+# moved by the GPU and drawn by the plug-in, in a process of its own.
+[profile.release.package.bae-aex]
 opt-level = "s"
 # AE project/JSX import and export, packaging, sync: file and network I/O
 # bound, never per frame. (bae-plugin stays at 3: it converts native effects'

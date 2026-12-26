@@ -74,9 +74,10 @@ pub(crate) enum DrawnKind {
 }
 
 #[derive(Clone, Debug)]
-enum Source {
+pub(crate) enum Source {
     Color(Rc<ColorSpace>, Vec<f64>),
-    Pattern(Obj),
+    /// With the colour of one that has none.
+    Pattern(Obj, Option<[f64; 3]>),
 }
 
 #[derive(Clone, Debug)]
@@ -361,7 +362,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                         _ => ColorSpace::Gray,
                     };
                     let src = if matches!(cs, ColorSpace::Pattern) {
-                        Source::Pattern(Obj::Null)
+                        Source::Pattern(Obj::Null, None)
                     } else {
                         let init = cs.initial();
                         Source::Color(Rc::new(cs), init)
@@ -380,7 +381,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                     };
                     let comps: Vec<f64> = ops.iter().filter_map(Obj::as_f64).collect();
                     match target {
-                        Source::Pattern(p) => {
+                        Source::Pattern(p, _) => {
                             if let Some(Obj::Name(name)) = ops.last() {
                                 *p = self.resource(resources, b"Pattern", name);
                             }
@@ -522,11 +523,16 @@ impl<'a, 'f> Interp<'a, 'f> {
         }
     }
 
-    fn resource(&self, resources: &Dict, category: &[u8], name: &[u8]) -> Obj {
-        match self.pdf.dict_get(resources, category) {
-            Obj::Dict(d) => self.pdf.dict_get(&d, name),
-            _ => Obj::Null,
-        }
+    pub fn resource(&self, resources: &Dict, category: &[u8], name: &[u8]) -> Obj {
+        self.pdf
+            .resolve(&self.raw_resource(resources, category, name))
+    }
+
+    /// Not resolved: it says which object it is.
+    pub fn raw_resource(&self, resources: &Dict, category: &[u8], name: &[u8]) -> Obj {
+        let of = self.pdf.dict_get(resources, category);
+        let raw = of.as_dict().and_then(|d| d.get(name));
+        raw.cloned().unwrap_or(Obj::Null)
     }
 
     fn ocg_id(&self, resources: &Dict, name: &[u8]) -> Option<u32> {
@@ -551,7 +557,7 @@ impl<'a, 'f> Interp<'a, 'f> {
         Some(id)
     }
 
-    fn color_space(&mut self, resources: &Dict, name: &[u8]) -> ColorSpace {
+    pub fn color_space(&mut self, resources: &Dict, name: &[u8]) -> ColorSpace {
         match name {
             b"DeviceGray" | b"DeviceRGB" | b"DeviceCMYK" | b"Pattern" => {
                 ColorSpace::parse(self.pdf, &Obj::Name(name.to_vec()), &mut self.warnings.0)
@@ -675,34 +681,19 @@ impl<'a, 'f> Interp<'a, 'f> {
     /// `paint` seen through `mask`.
     fn masked(&mut self, paint: &mut Paint, mask: &Brush) {
         let light = |c: [f32; 4]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-        match (&mut paint.brush, mask) {
-            (_, Brush::Solid(c)) => paint.opacity *= f64::from(light(*c)),
-            (Brush::Solid(color), Brush::Gradient(m)) => {
-                let mut g = m.clone();
-                for s in &mut g.stops {
-                    s.color = [color[0], color[1], color[2], light(s.color)];
-                }
-                paint.brush = Brush::Gradient(g);
-            }
-            (Brush::Gradient(g), Brush::Gradient(m)) if same_extent(g, m) => {
-                let mut at: Vec<f32> = g.stops.iter().chain(&m.stops).map(|s| s.offset).collect();
-                at.cold_sort_by(f32::total_cmp);
-                at.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
-                let stops = at.into_iter().map(|offset| {
-                    let mut color = color_at(&g.stops, offset);
-                    color[3] = light(color_at(&m.stops, offset));
-                    GradientStop { offset, color }
-                });
-                g.stops = stops.collect();
-            }
-            _ => self.warnings.unlike(
+        if let Brush::Solid(c) = mask {
+            paint.opacity *= f64::from(light(*c));
+        } else if let Some(brush) = seen_through(&paint.brush, mask, light) {
+            paint.brush = brush;
+        } else {
+            self.warnings.unlike(
                 Difference::OpacityMask,
                 "an opacity mask of another shape than the gradient is left out",
-            ),
+            );
         }
     }
 
-    fn blend(&mut self, name: &[u8]) -> BlendMode {
+    pub fn blend(&mut self, name: &[u8]) -> BlendMode {
         match name {
             b"Normal" | b"Compatible" => BlendMode::Normal,
             b"Multiply" => BlendMode::Multiply,
@@ -734,7 +725,7 @@ impl<'a, 'f> Interp<'a, 'f> {
     fn brush(&mut self, src: &Source, base_ctm: Affine) -> Brush {
         match src {
             Source::Color(cs, c) => Brush::Solid(rgba(cs.to_rgb(c))),
-            Source::Pattern(p) => {
+            Source::Pattern(p, _) => {
                 let pat = self.pdf.resolve(p);
                 let Some(d) = pat.as_dict() else {
                     return Brush::Solid([0.5, 0.5, 0.5, 1.0]);
@@ -900,7 +891,7 @@ impl<'a, 'f> Interp<'a, 'f> {
 
     /// An axial or radial shading as a gradient brush; `m` maps shading
     /// space to artboard space.
-    fn shading_brush(&mut self, sh: &Obj, m: Affine) -> Option<Brush> {
+    pub fn shading_brush(&mut self, sh: &Obj, m: Affine) -> Option<Brush> {
         let sh = self.pdf.resolve(sh);
         let d = sh.as_dict()?.clone();
         let pdf = self.pdf;
@@ -969,12 +960,20 @@ impl<'a, 'f> Interp<'a, 'f> {
 
         if kind == 2 {
             let [x0, y0, x1, y1] = first4(&coords)?;
-            return Some(Brush::Gradient(Gradient {
+            let gradient = Gradient {
                 kind: GradientKind::Linear,
-                start: m * Point::new(x0, y0),
-                end: m * Point::new(x1, y1),
+                start: Point::new(x0, y0),
+                end: Point::new(x1, y1),
                 stops,
+                transform: m,
+            };
+            // (An uneven scale slants the lines of one colour.)
+            let (start, end) = gradient.linear_ends();
+            return Some(Brush::Gradient(Gradient {
+                start,
+                end,
                 transform: Affine::IDENTITY,
+                ..gradient
             }));
         }
         let (x0, y0, r0, x1, y1, r1) = match coords.as_slice() {
@@ -1127,7 +1126,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 let [r, g, b] = cs.to_rgb(v);
                 Some([round3(r), round3(g), round3(b), 1.0])
             }
-            Source::Pattern(_) => Some([0.5, 0.5, 0.5, 1.0]),
+            Source::Pattern(..) => Some([0.5, 0.5, 0.5, 1.0]),
         };
         let fill = match gs.render {
             1 | 5 => None,
@@ -1269,6 +1268,41 @@ fn ellipse(m: Affine) -> (f64, f64, f64) {
     (turned, (q + r).max(1e-12), (q - r).abs())
 }
 
+/// `brush` as much there as the gradient `mask` is `light`; `None` where that is no gradient.
+pub(crate) fn seen_through(
+    brush: &Brush,
+    mask: &Brush,
+    light: impl Fn([f32; 4]) -> f32,
+) -> Option<Brush> {
+    let Brush::Gradient(m) = mask else {
+        return None;
+    };
+    let mut new = m.clone();
+    match brush {
+        Brush::Solid([r, g, b, _]) => {
+            for s in &mut new.stops {
+                s.color = [*r, *g, *b, light(s.color)];
+            }
+        }
+        Brush::Gradient(g) if same_extent(g, m) => {
+            let mut at: Vec<f32> = g.stops.iter().chain(&m.stops).map(|s| s.offset).collect();
+            at.cold_sort_by(f32::total_cmp);
+            at.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+            let stops = at.into_iter().map(|offset| {
+                let mut color = color_at(&g.stops, offset);
+                color[3] = light(color_at(&m.stops, offset));
+                GradientStop { offset, color }
+            });
+            new = bae_vector::Gradient {
+                stops: stops.collect(),
+                ..g.clone()
+            };
+        }
+        Brush::Gradient(_) => return None,
+    }
+    Some(Brush::Gradient(new))
+}
+
 /// Whether two gradients run over the same place.
 fn same_extent(a: &Gradient, b: &Gradient) -> bool {
     let near = |p: Point, q: Point| {
@@ -1296,13 +1330,13 @@ fn color_at(stops: &[GradientStop], offset: f32) -> [f32; 4] {
 
 /// Closes the subpath; nothing without one (a stray `h`): a path must not
 /// start with it.
-fn close(path: &mut BezPath) {
+pub(crate) fn close(path: &mut BezPath) {
     if !path.elements().is_empty() {
         path.close_path();
     }
 }
 
-fn ensure_start(path: &mut BezPath, current: Point) {
+pub(crate) fn ensure_start(path: &mut BezPath, current: Point) {
     if path.elements().is_empty() {
         path.move_to(current);
     }

@@ -380,6 +380,30 @@ fn warm_up_shader_conversion(device: &wgpu::Device) {
     }
 }
 
+/// How many times a device is asked for before its error is returned.
+const DEVICE_ATTEMPTS: u32 = 3;
+
+/// Asks for a device, and asks again when that fails. wgpu compiles shaders of its own
+/// inside `request_device`, and on macOS that fails ("Compilation failed", which wgpu
+/// reports as a lost device) when another BAE quits while it compiles: 26 of 2862 starts
+/// beside such a process. The second attempt worked every time.
+fn request_device(
+    adapter: &wgpu::Adapter,
+    desc: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+    let mut attempt = 1;
+    loop {
+        match pollster::block_on(adapter.request_device(desc)) {
+            Err(error) if attempt < DEVICE_ATTEMPTS => {
+                tracing::warn!("no GPU device at attempt {attempt}, asking again: {error}");
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                attempt += 1;
+            }
+            result => return result,
+        }
+    }
+}
+
 impl GpuContext {
     /// Creates a context without a window (render, export, tests, `--headless`).
     /// Blocks on wgpu's async adapter/device requests.
@@ -459,6 +483,8 @@ impl GpuContext {
         surface: Option<&wgpu::Surface<'_>>,
         replacing: bool,
     ) -> Result<Arc<Self>, GpuError> {
+        // (What others leave of the card is asked for once there is a device.)
+        bae_platform::memory::ask_ahead();
         let all = instance.enumerate_adapters(desc.backends).await;
         let adapters: Vec<wgpu::AdapterInfo> = all.iter().map(wgpu::Adapter::get_info).collect();
         let mut candidates: Vec<wgpu::Adapter> = all
@@ -513,7 +539,7 @@ impl GpuContext {
             // Native `request_device` is ready at once; blocking here keeps the guard
             // out of this future, so `new_headless_async` stays `Send`.
             let _creating = DEVICE_CREATION.lock();
-            let (device, queue) = pollster::block_on(adapter.request_device(&device_desc))?;
+            let (device, queue) = request_device(&adapter, &device_desc)?;
             if info.backend == wgpu::Backend::Dx12 {
                 warm_up_shader_conversion(&device);
             }
@@ -859,6 +885,13 @@ impl GpuContext {
     }
 }
 
+/// Of the memory Windows lets BAE have on the graphics card, in percent: a texture that
+/// would take more is not made ([`out_of_memory_errors`]), whatever asks for it. Limits
+/// of BAE's own keep it well below (`bae_media::memory`); this is for what slips past
+/// them. A comp of 100 pictures asked for 26 GB of a card of 24 within a second of being
+/// opened: the graphics driver stopped, and Windows with it (0x119).
+const MOST_OF_THE_BUDGET: u8 = 95;
+
 fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     let mut flags = wgpu::InstanceFlags::from_build_config().with_env();
     flags.set(wgpu::InstanceFlags::VALIDATION, desc.validation);
@@ -868,6 +901,7 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     let mut instance_desc = wgpu::InstanceDescriptor::new_without_display_handle();
     instance_desc.backends = desc.backends;
     instance_desc.flags = flags;
+    instance_desc.memory_budget_thresholds.for_resource_creation = Some(MOST_OF_THE_BUDGET);
     instance_desc.backend_options = wgpu::BackendOptions::from_env_or_default();
     instance_desc.backend_options.dx12.shader_compiler =
         dx12_compiler(std::env::var(DX12_COMPILER_ENV).ok().as_deref());
