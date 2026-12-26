@@ -16,9 +16,31 @@ function brush(work, s, property, asJSON, log, doc, psd, fill, close) {
         var options=new ActionDescriptor();
         options.putUnitDouble(s("opacity"),s("percentUnit"),100);
         options.putUnitDouble(s("flow"),s("percentUnit"),flow);
+        options.putBoolean(s("useScatter"),false);
+        options.putBoolean(s("useTipDynamics"),false);
+        options.putBoolean(s("useTexture"),false);
+        options.putBoolean(s("useColorDynamics"),false);
+        options.putBoolean(s("usePaintDynamics"),false);
+        options.putBoolean(s("useBrushPose"),false);
+        options.putBoolean(s("smoothing"),false);
+        options.putBoolean(s("wetEdges"),false);
+        options.putBoolean(s("noise"),false);
+        options.putBoolean(s("protectTexture"),false);
+        options.putBoolean(s("repeat"),false);
+        var secondary=new ActionDescriptor();
+        secondary.putBoolean(s("useDualBrush"),false);
+        options.putObject(s("dualBrush"),s("dualBrush"),secondary);
+        options.putEnumerated(s("mode"),s("blendMode"),s("normal"));
         desc.putObject(s("to"),s("paintbrushTool"),options);
         executeAction(s("set"),desc,DialogModes.NO);
-        return asJSON(property("currentToolOptions"));
+        var snapshot=property("currentToolOptions");
+        var state=snapshot.getObjectValue(s("currentToolOptions"));
+        for each(var key in ["useTipDynamics","useScatter","useTexture","useColorDynamics","usePaintDynamics",
+                            "useBrushPose","noise","wetEdges","repeat","smoothing","protectTexture"]) {
+            if (state.getBoolean(s(key))) throw Error("Unexpected brush option: "+key);
+        }
+        if (state.getObjectValue(s("dualBrush")).getBoolean(s("useDualBrush"))) throw Error("Dual brush");
+        return asJSON(snapshot);
     }
     function stroke(d, start, stop, y) {
         var points=[];
@@ -60,6 +82,7 @@ function brush(work, s, property, asJSON, log, doc, psd, fill, close) {
                 for each(var hardness in [0,25,50,75,100])
                     for each(var line in [false,true])
                         sample(depth,size,hardness,line);
+        for each(var extra in [10,20,30,40,60,70,80,90]) sample(16,500,extra,false);
     } finally {
         log("brush-states.txt",out);
         var desc=new ActionDescriptor(), ref=new ActionReference();

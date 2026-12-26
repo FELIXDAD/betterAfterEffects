@@ -1013,6 +1013,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-photo"
+version = "0.2.4"
+dependencies = [
+ "bae-gpu",
+ "bae-model",
+ "blake3",
+ "block2 0.6.2",
+ "bytemuck",
+ "flate2",
+ "libc",
+ "lz4_flex",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "rayon",
+ "winit",
+]
+
+[[package]]
 name = "bae-platform"
 version = "0.2.4"
 dependencies = [
@@ -1277,10 +1297,18 @@ version = "0.2.4"
 dependencies = [
  "bae-app",
  "bae-draw",
+ "bae-gpu",
  "bae-model",
+ "bae-render",
+ "bae-text",
  "bae-ui",
+ "bae-vector",
  "egui",
+ "parking_lot",
  "serde_json",
+ "tracing",
+ "vello",
+ "vello_cpu",
 ]
 
 [[package]]
@@ -4608,6 +4636,7 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "objc2 0.6.5",
+ "objc2-core-foundation",
  "objc2-foundation 0.3.2",
 ]
 
