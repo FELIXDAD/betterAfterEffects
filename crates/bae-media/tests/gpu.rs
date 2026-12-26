@@ -150,6 +150,51 @@ fn lazy_exr_channels_are_charged_and_released_once() {
     assert!(frame.byte_size() > base);
     cache.remove_source(key.source);
     assert_eq!(cache.stats().bytes, 0);
+
+    // No lookup or stats call between growing the frame and cutting the budget.
+    cache.insert(key, frame.clone(), true);
+    let second = FrameCache::new(base * 3);
+    second.insert(key, frame.clone(), true);
+    channels.planes(&[1]).unwrap();
+    assert_eq!(second.stats().bytes, frame.byte_size());
+    second.clear();
+    cache.set_budget(base);
+    assert!(!cache.contains(&key));
+    assert_eq!(cache.stats().bytes, 0);
+
+    cache.set_budget(base * 3);
+    cache.insert(key, frame.clone(), true);
+    cache.needs([(key, base)], None);
+    let first = frame.byte_size();
+    let other = cache.get(&key).unwrap();
+    std::thread::spawn(move || {
+        other.channels.unwrap().planes(&[1, 2]).unwrap();
+    })
+    .join()
+    .unwrap();
+    let grown = frame.byte_size();
+    assert!(grown > first);
+    assert_eq!(cache.stats().bytes, grown);
+    assert_eq!(cache.stats().needed, grown);
+    cache.insert(key, frame.clone(), true);
+    assert_eq!(cache.stats().bytes, grown);
+    // An old clone must not charge a replacement under the same key.
+    let replacement = source.decode_gpu(&request, &media).unwrap();
+    second.insert(key, frame.clone(), true);
+    second.insert(key, replacement, true);
+    cache.set_budget(grown);
+    channels.planes(&[3]).unwrap();
+    assert!(frame.byte_size() > grown);
+    assert_eq!(second.stats().bytes, base);
+    assert_eq!(cache.stats().bytes, frame.byte_size());
+    cache.needs([], None);
+    assert!(!cache.contains(&key));
+    assert_eq!(cache.stats().bytes, 0);
+    cache.set_budget(frame.byte_size());
+    cache.insert(key, frame, true);
+    assert!(cache.get(&key).is_some());
+    cache.clear();
+    assert_eq!(cache.stats().bytes, 0);
 }
 
 #[test]

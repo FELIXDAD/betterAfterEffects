@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
@@ -66,6 +67,7 @@ struct Entry {
     frame: GpuFrame,
     /// Always release exactly the charge included in the cache total.
     bytes: u64,
+    _on_resize: Option<Arc<dyn Fn() + Send + Sync>>,
     tick: u64,
     /// One frame of a movie or a sequence: of no use once it was shown.
     passes: bool,
@@ -133,6 +135,26 @@ impl Inner {
         if let Some(entry) = self.entries.remove(key) {
             self.order.remove(&entry.tick);
             self.bytes -= entry.bytes;
+        }
+    }
+
+    /// Read the current entry: the old frame may already have been replaced.
+    fn resize(&mut self, key: FrameKey) {
+        let Some(entry) = self.entries.get_mut(&key) else {
+            return;
+        };
+        let size = entry.frame.byte_size();
+        self.bytes = self.bytes - entry.bytes + size;
+        entry.bytes = size;
+        let mut changed = false;
+        for need in &mut self.needs {
+            if let Some(bytes) = need.keys.get_mut(&key) {
+                changed |= *bytes != size;
+                *bytes = size;
+            }
+        }
+        if changed {
+            self.keep_needs(|_| true);
         }
     }
 
@@ -226,7 +248,7 @@ pub struct CacheStats {
 
 /// A thread-safe LRU of decoded GPU frames with a byte budget.
 pub struct FrameCache {
-    inner: Mutex<Inner>,
+    inner: Arc<Mutex<Inner>>,
     /// It never grows beyond this.
     most: u64,
 }
@@ -244,11 +266,11 @@ impl FrameCache {
     /// frame is ~66 MB, 1080p ~16.6 MB).
     pub fn new(budget_bytes: u64) -> Self {
         FrameCache {
-            inner: Mutex::new(Inner {
+            inner: Arc::new(Mutex::new(Inner {
                 own: budget_bytes,
                 budget: budget_bytes,
                 ..Inner::default()
-            }),
+            })),
             most: u64::MAX,
         }
     }
@@ -388,6 +410,17 @@ impl FrameCache {
             let size = frame.part.map_or(texture, |part| part.picture);
             inner.inks.insert(key, (frame.ink, size));
         }
+        // Subscribe before measuring so a concurrent upload cannot go unnoticed.
+        let on_resize = frame.channels.as_ref().map(|channels| {
+            let cache = Arc::downgrade(&self.inner);
+            let update: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+                if let Some(cache) = cache.upgrade() {
+                    cache.lock().resize(key);
+                }
+            });
+            channels.on_resize(Arc::downgrade(&update));
+            update
+        });
         let size = frame.byte_size();
         let (needed, spare, budget) = (inner.is_needed(&key), inner.spare(), inner.budget);
         let room = if needed { budget } else { spare };
@@ -405,6 +438,7 @@ impl FrameCache {
             key,
             Entry {
                 bytes: size,
+                _on_resize: on_resize,
                 frame,
                 tick,
                 passes,
@@ -412,6 +446,9 @@ impl FrameCache {
             },
         );
         inner.bytes += size;
+        if needed && inner.entries[&key].frame.channels.is_some() {
+            inner.resize(key);
+        }
     }
 
     /// Removes every frame of `source` (file changed, footage replaced).
