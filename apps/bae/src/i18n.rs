@@ -34,6 +34,10 @@ const ZH: &[(&str, &str)] = &[
         "无法获取插件对话框的父窗口。",
     ),
     ("The plug-in returned no changes.", "插件未返回修改。"),
+    (
+        "“{layer}” has too many shapes to be drawn: it is missing in the picture.",
+        "“{layer}”的图形太多，画不出来，画面里没有这一层。",
+    ),
     // A user's edit of what an agent proposed (`EditNote`, status bar).
     (
         "Took over {agent}’s proposal for “{property}”",

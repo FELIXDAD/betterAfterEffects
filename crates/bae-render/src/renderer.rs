@@ -1410,13 +1410,13 @@ impl Renderer {
             let output = output.map(|out| self.submit_output(&image, out, false));
             return Ok((
                 RenderedFrame {
+                    effect_failures: image.failures(),
                     image,
                     comp: comp.path.clone(),
                     time: comp.time,
                     from_cache: true,
                     stats: FrameStats::default(),
                     warnings: Vec::new(),
-                    effect_failures: Vec::new(),
                     effect_shortages: Vec::new(),
                     footage_failures: Vec::new(),
                     incomplete: false,
@@ -1506,6 +1506,7 @@ impl Renderer {
             });
             return Ok((
                 RenderedFrame {
+                    effect_failures: image.failures(),
                     image,
                     comp: comp.path.clone(),
                     time: comp.time,
@@ -1516,7 +1517,6 @@ impl Renderer {
                         ..FrameStats::default()
                     },
                     warnings,
-                    effect_failures: Vec::new(),
                     effect_shortages: Vec::new(),
                     footage_failures: Vec::new(),
                     incomplete: false,
@@ -1581,7 +1581,8 @@ impl Renderer {
             output,
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
         )?;
-        let effect_failures = crate::effect::take_effect_failures();
+        let mut effect_failures = crate::effect::take_effect_failures();
+        effect_failures.extend(executed.image.failures());
         let effect_shortages = crate::effect::take_effect_shortages();
         footage_failures.extend(crate::footage::take_footage_failures());
         // (What is missing from the frame may be missing from the effect's input.)

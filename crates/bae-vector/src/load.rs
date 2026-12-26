@@ -28,8 +28,8 @@ const FULL: f64 = 0.85;
 
 /// Commands every tile has from the start, how many it can use of them, and how many it gets
 /// and can use when those are full.
-const FIRST: [f64; 2] = [64.0, 61.0];
-const MORE: [f64; 2] = [256.0, 249.0];
+const FIRST: [i32; 2] = [64, 61];
+const MORE: [i32; 2] = [256, 249];
 /// Layers in each other that a tile keeps without spilling them.
 const NESTED: usize = 4;
 
@@ -75,7 +75,7 @@ impl Load {
     /// How much of the room there is it takes, where it takes most.
     pub(crate) fn used(&self, [width, height]: [u32; 2]) -> f64 {
         let tiles = f64::from(width.div_ceil(16)) * f64::from(height.div_ceil(16));
-        let commands = (COMMANDS - FIRST[0] * tiles).max(1.0);
+        let commands = (COMMANDS - f64::from(FIRST[0]) * tiles).max(1.0);
         [
             self.lines / LINES,
             self.crossings / LINES,
@@ -103,19 +103,19 @@ impl Load {
 }
 
 /// The words of commands beyond the first ones, for `paths` (their boxes and words).
-fn commands(paths: &[(Box4, f32)], within: Box4) -> f64 {
-    let most: f64 = paths
+fn commands(paths: &[(Box4, i32)], within: Box4) -> f64 {
+    let most: i64 = paths
         .iter()
-        .map(|(_, words)| f64::from(words.max(0.0)))
+        .map(|(_, words)| i64::from(*words).max(0))
         .sum();
-    if most <= FIRST[1] {
+    if most <= i64::from(FIRST[1]) {
         return 0.0;
     }
     // How many words each tile gets: added at a box's first tile and taken off after its
     // last, across and down.
     let [x0, y0, x1, y1] = tiles_of(within);
     let (wide, high) = ((x1 - x0).max(0) as usize, (y1 - y0).max(0) as usize);
-    let mut words = vec![0_f32; (wide + 1) * (high + 1)];
+    let mut words = vec![0_i32; (wide + 1) * (high + 1)];
     for (at, n) in paths {
         let [a0, b0, a1, b1] = tiles_of(*at);
         let across = |x: i64| (x - x0).clamp(0, wide as i64) as usize;
@@ -125,20 +125,38 @@ fn commands(paths: &[(Box4, f32)], within: Box4) -> f64 {
             words[b * (wide + 1) + a] += n;
         }
     }
-    let mut more = 0.0;
-    let mut above = vec![0_f32; wide + 1];
+    let mut chunks = 0_i64;
+    let mut above = vec![0_i32; wide + 1];
     for row in words.chunks_exact(wide + 1) {
-        let mut sum = 0.0;
         for (above, n) in above.iter_mut().zip(row) {
+            *above += n;
+        }
+        let mut sum = 0;
+        for n in &above {
             sum += n;
-            *above += sum;
-            let over = f64::from(*above) - FIRST[1];
-            if over > 0.0 {
-                more += MORE[0] * (over / MORE[1]).ceil();
+            if sum > FIRST[1] {
+                chunks += i64::from((sum - FIRST[1] + MORE[1] - 1) / MORE[1]);
             }
         }
     }
-    more
+    f64::from(MORE[0]) * chunks as f64
+}
+
+/// The angle from one leg to the next, of which `cross` and `dot` are the products: never less
+/// than it is, and at most 0.01 more.
+fn angle(cross: f64, dot: f64) -> f64 {
+    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+    let (y, x) = (cross.abs(), dot.abs());
+    let (less, more) = if y < x { (y, x) } else { (x, y) };
+    let t = if more > 0.0 { less / more } else { 0.0 };
+    // (Of the arc tangent up to 1, the well-known parabola is 0.004 off.)
+    let a = t * (FRAC_PI_4 + 0.273 * (1.0 - t));
+    let a = if y < x {
+        a + 0.005
+    } else {
+        FRAC_PI_2 - a + 0.005
+    };
+    if dot < 0.0 { PI - a + 0.01 } else { a }
 }
 
 /// The tiles a box touches.
@@ -276,7 +294,7 @@ impl Outline {
         if turning {
             for pair in legs[..to.len()].windows(2) {
                 let [(ax, ay), (bx, by)] = [(pair[0][0], pair[0][1]), (pair[1][0], pair[1][1])];
-                self.turns += (ax * by - ay * bx).atan2(ax * bx + ay * by).abs();
+                self.turns += angle(ax * by - ay * bx, ax * bx + ay * by);
             }
         }
     }
@@ -324,19 +342,19 @@ struct Count {
     /// The boxes of the layers and clips open, and whether they are rectangles.
     clips: Vec<(Box4, bool)>,
     /// Boxes and words of commands (less than none: what the tiles inside do not take).
-    paths: Vec<(Box4, f32)>,
+    paths: Vec<(Box4, i32)>,
 }
 
 impl Count {
     /// The commands of a path that covers `at`: `own` words for what it does, and its edge,
     /// which the tiles inside a rectangle do without.
-    fn commands(&mut self, at: Box4, own: f32, rectangle: bool) {
-        self.paths.push((at, own + 4.0));
+    fn commands(&mut self, at: Box4, own: i32, rectangle: bool) {
+        self.paths.push((at, own + 4));
         if rectangle {
             let [x0, y0, x1, y1] = at.map(|v| v / 16.0);
             let inside = [x0.ceil(), y0.ceil(), x1.floor(), y1.floor()].map(|v| v * 16.0);
             if inside[0] < inside[2] && inside[1] < inside[3] {
-                self.paths.push((inside, -3.0));
+                self.paths.push((inside, -3));
             }
         }
     }
@@ -346,7 +364,7 @@ impl Count {
         if tag == DrawTag::END_CLIP {
             let (at, rectangle) = self.clips.pop().unwrap_or((self.within, false));
             self.load.bins += touched(at, 256.0);
-            self.commands(at, 3.0, rectangle);
+            self.commands(at, 3, rectangle);
             return;
         }
         let open = self.clips.last().map_or(self.within, |(at, _)| *at);
@@ -357,7 +375,7 @@ impl Count {
         let tiles = touched(at, 16.0);
         self.load.bins += touched(at, 256.0);
         self.load.tiles += tiles;
-        let own = if tag == DrawTag::COLOR { 2.0 } else { 3.0 };
+        let own = if tag == DrawTag::COLOR { 2 } else { 3 };
         self.commands(at, own, rectangle);
         if tag == DrawTag::BEGIN_CLIP {
             self.clips.push((at, rectangle));
@@ -617,60 +635,6 @@ pub(crate) mod tests {
         path
     }
 
-    /// Whether Vello draws `scene` into a picture of `size`, or finds no room for it: then it
-    /// says nothing, and what was in the picture before is still there.
-    fn is_drawn(
-        renderer: &crate::render::VelloRenderer,
-        gpu: &bae_gpu::GpuContext,
-        scene: &Scene,
-        [width, height]: [u32; 2],
-    ) -> bool {
-        const MARK: [u8; 4] = [1, 2, 3, 0];
-        let texel = wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        };
-        let texture = |size| {
-            gpu.device().create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::STORAGE_BINDING
-                    | wgpu::TextureUsages::COPY_SRC
-                    | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            })
-        };
-        let (picture, first) = (
-            texture(wgpu::Extent3d {
-                width,
-                height,
-                ..texel
-            }),
-            texture(texel),
-        );
-        let row = wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4),
-            rows_per_image: None,
-        };
-        let to = picture.as_image_copy();
-        gpu.queue().write_texture(to, &MARK, row, texel);
-        let view = picture.create_view(&wgpu::TextureViewDescriptor::default());
-        renderer
-            .render_into(gpu, scene, &view, width, height)
-            .unwrap();
-        let mut encoder = gpu.device().create_command_encoder(&Default::default());
-        encoder.copy_texture_to_texture(picture.as_image_copy(), first.as_image_copy(), texel);
-        gpu.queue().submit([encoder.finish()]);
-        let read = bae_gpu::transfer::read_texture(gpu, &first).unwrap();
-        read.data[..4] != MARK
-    }
-
     type Add = Box<dyn Fn(&mut Scene, usize)>;
 
     /// One more of each kind of thing in a picture of `w` × `h`.
@@ -747,6 +711,15 @@ pub(crate) mod tests {
         ]
     }
 
+    #[test]
+    fn an_angle_is_never_counted_as_less() {
+        for i in 0..=2000 {
+            let turn = f64::from(i - 1000) * std::f64::consts::PI / 1000.0;
+            let more = angle(3.0 * turn.sin(), 3.0 * turn.cos()) - turn.abs();
+            assert!((0.0..0.011).contains(&more), "{turn}: {more}");
+        }
+    }
+
     /// Whatever is drawn, as much of it as the count lets through comes out of Vello, in
     /// pictures of any size; and it does not stop far too soon.
     #[test]
@@ -778,7 +751,7 @@ pub(crate) mod tests {
                     n += step;
                 }
                 let (scene, _) = drawing(n);
-                let drawn = is_drawn(&renderer, &gpu, &scene, size);
+                let drawn = crate::render::tests::is_drawn(&renderer, &gpu, &scene, size);
                 assert!(drawn, "{n} {name} in {w} × {h}");
                 assert!(n >= 10, "only {n} {name} in {w} × {h}");
             }

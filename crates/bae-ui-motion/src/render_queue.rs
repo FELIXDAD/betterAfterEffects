@@ -2039,7 +2039,7 @@ pub(crate) fn render_job(
                 for w in report
                     .failed_effects
                     .iter()
-                    .map(failed_effect)
+                    .map(|f| failed_effect(stage, f))
                     .chain(
                         report
                             .failed_footage
@@ -2088,7 +2088,16 @@ const BARS_MISSING: &str =
 const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
 
 /// The warning for an effect left out of frames.
-fn failed_effect(failed: &bae_render::FailedEffect) -> String {
+fn failed_effect(stage: &Stage, failed: &bae_render::FailedEffect) -> String {
+    if failed.message == bae_render::TOO_MANY_SHAPES {
+        let layer = PrimPath::new(&failed.effect);
+        let layer = layer.map(|l| bae_motion::query::display_name_of(stage, &l));
+        return tr(
+            "Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}",
+        )
+        .replace("{layer}", layer.as_deref().unwrap_or(&failed.effect))
+        .replace("{frames}", &bae_render::frame_spans(&failed.frames));
+    }
     let Some(memory) = bae_aex::effect::memory_taken(&failed.message) else {
         return failed.warning();
     };
@@ -3852,6 +3861,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
     ),
     (
+        "Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}",
+        "图层“{layer}”的图形太多，画不出来，第 {frames} 帧里没有它",
+    ),
+    (
         "Effect “{effect}” took {memory} of memory and was stopped before the computer ran out. Frames {frames} were rendered without it: try smaller settings",
         "效果“{effect}”占了 {memory} 内存，为了不拖垮电脑已被结束。第 {frames} 帧没有这个效果，请把参数改小再试",
     ),
@@ -4024,6 +4037,27 @@ mod tests {
         let outputs =
             |q: &RenderQueue, id| q.items.iter().find(|i| i.id == id).unwrap().outputs.len();
         assert_eq!((outputs(&q, a), outputs(&q, b)), (1, 2));
+    }
+
+    /// A layer that could not be drawn is named as the Timeline names it, with its frames; an
+    /// effect that failed as before.
+    #[test]
+    fn a_layer_with_too_many_shapes_is_named() {
+        let project = Project::new();
+        let missing = |effect: &str, message: &str| bae_render::FailedEffect {
+            effect: effect.into(),
+            message: message.into(),
+            frames: vec![0, 1, 2, 7],
+        };
+        let layer = missing("/comps/main/layers/Map", bae_render::TOO_MANY_SHAPES);
+        assert_eq!(
+            failed_effect(&project.stage, &layer),
+            tr("Layer “{layer}” has too many shapes to be drawn. It is missing in frames {frames}")
+                .replace("{layer}", "Map")
+                .replace("{frames}", "0–2, 7")
+        );
+        let effect = missing("Swarm", "SMART_RENDER failed (515)");
+        assert_eq!(failed_effect(&project.stage, &effect), effect.warning());
     }
 
     fn comp_info(path: &str, name: &str) -> CompInfo {

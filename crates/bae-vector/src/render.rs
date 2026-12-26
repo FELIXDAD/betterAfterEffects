@@ -621,6 +621,16 @@ impl VelloRenderer {
             ));
         }
         Self::check_size(gpu, width, height)?;
+        // Perhaps more than Vello has room for: it says nothing then, and leaves the texture
+        // as it is. So a mark in it that no drawing leaves tells.
+        let within = [0.0, 0.0, f64::from(width), f64::from(height)];
+        let marked = !crate::load::Load::of(scene.encoding(), within).fits([width, height]);
+        let mut usage = wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_SRC;
+        if marked {
+            usage |= wgpu::TextureUsages::COPY_DST;
+        }
         let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
             label: Some("bae-vector"),
             size: wgpu::Extent3d {
@@ -632,16 +642,20 @@ impl VelloRenderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: VELLO_FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+            usage,
             view_formats: &[],
         });
         if width == 0 || height == 0 {
             return Ok(texture);
         }
+        if marked {
+            mark(gpu, &texture);
+        }
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         self.render_into(gpu, scene, &view, width, height)?;
+        if marked && first_texel(gpu, &texture)? == MARK {
+            return Err(RenderError::TooManyShapes);
+        }
         Ok(texture)
     }
 
@@ -768,6 +782,47 @@ impl VelloRenderer {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuImage::new(texture, view, roi, alpha, 1.0 / scale))
     }
+}
+
+/// A texel no drawing leaves: colour where nothing is.
+const MARK: [u8; 4] = [1, 2, 3, 0];
+
+const TEXEL: wgpu::Extent3d = wgpu::Extent3d {
+    width: 1,
+    height: 1,
+    depth_or_array_layers: 1,
+};
+
+/// Puts [`MARK`] in the first texel of `texture`, before what is drawn next.
+fn mark(gpu: &GpuContext, texture: &wgpu::Texture) {
+    let row = wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(4),
+        rows_per_image: None,
+    };
+    let to = texture.as_image_copy();
+    gpu.queue().write_texture(to, &MARK, row, TEXEL);
+}
+
+/// The first texel of `texture`, once the GPU has drawn it.
+fn first_texel(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<[u8; 4], RenderError> {
+    let one = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("bae-vector.mark"),
+        size: TEXEL,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: VELLO_FORMAT,
+        usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    encoder.copy_texture_to_texture(texture.as_image_copy(), one.as_image_copy(), TEXEL);
+    gpu.queue().submit([encoder.finish()]);
+    let read = bae_gpu::transfer::read_texture(gpu, &one)?;
+    Ok(std::array::from_fn(|i| {
+        read.data.get(i).copied().unwrap_or(0)
+    }))
 }
 
 /// Integer layer-pixel bounds of a scene (stroke extents and one pixel of
@@ -1519,5 +1574,68 @@ fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) 
             DrawItem::Layer(l) => collect_outlines(&l.items, out),
             DrawItem::Stroke(_) | DrawItem::Image(_) => {}
         }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Whether Vello draws `scene` into a picture of `size`, or finds no room for it.
+    pub(crate) fn is_drawn(
+        renderer: &VelloRenderer,
+        gpu: &GpuContext,
+        scene: &vello::Scene,
+        [width, height]: [u32; 2],
+    ) -> bool {
+        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: VELLO_FORMAT,
+            usage: wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        mark(gpu, &texture);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        renderer
+            .render_into(gpu, scene, &view, width, height)
+            .unwrap();
+        first_texel(gpu, &texture).unwrap() != MARK
+    }
+
+    /// A drawing Vello has no room for is an error, one that nearly fills it is not.
+    #[test]
+    fn a_drawing_that_is_too_much_says_so() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let renderer = VelloRenderer::shared(&gpu).unwrap();
+        if renderer.vello().is_none() {
+            return;
+        }
+        let stars = |n: usize| {
+            let mut scene = vello::Scene::new();
+            for k in 0..n {
+                let (x, y) = ((k * 97 % 1900) as f64, (k * 61 % 1060) as f64);
+                let star = crate::load::tests::star(x, y, 20.0, k as f64);
+                let color = Color::from_rgb8(200, 60, 20);
+                let pen = kurbo::Stroke::new(2.0);
+                scene.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &star);
+                scene.stroke(&pen, Affine::IDENTITY, color, None, &star);
+            }
+            renderer.render(&gpu, &scene, 1920, 1080)
+        };
+        // (More than counts as safe, and yet it is drawn.)
+        assert!(stars(3000).is_ok());
+        assert!(matches!(stars(8000), Err(RenderError::TooManyShapes)));
     }
 }

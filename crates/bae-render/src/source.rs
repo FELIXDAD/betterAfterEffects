@@ -22,6 +22,67 @@ use crate::error::RenderError;
 use crate::geom::IRect;
 use crate::input::CustomContent;
 
+/// Layers with [`crate::RenderError::TooManyShapes`].
+#[derive(Default)]
+struct Undrawn {
+    known: std::collections::BTreeMap<PrimPath, Told>,
+    /// Those the window has not told yet ([`undrawn_layer`]).
+    untold: std::collections::BTreeSet<PrimPath>,
+}
+
+struct Told {
+    /// What the layer was a picture of.
+    content: u64,
+    at: std::time::Instant,
+    /// When a frame last went without it.
+    missed: std::time::Instant,
+}
+
+static UNDRAWN: std::sync::Mutex<Option<Undrawn>> = std::sync::Mutex::new(None);
+/// A layer edited or played is told of so often at most.
+const TOLD_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl Undrawn {
+    /// Whether to tell of `layer`: not of each frame while it plays, but once more when it was
+    /// edited, or comes up again later (in another project too).
+    fn tell(&mut self, layer: &PrimPath, content: u64, now: std::time::Instant) -> bool {
+        let long = |since| now.duration_since(since) > TOLD_AGAIN;
+        if let Some(told) = self.known.get_mut(layer) {
+            let again = long(told.missed) || (told.content != content && long(told.at));
+            told.missed = now;
+            if !again {
+                return false;
+            }
+        }
+        let (at, missed) = (now, now);
+        let told = Told {
+            content,
+            at,
+            missed,
+        };
+        self.known.insert(layer.clone(), told);
+        self.untold.insert(layer.clone());
+        true
+    }
+}
+
+/// `layer` is not in the frame this thread renders, as it has too many shapes (`content`: which
+/// ones): the log says so, and the window with [`undrawn_layer`]. (An export says it of each
+/// frame: [`GpuImage::missing`].)
+pub(crate) fn too_many_shapes(layer: &PrimPath, content: u64) {
+    let mut undrawn = UNDRAWN.lock().unwrap_or_else(|e| e.into_inner());
+    let undrawn = undrawn.get_or_insert_default();
+    if undrawn.tell(layer, content, std::time::Instant::now()) {
+        tracing::error!("{layer} is not drawn: {}", crate::error::TOO_MANY_SHAPES);
+    }
+}
+
+/// A layer to tell the user of: it could not be drawn, as it has too many shapes.
+pub fn undrawn_layer() -> Option<PrimPath> {
+    let mut undrawn = UNDRAWN.lock().unwrap_or_else(|e| e.into_inner());
+    undrawn.as_mut()?.untold.pop_first()
+}
+
 /// Alpha representation of a [`GpuImage`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ImageAlpha {
@@ -76,6 +137,9 @@ pub struct GpuImage {
     /// gives an effect the whole picture ([`Reader`]).
     #[cfg_attr(not(feature = "media"), allow(dead_code))]
     pub(crate) kept: Option<IRect>,
+    /// Layers missing in it, as they have too many shapes to be drawn: every frame it is used
+    /// for says so, from a cache too.
+    pub(crate) missing: Option<Arc<[PrimPath]>>,
 }
 
 /// Who reads what a source renders ([`EncodeContext::reader`]).
@@ -92,6 +156,19 @@ pub(crate) enum Reader {
 }
 
 impl GpuImage {
+    /// [`GpuImage::missing`] as what a frame says of effects it was drawn without.
+    pub(crate) fn failures(&self) -> Vec<crate::effect::EffectFailure> {
+        let failure = |layer: &PrimPath| crate::effect::EffectFailure {
+            effect: layer.as_str().to_owned(),
+            message: crate::error::TOO_MANY_SHAPES.to_owned(),
+        };
+        self.missing
+            .iter()
+            .flat_map(|m| m.iter())
+            .map(failure)
+            .collect()
+    }
+
     /// Whether nothing but this image (and the pool) has its pooled texture.
     pub(crate) fn is_sole(&self) -> bool {
         let holders = self._lease.as_ref().map(Arc::strong_count);
@@ -126,6 +203,7 @@ impl GpuImage {
             _lease: None,
             channels: None,
             kept: None,
+            missing: None,
         }
     }
 
@@ -871,5 +949,30 @@ impl SourceProviders {
 impl fmt::Debug for SourceProviders {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_set().entries(self.providers.keys()).finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// A layer that cannot be drawn is told of once while it plays or is dragged, and again
+    /// when it was edited or comes up later, in this project or another.
+    #[test]
+    fn an_undrawn_layer_is_told_of_again() {
+        let layer = PrimPath::new("/comps/c/layers/l").unwrap();
+        let start = Instant::now();
+        let mut undrawn = Undrawn::default();
+        let mut tell =
+            |content, ms| undrawn.tell(&layer, content, start + Duration::from_millis(ms));
+        assert!(tell(1, 0));
+        // (Drawn again all the time for ten seconds.)
+        assert!((1..=100).all(|k| !tell(1, k * 100)));
+        assert!(tell(2, 10_100));
+        assert!(!tell(3, 10_200));
+        assert!(tell(4, 15_101));
+        assert!(!tell(4, 15_200));
+        assert!(tell(4, 21_000));
     }
 }
