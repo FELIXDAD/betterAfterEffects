@@ -477,6 +477,22 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 - 字段、标志、命令的“有”只看代码里用没用到这个名字，偏宽；以探针插件量的为准。
 - AE（26.2.1）只给它有的 suite 和版本：用自己的探针插件问遍接口里的每个名字和第 1 到 40 版，AE 给的写在 `crates/bae-aex-runner/src/ae_suites.rs`，BAE 照这张表给，多一个少一个都不行（测试 `suites_are_given_as_ae_gives_them`）。不给时的错误码是 `S!Fd`。表里有而 BAE 还没有函数的 suite 也给：插件拿得到，只有真的调用那个函数时才得到“没有这个回调”，日志里有函数名。Premiere 才有的几个（`PF Utility Suite`、`PF Source Settings Suite`、`PF Transition Suite`、`PF Background Frame Suite`）和 `PF Pixel Format Suite`、`PF Cache On Load Suite` 在 AE 里不给，BAE 也不给。
 
+### 3.17 插件慢的时候：先找瓶颈，修不了再由 BAE 画
+
+加上一个插件，整个合成都慢下来，按这个顺序处理：
+
+1. **先量是谁慢。** 同一个合成量三次（4K，写明机器）：不加、加上、加上但画面不动。拆成插件自己算的、来回搬画面的、排队等的、别的图层因为它多等的。多出来的时间明显大于插件自己算的，就是 BAE 的问题。
+2. **先修 BAE 的。** 只修通用的路，不按插件名字修：别的图层不跟着等，画面留在显卡上，没变的用缓存，插件能同时算几帧就同时算几帧。
+3. **慢在插件自己，才考虑由 BAE 画。** 常用又慢、能做得像的才做，做之前由负责人定。
+
+由 BAE 画的都在一张表里：`bae_aex::catalog::REPLACEMENTS`。一行写明哪个效果、换成 BAE 的哪个、哪个首选项能换回去。参数怎么对，由画它的那个效果自己说（`Effect::stand_in`，按名字对）；哪些用法不换，也由它说（`Effect::resolve_alias_by_keys`，返回“画不了”，那个图层就由原插件画）。现在只有 Deep Glow 一条（[deep-glow.md](../effects/deep-glow.md)）。加一条的条件：
+
+- 装了原插件才换。首选项里能换回去，更新记录里写明。
+- 参数、关键帧、表达式都认；遇到没做的参数或用法，用回原插件，不许画错。
+- 和原插件平均差 3 级以内，随机的只要像；4K 每帧 4 毫秒以内为目标，写明机器。
+- 只看公开文档和它画出来的图，算法自己写；不拆它的程序，不抄代码和着色器。
+- 工程里存的始终是原插件：名字、参数、关键帧和它自己的数据。存回 `.aep`，在 AE 里照常打开、渲染。
+
 ## 4. 映射表与差距评审
 
 逐项对照 dev 上**已经合并**的接口：02 `bae_model`（`EffectDef`、`ParamKind`、`ParamFlags`、`Effect` Prim 的 `state` 等属性）、04 `bae_render`（`Effect` trait、`RenderRequest`、`WorkFormat`）、19 `sdk/c/bae_plugin.h`（`BaeEffectVTable1`、`BaeRenderInfo`、`BaePreRenderArgs/Result`、`checkout_input`）和 19 规格。
