@@ -7,6 +7,8 @@
     var TICKS = 254016000000, RATE = 25, PAIR = 5, PART = 25;
     // Those to look at closely, as they are called in Chinese and in English (pack.py).
     var CLOSE = "@CLOSE@";
+    // More to look at after the first time, instead of all of it (pack.py --plan).
+    var PLAN = "@PLAN@";
     var json = g.BAEPremiere.json;
     var ROOT = g.BAECheckRoot, OUT = ROOT + "/results";
 
@@ -101,11 +103,13 @@
         folder(OUT + "/frames");
         function one(i) {
             var name = all[i], said = attempt(function () { return add(sequence, name, i, where); }), got = null, k, t = s.videoTracks[0].transitions, zero, which, missing = [];
-            var near = i * PAIR + (where === "in" ? 0 : where === "out" ? 3 : 1.5);
+            // (No ?: in another without brackets: ExtendScript takes them from the left.)
+            var near = i * PAIR + (where === "in" ? 0 : (where === "out" ? 3 : 1.5));
             for (k = 0; k < t.numItems; k += 1) { if (Math.abs(at(t[k].start) - near) < 0.2) { got = {start: at(t[k].start), end: at(t[k].end), name: String(t[k].name), match: String(t[k].matchName)}; } }
             if (!got) { return {n: i, name: name, said: said}; }
             zero = Math.round(got.start * RATE);
-            which = close(name) ? (where ? [0, 6, 12, 18, 24] : [-1, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 25]) : where ? [12] : [5, 12, 19];
+            if (close(name)) { which = where ? [0, 6, 12, 18, 24] : [-1, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 25]; }
+            else { which = where ? [12] : [5, 12, 19]; }
             for (k = 0; k < which.length; k += 1) {
                 if (!frame(s, zero + which[k], sequence + (where || "") + "-" + ("00" + i).slice(-3) + "-" + (which[k] < 0 ? "b" : ("0" + which[k]).slice(-2)))) { missing.push(which[k]); }
             }
@@ -129,14 +133,58 @@
 
     /* Clips with blend modes of their own in a dissolve. */
     function mixed() {
-        var s = show("Mixed"), q = qe.project.getActiveSequence().getVideoTrackAt(1), out = [], i, k, all = names("getVideoTransitionList"), name = null;
+        var s = show("Mixed"), out = [], i, k, all = names("getVideoTransitionList"), name = null;
         for (i = 0; i < all.length && !name; i += 1) { if (all[i] === CLOSE[0] || all[i] === CLOSE[1]) { name = all[i]; } }
         folder(OUT + "/frames");
         for (i = 0; i < 4; i += 1) {
-            out.push(attempt(function () { return String(clipAt(q, i * PAIR + 2).addTransition(qe.project.getVideoTransitionByName(name), true, "00:00:01:00", "00:00:00:00", 0.5, false, true)); }));
+            // (The track anew: one that a transition was added to finds no more clips.)
+            out.push(attempt(function () { return String(clipAt(qe.project.getActiveSequence().getVideoTrackAt(1), i * PAIR + 2).addTransition(qe.project.getVideoTransitionByName(name), true, "00:00:01:00", "00:00:00:00", 0.5, false, true)); }));
             for (k = -1; k <= 25; k += 5) { frame(s, i * PAIR * RATE + 38 + k, "Mixed-" + i + "-" + (k < 0 ? "b" : ("0" + k).slice(-2))); }
         }
         return {name: name, said: out};
+    }
+
+    /* One step of the plan: a project, and where in it to add what and which frames to take. */
+    function look(part) {
+        var out = [], i, all = names("getVideoTransitionList");
+        function one(p) {
+            var s = show(p.sequence), r = {tag: p.tag}, k, first = p.slot * PAIR * RATE + (p.where === "in" ? 0 : (p.where === "out" ? 75 : 38)), missing = [];
+            if (p.name) { r.said = attempt(function () { return add(p.sequence, p.name, p.slot, p.where); }); }
+            if (p.set) { r.set = attempt(function () { return setting(p); }); }
+            for (k = 0; k < p.frames.length; k += 1) {
+                if (!frame(s, first + p.frames[k], p.tag + "-" + (p.frames[k] < 0 ? "b" : ("0" + p.frames[k]).slice(-2)))) { missing.push(p.frames[k]); }
+            }
+            r.missing = missing;
+            return r;
+        }
+        folder(OUT + "/frames");
+        if (part.project) {
+            app.openDocument(onDisk(ROOT + "/" + part.project), true, true, true, true);
+            wait(3000);
+            app.enableQE();
+        }
+        for (i = 0; i < part.look.length; i += 1) { out.push(attempt(function () { return one(part.look[i]); })); }
+        return {looked: out, transitions: all.length};
+    }
+
+    /* What can be asked of a thing of QE's. */
+    function asked(of) {
+        var out = [], i, m = of.reflect.methods;
+        for (i = 0; i < m.length; i += 1) { out.push(String(m[i].name || m[i])); }
+        return out.join(" ");
+    }
+
+    /* The settings of a transition of Premiere's own. */
+    function setting(p) {
+        var track = qe.project.getActiveSequence().getVideoTrackAt(0), i, one, k, out = {};
+        for (i = 0; i < track.numTransitions; i += 1) {
+            one = track.getTransitionAt(i);
+            if (Math.abs(Number(one.start.ticks) / TICKS - p.slot * PAIR - 1.5) < 0.2) {
+                for (k in p.set) { if (p.set.hasOwnProperty(k)) { out[k] = attempt(function () { return String(one[k].apply(one, p.set[k])); }); } }
+                return out;
+            }
+        }
+        return "no transition of " + track.numTransitions;
     }
 
     var steps = {
@@ -158,12 +206,29 @@
     function part(prefix, count, f) {
         for (n = 0; n < count; n += 1) { (function (n) { steps[prefix + n] = function () { return f(n); }; }(n)); }
     }
+    if (typeof PLAN !== "string") {
+        steps.asked = function () {
+            var track, out = {};
+            show("Places");
+            track = qe.project.getActiveSequence().getVideoTrackAt(0);
+            out.track = attempt(function () { return asked(track); });
+            out.clip = attempt(function () { return asked(clipAt(track, 0)); });
+            out.added = attempt(function () { return add("Places", names("getVideoTransitionList")[0], 149, ""); });
+            track = qe.project.getActiveSequence().getVideoTrackAt(0);
+            out.count = attempt(function () { return track.numTransitions; });
+            out.transition = attempt(function () { return asked(track.getTransitionAt(0)); });
+            return out;
+        };
+        steps.mixed = mixed;
+        for (n = 0; n < PLAN.length; n += 1) { (function (p) { steps[p.step] = function () { return look(p); }; }(PLAN[n])); }
+    } else {
     part("effects_", 8, function (n) { return effects(n * PART); });
     part("places_", 6, function (n) { return transitions("Places", n * PART, "", names("getVideoTransitionList")); });
     part("tones_", 3, function (n) { return closely("Tones", 2 * n * PART, ""); });
     part("alone_in_", 3, function (n) { return closely("Alone", 2 * n * PART, "in"); });
     part("alone_out_", 3, function (n) { return closely("Alone", 2 * n * PART, "out"); });
     steps.mixed = mixed;
+    }
     steps.save = function () {
         app.project.save();
         return new File(OUT + "/effects.prproj").length;
@@ -173,7 +238,7 @@
         steps: function () {
             var out = [];
             for (k in steps) {
-                if (steps.hasOwnProperty(k)) { out.push({name: k, needs: k === "about" || k === "lists" || k === "open" ? null : "open", minutes: /^(effects|places|tones|alone)_/.test(k) ? 6 : 2}); }
+                if (steps.hasOwnProperty(k)) { out.push({name: k, needs: k === "about" || k === "lists" || k === "open" ? null : "open", minutes: /_/.test(k) ? 6 : 2}); }
             }
             return json(out);
         },
@@ -181,7 +246,7 @@
             var started = new Date().getTime(), out = {step: name};
             folder(OUT);
             try { out.result = steps[name](); } catch (e) { out.error = say(e); }
-            if (/^(effects|places|tones|alone)_|^mixed$/.test(name)) { attempt(function () { app.project.save(); }); }
+            if (/_|^mixed$/.test(name) && !/^variants/.test(name)) { attempt(function () { app.project.save(); }); }
             out.seconds = (new Date().getTime() - started) / 1000;
             return json(out);
         }

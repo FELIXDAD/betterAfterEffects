@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Packs the folder that goes to the computer with Premiere (README.md).
 
-  pack.py OUT --footage DIR --project FILE.prproj [--named DIR]
+  pack.py OUT --footage DIR --project FILE.prproj [--named DIR] [--plan FILE.json]
 
 --footage  what footage.sh made
 --project  what `cargo run -p bae-interop-edit --example premiere_effects` wrote
 --named    the folder it was told the footage is in, if that was another
+--plan     what to look at instead of everything: [{"step": "places_0", "look": [{"tag": "Wipe",
+           "sequence": "Places", "slot": 3, "name": "Wipe", "where": "", "frames": [0, 12]}]}]
 """
 import argparse, gzip, json, os, re, shutil, sys, zipfile
 from pathlib import Path
@@ -74,6 +76,7 @@ def main():
     p.add_argument("--footage", type=Path, required=True)
     p.add_argument("--project", type=Path, required=True)
     p.add_argument("--named")
+    p.add_argument("--plan", type=Path)
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} is there already")
@@ -86,7 +89,10 @@ def main():
     (files / "effects.prproj.template").write_bytes(text.encode("utf-8"))
     script = (HERE / "effects.jsx").read_text(encoding="ascii")
     assert '"@CLOSE@"' in script
-    (a.out / "check.jsx").write_text(script.replace('"@CLOSE@"', json.dumps(close())), encoding="ascii")
+    script = script.replace('"@CLOSE@"', json.dumps(close()))
+    if a.plan:
+        script = script.replace('"@PLAN@"', json.dumps(json.loads(a.plan.read_text(encoding="utf-8"))))
+    (a.out / "check.jsx").write_text(script, encoding="ascii")
     shutil.copy(HERE.parent / "panel" / "host.jsx", a.out)
     shutil.copy(HERE / "README.md", a.out)
     for f in ("run.ps1", "run.cmd"):
