@@ -13,11 +13,13 @@ use serde_json::{Value as Json, json};
 
 use crate::state::DrawState;
 
-/// Points of the screen: a handle each way, how near a handle or outline one has to be, and how far
-/// outside of a corner things turn.
+/// Points of the screen: a handle each way, how near one has to be, and how far outside of a corner
+/// things turn.
 const HANDLE: f32 = 6.0;
 const NEAR: f32 = 5.0;
 const TURNS: f32 = 14.0;
+/// How near an outline is hit (Illustrator 30: 2.7 points are, 3.3 are not; AI-SELECT-018).
+const REACH: f64 = 3.0;
 /// More outlines than this are not drawn for a selection, only its box.
 const MOST: usize = 2000;
 
@@ -79,10 +81,11 @@ const HANDLES: [[f64; 2]; 8] = [
 enum Doing {
     #[default]
     Nothing,
-    /// Not known yet: it did not move. `hit`: what is under it.
+    /// Not known yet: it did not move. `hit`: what is under it; `more`: with Shift.
     Pressed {
         from: Point,
         hit: Option<PrimPath>,
+        more: bool,
     },
     Moving {
         from: Point,
@@ -105,6 +108,8 @@ pub struct Select {
     doing: Doing,
     /// What the last frame asked for: the command, without `live_preview`.
     last: Option<Json>,
+    /// Names for the copies that are being dragged, the same in each frame.
+    names: Vec<String>,
     /// The outlines of the selection, at which revision, in the drawing.
     outlines: Option<(u64, Vec<PrimPath>, Vec<bae_vector::kurbo::BezPath>)>,
 }
@@ -154,13 +159,13 @@ impl Select {
         let Some(at) = at else { return };
         let point = screen.point_at(at);
         let selection = state.selection(cx.stage);
-        let reach = f64::from(NEAR) / screen.zoom;
         if self.doing == Doing::Nothing {
             if response.hovered() {
                 self.hover(ui, cx.stage, &selection, screen, at);
             }
             if pressed && response.contains_pointer() {
-                self.doing = self.press(cx.stage, &selection, screen, units, at, reach);
+                let more = modifiers.shift;
+                self.doing = self.press(cx.stage, &selection, screen, units, at, more);
             }
             return;
         }
@@ -171,15 +176,20 @@ impl Select {
             self.doing = Doing::Nothing;
             return;
         }
-        if let Doing::Pressed { from, hit } = &self.doing {
-            let (from, hit) = (*from, hit.clone());
+        if let Doing::Pressed { from, hit, more } = &self.doing {
+            let (from, hit, more) = (*from, hit.clone(), *more);
             let far = (screen.place_of(from) - at).length() > 3.0;
             if down && far {
                 self.doing = match hit {
                     None => Doing::Framing { from },
+                    // What Shift takes out of the selection is not dragged (AI-SELECT-036).
+                    Some(hit) if more && selection.contains(&hit) => {
+                        click(state, selection, Some(hit), true);
+                        Doing::Nothing
+                    }
                     Some(hit) => {
                         if !selection.contains(&hit) {
-                            state.select(match modifiers.shift {
+                            state.select(match more {
                                 true => selection.iter().cloned().chain([hit]).collect(),
                                 false => vec![hit],
                             });
@@ -188,7 +198,7 @@ impl Select {
                     }
                 };
             } else if !down {
-                click(state, selection, hit, modifiers.shift);
+                click(state, selection, hit, more);
                 self.doing = Doing::Nothing;
             }
             return;
@@ -219,7 +229,14 @@ impl Select {
                 if modifiers.shift {
                     by = along(by, 45.0);
                 }
-                json!({"objects": selection, "move": [by.x, by.y]})
+                let mut command = json!({"objects": selection, "move": [by.x, by.y]});
+                // Whether Alt is down when it is let go of counts (AI-SELECT-041 to 043).
+                if modifiers.alt {
+                    let names = self.copies(selection.len());
+                    command["copy"] = true.into();
+                    command["prims"] = json!(names);
+                }
+                command
             }
             Doing::Scaling { frame, handle } => {
                 scaled(&selection, frame, *handle, point, modifiers)
@@ -247,8 +264,13 @@ impl Select {
             }
         } else {
             if self.last.take().is_some() {
+                if command.get("copy").is_some() {
+                    let names = std::mem::take(&mut self.names);
+                    state.select_after(cx.stage, names);
+                }
                 cx.invoke_with("art.transform", command);
             }
+            self.names.clear();
             self.doing = Doing::Nothing;
         }
     }
@@ -258,6 +280,14 @@ impl Select {
         !matches!(self.doing, Doing::Nothing | Doing::Pressed { .. })
     }
 
+    fn copies(&mut self, count: usize) -> &[String] {
+        self.names.truncate(count);
+        while self.names.len() < count {
+            self.names.push(bae_draw::commands::new_name("art"));
+        }
+        &self.names
+    }
+
     fn press(
         &self,
         stage: &Stage,
@@ -265,7 +295,7 @@ impl Select {
         screen: Screen,
         units: &Units,
         at: Pos2,
-        reach: f64,
+        more: bool,
     ) -> Doing {
         let from = screen.point_at(at);
         if let Some(frame) = Frame::of(stage, selection) {
@@ -278,7 +308,8 @@ impl Select {
         }
         Doing::Pressed {
             from,
-            hit: pick::at(units, stage, from, reach),
+            hit: pick::at(units, stage, from, REACH / screen.zoom),
+            more,
         }
     }
 

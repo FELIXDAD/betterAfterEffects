@@ -493,6 +493,13 @@ pub struct TransformArtParams {
     /// Transform Pattern Tiles (default true); else patterns stay where they are.
     #[serde(default = "yes")]
     pub patterns: bool,
+    /// Copies are transformed, each right above its own, which stays as it is.
+    #[serde(default)]
+    pub copy: bool,
+    /// Last segments of the copies' paths, in the order of `objects` (default random ones):
+    /// whoever asks knows where they will be.
+    #[serde(default)]
+    pub prims: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -548,6 +555,10 @@ impl Command for TransformArt {
             Some(all.reduce(|a, b| a.union(b))?.center())
         });
         let larger = linear.determinant().abs().sqrt();
+        let objects = match p.copy {
+            true => copies(tx, &objects, p.prims)?,
+            false => objects,
+        };
         for (object, within) in objects.iter().zip(places) {
             let about = match p.each {
                 true => place_of(tx.stage(), object, &within).map(|r| r.center()),
@@ -577,6 +588,47 @@ impl Command for TransformArt {
         }
         Ok(())
     }
+}
+
+/// Copies of `objects`, each right above its own.
+fn copies(
+    tx: &mut Transaction<'_>,
+    objects: &[PrimPath],
+    names: Vec<String>,
+) -> Result<Vec<PrimPath>, CommandError> {
+    /// (A name is one object's, wherever it goes.)
+    fn rename(tree: &mut PrimTree) {
+        if tree.spec.prim_type.as_ref().is_some_and(query::is_artwork) {
+            let kind = tree.name.rsplit_once('_').map_or("art", |(kind, _)| kind);
+            tree.name = new_name(kind);
+        }
+        tree.children.iter_mut().for_each(rename);
+    }
+    let mut names = names.into_iter();
+    let mut out = Vec::with_capacity(objects.len());
+    for object in objects {
+        let parent = object.parent().ok_or(ModelError::RootNotEditable)?;
+        let mut tree = PrimTree::of(tx.stage(), object);
+        rename(&mut tree);
+        if let Some(name) = names.next() {
+            tree.name = name;
+        }
+        let path = child(&parent, &tree.name)?;
+        if tx.stage().has_prim(&path) {
+            return Err(fail(format!("{path} is there already")));
+        }
+        let siblings = tx.stage().children(&parent);
+        let index = siblings.iter().position(|s| s == object);
+        tx.ensure_spec(&parent)?;
+        tx.apply(Op::RestorePrim {
+            path: path.clone(),
+            tree,
+            index,
+        })?;
+        tx.place_child(&path, index.map_or(Place::Last, Place::At));
+        out.push(path);
+    }
+    Ok(out)
 }
 
 fn items_of(stage: &Stage, art: &PrimPath) -> Vec<String> {
