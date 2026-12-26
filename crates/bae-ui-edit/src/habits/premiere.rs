@@ -210,7 +210,10 @@ pub static PREMIERE: Habits = Habits {
         ("Shift+M", ("edit.marker", r#"{"what":"next"}"#)),
         ("Cmd+Shift+M", ("edit.marker", r#"{"what":"previous"}"#)),
         ("Cmd+Alt+M", ("edit.marker", r#"{"what":"clear"}"#)),
-        ("Cmd+Alt+Shift+M", ("edit.marker", r#"{"what":"clear_all"}"#)),
+        (
+            "Cmd+Alt+Shift+M",
+            ("edit.marker", r#"{"what":"clear_all"}"#),
+        ),
         ("Cmd+0", ("edit.target", r#"{"of":"video"}"#)),
         ("Cmd+9", ("edit.target", r#"{"of":"audio"}"#)),
         ("Cmd+Alt+0", ("edit.patch", r#"{"of":"video"}"#)),

@@ -664,3 +664,57 @@ fn the_room_of_the_tracks() {
     assert_eq!((before, high.len()), (0, 1));
     assert!((high[&own] - 61.0).abs() < 1.5, "{high:?}");
 }
+
+/// On the sequence, on the source of a clip that is selected, and in the source monitor; and
+/// the keys that go from one to the next.
+#[test]
+fn markers_are_added_and_found() {
+    let mut b = Bench::new();
+    bae_motion::register_commands(&mut b.commands);
+    let source = SharedEdit::both().1;
+    b.session.lock().source = Some(source.clone());
+    b.film(0.0, 4.0);
+    b.plain();
+    let add = |b: &mut Bench, at: f64| {
+        b.session.lock().go_to(s(at));
+        b.action("edit.marker", json!({"what": "add"}));
+    };
+    let times = |b: &Bench, of: &str| -> Vec<f64> {
+        let all = bae_edit::query::markers(&b.stage, &PrimPath::new(of).unwrap());
+        all.iter().map(|m| m.time.as_seconds()).collect()
+    };
+    let cut = b.timeline().sequence.path;
+    add(&mut b, 1.0);
+    add(&mut b, 3.0);
+    // The same place again is not a second one.
+    add(&mut b, 3.0);
+    assert_eq!(times(&b, cut.as_str()), [1.0, 3.0]);
+    b.action("edit.go", json!({"to": "start"}));
+    b.action("edit.marker", json!({"what": "next"}));
+    b.action("edit.marker", json!({"what": "next"}));
+    assert_eq!(b.session.lock().playhead(), s(3.0));
+    b.action("edit.marker", json!({"what": "previous"}));
+    assert_eq!(b.session.lock().playhead(), s(1.0));
+
+    // The film is seen from its fourth second on; its picture and its sound are one source.
+    b.click(at("V1", 2.0));
+    add(&mut b, 2.0);
+    assert_eq!(times(&b, "/film"), [6.0]);
+    let clip = b.timeline().clips().next().unwrap().1.clone();
+    let session = b.session.clone();
+    let session = session.lock();
+    let seen = crate::markers::on_clip(&session, &b.stage, &clip);
+    assert_eq!(seen.iter().map(|m| m.at).collect::<Vec<_>>(), [s(2.0)]);
+    drop(session);
+
+    // One is dragged on the ruler, from under its point.
+    b.session.lock().selected.clear();
+    b.drag(pos2(ZERO + 100.0, 44.0), pos2(ZERO + 148.0, 44.0));
+    assert_eq!(times(&b, cut.as_str()), [1.48, 3.0]);
+    // It is the selected one.
+    b.action("edit.marker", json!({"what": "clear"}));
+    assert_eq!(times(&b, cut.as_str()), [3.0]);
+    b.action("edit.marker", json!({"what": "clear_all"}));
+    assert!(times(&b, cut.as_str()).is_empty());
+    assert_eq!(times(&b, "/film"), [6.0]);
+}

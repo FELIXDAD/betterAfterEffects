@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use bae_edit::query::{self, Marker, SourceKind};
+use bae_edit::query::{self, Marker};
 use bae_edit::{Timeline, nearest_frame};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
@@ -114,7 +114,12 @@ pub(crate) struct Placed {
 }
 
 /// Those of the sequence in front, or of its clips that show `whose`.
-fn listed(session: &EditSession, stage: &Stage, t: &Timeline, whose: Option<&PrimPath>) -> Vec<Placed> {
+fn listed(
+    session: &EditSession,
+    stage: &Stage,
+    t: &Timeline,
+    whose: Option<&PrimPath>,
+) -> Vec<Placed> {
     let front = session.active.as_ref().map(|p| query::marked(stage, p));
     if whose == front.as_ref() || whose.is_none() {
         let own = front.map(|p| session.markers.of(stage, &p));
@@ -160,7 +165,13 @@ pub(crate) fn draw(p: &Painter, (x, end): (f32, f32), bottom: f32, color: Color3
         let long = Rect::from_x_y_ranges(x..=end, bottom - 9.0..=bottom - 4.0);
         p.rect_filled(long, 0.0, color.gamma_multiply(0.6));
     }
-    let shape = [(-4.0, -12.0), (4.0, -12.0), (4.0, -4.0), (0.0, 0.0), (-4.0, -4.0)];
+    let shape = [
+        (-4.0, -12.0),
+        (4.0, -12.0),
+        (4.0, -4.0),
+        (0.0, 0.0),
+        (-4.0, -4.0),
+    ];
     let shape = shape.map(|(dx, dy)| pos2(x + dx, bottom + dy)).to_vec();
     let line = match on {
         true => Stroke::new(1.5, colors::TEXT_STRONG),
@@ -222,9 +233,17 @@ pub(crate) fn on_ruler(
         draw(&p, (x, end), ruler.bottom, color(session.habits, m), on);
         let place = Rect::from_x_y_ranges(x - 5.0..=x + 5.0, ruler.bottom - 13.0..=ruler.bottom);
         let id = ui.id().with(&m.path);
-        let r = ui.interact(place.intersect(ruler.area.expand(5.0)), id, Sense::click_and_drag());
+        let r = ui.interact(
+            place.intersect(ruler.area.expand(5.0)),
+            id,
+            Sense::click_and_drag(),
+        );
         r.widget_info(|| {
-            let name = if m.name.is_empty() { tr("Marker") } else { &m.name };
+            let name = if m.name.is_empty() {
+                tr("Marker")
+            } else {
+                &m.name
+            };
             egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name)
         });
         let more = ui.input(|i| session.habits.held.more.on(i.modifiers));
@@ -343,7 +362,10 @@ impl MarkersPanel {
     fn above(&mut self, ui: &mut Ui, habits: &Habits, at: Rect) {
         let y = at.center().y;
         let wide = (at.width() - 203.0).clamp(60.0, 205.0);
-        let field = Rect::from_x_y_ranges(at.left() + 5.0..=at.left() + 5.0 + wide, y - 12.0..=y + 12.0);
+        let field = Rect::from_x_y_ranges(
+            at.left() + 5.0..=at.left() + 5.0 + wide,
+            y - 12.0..=y + 12.0,
+        );
         let edit = egui::TextEdit::singleline(&mut self.search).hint_text(tr("Search markers"));
         ui.put(field, edit);
         for (i, (color, name)) in habits.markers.iter().enumerate() {
@@ -380,7 +402,11 @@ impl MarkersPanel {
         let on = session.marked.contains(&m.marker.path);
         let p = ui.painter().clone();
         if on || r.hovered() {
-            p.rect_filled(rect, 0.0, if on { colors::BUTTON_ON } else { colors::HOVER });
+            p.rect_filled(
+                rect,
+                0.0,
+                if on { colors::BUTTON_ON } else { colors::HOVER },
+            );
         }
         let chip = Rect::from_x_y_ranges(
             rect.left() + 8.0..=rect.left() + 14.0,
@@ -395,7 +421,10 @@ impl MarkersPanel {
             let zero = t.sequence.start_timecode;
             let from = timecode(rate, m.at + zero);
             let times = match m.marker.duration > Time::ZERO {
-                true => format!("{from} – {}", timecode(rate, m.at + m.marker.duration + zero)),
+                true => format!(
+                    "{from} – {}",
+                    timecode(rate, m.at + m.marker.duration + zero)
+                ),
                 false => from,
             };
             let at = upper.right_center();
@@ -418,8 +447,18 @@ impl MarkersPanel {
                 (true, false) => ("—", colors::TEXT_DISABLED),
             };
             let first = text.lines().next().unwrap_or_default();
-            line.text(place.left_center(), Align2::LEFT_CENTER, first, theme::body(), color);
-            let r = ui.interact(place, ui.id().with((&m.marker.path, m.at, name)), Sense::click());
+            line.text(
+                place.left_center(),
+                Align2::LEFT_CENTER,
+                first,
+                theme::body(),
+                color,
+            );
+            let r = ui.interact(
+                place,
+                ui.id().with((&m.marker.path, m.at, name)),
+                Sense::click(),
+            );
             if bae_ui::clicks::double_clicked(&r) {
                 self.writes = Some((m.marker.path.clone(), name, own.clone(), true));
             } else if r.clicked() {

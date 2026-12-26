@@ -164,7 +164,8 @@ impl Look<'_> {
         if self.shows.clip_markers && body.width() > 12.0 {
             let p = p.with_clip_rect(body.intersect(p.clip_rect()));
             for m in markers::on_clip(self.session, self.stage, clip) {
-                let end = m.at + clip.place.time_of(m.marker.duration) - clip.place.time_of(Time::ZERO);
+                let end =
+                    m.at + clip.place.time_of(m.marker.duration) - clip.place.time_of(Time::ZERO);
                 let x = (self.scale.x(m.at), self.scale.x(end));
                 let on = self.session.marked.contains(&m.marker.path);
                 let color = markers::color(self.session.habits, &m.marker);

@@ -102,7 +102,9 @@ impl Panel for TimelinePanel {
             return;
         };
         let (left, right) = whole.split_left_right_at_x(whole.left() + HEADS);
-        self.tools(ui, &mut session, &t, left.with_max_y(whole.top() + TOP));
+        if self.tools(ui, &mut session, &t, left.with_max_y(whole.top() + TOP)) {
+            markers::run(&mut session, "add", cx);
+        }
         let open = right.with_max_y(whole.top() + RULER);
         self.sequences(ui, cx, &mut session, open);
         self.body(ui, cx, &mut session, t, whole);

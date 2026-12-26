@@ -71,8 +71,14 @@ impl Switch<'_> {
 }
 
 impl TimelinePanel {
-    /// The time, and six switches below it.
-    pub(super) fn tools(&self, ui: &mut Ui, session: &mut EditSession, t: &Timeline, at: Rect) {
+    /// The time, and six switches below it. Whether a marker is to be added.
+    pub(super) fn tools(
+        &self,
+        ui: &mut Ui,
+        session: &mut EditSession,
+        t: &Timeline,
+        at: Rect,
+    ) -> bool {
         let rate = t.sequence.frame_rate;
         let now = session.playhead() + t.sequence.start_timecode;
         let place = pos2(at.left() + 19.0, at.top() + super::TIME);
@@ -102,6 +108,7 @@ impl TimelinePanel {
             (90.0, Icon::Link, "Linked Selection", session.linked, true),
             (122.0, Icon::Marker, "Add Marker", false, true),
         ];
+        let mut marks = false;
         for (x, icon, title, on, made) in all {
             if on {
                 let back = if made {
@@ -144,6 +151,7 @@ impl TimelinePanel {
             made: false,
         };
         captions.ui(ui, cell(186.0), "", None);
+        marks
     }
 
     /// The sequences that are open, the one in front and the way to the others.
