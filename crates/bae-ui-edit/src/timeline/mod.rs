@@ -22,6 +22,7 @@ use serde_json::json;
 
 use crate::actions;
 use crate::habits::Hold;
+use crate::monitor::PartDrag;
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use crate::timecode::timecode;
 use drag::{Drag, Grip, Held};
@@ -39,7 +40,7 @@ pub(crate) struct TimelinePanel {
     settling: Option<Settling>,
     waves: waves::Waves,
     /// What comes from another panel, and the items it is.
-    guests: Option<(Vec<PrimPath>, Grip)>,
+    guests: Option<(Coming, Grip)>,
 }
 
 /// What was let go: shown until the command for it has run, so that nothing jumps back in
@@ -273,20 +274,32 @@ impl TimelinePanel {
         scale: &Scale,
         (rows, down): (&[(usize, f32)], f32),
     ) -> (Option<Arc<Timeline>>, Option<Time>) {
-        let items = egui::DragAndDrop::payload::<ItemDrag>(ui.ctx());
+        let comes = Coming::of(ui.ctx());
         let at = ui.input(|i| i.pointer.interact_pos());
         let over = |at: &Pos2| scale.area.contains(*at) && ui.rect_contains_pointer(scale.area);
-        let (Some(items), Some(at)) = (items, at.filter(over)) else {
+        let (Some(comes), Some(at)) = (comes, at.filter(over)) else {
             self.guests = None;
             return (None, None);
         };
-        let known = |(known, _): &(Vec<PrimPath>, Grip)| *known == items.0;
-        if !self.guests.as_ref().is_some_and(known) {
-            let sequence = &t.sequence.path;
-            let guest = |item| Guest::of(cx.stage, sequence, item, (None, None));
-            let all = items.0.iter().filter_map(guest).collect();
+        let parts = (comes.picture, comes.sound);
+        if self
+            .guests
+            .as_ref()
+            .is_none_or(|(known, _)| *known != comes)
+        {
+            // Each from its in point to its out point.
+            let source = session.source.as_ref().map(SharedEdit::lock);
+            let guest = |item: &PrimPath| {
+                let marks = source.as_ref().map(|s| s.marks_of(item));
+                let marks = marks.unwrap_or_default();
+                let mut guest = Guest::of(cx.stage, &t.sequence.path, item, marks)?;
+                guest.picture &= comes.picture;
+                guest.sound &= comes.sound;
+                (guest.picture || guest.sound).then_some(guest)
+            };
+            let all = comes.items.iter().filter_map(guest).collect();
             let grip = Grip::new(Drag::Guests(all), at, t);
-            self.guests = Some((items.0.clone(), grip));
+            self.guests = Some((comes, grip));
         }
         let Some((_, grip)) = &mut self.guests else {
             return (None, None);
@@ -296,6 +309,9 @@ impl TimelinePanel {
         let far = |(_, top): &&(usize, f32)| (*top + ROW / 2.0 - y).abs();
         let row = rows.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
         let onto = row.map_or([None; 2], |(track, _)| pair(t, *track));
+        // (Of what comes without its picture or its sound the tracks for that stay out of it.)
+        let [video, audio] = onto;
+        let onto = [video.filter(|_| parts.0), audio.filter(|_| parts.1)];
         let mut by = scale.time(at.x).max(Time::ZERO);
         let mut edge = None;
         if session.snap {
@@ -411,6 +427,24 @@ impl TimelinePanel {
         let Some(at) = at.filter(|_| on_tracks.contains_pointer()) else {
             return;
         };
+        if bae_ui::clicks::double_clicked(&on_tracks)
+            && let Some(source) = &session.source
+            && let Some((_, clip)) = hit_track(rows, down, tracks, at)
+                .and_then(|i| Some((i, t.tracks.get(i)?.clips())))
+                .and_then(|(i, clips)| {
+                    let now = scale.time(at.x);
+                    Some((i, clips.iter().find(|c| c.place.contains(now))?))
+                })
+            && let Some(item) = &clip.source
+        {
+            // Its source, as far as the clip shows it.
+            let mut source = source.lock();
+            source.show(item);
+            let frame = t.sequence.frame_rate.frame_duration();
+            let (from, to) = clip.place.source_range(frame);
+            source.mark((Some(from), Some(to)));
+            source.look_at(clip.place.clip_time(session.playhead()).clamp(from, to));
+        }
         let middle = ui.input(|i| i.pointer.button_pressed(PointerButton::Middle));
         let keys = ui.input(|i| i.modifiers);
         let own = session.habits.held;
@@ -610,6 +644,32 @@ impl TimelinePanel {
                 }
             }
         });
+    }
+}
+
+/// What is dragged here from another panel.
+#[derive(Clone, Debug, PartialEq)]
+struct Coming {
+    items: Vec<PrimPath>,
+    picture: bool,
+    sound: bool,
+}
+
+impl Coming {
+    fn of(ctx: &egui::Context) -> Option<Self> {
+        if let Some(part) = egui::DragAndDrop::payload::<PartDrag>(ctx) {
+            return Some(Coming {
+                items: vec![part.item.clone()],
+                picture: part.video,
+                sound: !part.video,
+            });
+        }
+        let items = egui::DragAndDrop::payload::<ItemDrag>(ctx)?;
+        Some(Coming {
+            items: items.0.clone(),
+            picture: true,
+            sound: true,
+        })
     }
 }
 

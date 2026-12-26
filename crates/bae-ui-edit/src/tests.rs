@@ -319,6 +319,66 @@ fn items_come_from_the_project() {
     assert!(!bae_ui::drag::accepted(&b.ctx));
 }
 
+/// What is open in the source monitor goes into the sequence: with the keys at the playhead, by
+/// the in and out points, and dragged, its picture alone.
+#[test]
+fn from_the_source_monitor() {
+    let mut b = Bench::new();
+    bae_ui::drag::install(&b.ctx);
+    let (program, source) = SharedEdit::both();
+    b.session = program.clone();
+    b.panel = TimelinePanel::new(program.clone());
+    b.film(0.0, 4.0);
+    b.plain();
+    let film = PrimPath::new("/film").unwrap();
+    source.lock().show(&film);
+    let in_source = |b: &mut Bench, id: &str, params: Value| {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Source",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut requests,
+        );
+        let action = Invocation::with_params(id, params);
+        assert!(actions::run_in_source(&source, &program, &action, &mut cx));
+        b.apply(requests);
+    };
+    // Its own playhead, and marks that are no edits.
+    in_source(&mut b, "edit.go", json!({"to": "end"}));
+    assert_eq!(source.lock().playhead(), s(20.0));
+    source.lock().go_to(s(6.0));
+    in_source(&mut b, "edit.mark", json!({"what": "in"}));
+    source.lock().go_to(s(6.96));
+    in_source(&mut b, "edit.mark", json!({"what": "out"}));
+    assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
+    assert_eq!(b.session.lock().playhead(), Time::ZERO);
+    assert!(b.said.is_empty(), "{:?}", b.said);
+
+    in_source(&mut b, "edit.overwrite", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-1@6 1-4@5", "A1 0-1@6 1-4@5"]);
+    // The playhead went on to its end.
+    in_source(&mut b, "edit.insert", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-1@6 1-2@6 2-5@5");
+
+    egui::DragAndDrop::set_payload(
+        &b.ctx,
+        crate::monitor::PartDrag {
+            item: film.clone(),
+            video: true,
+        },
+    );
+    let to = at("V2", 3.0);
+    b.frame(vec![Event::PointerMoved(to)]);
+    let release = b.button(to, false);
+    b.frame(vec![release]);
+    b.frame(Vec::new());
+    assert_eq!(b.picture()[1], "V2 3-4@6");
+    assert_eq!(b.picture()[2..], ["A1 0-1@6 1-2@6 2-5@5"]);
+}
+
 /// What was let go shows only until the command has had its turn.
 #[test]
 fn a_refused_command_shows_what_is_there() {
