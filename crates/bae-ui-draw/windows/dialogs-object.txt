@@ -2,9 +2,10 @@
 
 dialog ai.move "Move" "移动" runs=art.move preview
   group "Position" "位置"
-    number x "Horizontal:" "水平：" in=length decimals=4
-    number y "Vertical:" "垂直：" in=length decimals=4
-    number distance "Distance:" "距离：" in=length decimals=4
+    number x "Horizontal:" "水平：" -16383..16383 in=length decimals=4
+    number y "Vertical:" "垂直：" -16383..16383 in=length decimals=4
+    line
+    number distance "Distance:" "距离：" -12219..12219 in=length decimals=4
     number angle "Angle:" "角度：" -360..360 in=angle decimals=2
   group "Options" "选项"
     row
@@ -43,8 +44,8 @@ dialog ai.scale "Scale" "比例缩放" runs=art.scale preview
     number horizontal "Horizontal:" "水平：" -20000..20000 in=percent decimals=2 is=100 when=how:non_uniform
     number vertical "Vertical:" "垂直：" -20000..20000 in=percent decimals=2 is=100 when=how:non_uniform
   group "Options" "选项"
-    check scale_corners "Scale Corners" "缩放圆角" is=on
-    check scale_strokes "Scale Strokes & Effects" "比例缩放描边和效果" is=on
+    check scale_corners "Scale Corners" "缩放圆角"
+    check scale_strokes "Scale Strokes & Effects" "比例缩放描边和效果"
     row
       check objects "Transform Objects" "变换对象" is=on
       check patterns "Transform Patterns" "变换图案" is=on
@@ -266,15 +267,12 @@ dialog ai.repeat_options "Repeat Options" "重复选项" runs=repeat.set preview
     tab "Mirror" "镜像"
       number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90
 
-dialog ai.objects_on_path "Objects on Path Options" "路径上的对象选项" runs=on_path.set preview
-  number spacing "Spacing:" "间距：" 0..1000 in=length decimals=4
-  number rotation "Rotation:" "旋转：" -360..360 in=angle decimals=2
-  choice align "Align:" "对齐：" is=center
-    - top "Top" "顶部"
-    - center "Center" "居中"
-    - bottom "Bottom" "底部"
-  check follow "Rotate with path" "随路径旋转" is=on
-  check reverse "Reverse" "反向"
+# Measured: docs/reference/ai/interaction/objects-on-path-options.md.
+dialog ai.objects_on_path "Objects on Path" "路径上的对象" runs=on_path.set wide=302
+  row "Transition Point:" "中转点："
+    own pivot "Reference Point" "参考点" high=20 wide=20
+    number rotation "Rotation" "旋转" -360..360 in=angle bare wide=56
+  button reset "Reset" "重置"
 
 dialog ai.blend_options "Blend Options" "混合选项" runs=blend.set preview
   choice spacing "Spacing:" "间距："
@@ -282,7 +280,7 @@ dialog ai.blend_options "Blend Options" "混合选项" runs=blend.set preview
     - steps "Specified Steps" "指定的步数"
     - distance "Specified Distance" "指定的距离"
   number steps "Steps:" "步数：" 1..1000 is=8 when=spacing:steps
-  number distance "Distance:" "距离：" 0.1..1000 in=length decimals=4 is=1 when=spacing:distance
+  number distance "Distance:" "距离：" 0.1..1000 in=length decimals=4 is=4 when=spacing:distance
   icons orientation "Orientation:" "取向："
     - page "Align to Page" "对齐页面"
     - path "Align to Path" "对齐路径"
@@ -495,30 +493,42 @@ dialog ai.perspective_grid "Define Perspective Grid" "定义透视网格" runs=p
 dialog ai.save_perspective "Save Perspective Grid Preset" "存储透视网格预设" runs=perspective.save_preset
   text name "Name:" "名称："
 
-dialog ai.artboard_options "Artboard Options" "画板选项" runs=artboard.set
-  text name "Name:" "名称："
-  choice preset "Preset:" "预设："
-    - custom "Custom" "自定"
-  row
-    number width "Width:" "宽度：" 1..227 in=length decimals=4
-    number height "Height:" "高度：" 1..227 in=length decimals=4
-  icons orientation "Orientation:" "方向："
-    - portrait "Portrait" "纵向"
-    - landscape "Landscape" "横向"
-  check constrain "Constrain Proportions" "约束比例"
-  group "Position" "位置"
+# Measured: docs/reference/ai/interaction/artboard-options.md.
+dialog ai.artboard_options "Artboard Options" "画板选项" runs=artboard.set wide=374
+  text name "Name:" "名称：" wide=305
+  group "Preset" "预设"
+    choice preset "Preset:" "预设：" wide=290
+      - custom "Custom" "自定"
     row
-      own origin "Reference Point" "参考点" high=40 wide=40
-      number x "X:" "X：" in=length decimals=4
-      number y "Y:" "Y：" in=length decimals=4
+      column
+        number width "Width:" "宽度：" 1..16383 in=length decimals=4 wide=84
+        number height "Height:" "高度：" 1..16383 in=length decimals=4 wide=84
+        toggle constrain "Constrain Proportions" "约束比例" icon=Pickwhip
+        icons orientation "Orientation:" "方向："
+          - portrait "Portrait" "纵向"
+          - landscape "Landscape" "横向"
+      column wide=24
+        own origin "Reference Point" "参考点" high=20 wide=20
+      column
+        number x "X:" "X：" in=length decimals=4 wide=84
+        number y "Y:" "Y：" in=length decimals=4 wide=84
+        row "Fill:" "填充："
+          choice fill "Fill" "填充" bare wide=95
+            - transparent "Transparent" "透明"
+            - white "White" "白色"
+            - black "Black" "黑色"
+            - custom "Custom" "自定"
+          color color "Fill Color" "填充颜色" bare wide=22 when=fill:custom
   group "Display" "显示"
     check center "Show Center Mark" "显示中心标记"
     check cross "Show Cross Hairs" "显示十字线"
     check safe "Show Video Safe Areas" "显示视频安全区域"
-    number ratio "Video Ruler Pixel Aspect Ratio:" "标尺像素长宽比：" 0.1..10 decimals=4 is=1
+    number ratio "Video Ruler Pixel Aspect Ratio:" "视频标尺像素长宽比：" 0.01..100 decimals=4 is=1
   group "Global" "全局"
     check fade "Fade region outside Artboard" "渐隐画板之外的区域" is=on
-    check update "Update while dragging" "拖动时更新" is=on
+    check update "Update while dragging" "拖动时更新" deep=1 is=on
+  note "Hold Alt and drag to copy an artboard." "按住 Alt 拖动可以复制画板。"
+  button delete "Delete" "删除"
 
 dialog ai.rearrange_artboards "Rearrange All Artboards" "重新排列所有画板" runs=artboard.rearrange
   icons layout "Layout:" "版面："

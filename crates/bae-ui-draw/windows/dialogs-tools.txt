@@ -19,7 +19,7 @@ dialog ai.tool.pencil "Pencil Tool Options" "铅笔工具选项" runs=tool.set w
     check edit "Edit selected paths" "编辑所选路径" is=on
     number edit_within "Within:" "范围：" 0..20 in=px slider is=6 when=edit
     check live "Live Preview" "实时预览" is=on
-    check live_curve "Adjust curve live" "实时调整曲线" when=live
+    check live_curve "Adjust curve live" "实时调整曲线" deep=1 when=live
   button reset "Reset" "重置"
 
 dialog ai.tool.smooth "Smooth Tool Options" "平滑工具选项" runs=tool.set wide=280
@@ -109,7 +109,9 @@ dialog ai.tool.width "Width Point Edit" "宽度点数编辑" runs=stroke.width_p
   check adjoining "Adjust Adjoining Width Points" "调整邻近的宽度点数"
   button delete "Delete" "删除" ends
 
-dialog ai.tool.liquify "Warp Tool Options" "变形工具选项" runs=tool.set
+# Measured: docs/reference/ai/interaction/warp-tool-options.md. All seven have the first group in
+# common; the limits were measured for Wrinkle.
+dialog ai.tool.warp "Warp Tool Options" "变形工具选项" runs=tool.set wide=338
   group "Global Brush Dimensions" "全局画笔尺寸"
     number width "Width:" "宽度：" 1..1000 in=length is=100
     number height "Height:" "高度：" 1..1000 in=length is=100
@@ -117,68 +119,254 @@ dialog ai.tool.liquify "Warp Tool Options" "变形工具选项" runs=tool.set
     number intensity "Intensity:" "强度：" 1..100 in=percent is=50
     check pressure "Use Pressure Pen" "使用压感笔"
   group "Warp Options" "变形选项"
-    check detail_on "Detail:" "细节：" is=on
-    number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
-    check simplify_on "Simplify:" "简化：" is=on
-    number simplify "Simplify" "简化" 0.2..100 decimals=1 slider is=50 bare when=simplify_on
-    number twirl "Twirl Rate:" "旋转扭曲速率：" -180..180 in=angle slider is=40
-    number complexity "Complexity:" "复杂性：" 0..15 slider is=1
-    number horizontal "Horizontal:" "水平：" 0..100 in=percent slider
-    number vertical "Vertical:" "垂直：" 0..100 in=percent slider is=100
     row
-      check anchors "Brush Affects Anchor Points" "画笔影响锚点"
-      check handles_in "Brush Affects In Tangent Handles" "画笔影响内切线手柄" is=on
-      check handles_out "Brush Affects Out Tangent Handles" "画笔影响外切线手柄" is=on
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    row
+      check simplify_on "Simplify:" "简化：" is=on
+      number simplify "Simplify" "简化" 0.2..100 decimals=1 slider is=50 bare when=simplify_on
   check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
   button reset "Reset" "重置"
 
-dialog ai.tool.shape_builder "Shape Builder Tool Options" "形状生成器工具选项" runs=tool.set
-  check gaps "Gap Detection" "间隙检测"
-  choice gap "Gap Length:" "间隙长度：" when=gaps
-    - small "Small" "小"
-    - medium "Medium" "中"
-    - large "Large" "大"
-    - custom "Custom" "自定"
-  number gap_size "Custom" "自定" 0.01..72 in=length decimals=2 is=3 when=gap:custom
+dialog ai.tool.twirl "Twirl Tool Options" "旋转扭曲工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Twirl Options" "旋转扭曲选项"
+    number twirl "Twirl Rate:" "旋转扭曲速率：" -180..180 in=angle slider is=40
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    row
+      check simplify_on "Simplify:" "简化：" is=on
+      number simplify "Simplify" "简化" 0.2..100 decimals=1 slider is=50 bare when=simplify_on
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+dialog ai.tool.pucker "Pucker Tool Options" "收缩工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Pucker Options" "收缩选项"
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    row
+      check simplify_on "Simplify:" "简化：" is=on
+      number simplify "Simplify" "简化" 0.2..100 decimals=1 slider is=50 bare when=simplify_on
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+dialog ai.tool.bloat "Bloat Tool Options" "膨胀工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Bloat Options" "膨胀选项"
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    row
+      check simplify_on "Simplify:" "简化：" is=on
+      number simplify "Simplify" "简化" 0.2..100 decimals=1 slider is=50 bare when=simplify_on
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+dialog ai.tool.scallop "Scallop Tool Options" "扇贝工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Scallop Options" "扇贝选项"
+    number complexity "Complexity:" "复杂性：" 0..15 is=1
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    check anchors "Brush Affects Anchor Points" "画笔影响锚点"
+    check handles_in "Brush Affects In Tangent Handles" "画笔影响内切线手柄" is=on
+    check handles_out "Brush Affects Out Tangent Handles" "画笔影响外切线手柄" is=on
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+dialog ai.tool.crystallize "Crystallize Tool Options" "晶格化工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Crystallize Options" "晶格化选项"
+    number complexity "Complexity:" "复杂性：" 0..15 is=1
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    check anchors "Brush Affects Anchor Points" "画笔影响锚点" is=on
+    check handles_in "Brush Affects In Tangent Handles" "画笔影响内切线手柄"
+    check handles_out "Brush Affects Out Tangent Handles" "画笔影响外切线手柄"
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+dialog ai.tool.wrinkle "Wrinkle Tool Options" "皱褶工具选项" runs=tool.set wide=338
+  group "Global Brush Dimensions" "全局画笔尺寸"
+    number width "Width:" "宽度：" 1..1000 in=length is=100
+    number height "Height:" "高度：" 1..1000 in=length is=100
+    number angle "Angle:" "角度：" -360..360 in=angle
+    number intensity "Intensity:" "强度：" 1..100 in=percent is=50
+    check pressure "Use Pressure Pen" "使用压感笔"
+  group "Wrinkle Options" "皱褶选项"
+    number horizontal "Horizontal:" "水平：" 0..100 in=percent
+    number vertical "Vertical:" "垂直：" 0..100 in=percent is=100
+    number complexity "Complexity:" "复杂性：" 0..15 is=1
+    row
+      check detail_on "Detail:" "细节：" is=on
+      number detail "Detail" "细节" 1..10 slider is=2 bare when=detail_on
+    check anchors "Brush Affects Anchor Points" "画笔影响锚点"
+    check handles_in "Brush Affects In Tangent Handles" "画笔影响内切线手柄" is=on
+    check handles_out "Brush Affects Out Tangent Handles" "画笔影响外切线手柄" is=on
+  check show_size "Show Brush Size" "显示画笔大小" is=on
+  note "Hold Alt before you drag to change the brush size." "拖动前按住 Alt 可以改画笔大小。"
+  button reset "Reset" "重置"
+
+# Measured: docs/reference/ai/interaction/shape-builder-options.md.
+dialog ai.tool.shape_builder "Shape Builder Tool Options" "形状生成器工具选项" runs=tool.set wide=340
+  group "Gap Detection" "间隙检测"
+    check gaps "Gap Detection" "间隙检测"
+    row "Gap Length:" "间隙长度："
+      choice gap "Gap Length" "间隙长度" bare wide=68 when=gaps
+        - small "Small" "小"
+        - medium "Medium" "中"
+        - large "Large" "大"
+        - custom "Custom" "自定"
+      number gap_size "Custom" "自定" 0.01..72 in=pt decimals=2 is=3 bare wide=80 when=gap:custom
   group "Options" "选项"
-    check open_as_closed "Consider Open Filled Paths as Closed" "将开放的填色路径视为闭合" is=on
-    check split "In Merge Mode, Clicking Stroke Splits the Path" "在合并模式中单击“描边分割路径”"
-    choice pick "Pick Color From:" "拾色来源："
+    check open_as_closed "Consider Open Filled Paths as Closed" "把开放的填色路径当成闭合路径" is=on
+    check split "In Merge Mode, Clicking Stroke Splits the Path" "合并时单击描边会分割路径"
+    choice pick "Pick Color From:" "拾色来源：" is=swatches wide=90
       - artwork "Artwork" "图稿"
       - swatches "Color Swatches" "颜色色板"
     check cursor_swatches "Cursor Swatch Preview" "光标色板预览" when=pick:swatches
-    choice select_by "Selection:" "所选对象："
-      - free "Freeform" "自由形式"
+    radio select_by "Selection:" "所选对象：" is=free
       - straight "Straight Line" "直线"
+      - free "Freeform" "任意形状"
   group "Highlight" "突出显示"
-    check highlight_fill "Fill" "填色" is=on
-    check highlight_stroke "Highlight Stroke when Editable" "可编辑时突出显示描边"
-    choice highlight_color "Color:" "颜色："
-      - layer "Layer Color" "图层颜色"
-      - custom "Custom" "自定"
+    check highlight_fill "Fill" "填充" is=on
+    check highlight_stroke "Highlight Stroke when Editable" "可编辑时突出显示描边" is=on
+    row "Color:" "颜色："
+      choice highlight_color "Color" "颜色" bare wide=130
+        - red "Light Red" "淡红色"
+        - layer "Layer Color" "图层颜色"
+        - custom "Custom" "自定"
+      color color "Highlight Color" "突出显示颜色" bare wide=22
+  note "Hold Alt to take away, Shift to select in a frame." "按住 Alt 减去，按住 Shift 切换框选。"
   button reset "Reset" "重置"
 
-dialog ai.tool.live_paint "Live Paint Bucket Options" "实时上色工具选项" runs=tool.set
+# Measured: docs/reference/ai/interaction/live-paint-options.md.
+dialog ai.tool.live_paint "Live Paint Bucket Options" "实时上色工具选项" runs=tool.set wide=270
   group "Options" "选项"
-    check fills "Paint Fills" "填充上色" is=on
-    check strokes "Paint Strokes" "描边上色"
+    row
+      check fills "Paint Fills" "填充上色" is=on
+      check strokes "Paint Strokes" "描边上色"
     check cursor_swatches "Cursor Swatch Preview" "光标色板预览" is=on
-  check highlight "Highlight" "突出显示" is=on
-  choice highlight_color "Color:" "颜色：" when=highlight
-    - red "Light Red" "淡红色"
-    - layer "Layer Color" "图层颜色"
-    - custom "Custom" "自定"
-  number highlight_width "Width:" "宽度：" 1..10 in=pt is=4 when=highlight
+  group "Highlight" "突出显示"
+    check highlight "Highlight" "突出显示" is=on
+    row "Color:" "颜色："
+      choice highlight_color "Color" "颜色" bare wide=130 when=highlight
+        - red "Light Red" "淡红色"
+        - layer "Layer Color" "图层颜色"
+        - custom "Custom" "自定"
+      color color "Highlight Color" "突出显示颜色" bare wide=22 when=highlight
+    number highlight_width "Width:" "宽度：" 1..72 in=pt is=4 when=highlight
+  button tips "Tips" "提示"
 
-dialog ai.tool.eyedropper "Eyedropper Options" "吸管选项" runs=tool.set wide=360
-  note "Appearance" "外观"
+dialog ai.tool.live_paint_select "Live Paint Selection Options" "实时上色选择选项" runs=tool.set wide=270
+  group "Options" "选项"
+    row
+      check fills "Select Fills" "选择填色" is=on
+      check strokes "Select Strokes" "选择描边" is=on
+  group "Highlight" "突出显示"
+    check highlight "Highlight" "突出显示" is=on
+    row "Color:" "颜色："
+      choice highlight_color "Color" "颜色" bare wide=130 when=highlight
+        - red "Light Red" "淡红色"
+        - layer "Layer Color" "图层颜色"
+        - custom "Custom" "自定"
+      color color "Highlight Color" "突出显示颜色" bare wide=22 when=highlight
+    number highlight_width "Width:" "宽度：" 1..72 in=pt is=4 when=highlight
+
+# Measured: docs/reference/ai/interaction/perspective-grid-options.md.
+dialog ai.tool.perspective "Perspective Grid Options" "透视网格选项" runs=tool.set wide=190
+  check widget "Show Active Plane Widget" "显示现用平面构件" is=on
+  choice corner "Widget Position:" "构件位置："
+    - top_left "Top Left" "上－左"
+    - top_right "Top Right" "上－右"
+    - bottom_left "Bottom Left" "下－左"
+    - bottom_right "Bottom Right" "下－右"
+  group "Automatic Plane Positioning" "自动平面定位"
+    note "Hold Shift to position the active plane for the moment." "按住 Shift 可以临时定位现用平面。"
+    check anchors "Anchor Point of Perspective Artwork" "透视图稿的锚点" is=on
+    check grid "Gridline Intersection" "网格线交叉" is=on
+
+# Measured: docs/reference/ai/interaction/eyedropper-options.md.
+dialog ai.tool.eyedropper "Eyedropper Options" "吸管选项" runs=tool.set wide=444
+  choice sample "Raster Sample Size:" "栅格取样大小：" wide=103
+    - point "Point Sample" "点取样"
+    - 3x3 "3 x 3 Average" "平均 3 × 3"
+    - 5x5 "5 x 5 Average" "平均 5 × 5"
   row
-    own picks_up "Eyedropper Picks Up" "吸管挑选" high=200 wide=165
-    own applies "Eyedropper Applies" "吸管应用" high=200 wide=165
-  choice sample "Raster Sample Size:" "栅格取样大小："
-    - point "Point Sample" "单一像素"
-    - 3x3 "3 x 3 Average" "3 x 3 平均"
-    - 5x5 "5 x 5 Average" "5 x 5 平均"
+    column
+      note "Eyedropper Picks Up:" "吸管挑选："
+      check picks_appearance "Appearance" "外观"
+      check picks_transparency "Transparency" "透明度" deep=1 is=on
+      check picks_focal_fill "Focal Fill" "焦点填色" deep=1 is=on
+      check picks_fill_color "Color" "颜色" deep=2 is=on
+      check picks_fill_transparency "Transparency" "透明度" deep=2 is=on
+      check picks_fill_overprint "Overprint" "叠印" deep=2 is=on
+      check picks_focal_stroke "Focal Stroke" "焦点描边" deep=1 is=on
+      check picks_stroke_color "Color" "颜色" deep=2 is=on
+      check picks_stroke_transparency "Transparency" "透明度" deep=2 is=on
+      check picks_stroke_overprint "Overprint" "叠印" deep=2 is=on
+      check picks_stroke_weight "Weight" "粗细" deep=2 is=on
+      check picks_stroke_cap "Cap Type" "端点类型" deep=2 is=on
+      check picks_stroke_join "Join Type" "连接类型" deep=2 is=on
+      check picks_stroke_miter "Miter Limit" "斜接限制" deep=2 is=on
+      check picks_stroke_dash "Dash Pattern" "虚线图案" deep=2 is=on
+      check picks_character "Character Style" "字符样式" is=on
+      check picks_paragraph "Paragraph Style" "段落样式" is=on
+    column
+      note "Eyedropper Applies:" "吸管应用："
+      check applies_appearance "Appearance" "外观"
+      check applies_transparency "Transparency" "透明度" deep=1 is=on
+      check applies_focal_fill "Focal Fill" "焦点填色" deep=1 is=on
+      check applies_fill_color "Color" "颜色" deep=2 is=on
+      check applies_fill_transparency "Transparency" "透明度" deep=2 is=on
+      check applies_fill_overprint "Overprint" "叠印" deep=2 is=on
+      check applies_focal_stroke "Focal Stroke" "焦点描边" deep=1 is=on
+      check applies_stroke_color "Color" "颜色" deep=2 is=on
+      check applies_stroke_transparency "Transparency" "透明度" deep=2 is=on
+      check applies_stroke_overprint "Overprint" "叠印" deep=2 is=on
+      check applies_stroke_weight "Weight" "粗细" deep=2 is=on
+      check applies_stroke_cap "Cap Type" "端点类型" deep=2 is=on
+      check applies_stroke_join "Join Type" "连接类型" deep=2 is=on
+      check applies_stroke_miter "Miter Limit" "斜接限制" deep=2 is=on
+      check applies_stroke_dash "Dash Pattern" "虚线图案" deep=2 is=on
+      check applies_character "Character Style" "字符样式" is=on
+      check applies_paragraph "Paragraph Style" "段落样式" is=on
 
 dialog ai.tool.symbolism "Symbolism Tools Options" "符号工具选项" runs=tool.set wide=410
   number diameter "Diameter:" "直径：" 1..999 in=pt is=200
@@ -227,46 +415,100 @@ dialog ai.tool.symbolism "Symbolism Tools Options" "符号工具选项" runs=too
   check density_too "Resizing Affects Density" "调整大小影响密度" is=on shown=page:sizer
   check show_size "Show Brush Size and Intensity" "显示画笔大小和强度" is=on
 
-dialog ai.tool.flare "Flare Tool Options" "光晕工具选项" runs=art.create preview wide=380
+# Measured: docs/reference/ai/interaction/flare-tool-options.md.
+dialog ai.tool.flare "Flare Tool Options" "光晕工具选项" runs=art.create preview wide=400
   row
-    group "Center" "居中"
-      number diameter "Diameter:" "直径：" 0..1000 in=pt is=100
-      number opacity "Opacity:" "不透明度：" 0..100 in=percent is=50
-      number brightness "Brightness:" "亮度：" 0..100 in=percent is=30
-    group "Halo" "光晕"
-      number growth "Growth:" "增大：" 0..300 in=percent is=20
-      number fuzziness "Fuzziness:" "模糊度：" 0..100 in=percent is=50
+    column
+      group "Center" "居中"
+        number diameter "Diameter:" "直径：" 1..1000 in=pt is=100
+        number opacity "Opacity:" "不透明度：" 0..100 in=percent is=50
+        number brightness "Brightness:" "亮度：" 0..100 in=percent is=30
+    column
+      group "Halo" "光晕"
+        number growth "Growth:" "增大：" 0..300 in=percent is=20
+        number fuzziness "Fuzziness:" "模糊度：" 0..100 in=percent is=50
   row
-    group "Rays" "射线"
-      check rays "Rays" "射线" is=on
-      number ray_count "Number:" "数量：" 0..50 is=15 when=rays
-      number longest "Longest:" "最长：" 0..1000 in=percent is=300 when=rays
-      number ray_fuzziness "Fuzziness:" "模糊度：" 0..100 in=percent is=100 when=rays
-    group "Rings" "环形"
-      check rings "Rings" "环形" is=on
-      number path "Path:" "路径：" 0..1000 in=pt is=300 when=rings
-      number ring_count "Number:" "数量：" 0..50 is=10 when=rings
-      number largest "Largest:" "最大：" 0..250 in=percent is=50 when=rings
-      number direction "Direction:" "方向：" 0..359 in=angle is=45 when=rings
+    column
+      group "Rays" "射线"
+        check rays "Rays" "射线" is=on
+        number ray_count "Number:" "数量：" 0..50 is=15 when=rays
+        number longest "Longest:" "最长：" 0..1000 in=percent is=300 when=rays
+        number ray_fuzziness "Fuzziness:" "模糊度：" 0..100 in=percent is=100 when=rays
+    column
+      group "Rings" "环形"
+        check rings "Rings" "环形" is=on
+        number path "Path:" "路径：" 0..1000 in=pt is=300 when=rings
+        number ring_count "Number:" "数量：" 0..50 is=10 when=rings
+        number largest "Largest:" "最大：" 0..250 in=percent is=50 when=rings
+        number direction "Direction:" "方向：" 0..359 in=angle is=45 when=rings
 
 dialog ai.tool.puppet "Puppet Warp" "操控变形" runs=tool.set
   number expand "Expand Mesh:" "扩展网格：" 0..100 in=px is=2
   check show_mesh "Show Mesh" "显示网格" is=on
 
-dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool.set
-  choice units "Units:" "单位：" is=document
-    - document "Document" "文档"
-    - pt "Points" "点"
-    - in "Inches" "英寸"
-    - mm "Millimeters" "毫米"
-    - cm "Centimeters" "厘米"
-    - px "Pixels" "像素"
-  number scale "Scale:" "缩放：" 0.001..1000 decimals=3 is=1
-  number precision "Precision:" "精度：" 0..5 is=2
-  number size "Font Size:" "字体大小：" 1..1296 in=pt is=12
-  number stroke "Stroke:" "描边：" 0..100 in=pt decimals=2 is=1
-  color color "Color:" "颜色："
-  check follows "Scale with object" "随对象缩放"
+# Measured: docs/reference/ai/interaction/dimension-tool-options.md.
+dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool.set wide=406
+  group "Units and Scale" "单位与缩放"
+    row
+      column
+        choice units "Units:" "单位："
+          - document "Document Units" "文档单位"
+          - pt "Points" "点"
+          - pc "Picas" "派卡"
+          - in "Inches" "英寸"
+          - mm "Millimeters" "毫米"
+          - cm "Centimeters" "厘米"
+          - px "Pixels" "像素"
+        check hide_units "Hide units" "隐藏单位"
+      column
+        choice precision "Precision:" "精度：" is=2
+          - 0 "0"
+          - 1 "0.0"
+          - 2 "0.00"
+          - 3 "0.000"
+          - 4 "0.0000"
+        choice scale "Scale:" "缩放：" is=1:1
+          - 1:1 "1:1"
+          - custom "Custom" "自定"
+  group "Dimension Lines" "尺寸线"
+    row
+      number line "Line weight:" "线条粗细：" 0.001..1000 in=pt decimals=3 is=1
+      icons line_type "Line type:" "线条类型："
+        - solid "Solid" "实线"
+        - dashed "Dashed" "虚线"
+        - dotted "Dotted" "点线"
+      color line_color "Line Color" "线条颜色" bare wide=22
+    row
+      own arrow "Arrow style:" "箭头样式：" high=20 wide=54
+      number arrow_scale "Arrow scale:" "箭头缩放：" 1..1000 in=percent is=100
+  group "Extension Lines" "延伸线"
+    row
+      number extension "Line weight:" "线条粗细：" 0.001..1000 in=pt decimals=3 is=0.5
+      icons extension_type "Line type:" "线条类型："
+        - solid "Solid" "实线"
+        - dashed "Dashed" "虚线"
+        - dotted "Dotted" "点线"
+      color extension_color "Line Color" "线条颜色" bare wide=22
+    row
+      number offset "Offset:" "位移：" 0..1000 in=pt decimals=2 is=5
+      number beyond "Extension:" "延伸：" 0.01..1000 in=pt decimals=2 is=9
+    check hide_extension "Hide extension lines" "隐藏延伸线"
+  group "Dimension Text" "尺寸文本"
+    choice font "Font family:" "字体系列：" wide=147
+    choice style "Font style:" "字体样式：" wide=147
+    row "Font size:" "字体大小："
+      number size "Font Size" "字体大小" 0.1..1000 in=pt decimals=1 is=14 bare
+      color text_color "Text Color" "文本颜色" bare wide=22
+    row "Position:" "位置："
+      icons across "Direction" "方向" bare
+        - along "Along the line" "沿着线"
+        - level "Level" "水平"
+      icons side "Place" "放在" bare is=middle
+        - above "Above" "上方"
+        - middle "In the middle" "中间"
+        - below "Below" "下方"
+      number text_offset "Offset:" "位移：" 0.1..1000 in=pt decimals=1 is=9
+  button reset "Reset" "重置"
 
 dialog ai.ask.rectangle "Rectangle" "矩形" runs=art.create
   row
@@ -296,14 +538,15 @@ dialog ai.ask.star "Star" "星形" runs=art.create
   number radius_2 "Radius 2:" "半径 2：" 0..8192 in=length decimals=4 is=50
   number points "Points:" "角点数：" 3..1000 is=5
 
+# Measured: docs/reference/ai/interaction/line-tool-options.md (line, arc, both grids).
 dialog ai.ask.line "Line Segment Tool Options" "直线段工具选项" runs=art.create
-  number length "Length:" "长度：" 0..16383 in=length decimals=4 is=100
-  number angle "Angle:" "角度：" -360..360 in=angle decimals=2
+  number length "Length:" "长度：" 1..16383 in=length decimals=4 is=100
+  number angle "Angle:" "角度：" 0..360 in=angle decimals=2 is=45
   check fill "Fill Line" "线段填色"
 
 dialog ai.ask.arc "Arc Segment Tool Options" "弧线段工具选项" runs=art.create
-  number x "Length X-Axis:" "X 轴长度：" 0..16383 in=length decimals=4 is=100
-  number y "Length Y-Axis:" "Y 轴长度：" 0..16383 in=length decimals=4 is=100
+  number x "Length X-Axis:" "X 轴长度：" 1..16383 in=length decimals=4 is=100
+  number y "Length Y-Axis:" "Y 轴长度：" 1..16383 in=length decimals=4 is=100
   own origin "Reference Point" "参考点" high=40 wide=40
   choice type "Type:" "类型："
     - open "Open" "开放"
@@ -326,8 +569,8 @@ dialog ai.ask.rectangular_grid "Rectangular Grid Tool Options" "矩形网格工�
   group "Default Size" "默认大小"
     row
       column
-        number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=100
-        number height "Height:" "高度：" 0..16383 in=length decimals=4 is=100
+        number width "Width:" "宽度：" 1..16383 in=length decimals=4 is=100
+        number height "Height:" "高度：" 1..16383 in=length decimals=4 is=100
       own origin "Reference Point" "参考点" high=40 wide=40
   group "Horizontal Dividers" "水平分隔线"
     number rows "Number:" "数量：" 0..999 is=5
@@ -342,8 +585,8 @@ dialog ai.ask.polar_grid "Polar Grid Tool Options" "极坐标网格工具选项"
   group "Default Size" "默认大小"
     row
       column
-        number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=100
-        number height "Height:" "高度：" 0..16383 in=length decimals=4 is=100
+        number width "Width:" "宽度：" 1..16383 in=length decimals=4 is=100
+        number height "Height:" "高度：" 1..16383 in=length decimals=4 is=100
       own origin "Reference Point" "参考点" high=40 wide=40
   group "Concentric Dividers" "同心圆分隔线"
     number circles "Number:" "数量：" 0..999 is=5

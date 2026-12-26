@@ -1,0 +1,129 @@
+# The tools, in the slots of Illustrator's Advanced toolbar. What a double click opens is measured:
+# docs/reference/ai/interaction/tool-double-click.md. (Quick Pen and the color picker tool were
+# not in the toolbar of the program that was measured.)
+panel ai.tools "Tools" "工具"
+  slot
+    tool selection "Selection Tool" "选择工具" key=V icon=Selection opens=ai.move
+  slot
+    tool direct_selection "Direct Selection Tool" "直接选择工具" key=A icon=DirectSelection opens=ai.move
+    tool group_selection "Group Selection Tool" "编组选择工具" icon=group_select opens=ai.move
+  slot
+    tool magic_wand "Magic Wand Tool" "魔棒工具" key=Y icon=MagicWand opens=panel:ai.magic_wand
+  slot
+    tool lasso "Lasso Tool" "套索工具" key=Q icon=lasso
+  slot
+    tool pen "Pen Tool" "钢笔工具" key=P icon=Pen
+    tool add_anchor "Add Anchor Point Tool" "添加锚点工具" key=+ icon=PenAdd
+    tool delete_anchor "Delete Anchor Point Tool" "删除锚点工具" key=- icon=PenDelete
+    tool anchor_point "Anchor Point Tool" "锚点工具" key=Shift+C icon=PenConvert
+  slot
+    tool curvature "Curvature Tool" "曲率工具" key=Shift+` icon=curvature
+  slot
+    tool type "Type Tool" "文字工具" key=T icon=Type
+    tool area_type "Area Type Tool" "区域文字工具" icon=type_area
+    tool path_type "Type on a Path Tool" "路径文字工具" icon=type_path
+    tool vertical_type "Vertical Type Tool" "直排文字工具" icon=TypeVertical
+    tool vertical_area_type "Vertical Area Type Tool" "直排区域文字工具" icon=type_vertical_area
+    tool vertical_path_type "Vertical Type on a Path Tool" "直排路径文字工具" icon=type_vertical_path
+    tool touch_type "Touch Type Tool" "修饰文字工具" key=Shift+T icon=touch_type
+  slot
+    tool line "Line Segment Tool" "直线段工具" key=\ icon=Line opens=ai.ask.line
+    tool arc "Arc Tool" "弧形工具" icon=arc opens=ai.ask.arc
+    tool spiral "Spiral Tool" "螺旋线工具" icon=spiral
+    tool rectangular_grid "Rectangular Grid Tool" "矩形网格工具" icon=grid opens=ai.ask.rectangular_grid
+    tool polar_grid "Polar Grid Tool" "极坐标网格工具" icon=polar_grid opens=ai.ask.polar_grid
+  slot
+    tool rectangle "Rectangle Tool" "矩形工具" key=M icon=Rectangle
+    tool rounded_rectangle "Rounded Rectangle Tool" "圆角矩形工具" icon=RoundedRectangle
+    tool ellipse "Ellipse Tool" "椭圆工具" key=L icon=Ellipse
+    tool polygon "Polygon Tool" "多边形工具" icon=Polygon
+    tool star "Star Tool" "星形工具" icon=StarTool
+    tool flare "Flare Tool" "光晕工具" icon=Flare opens=ai.tool.flare
+  slot
+    tool paintbrush "Paintbrush Tool" "画笔工具" key=B icon=Brush opens=ai.tool.paintbrush
+    tool blob_brush "Blob Brush Tool" "斑点画笔工具" key=Shift+B icon=blob_brush opens=ai.tool.blob_brush
+  slot
+    tool shaper "Shaper Tool" "Shaper工具" key=Shift+N icon=Shapes
+    tool pencil "Pencil Tool" "铅笔工具" key=N icon=Pencil opens=ai.tool.pencil
+    tool smooth "Smooth Tool" "平滑工具" icon=smooth opens=ai.tool.smooth
+    tool path_eraser "Path Eraser Tool" "路径橡皮擦工具" icon=path_eraser
+    tool join "Join Tool" "连接工具" icon=join
+  slot
+    tool eraser "Eraser Tool" "橡皮擦工具" key=Shift+E icon=Eraser opens=ai.tool.eraser
+    tool scissors "Scissors Tool" "剪刀工具" key=C icon=Scissors
+    tool knife "Knife Tool" "美工刀工具" icon=knife
+  slot
+    tool rotate "Rotate Tool" "旋转工具" key=R icon=Rotate opens=ai.rotate
+    tool reflect "Reflect Tool" "镜像工具" key=O icon=Reflect opens=ai.reflect
+  slot
+    tool scale "Scale Tool" "比例缩放工具" key=S icon=Resize opens=ai.scale
+    tool shear "Shear Tool" "倾斜工具" icon=shear opens=ai.shear
+    tool reshape "Reshape Tool" "整形工具" icon=reshape
+  slot
+    tool width "Width Tool" "宽度工具" key=Shift+W icon=width
+    tool warp "Warp Tool" "变形工具" key=Shift+R icon=warp opens=ai.tool.warp
+    tool twirl "Twirl Tool" "旋转扭曲工具" icon=twirl opens=ai.tool.twirl
+    tool pucker "Pucker Tool" "收缩工具" icon=pucker opens=ai.tool.pucker
+    tool bloat "Bloat Tool" "膨胀工具" icon=bloat opens=ai.tool.bloat
+    tool scallop "Scallop Tool" "扇贝工具" icon=scallop opens=ai.tool.scallop
+    tool crystallize "Crystallize Tool" "晶格化工具" icon=crystallize opens=ai.tool.crystallize
+    tool wrinkle "Wrinkle Tool" "皱褶工具" icon=wrinkle opens=ai.tool.wrinkle
+  slot
+    tool free_transform "Free Transform Tool" "自由变换工具" key=E icon=free_transform
+    tool puppet "Puppet Warp Tool" "操控变形工具" icon=Puppet
+  slot
+    tool shape_builder "Shape Builder Tool" "形状生成器工具" key=Shift+M icon=shape_builder opens=ai.tool.shape_builder
+    tool live_paint "Live Paint Bucket Tool" "实时上色工具" key=K icon=ColorFill opens=ai.tool.live_paint
+    tool live_paint_select "Live Paint Selection Tool" "实时上色选择工具" key=Shift+L icon=live_paint_select opens=ai.tool.live_paint_select
+  slot
+    tool perspective_grid "Perspective Grid Tool" "透视网格工具" key=Shift+P icon=Perspective opens=ai.tool.perspective
+    tool perspective_selection "Perspective Selection Tool" "透视选区工具" key=Shift+V icon=perspective_select opens=ai.tool.perspective
+  slot
+    tool mesh "Mesh Tool" "网格工具" key=U icon=mesh
+  slot
+    tool gradient "Gradient Tool" "渐变工具" key=G icon=Gradient opens=panel:ai.gradient
+  slot
+    tool dimension "Dimension Tool" "维度工具" icon=dimension opens=ai.tool.dimension
+  slot
+    tool eyedropper "Eyedropper Tool" "吸管工具" key=I icon=Eyedropper opens=ai.tool.eyedropper
+    tool measure "Measure Tool" "度量工具" icon=Measure opens=ai.preferences
+  slot
+    tool blend "Blend Tool" "混合工具" key=W icon=blend opens=ai.blend_options
+  slot
+    tool symbol_sprayer "Symbol Sprayer Tool" "符号喷枪工具" key=Shift+S icon=symbols opens=ai.tool.symbolism
+    tool symbol_shifter "Symbol Shifter Tool" "符号移位器工具" icon=symbol_shift opens=ai.tool.symbolism
+    tool symbol_scruncher "Symbol Scruncher Tool" "符号紧缩器工具" icon=symbol_scrunch opens=ai.tool.symbolism
+    tool symbol_sizer "Symbol Sizer Tool" "符号缩放器工具" icon=symbol_size opens=ai.tool.symbolism
+    tool symbol_spinner "Symbol Spinner Tool" "符号旋转器工具" icon=symbol_spin opens=ai.tool.symbolism
+    tool symbol_stainer "Symbol Stainer Tool" "符号着色器工具" icon=symbol_stain opens=ai.tool.symbolism
+    tool symbol_screener "Symbol Screener Tool" "符号滤色器工具" icon=symbol_screen opens=ai.tool.symbolism
+    tool symbol_styler "Symbol Styler Tool" "符号样式器工具" icon=symbol_style opens=ai.tool.symbolism
+  slot
+    tool column_graph "Column Graph Tool" "柱形图工具" key=J icon=GraphColumns opens=ai.graph_type
+    tool stacked_column_graph "Stacked Column Graph Tool" "堆积柱形图工具" icon=GraphColumnsStacked opens=ai.graph_type
+    tool bar_graph "Bar Graph Tool" "条形图工具" icon=GraphBars opens=ai.graph_type
+    tool stacked_bar_graph "Stacked Bar Graph Tool" "堆积条形图工具" icon=GraphBarsStacked opens=ai.graph_type
+    tool line_graph "Line Graph Tool" "折线图工具" icon=CurveTool opens=ai.graph_type
+    tool area_graph "Area Graph Tool" "面积图工具" icon=GraphArea opens=ai.graph_type
+    tool scatter_graph "Scatter Graph Tool" "散点图工具" icon=GraphScatter opens=ai.graph_type
+    tool pie_graph "Pie Graph Tool" "饼图工具" icon=GraphPie opens=ai.graph_type
+    tool radar_graph "Radar Graph Tool" "雷达图工具" icon=graph_radar opens=ai.graph_type
+  slot
+    tool artboard "Artboard Tool" "画板工具" key=Shift+O icon=Artboard opens=ai.artboard_options
+  slot
+    tool slice "Slice Tool" "切片工具" key=Shift+K icon=Slice
+    tool slice_selection "Slice Selection Tool" "切片选择工具" icon=slice_select
+  slot
+    tool hand "Hand Tool" "抓手工具" key=H icon=Hand runs=draw.fit_artboard
+    tool rotate_view "Rotate View Tool" "旋转视图工具" key=Shift+H icon=RotateView
+    tool print_tiling "Print Tiling Tool" "打印拼贴工具" icon=Page
+  slot
+    tool objects_on_path "Objects on Path Tool" "路径上的对象工具" icon=objects_on_path opens=ai.objects_on_path
+  slot
+    tool zoom "Zoom Tool" "缩放工具" key=Z icon=Zoom runs=draw.actual_size
+  line
+  own paint "Fill and Stroke" "填色和描边" high=44
+  icons drawing "Drawing Mode" "绘图模式" bare
+    - normal "Draw Normal" "正常绘图"
+    - behind "Draw Behind" "背面绘图"
+    - inside "Draw Inside" "内部绘图"
