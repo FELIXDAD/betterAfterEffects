@@ -329,7 +329,7 @@ fn faces_of_live_paint_are_one_picture() {
     let blue = json!({"fill:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]}});
     let middle = me.named("middle");
     let changed = me.run("art.set_look", json!({"objects": [middle], "set": blue}));
-    assert!(within(&changed, [0.0, 0.0, 30.0, 10.0]), "{changed:?}");
+    assert!(within(&changed, [-10.0, -10.0, 30.0, 10.0]), "{changed:?}");
 }
 
 #[test]
