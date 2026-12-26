@@ -292,14 +292,7 @@ mod tests {
         .unwrap();
         assert!(mac.apply([0.5; 3])[0] > 0.55);
         // Every working space of Project Settings resolves.
-        for name in [
-            "sRGB IEC61966-2.1",
-            "HDTV (Rec. 709)",
-            "Adobe RGB (1998)",
-            "image P3",
-            "ProPhoto RGB",
-            "ACEScg ACES Working Space AMPAS S-2014-004",
-        ] {
+        for name in &bae_motion::project_settings::WORKING_SPACES[1..] {
             assert!(bae_color::ae_working_space(name).is_some(), "{name}");
         }
     }

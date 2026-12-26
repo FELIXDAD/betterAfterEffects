@@ -5076,3 +5076,28 @@ fn a_comps_switches_reach_the_comps_in_it() {
     assert!(f.try_run("comp.set_switch", layer).is_err());
     assert_eq!(on(&f, "motion_blur"), "0100", "{other}");
 }
+
+/// A working space is one of those BAE has, by its whole name; one an AE project
+/// brought is kept when the other settings change.
+#[test]
+fn a_working_space_is_one_of_those_there_are() {
+    let mut f = Fx::new();
+    let space = |name: &str| json!({"working_space": name});
+    let settings = p(bae_motion::project_settings::PROJECT);
+    for name in bae_motion::project_settings::WORKING_SPACES {
+        f.run("project.set_settings", space(name));
+        assert_eq!(
+            f.value(&settings, "working_space"),
+            Some(Value::String(name.into()))
+        );
+    }
+    assert!(
+        f.try_run("project.set_settings", space("Rec.709 gamma 2.4"))
+            .is_err()
+    );
+    let brought = Value::String("Rec.2100 PQ".into());
+    let brought = json!({"path": settings, "attr": "working_space", "value": brought});
+    f.run("attr.set", brought);
+    let all = json!({"working_space": "Rec.2100 PQ", "linearize": true});
+    f.run("project.set_settings", all);
+}

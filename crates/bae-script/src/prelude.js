@@ -2520,7 +2520,15 @@
     get linearBlending() { return H("projectSettings").linearBlending; },
     set linearBlending(v) { H("setProjectSettings", { linearBlending: !!v }); },
     get workingSpace() { return H("projectSettings").workingSpace; },
-    set workingSpace(v) { H("setProjectSettings", { workingSpace: String(v) }); },
+    // One it does not know is None to AE too, without a word.
+    set workingSpace(v) {
+      if (v === undefined) throw new Error("After Effects error: Unable to set \u201cworkingSpace\u201d. Value is undefined.");
+      var name = String(v);
+      H("setProjectSettings", { workingSpace: name });
+      if (name !== "" && name !== "None" && this.workingSpace !== name)
+        g.console.log(g.app.isoLanguage === "zh_CN" ? "Project.workingSpace：BAE 没有工作空间“" + name + "”，设成了“无”。"
+          : "Project.workingSpace: BAE has no working space “" + name + "”; it is None now.");
+    },
     get workingGamma() { return H("projectSettings").workingGamma; },
     // (AE 26.2.1 takes "2.2" and 2.2000001 too.)
     set workingGamma(v) {
