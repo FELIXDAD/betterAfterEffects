@@ -1,0 +1,29 @@
+//! Drawings: Illustrator-style documents of a project, with artboards and artwork.
+//! `docs/spec/draw-model.md` says how they are kept, `bae_model::schema::draw` which attributes
+//! there are. No UI and no GPU.
+//!
+//! ```text
+//! /drawings/<drawing>          Drawing
+//!   artboards/<artboard>       Artboard
+//!   layers/<layer>             ArtLayer, topmost first
+//!     <object>                 ArtPath, ArtGroup, ArtText …
+//! ```
+//!
+//! Users see "document"; in code that word is the open project.
+
+pub mod look;
+pub mod query;
+
+/// Where new drawings go. (They can be in any folder.)
+pub const DRAWINGS: &str = "/drawings";
+/// The folders in a drawing.
+pub const ARTBOARDS: &str = "artboards";
+pub const LAYERS: &str = "layers";
+pub const SYMBOLS: &str = "symbols";
+pub const SWATCHES: &str = "swatches";
+pub const PATTERNS: &str = "patterns";
+pub const BRUSHES: &str = "brushes";
+pub const STYLES: &str = "styles";
+pub const TEXT_STYLES: &str = "text_styles";
+/// The opacity mask in what it masks.
+pub const MASK: &str = "mask";

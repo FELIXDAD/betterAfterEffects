@@ -20,6 +20,8 @@ use crate::prim::PrimType;
 use crate::time::{FrameRate, Time};
 use crate::value::{BezierPath, Value, ValueType};
 
+pub mod draw;
+
 /// A constant default value (schemas are static tables).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DefaultValue {
@@ -1334,13 +1336,28 @@ pub static SCHEMAS: &[PrimSchema] = &[
     },
     PrimSchema {
         prim_type: PrimType::ARTBOARD,
-        doc: "Ai-style artboard (framework only).",
+        doc: "Artboard of a drawing. The artwork is in the drawing's layers, not in it.",
         attrs: &[
             string("name"),
-            vec2("size", [1920.0, 1080.0]),
-            vec2("origin", [0.0, 0.0]),
+            vec2("size", [1920.0, 1080.0]).doc("Points."),
+            vec2("origin", [0.0, 0.0]).doc("Its top left corner in the drawing."),
         ],
     },
+    draw::DRAWING,
+    draw::ART_LAYER,
+    draw::ART_GROUP,
+    draw::ART_PATH,
+    draw::ART_TEXT,
+    draw::ART_IMAGE,
+    draw::ART_INSTANCE,
+    draw::ART_MESH,
+    draw::ART_MASK,
+    draw::SYMBOL,
+    draw::SWATCH,
+    draw::PATTERN,
+    draw::BRUSH,
+    draw::GRAPHIC_STYLE,
+    draw::TEXT_STYLE,
     PrimSchema {
         prim_type: PrimType::BOARD,
         doc: "Storyboard (framework only).",
@@ -1426,23 +1443,25 @@ pub fn prim_schema(prim_type: &PrimType) -> Option<&'static PrimSchema> {
 
 /// Definition of one attribute of a prim type (layer transforms included).
 pub fn attr_def(prim_type: &PrimType, attr: &str) -> Option<&'static AttrDef> {
-    if prim_type == &PrimType::LAYER
-        && let Some(d) = LAYER_TRANSFORM.iter().find(|a| a.name == attr)
-    {
-        return Some(d);
-    }
-    prim_schema(prim_type)?
-        .attrs
-        .iter()
+    let own = prim_schema(prim_type)?.attrs;
+    let all = shared(prim_type).into_iter().chain([own]).flatten();
+    all.into_iter()
         .find(|a| a.name == attr)
+        .or_else(|| draw::more(prim_type, attr))
 }
 
-/// All attributes of a prim type (for layers: transform first, then the rest).
-pub fn attr_defs(prim_type: &PrimType) -> Vec<&'static AttrDef> {
-    let mut out: Vec<&'static AttrDef> = Vec::new();
-    if prim_type == &PrimType::LAYER {
-        out.extend(LAYER_TRANSFORM.iter());
+/// Attributes that prims of a few types have in common, beside those in their schema.
+fn shared(prim_type: &PrimType) -> [&'static [AttrDef]; 2] {
+    if *prim_type == PrimType::LAYER {
+        return [LAYER_TRANSFORM, &[]];
     }
+    draw::shared(prim_type)
+}
+
+/// All attributes of a prim type (for layers: transform first, then the rest; of artwork those
+/// of its first fill and stroke).
+pub fn attr_defs(prim_type: &PrimType) -> Vec<&'static AttrDef> {
+    let mut out: Vec<&'static AttrDef> = shared(prim_type).into_iter().flatten().collect();
     if let Some(s) = prim_schema(prim_type) {
         out.extend(s.attrs.iter());
     }
