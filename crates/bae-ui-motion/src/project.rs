@@ -20,20 +20,30 @@ use crate::common;
 use crate::panel_columns::{Column, Columns};
 use crate::session::SharedSession;
 
-/// Drag payload: project items (the selected ones, in list order) dragged into
-/// a comp or onto a folder.
-#[derive(Clone, Debug)]
-pub(crate) struct ItemDrag(pub Vec<PrimPath>);
+pub(crate) use bae_ui::drag::ItemDrag;
 
 pub(crate) enum DropPlacement {
     Viewer(Option<DVec2>),
     Timeline { index: usize, start: Option<Time> },
 }
 
-impl ItemDrag {
+/// What a comp makes of project items dropped on it.
+pub(crate) trait AsLayers {
     /// The items that can become layers of `comp` (not folders, not `comp`
     /// itself or a comp that contains it).
-    pub(crate) fn layer_items(&self, stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
+    fn layer_items(&self, stage: &Stage, comp: &PrimPath) -> Vec<PrimPath>;
+
+    /// Add the items to the active comp as layers, in order (drag and drop).
+    fn add_as_layer(
+        &self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        placement: DropPlacement,
+    );
+}
+
+impl AsLayers for ItemDrag {
+    fn layer_items(&self, stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
         self.0
             .iter()
             .filter(|item| match item_kind(stage, item) {
@@ -45,8 +55,7 @@ impl ItemDrag {
             .collect()
     }
 
-    /// Add the items to the active comp as layers, in order (drag and drop).
-    pub(crate) fn add_as_layer(
+    fn add_as_layer(
         &self,
         cx: &mut PanelContext<'_>,
         session: &SharedSession,
