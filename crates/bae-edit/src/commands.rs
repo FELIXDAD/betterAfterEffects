@@ -476,6 +476,9 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The sequence's in and out points have been used: they go.
+    #[serde(default)]
+    pub clear_marks: bool,
 }
 
 impl Command for PlaceClip {
@@ -519,6 +522,10 @@ impl Command for PlaceClip {
         let clips = edit(tx, &track, |draft| {
             draft.put_in_turn(&all, p.at, onto, p.mode, p.sync_lock)
         })?;
+        if p.clear_marks {
+            clear(tx, &sequence, "mark_in")?;
+            clear(tx, &sequence, "mark_out")?;
+        }
         Ok(Edited { clips, by: None })
     }
 }

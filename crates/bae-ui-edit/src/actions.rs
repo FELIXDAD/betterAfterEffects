@@ -316,7 +316,7 @@ fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
     };
     let params = json!({
         "source": item, "source_in": points.source_in, "source_out": points.source_out,
-        "at": points.at, "mode": mode,
+        "at": points.at, "mode": mode, "clear_marks": session.marks() != (None, None),
         "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
     });
     cx.invoke_with("clip.place", params);
