@@ -44,9 +44,16 @@ UNITS = {
 }
 
 
-def initial_fields(file):
-    """Index only visible numeric input fields. Keep blank fields distinct from zero."""
-    layout = load(file)["layout"][0]
+def initial_fields(file, ident):
+    """Index the observed state for this effect, including gallery choices."""
+    layouts = load(file)["layout"]
+    if any("filterId" in view for view in layouts):
+        matches = [view for view in layouts if view.get("filterId") == ident]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one layout for {ident} in {file.name}")
+        layout = matches[0]
+    else:
+        layout = layouts[0]
     fields = layout.get("fields")
     if not fields:
         return None
@@ -54,6 +61,7 @@ def initial_fields(file):
     units = UNITS.get(file.stem, [None] * len(fields))
     for field, unit in zip(fields, units, strict=True):
         text = field["display"]
+        unit = field.get("unit", unit)
         if text and text[-1] in ("°", "%"):
             unit = text[-1]
         result.append(dict(label=field["label"], initialText=text, unit=unit,
@@ -115,8 +123,8 @@ def main():
         refs = sorted(references.get(ident, ()))
         if refs:
             row["observations"] = refs
-            if ident.startswith("ps:filter/") and row["parameters"] is None and len(refs) == 1:
-                row["parameters"] = initial_fields(folder / (refs[0] + ".json"))
+            if ident.startswith("ps:filter/") and len(refs) == 1:
+                row["parameters"] = initial_fields(folder / (refs[0] + ".json"), ident)
         else:
             row.pop("observations", None)
 

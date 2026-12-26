@@ -6948,6 +6948,7 @@
         "on"
       ],
       "observations": [
+        "fill-solid",
         "new-adjustment"
       ]
     },
@@ -6975,6 +6976,7 @@
         "on"
       ],
       "observations": [
+        "fill-gradient",
         "new-adjustment"
       ]
     },
@@ -7002,6 +7004,7 @@
         "on"
       ],
       "observations": [
+        "fill-pattern",
         "new-adjustment"
       ]
     },
@@ -12525,7 +12528,8 @@
         "off"
       ],
       "observations": [
-        "filter-gallery"
+        "filter-gallery",
+        "gallery-effects"
       ]
     },
     {
@@ -12969,6 +12973,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -12993,6 +13000,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13017,6 +13027,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13041,6 +13054,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13065,6 +13081,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13089,6 +13108,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13113,6 +13135,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13137,6 +13162,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13161,6 +13189,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13662,6 +13693,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13686,6 +13720,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -13764,6 +13801,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14100,6 +14140,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14124,6 +14167,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14148,6 +14194,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14172,6 +14221,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14196,6 +14248,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14220,6 +14275,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14244,6 +14302,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14268,6 +14329,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14292,6 +14356,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14316,6 +14383,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14340,6 +14410,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14364,6 +14437,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14388,6 +14464,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14412,6 +14491,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14436,6 +14518,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14460,6 +14545,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14484,6 +14572,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14508,6 +14599,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14532,6 +14626,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14556,6 +14653,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14937,6 +15037,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14961,6 +15064,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -14985,6 +15091,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15009,6 +15118,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15033,6 +15145,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15057,6 +15172,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15081,6 +15199,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15105,6 +15226,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15129,6 +15253,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15153,6 +15280,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15177,6 +15307,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15201,6 +15334,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15225,6 +15361,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15249,6 +15388,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {
@@ -15273,6 +15415,9 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects"
       ]
     },
     {

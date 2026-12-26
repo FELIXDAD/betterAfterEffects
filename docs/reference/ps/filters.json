@@ -922,63 +922,281 @@
       "kind": "filter",
       "label": "照亮边缘...",
       "en": "Glowing Edges",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "边缘宽度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边缘亮度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d504",
       "kind": "filter",
       "label": "成角的线条...",
       "en": "Angled Strokes",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "方向平衡",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边长度",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "锐化程度",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d505",
       "kind": "filter",
       "label": "墨水轮廓...",
       "en": "Ink Outlines",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "深色强度",
+          "initialText": "20",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照强度",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d506",
       "kind": "filter",
       "label": "喷溅...",
       "en": "Spatter",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "喷色半径",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d507",
       "kind": "filter",
       "label": "喷色描边...",
       "en": "Sprayed Strokes",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "12",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "喷色半径",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边方向",
+          "initialText": "右对角线",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d508",
       "kind": "filter",
       "label": "强化的边缘...",
       "en": "Accented Edges",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "边缘宽度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边缘亮度",
+          "initialText": "38",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d509",
       "kind": "filter",
       "label": "深色线条...",
       "en": "Dark Strokes",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "平衡",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "黑色强度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "白色强度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d510",
       "kind": "filter",
       "label": "烟灰墨...",
       "en": "Sumi-e",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边宽度",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边压力",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "16",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d511",
       "kind": "filter",
       "label": "阴影线...",
       "en": "Crosshatch",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "锐化程度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d513",
@@ -1556,14 +1774,71 @@
       "kind": "filter",
       "label": "玻璃...",
       "en": "Glass",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "扭曲度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "磨砂",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反相",
+          "initialText": "关",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d529",
       "kind": "filter",
       "label": "海洋波纹...",
       "en": "Ocean Ripple",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "波纹大小",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "波纹幅度",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d530",
@@ -1598,7 +1873,32 @@
       "kind": "filter",
       "label": "扩散亮光...",
       "en": "Diffuse Glow",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "粒度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "发光量",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清除数量",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d533",
@@ -1810,140 +2110,654 @@
       "kind": "filter",
       "label": "半调图案...",
       "en": "Halftone Pattern",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "大小",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "图案类型",
+          "initialText": "网点",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d549",
       "kind": "filter",
       "label": "便条纸...",
       "en": "Note Paper",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "图像平衡",
+          "initialText": "25",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "粒度",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "11",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d550",
       "kind": "filter",
       "label": "粉笔和炭笔...",
       "en": "Chalk  Charcoal",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "炭笔区",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "粉笔区",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边压力",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d551",
       "kind": "filter",
       "label": "铬黄...",
       "en": "Chrome",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "细节",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d552",
       "kind": "filter",
       "label": "绘图笔...",
       "en": "Graphic Pen",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "明/暗平衡",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边方向",
+          "initialText": "右对角线",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d553",
       "kind": "filter",
       "label": "基底凸现...",
       "en": "Bas Relief",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "细节",
+          "initialText": "13",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "下",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d554",
       "kind": "filter",
       "label": "石膏效果...",
       "en": "Plaster",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "图像平衡",
+          "initialText": "20",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "上",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d555",
       "kind": "filter",
       "label": "水彩画纸...",
       "en": "Water Paper",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "纤维长度",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "亮度",
+          "initialText": "60",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "80",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d556",
       "kind": "filter",
       "label": "撕边...",
       "en": "Torn Edges",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "图像平衡",
+          "initialText": "25",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "11",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "17",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d557",
       "kind": "filter",
       "label": "炭笔...",
       "en": "Charcoal",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "炭笔粗细",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "细节",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "明/暗平衡",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d558",
       "kind": "filter",
       "label": "炭精笔...",
       "en": "Conté Crayon",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "前景色阶",
+          "initialText": "11",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景色阶",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "画布",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "上",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反相",
+          "initialText": "关",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d559",
       "kind": "filter",
       "label": "图章...",
       "en": "Stamp",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "明/暗平衡",
+          "initialText": "25",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d560",
       "kind": "filter",
       "label": "网状...",
       "en": "Reticulation",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "密度",
+          "initialText": "12",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "前景色阶",
+          "initialText": "40",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "背景色阶",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d561",
       "kind": "filter",
       "label": "影印...",
       "en": "Photocopy",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "细节",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "暗度",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d563",
       "kind": "filter",
       "label": "龟裂缝...",
       "en": "Craquelure",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "裂缝间距",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "裂缝深度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "裂缝亮度",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d564",
       "kind": "filter",
       "label": "颗粒...",
       "en": "Grain",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "强度",
+          "initialText": "40",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "对比度",
+          "initialText": "50",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "颗粒类型",
+          "initialText": "常规",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d565",
       "kind": "filter",
       "label": "马赛克拼贴...",
       "en": "Mosaic Tiles",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "拼贴大小",
+          "initialText": "12",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缝隙宽度",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "加亮缝隙",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d566",
       "kind": "filter",
       "label": "拼缀图...",
       "en": "Patchwork",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "方形大小",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d567",
       "kind": "filter",
       "label": "染色玻璃...",
       "en": "Stained Glass",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "单元格大小",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边框粗细",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照强度",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d568",
       "kind": "filter",
       "label": "纹理化...",
       "en": "Texturizer",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "纹理",
+          "initialText": "画布",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "上",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反相",
+          "initialText": "关",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d570",
@@ -2152,105 +2966,536 @@
       "kind": "filter",
       "label": "壁画...",
       "en": "Fresco",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔大小",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔细节",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d584",
       "kind": "filter",
       "label": "彩色铅笔...",
       "en": "Colored Pencil",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "铅笔宽度",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边压力",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纸张亮度",
+          "initialText": "25",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d585",
       "kind": "filter",
       "label": "粗糙蜡笔...",
       "en": "Rough Pastels",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边细节",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "画布",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "20",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "下",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反相",
+          "initialText": "关",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d586",
       "kind": "filter",
       "label": "底纹效果...",
       "en": "Underpainting",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔大小",
+          "initialText": "6",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理覆盖",
+          "initialText": "16",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "画布",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "缩放",
+          "initialText": "100",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "凸现",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光照",
+          "initialText": "上",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "反相",
+          "initialText": "关",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d587",
       "kind": "filter",
       "label": "调色刀...",
       "en": "Palette Knife",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边大小",
+          "initialText": "25",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "描边细节",
+          "initialText": "3",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "软化度",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d588",
       "kind": "filter",
       "label": "干画笔...",
       "en": "Dry Brush",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔大小",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔细节",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d589",
       "kind": "filter",
       "label": "海报边缘...",
       "en": "Poster Edges",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "边缘厚度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边缘强度",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "海报化",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d590",
       "kind": "filter",
       "label": "海绵...",
       "en": "Sponge",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔大小",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "清晰度",
+          "initialText": "12",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d591",
       "kind": "filter",
       "label": "绘画涂抹...",
       "en": "Paint Daubs",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔大小",
+          "initialText": "8",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "锐化程度",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "画笔类型",
+          "initialText": "简单",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d592",
       "kind": "filter",
       "label": "胶片颗粒...",
       "en": "Film Grain",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "颗粒",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高光区域",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d593",
       "kind": "filter",
       "label": "木刻...",
       "en": "Cutout",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "色阶数",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边缘简化度",
+          "initialText": "4",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "边缘逼真度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d594",
       "kind": "filter",
       "label": "霓虹灯光...",
       "en": "Neon Glow",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "发光大小",
+          "initialText": "5",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "发光亮度",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "发光颜色",
+          "initialText": "#0000FF",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d595",
       "kind": "filter",
       "label": "水彩...",
       "en": "Watercolor",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "画笔细节",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "阴影强度",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "纹理",
+          "initialText": "1",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d596",
       "kind": "filter",
       "label": "塑料包装...",
       "en": "Plastic Wrap",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "高光强度",
+          "initialText": "15",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "细节",
+          "initialText": "9",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "平滑度",
+          "initialText": "7",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d597",
       "kind": "filter",
       "label": "涂抹棒...",
       "en": "Smudge Stick",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "描边长度",
+          "initialText": "2",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "高光区域",
+          "initialText": "0",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "强度",
+          "initialText": "10",
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "gallery-effects"
+      ]
     },
     {
       "id": "filter-d599",
