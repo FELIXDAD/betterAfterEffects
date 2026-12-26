@@ -1583,6 +1583,203 @@ fn layer_and_path_parameters_are_indices() {
     );
 }
 
+/// Text ▸ Path Options and More Options as AE 26.2.1 has them: where they are,
+/// what they start with, what they refuse and with which words.
+#[test]
+fn text_has_path_and_more_options() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 400, 200, 1, 4, 25);
+        var l = c.layers.addText("abc"), t = l.property("ADBE Text Properties"), q = t.property("ADBE Text Path Options");
+        function no(f) { try { return f(); } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        function names(g) { for (var o = [], i = 1; i <= g.numProperties; i++) o.push(g.property(i).matchName); return o; }
+        function values() { for (var o = [], i = 1; i <= 6; i++) o.push(q.property(i).value); return o; }
+        var tree = [names(t), names(q), names(t.moreOption), q.propertyIndex, q.propertyDepth, q.property(1).propertyDepth,
+            q.parentProperty.matchName, q.property(1).propertyValueType === PropertyValueType.MASK_INDEX, l.text.pathOption.firstMargin.name];
+        var start = [values(), q.property(1).isModified, q.property(5).canSetExpression,
+            no(function () { q.path.setValue(1); }), no(function () { q.reversePath.setValue(1); })];
+        var masks = l.property("ADBE Mask Parade"), arc = new Shape(); arc.vertices = [[-100, 0], [0, -40], [100, 0]]; arc.closed = false;
+        masks.addProperty("ADBE Mask Atom"); masks.addProperty("ADBE Mask Atom");
+        masks.property(1).name = "one"; masks.property(2).name = "two";
+        masks.property(1).property("ADBE Mask Shape").setValue(arc); masks.property(2).property("ADBE Mask Shape").setValue(arc);
+        var hidden = [no(function () { q.firstMargin.setValueAtTime(0, 1); }), no(function () { q.firstMargin.setValuesAtTimes([0], [1]); }),
+            no(function () { q.firstMargin.addKey(0); }), no(function () { q.firstMargin.expression = "1"; })];
+        var refused = [], wrong = [3, -1, 1.5, "two", true, undefined];
+        for (var i = 0; i < wrong.length; i++) refused.push(no(function () { q.path.setValue(wrong[i]); }));
+        refused.push(no(function () { q.path.setValueAtTime(0, 1); }), no(function () { q.path.expression = "1"; }));
+        q.path.setValue(2);
+        q.reversePath.setValue(true); q.perpendicularToPath.setValue(0); q.forceAlignment.setValue(1);
+        q.firstMargin.setValue(-20.5); q.lastMargin.setValueAtTime(0, 0); q.lastMargin.setValueAtTime(2, 40);
+        var set = [values(), q.lastMargin.valueAtTime(1, false), q.lastMargin.numKeys, q.path.isModified, q.firstMargin.canSetExpression];
+        q.reversePath.setValue(0); q.reversePath.setValueAtTime(1, 0); q.reversePath.setValueAtTime(2, 1);
+        q.firstMargin.expression = "time * 10";
+        set.push(q.reversePath.valueAtTime(1.5, false), q.reversePath.keyOutInterpolationType(1) === KeyframeInterpolationType.HOLD,
+            q.firstMargin.valueAtTime(2, false));
+        masks.property("one").moveTo(2);
+        var moved = [q.path.value, masks.property(q.path.value).name];
+        q.path.setValue(2);
+        var another = [q.path.value, q.lastMargin.numKeys];
+        q.path.setValue(0);
+        var off = [values(), q.lastMargin.numKeys, q.firstMargin.expression];
+        q.path.setValue(1);
+        var again = [values(), q.lastMargin.numKeys];
+        q.lastMargin.setValue(7); masks.property(1).remove();
+        var deleted = [values(), masks.numProperties];
+        q.path.setValue(1);
+        deleted.push(values());
+        [tree, start, hidden, refused, set, moved, another, off, again, deleted]
+    "#,
+    );
+    let hidden = |what: &str| {
+        format!(
+            "Can not “{what}” with this property, because the property or a parent property is hidden."
+        )
+    };
+    let refused = |why: &str| format!("Unable to call “setValue” because of parameter 1. {why}");
+    assert_eq!(
+        out,
+        norm(json!([
+            [
+                [
+                    "ADBE Text Document",
+                    "ADBE Text Path Options",
+                    "ADBE Text More Options",
+                    "ADBE Text Animators"
+                ],
+                [
+                    "ADBE Text Path",
+                    "ADBE Text Reverse Path",
+                    "ADBE Text Perpendicular To Path",
+                    "ADBE Text Force Align Path",
+                    "ADBE Text First Margin",
+                    "ADBE Text Last Margin"
+                ],
+                [
+                    "ADBE Text Anchor Point Option",
+                    "ADBE Text Anchor Point Align",
+                    "ADBE Text Render Order",
+                    "ADBE Text Character Blend Mode"
+                ],
+                2,
+                2,
+                3,
+                "ADBE Text Properties",
+                true,
+                "First Margin"
+            ],
+            [
+                [0, 0, 1, 0, 0, 0],
+                false,
+                false,
+                refused("Value 1 out of range 0 to 0."),
+                hidden("set value")
+            ],
+            [
+                hidden("set value at time"),
+                hidden("set value at times"),
+                hidden("addKey"),
+                hidden("set expression")
+            ],
+            [
+                refused("Value 3 out of range 0 to 2."),
+                refused("-1 is not an unsigned integer."),
+                refused("1.5 is not an unsigned integer."),
+                refused("two is not an unsigned integer."),
+                refused("true is not an unsigned integer."),
+                refused("Value is undefined."),
+                "Can not perform any keyframe operations on this property, because canVaryOverTime is false.",
+                "Can not set expression or expressionEnabled on this property."
+            ],
+            [[2, 1, 0, 1, -20.5, 0], 20, 2, true, true, 0, true, 20],
+            [1, "two"],
+            [2, 2],
+            [[0, 0, 1, 0, 0, 0], 0, ""],
+            [[1, 0, 1, 0, 0, 0], 0],
+            [[0, 0, 1, 0, 0, 0], 1, [1, 0, 1, 0, 0, 0]]
+        ]))
+    );
+}
+
+/// The values a script gives Text ▸ Path Options and More Options are those the
+/// text is drawn with.
+#[test]
+fn text_options_set_by_scripts_are_drawn() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var c = app.project.items.addComp("C", 400, 200, 1, 4, 25), l = c.layers.addText("abc");
+        var arc = new Shape(); arc.vertices = [[-100, 0], [100, 0]]; arc.closed = false;
+        l.property("ADBE Mask Parade").addProperty("ADBE Mask Atom").property("ADBE Mask Shape").setValue(arc);
+        var q = l.text.pathOption, m = l.text.moreOption;
+        q.path.setValue(1); q.reversePath.setValue(1); q.lastMargin.setValue(30);
+        m.anchorPointGrouping.setValue(4); m.groupingAlignment.setValueAtTime(0, [0, 0]); m.groupingAlignment.setValueAtTime(2, [100, 50]);
+        m.fillANdStroke.setValue(2); m.interCharacterBlending.setValue(5);
+        function no(f) { try { return f(); } catch (e) { return e.message.replace("After Effects error: ", ""); } }
+        [m.anchorPointGrouping.value, m.groupingAlignment.valueAtTime(1, false), m.fillANdStroke.value, m.interCharacterBlending.value,
+         no(function () { m.anchorPointGrouping.setValue(5); }), no(function () { m.anchorPointGrouping.setValueAtTime(0, 2); })]
+    "#,
+    );
+    assert_eq!(
+        out,
+        norm(json!([
+            4,
+            [50, 25],
+            2,
+            5,
+            "Unable to call “setValue” because of parameter 1. Value 5 out of range 1 to 4.",
+            "Can not perform any keyframe operations on this property, because canVaryOverTime is false."
+        ]))
+    );
+    let comp = fx.comps().remove(0);
+    let drawn = |fx: &Fx| {
+        let comp = bae_anim::evaluate_comp(&fx.stage, &comp, Time::ZERO).unwrap();
+        comp.layers[0].text_path.clone()
+    };
+    let path = drawn(&fx).unwrap();
+    assert!(path.mask.as_str().contains("/masks/"));
+    assert!(path.reverse && path.perpendicular && !path.force_alignment);
+    assert_eq!((path.first_margin, path.last_margin), (0.0, 30.0));
+
+    // And they go into an AE project.
+    fx.ok(r#"
+        var q = app.project.item(1).layer(1).text.pathOption;
+        q.forceAlignment.setValueAtTime(1, 0); q.forceAlignment.setValueAtTime(2, 1);
+        q.firstMargin.expression = "time * 10";
+    "#);
+    let doc = bae_interop_ae::export::export(&fx.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap();
+    // For After Effects to open.
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        let file = std::path::Path::new(&out).join("text_options_bae.aep");
+        std::fs::write(file, &bytes).unwrap();
+    }
+    let read = bae_interop_ae::aep::read_aep(&bytes, "text.aep").unwrap();
+    let mut back = Stage::new();
+    let file = std::path::Path::new("text.aep");
+    bae_interop_ae::open_document_into(&read, file, &mut back, &|_| None).unwrap();
+    let comp = query::comps(&back).remove(0);
+    let layer = query::comp_layers(&back, &comp).remove(0);
+    let attr = |attr: &str| query::attr_spec(&back, &layer, attr).cloned().unwrap();
+    assert!(matches!(attr("text:path").value, Some(Value::PrimRef(_))));
+    assert_eq!(attr("text:reverse_path").value, Some(Value::Bool(true)));
+    assert_eq!(attr("text:last_margin").value, Some(Value::Float(30.0)));
+    assert_eq!(
+        attr("text:first_margin").expression.unwrap().source,
+        "time * 10"
+    );
+    let keys = attr("text:force_alignment").keyframes;
+    let keys: Vec<_> = keys
+        .values()
+        .map(|k| (k.value.clone(), k.interp_out))
+        .collect();
+    let hold = bae_model::Interpolation::Hold;
+    assert_eq!(
+        keys,
+        [(Value::Bool(false), hold), (Value::Bool(true), hold)]
+    );
+}
+
 /// A solid's mainSource is a SolidSource (FMT's Glyph Flow tells solids
 /// from footage by it).
 #[test]
