@@ -610,7 +610,9 @@ fn format_for(opaque: bool, size: [u32; 2]) -> ExportFormat {
     if !opaque {
         return with_alpha;
     }
-    let even = size.iter().all(|s| s % 2 == 0 && *s <= 4096);
+    // (Windows' encoders take nothing very small, some graphics cards' not even
+    // 128 pixels.)
+    let even = size.iter().all(|s| s % 2 == 0 && (256..=4096).contains(s));
     [
         (ExportFormat::ProRes422, true),
         (ExportFormat::QuickTimeH264, even),
