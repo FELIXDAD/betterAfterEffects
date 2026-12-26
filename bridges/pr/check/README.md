@@ -45,11 +45,21 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Onl
 | `import_xml`、`frames_xml`、`movie_xml`；`import_otio`、`frames_otio`、`movie_otio` | 同一个合成的另外两种格式。Premiere 导入 XML 以后写的“FCP 转换结果”也读进这一步的结果 |
 | `import_base_xml`、`frames_base_xml` | `open_base` 那条序列的 XML：变速、倒放、关键帧 |
 | `open_older` | 按 Premiere 25.6 的版本号写的工程，26 会不会要求转换 |
+| `import_otio_named` | OTIO 里有一段视频是脱机的：换个名字、第二次再导，看是不是还这样 |
+| `sound_base`、`sound_xml` | 声音在不在 |
 | `panel_place`、`panel_swap` | “改了就更新”靠不靠得住：视频放上时间轴，换成新文件以后多久画面变，片段的长度和位置变不变，旧文件多久能删 |
 | `panel_take` | 选中的片段交给 BAE 要多久，存出来的工程里有没有选中的内容 |
 | After Effects | AE 导入同一个 `.prproj` 以后，图层和画面是什么样 |
 
 不能用脚本摆出来、这次不核对的：蒙版、时间重映射的坡度上再加关键帧、动态链接的合成。
+
+## 结果拿回来以后（在 Mac 上）
+
+```sh
+bridges/pr/check/compare.py RESULTS PACKAGE --bae target/debug/bae --work WORK
+```
+
+把 Premiere 存的工程导进 BAE，渲同样的几帧，列出每一帧差多少；差得多的留一张对照图。
 
 ## 做这个文件夹（在 Mac 上）
 
