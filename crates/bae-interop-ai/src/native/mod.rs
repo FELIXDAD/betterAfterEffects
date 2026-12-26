@@ -41,6 +41,8 @@ pub(crate) use write::{Ids, number};
 #[derive(Debug, Default)]
 pub(crate) struct Native {
     pub boards: Vec<Board>,
+    /// The file's name, or what the document is called before it is saved.
+    pub title: String,
     /// The layers, lowest first.
     layers: Vec<Node>,
     /// The first thing whose look the data do not say (or this module does not read).
@@ -57,6 +59,8 @@ pub(crate) struct Native {
 pub struct Board {
     pub name: String,
     pub rect: Rect,
+    /// The same in every copy of the file, where it has one.
+    pub id: String,
 }
 
 impl Board {
@@ -64,6 +68,7 @@ impl Board {
         Board {
             name: String::new(),
             rect,
+            id: String::new(),
         }
     }
 }
@@ -377,6 +382,9 @@ pub(crate) fn read(data: &[u8]) -> Option<Native> {
         .inspect(count)
         .peekable();
     let mut out = Native::default();
+    let title = text.lines().take(40).flat_map(|l| l.split('\r')).take(40);
+    let title = title.filter_map(|l| l.strip_prefix("%%Title: (")?.trim_end().strip_suffix(')'));
+    out.title = title.map(str::to_owned).next().unwrap_or_default();
     let mut raw = Vec::new();
     let mut boards = Boards::default();
     let mut setup = Setup::default();
@@ -1292,6 +1300,7 @@ impl Native {
         let boards = self.boards.iter().map(|b| Board {
             name: b.name.clone(),
             rect: b.rect + by,
+            id: b.id.clone(),
         });
         Some((doc, boards.collect()))
     }
@@ -1731,6 +1740,7 @@ struct Boards {
     pair: Option<[f64; 2]>,
     corners: [Option<[f64; 2]>; 2],
     name: Option<String>,
+    id: Option<String>,
     found: Vec<Board>,
 }
 
@@ -1746,13 +1756,16 @@ impl Boards {
             self.corners[1] = self.pair.take();
         } else if let Some(name) = line.strip_suffix(" /UnicodeString (Name) ,") {
             self.name = quoted(name);
+        } else if let Some(id) = line.strip_suffix(" /String (ArtboardUUID) ,") {
+            self.id = quoted(id);
         } else if line == "; ," {
             // An artboard's own list ends here; what it says comes in any order.
-            let name = self.name.take();
+            let (name, id) = (self.name.take(), self.id.take());
             if let [Some(a), Some(b)] = std::mem::take(&mut self.corners) {
                 self.found.push(Board {
                     name: name.unwrap_or_default(),
                     rect: Rect::new(a[0], a[1], b[0], b[1]).abs(),
+                    id: id.unwrap_or_default(),
                 });
             }
         } else if line.ends_with("(ArtboardArray) ,") && !self.found.is_empty() {
@@ -1825,6 +1838,7 @@ pub(crate) fn arrange(native: &Native, doc: &mut AiDocument) -> Option<Vec<Board
     let boards = native.boards.iter().map(|b| Board {
         name: b.name.clone(),
         rect: b.rect + bae_vector::kurbo::Vec2::from(shift),
+        id: b.id.clone(),
     });
     Some(boards.collect())
 }

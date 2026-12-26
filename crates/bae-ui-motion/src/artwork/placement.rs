@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bae_interop_ai::follow::{self, Changes};
 use bae_interop_ai::{Artwork, Copied, LAYERS_OF_ARTWORK, artwork_layers};
 use bae_model::{
     AttrSpec, FrameRate, PrimPath, PrimTree, Stage, Time, UNDO_GROUP, UndoGroup, Value,
@@ -62,6 +63,22 @@ impl Target {
         })
     }
 
+    /// For layers of any comp.
+    pub(super) fn nowhere(frame_rate: FrameRate, duration: Time) -> Self {
+        Target {
+            comp: PrimPath::root(),
+            size: [1920.0, 1080.0],
+            before: Vec::new(),
+            above: None,
+            frame_rate,
+            duration,
+            pictures: super::pictures::folder(None),
+            start: None,
+            filed: false,
+            undo_group: None,
+        }
+    }
+
     /// As the panel has it in After Effects: its layers begin at the playhead and end with the
     /// comp, and what else is made for them is filed.
     #[must_use]
@@ -95,6 +112,9 @@ const MATTE: &str = "track_matte_layer";
 
 /// What shapes made of a text do not have from it, beside that.
 const KEPT: [&str; 3] = ["blend_mode", "track_matte", "enabled"];
+
+/// What updates layers that follow their file.
+const FOLLOW: &str = "layer.follow_artwork";
 
 /// A wait longer than this is told in the log.
 const SLOW: Duration = Duration::from_millis(30);
@@ -140,7 +160,17 @@ pub struct Placement {
     /// When it was made, and first worked on: between the two, the window is busy.
     made: Instant,
     first: Option<Instant>,
+    /// Commands before all that, and after it.
+    before: VecDeque<(&'static str, Json)>,
+    after: VecDeque<(&'static str, Json)>,
+    /// Of layers that follow their file: nothing is selected, and this is told how it went.
+    done: Option<Done>,
 }
+
+type Done = Box<dyn FnOnce(Result<(), String>) + Send>;
+
+/// What a command that did nothing is said to have failed for.
+pub const NOTHING_CHANGED: &str = "nothing changed";
 
 impl fmt::Debug for Placement {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -178,12 +208,32 @@ impl Placement {
             }
         }
         let mut sheets = Vec::new();
+        // (What the layers note about themselves is of what is written on them now.)
+        follow::tag(&mut artwork, 0, &["start_time", "in_point", "out_point"]);
+        let how = follow::link(copied, target.size, &job.placing);
+        let link = new_link()?;
+        for layer in &mut artwork.layers {
+            let link = AttrSpec::with_value(Value::PrimRef(link.clone()));
+            layer.spec.attrs.insert(follow::LINK.into(), link);
+        }
+        *job.link.lock() = Some((link.clone(), how.title.clone(), how.boards.clone()));
         let last = sheet(job, artwork, &target, &mut sheets)?;
         let main = &mut sheets[last];
         main.comp = Some(target.comp.clone());
         main.above.clone_from(&target.above);
         job.step("commands");
+        let link = match serde_json::to_string(&how) {
+            Ok(how) => json!({"link": link, "how": how}),
+            Err(e) => return Err(e.to_string()),
+        };
         Ok(Placement {
+            before: [("layer.link_artwork", link)].into(),
+            ..Placement::empty(job, target, sheets)
+        })
+    }
+
+    fn empty(job: &Arc<Job>, target: Target, sheets: Vec<Sheet>) -> Self {
+        Placement {
             job: job.clone(),
             target,
             sheets,
@@ -192,7 +242,70 @@ impl Placement {
             turns: Default::default(),
             made: Instant::now(),
             first: None,
-        })
+            before: VecDeque::new(),
+            after: VecDeque::new(),
+            done: None,
+        }
+    }
+
+    /// What is to be done for layers to be as their file is (`changes`), as one undo step.
+    /// `target`: of the new ones, but for the comp. `done` is told when it is, or why not.
+    pub(super) fn follow(
+        job: &Arc<Job>,
+        changes: Changes,
+        target: &Target,
+        done: impl FnOnce(Result<(), String>) + Send + 'static,
+    ) -> Result<Self, String> {
+        let mut sheets = Vec::new();
+        for new in changes.layers {
+            let last = sheet(job, new.artwork, target, &mut sheets)?;
+            sheets[last].comp = Some(new.comp);
+            sheets[last].above = new.above;
+        }
+        let mut target = target.clone();
+        target.undo_group.get_or_insert_with(UndoGroup::new);
+        let mut all = Placement::empty(job, target, sheets);
+        let value = |(path, attr, value): (PrimPath, String, Option<Value>)| json!({"path": path, "attr": attr, "value": value});
+        let set: Vec<Json> = changes.set.into_iter().map(value).collect();
+        let insert: Vec<Json> = (changes.insert.into_iter())
+            .map(|(into, tree, below)| json!({"into": into, "tree": tree, "below": below}))
+            .collect();
+        let remove: Vec<Json> = changes.remove.iter().map(|p| json!(p)).collect();
+        // A millisecond or two each.
+        for (what, all_of, most) in [
+            ("set", set, 60),
+            ("remove", remove, 60),
+            ("insert", insert, 30),
+        ] {
+            let mut rest = all_of.into_iter().peekable();
+            while rest.peek().is_some() {
+                let some: Vec<Json> = rest.by_ref().take(most).collect();
+                all.before.push_back((FOLLOW, json!({ what: some })));
+            }
+        }
+        for (layer, picture) in changes.pictures {
+            all.before.push_back(("item.replace_file", {
+                let files =
+                    super::pictures::files(job, &[(String::new(), picture)], &all.target.pictures)?;
+                let file = files.into_iter().next().ok_or("no picture")?;
+                json!({"item": layer, "file": file})
+            }));
+        }
+        for layers in changes.gone.chunks(20) {
+            all.after.push_back((FOLLOW, json!({ "layers": layers })));
+        }
+        if !changes.items.is_empty() {
+            all.after
+                .push_back((FOLLOW, json!({ "items": changes.items })));
+        }
+        let order: Vec<Json> = (changes.order.into_iter())
+            .map(|(of, children)| json!({"of": of, "children": children}))
+            .collect();
+        if !order.is_empty() {
+            all.after.push_back((FOLLOW, json!({ "order": order })));
+        }
+        all.done = Some(Box::new(done));
+        Ok(all)
     }
 
     fn run(&mut self, id: &str, mut params: Json, run: Run<'_>) -> Result<Json, String> {
@@ -208,8 +321,17 @@ impl Placement {
             return Err(CANCELLED.into());
         }
         let read = |v: Json| serde_json::from_value(v).map_err(|e| e.to_string());
+        if let Some((id, params)) = self.before.pop_front() {
+            self.command(id, params, run)?;
+            return Ok(self.has_more());
+        }
         let count = self.sheets.len();
-        let sheet = &mut self.sheets[self.at];
+        let Some(sheet) = self.sheets.get_mut(self.at) else {
+            if let Some((id, params)) = self.after.pop_front() {
+                self.command(id, params, run)?;
+            }
+            return Ok(self.has_more());
+        };
         if let Some((name, [width, height])) = sheet.new.take() {
             // The comp of a whole artboard is shown by nothing but the comp pasted into.
             let is_board = self.job.placing.board && self.at + 2 == count;
@@ -285,7 +407,19 @@ impl Placement {
         while self.sheets.get(self.at).is_some_and(Sheet::is_done) {
             self.at += 1;
         }
-        Ok(self.at < self.sheets.len())
+        Ok(self.has_more())
+    }
+
+    fn has_more(&self) -> bool {
+        self.at < self.sheets.len() || !self.before.is_empty() || !self.after.is_empty()
+    }
+
+    /// One of the commands around the layers. (What it says can be so already.)
+    fn command(&mut self, id: &str, params: Json, run: Run<'_>) -> Result<(), String> {
+        match self.run(id, params, run) {
+            Err(why) if why != NOTHING_CHANGED => Err(why),
+            _ => Ok(()),
+        }
     }
 
     /// Nothing of it is in the comp yet.
@@ -340,12 +474,20 @@ impl Placement {
                      {between:.0?} between them"
                 );
                 self.job.step("paste");
+                if let Some(done) = self.done.take() {
+                    self.job.finish(Ok(0));
+                    done(Ok(()));
+                    return false;
+                }
                 let count = self.sheets.last().map_or(0, |s| s.paths.len());
                 self.job.placed(session, &self.target, count);
             }
             Err(why) => {
                 if self.begun {
                     let _ = run(&Invocation::new(bae_ui::action::ids::UNDO));
+                }
+                if let Some(done) = self.done.take() {
+                    done(Err(why.clone()));
                 }
                 self.job.finish(Err(why));
             }
@@ -377,6 +519,14 @@ impl Sheet {
             && self.hidden.is_empty()
             && self.texts.is_empty()
     }
+}
+
+/// Where nobody else makes one, also on another computer.
+fn new_link() -> Result<PrimPath, String> {
+    use std::hash::{BuildHasher as _, RandomState};
+    let name = RandomState::new().hash_one(std::time::SystemTime::now());
+    let path = format!("{}/ai_{name:016x}", follow::LINKS);
+    PrimPath::new(&path).map_err(|e| e.to_string())
 }
 
 fn read_paths(made: &Json) -> Result<Vec<PrimPath>, String> {

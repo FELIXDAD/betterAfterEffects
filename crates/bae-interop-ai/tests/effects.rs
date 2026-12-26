@@ -355,6 +355,7 @@ fn effects_on_scaled_images() {
         let mut board = Artboard::new("", [100.0, 100.0]);
         board.layers.push(objects);
         let copied = Copied {
+            title: String::new(),
             doc: AiDocument {
                 artboards: vec![board],
                 ..AiDocument::default()

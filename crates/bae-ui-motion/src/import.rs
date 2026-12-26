@@ -17,6 +17,7 @@ pub(crate) mod auto_reload;
 mod decoder;
 pub(crate) mod locate;
 mod saved;
+pub(crate) use auto_reload::{asset_files, located};
 mod verify;
 pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
@@ -1369,6 +1370,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(crate::artwork::follow::ZH);
+    app.insert_resource(Arc::new(crate::artwork::follow::Followers::default()));
     let watcher = Arc::new(auto_reload::FocusReload::default());
     app.insert_resource(watcher.clone());
     let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.media/focus-reload", watcher);

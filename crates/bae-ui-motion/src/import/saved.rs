@@ -1,5 +1,6 @@
 //! Illustrator and PDF footage follows its file: saved in Illustrator, it is
-//! read again at once, while BAE's window is behind.
+//! read again at once, while BAE's window is behind. So do layers pasted from
+//! there ([`crate::artwork::follow`]), whose files are watched here, too.
 //!
 //! A thread waits for the system to tell of a file ([`bae_platform::watch`]; it
 //! asks for nothing by itself), waits until the file is whole and reads it.
@@ -7,6 +8,7 @@
 //! was read is what is drawn next. Preferences ▸ Import ▸ Auto-Reload turns it off.
 use super::auto_reload::{Source, asset_files, located};
 use super::{ImportDefaults, Probed};
+use crate::artwork::follow::{Followers, Linked, SavedFile};
 use crate::footage_status::{FootageStatus, footage_changed};
 use bae_interop_ai::footage::{Stamp, is_whole, stamp};
 use bae_model::{AssetFile, PrimPath, PrimType, Stage};
@@ -29,6 +31,7 @@ const TRIES: u32 = 5;
 struct Follow {
     project: Option<PathBuf>,
     sources: Vec<Source>,
+    links: Vec<Linked>,
     defaults: ImportDefaults,
     ctx: egui::Context,
 }
@@ -41,10 +44,17 @@ struct Update {
     file: bae_motion::ImportFile,
 }
 
+/// What was saved.
+#[derive(Default)]
+struct News {
+    updates: Vec<Update>,
+    links: Vec<SavedFile>,
+}
+
 struct Thread {
     send: Option<mpsc::Sender<Follow>>,
     waker: Waker,
-    saved: Mutex<mpsc::Receiver<Vec<Update>>>,
+    saved: Mutex<mpsc::Receiver<News>>,
 }
 
 impl Thread {
@@ -79,6 +89,7 @@ impl Drop for Thread {
 struct Asked {
     revision: Option<u64>,
     items: Arc<[PrimPath]>,
+    links: Arc<[Linked]>,
     project: Option<PathBuf>,
     on: bool,
 }
@@ -93,11 +104,18 @@ impl Saved {
     /// Every frame: the thread is told when the footage is another, and items
     /// whose files were saved take them.
     pub(super) fn follow(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>, on: bool) {
-        self.keep(ctx, cx, on);
-        let Some(Some(thread)) = self.thread.get() else {
-            return;
-        };
-        let updates: Vec<Update> = thread.saved.lock().unwrap().try_iter().flatten().collect();
+        let links = self.keep(ctx, cx, on);
+        let mut news = News::default();
+        if let Some(Some(thread)) = self.thread.get() {
+            for more in thread.saved.lock().unwrap().try_iter() {
+                news.updates.extend(more.updates);
+                news.links.extend(more.links);
+            }
+        }
+        if let Some(followers) = cx.resources.get::<Arc<Followers>>() {
+            followers.frame(ctx, cx, &links, news.links);
+        }
+        let updates = news.updates;
         if updates.is_empty() {
             return;
         }
@@ -120,23 +138,37 @@ impl Saved {
         super::apply_reloads(cx, reloads, true);
     }
 
-    fn keep(&self, ctx: &egui::Context, cx: &PanelContext<'_>, on: bool) {
+    /// Returns the links there are.
+    fn keep(&self, ctx: &egui::Context, cx: &PanelContext<'_>, on: bool) -> Arc<[Linked]> {
         let project = cx.resources.get::<bae_ui::files::ProjectFile>();
         let project = project.and_then(|p| p.get());
         let mut asked = self.asked.lock().unwrap();
         let revision = cx.stage.revision();
         let changed = |r| r != revision && footage_changed(cx.stage, r, &asked.items);
-        let news = asked.on != on || asked.project != project || asked.revision.is_none_or(changed);
+        let links = match asked.revision == Some(revision) {
+            true => asked.links.clone(),
+            false => crate::artwork::follow::links(cx.stage),
+        };
+        // (Not what is noted of the files: that is another after each save.)
+        let key = |l: &Linked| (l.link.clone(), l.file.original.clone(), l.begun);
+        let linked = asked.links.iter().map(key).eq(links.iter().map(key));
+        let news = asked.on != on
+            || !linked
+            || asked.project != project
+            || asked.revision.is_none_or(changed);
         asked.revision = Some(revision);
+        asked.links = links.clone();
         if !news {
-            return;
+            return links;
         }
         asked.items = cx.stage.prims_of(&PrimType::ASSET);
         (asked.on, asked.project) = (on, project.clone());
         let items = asked.items.iter().filter(|i| on && is_vector(cx.stage, i));
         let sources: Vec<Source> = items.filter_map(|i| Source::of(cx.stage, i)).collect();
-        if sources.is_empty() && self.thread.get().is_none() {
-            return;
+        let wanted = links.iter().filter(|l| on && l.begun);
+        let wanted: Vec<Linked> = wanted.cloned().collect();
+        if sources.is_empty() && wanted.is_empty() && self.thread.get().is_none() {
+            return links;
         }
         let start = || {
             let thread = Thread::start();
@@ -146,10 +178,12 @@ impl Saved {
             thread.follow(Follow {
                 project,
                 sources,
+                links: wanted,
                 defaults: ImportDefaults::of(&crate::prefs::current(cx.resources)),
                 ctx: ctx.clone(),
             });
         }
+        links
     }
 }
 
@@ -172,10 +206,10 @@ struct Waiting {
     tries: u32,
 }
 
-fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender<Vec<Update>>) {
+fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender<News>) {
     let mut follow: Option<Follow> = None;
-    // By where they are, with the sources that show each.
-    let mut files = HashMap::<PathBuf, Vec<usize>>::new();
+    // By where they are, with the sources that show each, and the links.
+    let mut files = HashMap::<PathBuf, [Vec<usize>; 2]>::new();
     // As they were read last, or when they were first asked for.
     let mut known = HashMap::<PathBuf, Option<Stamp>>::new();
     let mut waiting = HashMap::<PathBuf, Waiting>::new();
@@ -205,11 +239,13 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
         if others {
             files.clear();
             let assets = asset_files(follow.project.as_deref());
-            for (i, source) in follow.sources.iter().enumerate() {
+            let sources = follow.sources.iter().map(|s| (0, &s.file)).enumerate();
+            let links = follow.links.iter().map(|l| (1, &l.file)).enumerate();
+            for (i, (kind, file)) in sources.chain(links) {
                 // One that is missing is waited for where it was.
-                let path = located(&assets, &source.file);
-                let path = path.unwrap_or_else(|| PathBuf::from(&source.file.original));
-                files.entry(path).or_default().push(i);
+                let path = located(&assets, file);
+                let path = path.unwrap_or_else(|| PathBuf::from(&file.original));
+                files.entry(path).or_default()[kind].push(i);
             }
             known.retain(|f, _| files.contains_key(f));
             for file in files
@@ -228,7 +264,7 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
             .filter(|(_, w)| w.at <= now)
             .map(|(f, _)| f.clone())
             .collect();
-        let mut updates = Vec::new();
+        let mut news = News::default();
         for file in due {
             let Some(mut waited) = waiting.remove(&file) else {
                 continue;
@@ -243,20 +279,25 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
                 waiting.insert(file, waited);
                 continue;
             }
-            let of = &files[&file];
+            let [of, links] = &files[&file];
             let started = Instant::now();
-            match read(&file, &follow.defaults) {
+            match read(&file, &follow.defaults, !of.is_empty()) {
                 Some((current, probed)) if stamp(&file) == now => {
                     let name = file.file_name().unwrap_or_default();
                     let took = started.elapsed().as_secs_f64() * 1e3;
                     tracing::info!("{}: saved, read in {took:.1} ms", name.display());
+                    news.links.extend(links.iter().map(|i| SavedFile {
+                        link: follow.links[*i].link.clone(),
+                        path: file.clone(),
+                        current: current.clone(),
+                    }));
                     known.insert(file, now);
                     let items = of.iter().map(|i| &follow.sources[*i]);
-                    updates.push(Update {
+                    news.updates.extend(probed.map(|file| Update {
                         items: items.map(|s| (s.item.clone(), s.file.clone())).collect(),
                         current,
-                        file: probed,
-                    });
+                        file,
+                    }));
                 }
                 _ if waited.tries < TRIES => {
                     waited.at = Instant::now() + AGAIN * 2u32.pow(waited.tries);
@@ -268,8 +309,8 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
                 _ => tracing::warn!("{}: saved, but it cannot be read", file.display()),
             }
         }
-        if !updates.is_empty() {
-            if complete.send(updates).is_err() {
+        if !(news.updates.is_empty() && news.links.is_empty()) {
+            if complete.send(news).is_err() {
                 return;
             }
             follow.ctx.request_repaint();
@@ -277,15 +318,23 @@ fn run(mut watch: Watch, asked: &mpsc::Receiver<Follow>, complete: &mpsc::Sender
     }
 }
 
-fn read(file: &Path, defaults: &ImportDefaults) -> Option<(AssetFile, bae_motion::ImportFile)> {
+/// `footage`: it is that, too, or only layers follow it.
+fn read(
+    file: &Path,
+    defaults: &ImportDefaults,
+    footage: bool,
+) -> Option<(AssetFile, Option<bae_motion::ImportFile>)> {
     if !is_whole(file) {
         return None;
     }
     let current = AssetFile::from_path(file, None, false).ok()?;
+    if !footage {
+        return Some((current, None));
+    }
     let mut probed = Probed::default();
     let mode = bae_media::SequenceMode::Single;
     super::probe_file(file, None, mode, defaults, &mut HashSet::new(), &mut probed);
-    Some((current, probed.files.pop()?))
+    Some((current, Some(probed.files.pop()?)))
 }
 
 #[cfg(all(test, any(target_os = "macos", windows)))]

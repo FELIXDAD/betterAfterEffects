@@ -637,7 +637,7 @@ pub fn work(
             Outcome::Changed => Ok(output),
             Outcome::ReadOnly => Err("the project is read-only".into()),
             Outcome::Failed(error) => Err(error.to_string()),
-            Outcome::Unchanged | Outcome::Unknown => Err("nothing changed".into()),
+            Outcome::Unchanged | Outcome::Unknown => Err(artwork::NOTHING_CHANGED.into()),
         }
     })
 }

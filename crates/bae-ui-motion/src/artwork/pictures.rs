@@ -217,6 +217,7 @@ impl Job {
             alone.boards = vec![Board {
                 name: String::new(),
                 rect: board,
+                id: String::new(),
             }];
             let (stage, comp) = self.scratch(&alone, size, target)?;
             let drawn = draw(&stage, &comp)?;
@@ -427,6 +428,7 @@ mod tests {
         let mut board = Artboard::new("", [64.0, 64.0]);
         board.layers.push(layer);
         let copied = Copied {
+            title: String::new(),
             doc: AiDocument {
                 artboards: vec![board],
                 ..AiDocument::default()

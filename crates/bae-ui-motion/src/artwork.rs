@@ -5,6 +5,7 @@
 //! only when asked for it, and takes half a second for that when it is busy.
 
 mod ahead;
+pub(crate) mod follow;
 mod out;
 mod pictures;
 mod placement;
@@ -26,7 +27,7 @@ use serde_json::json;
 
 pub(crate) use out::{Format, copied, export, exported};
 pub use pictures::{Draw, Drawn};
-pub use placement::{COMPS, Paster, Placement, Run, Target};
+pub use placement::{COMPS, NOTHING_CHANGED, Paster, Placement, Run, Target};
 
 use crate::session::{Pending, Session, SharedSession};
 use ahead::Ahead;
@@ -256,6 +257,8 @@ pub struct Job {
     written: Mutex<Vec<PathBuf>>,
     /// Files only its own pictures were made of; deleted in any case.
     scraps: Mutex<Vec<PathBuf>>,
+    /// What the layers follow their file by, the document's name and artboards.
+    link: Mutex<Option<(PrimPath, String, Vec<String>)>>,
 }
 
 /// What has become of a [`Job`].
@@ -304,6 +307,7 @@ impl Job {
             packed: Mutex::default(),
             written: Mutex::default(),
             scraps: Mutex::default(),
+            link: Mutex::default(),
         })
     }
 
@@ -508,7 +512,8 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
     let job = Job::new(Placing::default());
     let resources = cx.resources;
     let project = resources.get::<bae_ui::files::ProjectFile>();
-    let target = target.beside(project.and_then(|p| p.get()).as_deref());
+    let project = project.and_then(|p| p.get());
+    let target = target.beside(project.as_deref());
     // (Without a window there is nobody to press it.)
     let window = resources.get::<Paster>().zip(resources.get::<Actions>());
     let Some((paster, actions)) = window.map(|(p, a)| (p.clone(), a.clone())) else {
@@ -526,6 +531,9 @@ pub(crate) fn paste(cx: &PanelContext<'_>, session: &SharedSession) -> bool {
         job.place(copied, target, |p| paster.paste(p));
         // (The layers are made on the document's thread, and may be refused there.)
         let progress = job.wait(LONGEST);
+        if progress.failed.is_none() {
+            follow::connect(&job, None, project.as_deref(), &actions);
+        }
         // (With other differences to Illustrator the window says the fonts, too, once the layers
         // are there.)
         if progress.failed.is_none() && !progress.unlike.is_empty() {

@@ -126,6 +126,25 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
     })
 }
 
+/// Illustrator's own data in an .ai file, which has them in the first page.
+pub(crate) fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
+    let pdf = PdfFile::open(bytes).ok()?;
+    let (all, none) = (pdf.dict_get(&pdf.root()?, b"Pages"), Dict::default());
+    let (mut pages, mut seen) = (Vec::new(), HashSet::new());
+    collect_pages(&pdf, &all, &none, &mut pages, &mut seen, 0);
+    let mut dict = pages.into_iter().next()?;
+    for key in [b"PieceInfo".as_slice(), b"Illustrator", b"Private"] {
+        dict = pdf.dict_get(&dict, key).as_dict()?.clone();
+    }
+    // In pieces, from 1 on.
+    let piece = |n: usize| {
+        let stream = dict.get(format!("AIPrivateData{n}").as_bytes())?;
+        pdf.stream_data(stream).ok()
+    };
+    let data: Vec<u8> = (1..).map_while(piece).flatten().collect();
+    (!data.is_empty()).then_some(data)
+}
+
 /// Leaf pages with inherited attributes merged in.
 fn collect_pages(
     pdf: &PdfFile<'_>,
