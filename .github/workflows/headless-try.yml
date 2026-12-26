@@ -46,13 +46,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Toolchain
         run: rustup toolchain install || rustup show
-      - name: The linker's map has the functions' names
-        if: runner.os == 'Windows'
-        run: |
-          mkdir probe && cd probe
-          printf '#[inline(never)]\nfn quiet(x: usize) -> usize { x * 3 + std::process::id() as usize }\nfn main() { println!("{}", quiet(std::env::args().count())); }\n' > p.rs
-          LINK=/MAP rustc -O -Clto=fat -Csymbol-mangling-version=v0 -Cstrip=none p.rs
-          ls *.map; grep -ohE '\b_R[A-Za-z0-9_.$]+' *.map | grep quiet
+      - name: The script itself, on a small workspace
+        run: tools/headless/selftest.sh ${{ matrix.try.options }}
       - name: Build
         run: tools/headless/build.sh ${{ matrix.try.options }} out
       - name: Numbers

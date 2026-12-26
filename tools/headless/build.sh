@@ -44,9 +44,10 @@ build() { # <more flags> <folder>
   mkdir -p "$2"; touch "$2/began"
   local release=target/$host/release
   RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-aex-runner
-  # (link.exe reads LINK: a map with the names of all functions beside each program.)
+  # (link.exe reads LINK: a map with the names of all functions beside each program. With a
+  # slash, Git's shell takes it for a path.)
   if [ -n "$windows" ]; then
-    LINK=/MAP RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
+    LINK=-MAP RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
     local map; map=$(find "$release" -name 'bae?cli*.map' -newer "$2/began" | head -1)
     [ -n "$map" ] || { echo "no map of bae-cli:"; find "$release" -name '*.map' | head; exit 1; }
     grep -oE '\b_R[A-Za-z0-9_.$]+' "$map" | sort -u > "$2/names"
@@ -54,7 +55,7 @@ build() { # <more flags> <folder>
   else
     RUSTFLAGS="$flags $1" cargo build "${args[@]}" --bin bae-cli
     local symbols; symbols=$(find "$release" -maxdepth 1 -name 'bae?cli.dSYM')
-    cp -R "$symbols" "$2/bae-cli.dSYM"
+    cp -RL "$symbols" "$2/bae-cli.dSYM" # (a link to the build folder)
     "$(rustc --print sysroot)/lib/rustlib/$host/bin/llvm-nm" --defined-only -j "$2"/bae-cli.dSYM/Contents/Resources/DWARF/* | sort -u > "$2/names"
   fi
   cp "$release/bae-cli$exe" "$release/bae-aex-runner$exe" "$2/"
