@@ -889,9 +889,19 @@ pub fn scene_layers(
             tree: None,
             text_outlines: None,
             nested: None,
+            given: None,
         })
         .collect();
     if let Some(frames) = frames {
+        if detail == LayerDetail::Effects {
+            for (l, layer) in layers.iter_mut().zip(&comp.layers) {
+                let given = layer.effects.iter().map(|e| crate::effect::GivenEffect {
+                    effect: e.clone(),
+                    keys: frames.parameter_keys(&e.path, &[]),
+                });
+                l.given = (!layer.effects.is_empty()).then(|| given.collect());
+            }
+        }
         for l in &mut layers {
             l.properties = frames.layer_properties(&l.path, comp.time);
             l.ae_id = frames.ae_id(&l.path);
@@ -901,7 +911,7 @@ pub fn scene_layers(
             if detail >= LayerDetail::Keys {
                 l.curves = layer_curves(frames, &l.path);
             }
-            if detail == LayerDetail::Trees {
+            if detail >= LayerDetail::Trees {
                 l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
             }
         }
@@ -1082,6 +1092,10 @@ fn hash_scene_layers(layers: &[crate::effect::SceneLayer], h: &mut FxHasher) {
         }
         l.curves.as_ref().map(|c| c.hash).hash(h);
         l.comp_sound.as_ref().map(|c| c.content).hash(h);
+        for g in l.given.iter().flat_map(|g| g.iter()) {
+            g.effect.hash_into(h);
+            g.keys.iter().for_each(|k| k.hash_into(h));
+        }
         if let Some(paths) = &l.text_outlines {
             for p in paths.iter() {
                 p.closed.hash(h);
@@ -6977,7 +6991,7 @@ impl Builder<'_, '_> {
                 }
             }
         }
-        if detail == LayerDetail::Trees {
+        if detail >= LayerDetail::Trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content
                     && c.provider == crate::anim::TEXT_PROVIDER

@@ -20,6 +20,8 @@ struct Stored {
     #[serde(default)]
     asks_keys: BTreeSet<String>,
     #[serde(default)]
+    calls_effects: BTreeSet<String>,
+    #[serde(default)]
     several: BTreeMap<String, Several>,
 }
 
@@ -60,6 +62,7 @@ impl Stored {
             LayerDetail::Facts => &mut self.asks_layers,
             LayerDetail::Keys => &mut self.asks_keys,
             LayerDetail::Trees => &mut self.walks_layers,
+            LayerDetail::Effects => &mut self.calls_effects,
         }
     }
 }

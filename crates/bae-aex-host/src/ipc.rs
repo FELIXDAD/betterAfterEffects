@@ -383,6 +383,28 @@ pub struct FrameContext {
     /// ([`Reply::NeedsTimes`]): it is rendered when its time comes.
     #[serde(default)]
     pub ahead: bool,
+    /// Which of its layer's effects it is, the first one 0.
+    #[serde(default)]
+    pub place: Option<u32>,
+    /// The effects on its layer, itself among them, for a plug-in that calls the others
+    /// ([`LayerDetail::Effects`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<BesideEffect>,
+}
+
+/// An effect on the layer of the one that renders, which may call it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BesideEffect {
+    /// Its plug-in's file, and which of the file's effects it is; `None` for one of BAE's.
+    pub plugin: Option<(PathBuf, u32)>,
+    /// Which use of the effect.
+    pub instance: u64,
+    /// One value per parameter.
+    pub values: Vec<ParamValue>,
+    /// Its parameters over time ([`Animation::params`]).
+    pub params: Vec<ParamKeys>,
+    /// What the plug-in keeps of it besides its parameters.
+    pub kept: Kept,
 }
 
 impl FrameContext {
@@ -397,6 +419,8 @@ impl FrameContext {
             shutter: self.shutter,
             sounds: Vec::new(),
             ahead: self.ahead,
+            place: self.place,
+            beside: self.beside.clone(),
         }
     }
 }
@@ -1366,6 +1390,8 @@ pub enum LayerDetail {
     Keys,
     /// Their properties too ([`CompLayer::tree`]), and nested comps.
     Trees,
+    /// All that the effects on its own layer are set to ([`FrameContext::beside`]).
+    Effects,
 }
 
 /// Why a call did not complete.
@@ -1427,6 +1453,12 @@ impl std::fmt::Display for RunnerError {
             }
             RunnerError::NeedsLayers(LayerDetail::Trees) => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
+            }
+            RunnerError::NeedsLayers(LayerDetail::Effects) => {
+                write!(
+                    f,
+                    "the plug-in calls the effects beside it, which BAE did not send"
+                )
             }
             RunnerError::NeedsSounds(_) => write!(f, "the plug-in asks what a layer sounds like"),
             RunnerError::NeedsTimes => {
