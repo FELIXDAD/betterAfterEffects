@@ -1,0 +1,1621 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "status": "按效果清单顺序列出实机入口。索引只统计菜单去向，有关默认值、坐标、撤销和未测项见各页。所有截图仅在采集机保存。",
+  "effects": [
+    {
+      "order": 1,
+      "label": "效果 ▸ 应用上一个效果",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Adobe Apply Last Effect",
+        "ai:menu/Adobe Apply Last Effect"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-003",
+        "AI-FXNOW-004"
+      ]
+    },
+    {
+      "order": 2,
+      "label": "效果 ▸ 上一个效果",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Adobe Last Effect",
+        "ai:menu/Adobe Last Effect"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-005",
+        "AI-FXNOW-006"
+      ]
+    },
+    {
+      "order": 3,
+      "label": "效果 ▸ 文档栅格效果设置...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Rasterize Effect Setting",
+        "ai:menu/Live Rasterize Effect Setting"
+      ],
+      "record": "document-raster-effects-settings.md",
+      "cases": [
+        "AI-RASTERSET-001",
+        "AI-RASTERSET-002"
+      ]
+    },
+    {
+      "order": 4,
+      "label": "效果 ▸ 3D 和材质 ▸ 凸出和斜角...",
+      "entry": "3D 和材质面板",
+      "covers": [
+        "ai:effect/Live Adobe Geometry3D Extrude",
+        "ai:menu/Live Adobe Geometry3D Extrude"
+      ],
+      "record": "3d-effects.md",
+      "cases": [
+        "AI-FX3D-001",
+        "AI-FX3D-002"
+      ]
+    },
+    {
+      "order": 5,
+      "label": "效果 ▸ 3D 和材质 ▸ 绕转...",
+      "entry": "3D 和材质面板",
+      "covers": [
+        "ai:effect/Live Adobe Geometry3D Revolve",
+        "ai:menu/Live Adobe Geometry3D Revolve"
+      ],
+      "record": "3d-effects.md",
+      "cases": [
+        "AI-FX3D-003",
+        "AI-FX3D-004"
+      ]
+    },
+    {
+      "order": 6,
+      "label": "效果 ▸ 3D 和材质 ▸ 膨胀...",
+      "entry": "3D 和材质面板",
+      "covers": [
+        "ai:effect/Live Adobe Geometry3D Inflate",
+        "ai:menu/Live Adobe Geometry3D Inflate"
+      ],
+      "record": "3d-effects.md",
+      "cases": [
+        "AI-FX3D-005",
+        "AI-FX3D-006"
+      ]
+    },
+    {
+      "order": 7,
+      "label": "效果 ▸ 3D 和材质 ▸ 旋转...",
+      "entry": "3D 和材质面板",
+      "covers": [
+        "ai:effect/Live Adobe Geometry3D Rotate",
+        "ai:menu/Live Adobe Geometry3D Rotate"
+      ],
+      "record": "3d-effects.md",
+      "cases": [
+        "AI-FX3D-007",
+        "AI-FX3D-008"
+      ]
+    },
+    {
+      "order": 8,
+      "label": "效果 ▸ 3D 和材质 ▸ 材质...",
+      "entry": "3D 和材质面板",
+      "covers": [
+        "ai:effect/Live Adobe Geometry3D Materials",
+        "ai:menu/Live Adobe Geometry3D Materials"
+      ],
+      "record": "3d-effects.md",
+      "cases": [
+        "AI-FX3D-009",
+        "AI-FX3D-010"
+      ]
+    },
+    {
+      "order": 9,
+      "label": "效果 ▸ 3D 和材质 ▸ 3D（经典） ▸ 凸出和斜角（经典）...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live 3DExtrude",
+        "ai:menu/Live 3DExtrude"
+      ],
+      "record": "extrude-and-bevel-classic.md",
+      "cases": [
+        "AI-EXTRUDE3D-001",
+        "AI-EXTRUDE3D-002",
+        "AI-EXTRUDE3D-003"
+      ]
+    },
+    {
+      "order": 10,
+      "label": "效果 ▸ 3D 和材质 ▸ 3D（经典） ▸ 绕转（经典）...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live 3DRevolve",
+        "ai:menu/Live 3DRevolve"
+      ],
+      "record": "revolve-classic.md",
+      "cases": [
+        "AI-REVOLVE3D-001",
+        "AI-REVOLVE3D-002",
+        "AI-REVOLVE3D-003"
+      ]
+    },
+    {
+      "order": 11,
+      "label": "效果 ▸ 3D 和材质 ▸ 3D（经典） ▸ 旋转（经典）...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live 3DRotate",
+        "ai:menu/Live 3DRotate"
+      ],
+      "record": "rotate-classic.md",
+      "cases": [
+        "AI-ROTATE3D-001",
+        "AI-ROTATE3D-002",
+        "AI-ROTATE3D-003"
+      ]
+    },
+    {
+      "order": 12,
+      "label": "效果 ▸ SVG 滤镜 ▸ 应用 SVG 滤镜...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live SVG Filters",
+        "ai:menu/Live SVG Filters"
+      ],
+      "record": "apply-svg-filter.md",
+      "cases": [
+        "AI-FXSVG-001",
+        "AI-FXSVG-002"
+      ]
+    },
+    {
+      "order": 13,
+      "label": "效果 ▸ SVG 滤镜 ▸ 导入 SVG 滤镜...",
+      "entry": "本地文件选择器",
+      "covers": [
+        "ai:effect/SVG Filter Import",
+        "ai:menu/SVG Filter Import"
+      ],
+      "record": "import-svg-filter.md",
+      "cases": [
+        "AI-IMPORTSVG-001",
+        "AI-IMPORTSVG-002"
+      ]
+    },
+    {
+      "order": 14,
+      "label": "效果 ▸ 变形 ▸ 弧形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Arc",
+        "ai:menu/Live Deform Arc"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-001"
+      ]
+    },
+    {
+      "order": 15,
+      "label": "效果 ▸ 变形 ▸ 下弧形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Arc Lower",
+        "ai:menu/Live Deform Arc Lower"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-002"
+      ]
+    },
+    {
+      "order": 16,
+      "label": "效果 ▸ 变形 ▸ 上弧形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Arc Upper",
+        "ai:menu/Live Deform Arc Upper"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-003"
+      ]
+    },
+    {
+      "order": 17,
+      "label": "效果 ▸ 变形 ▸ 拱形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Arch",
+        "ai:menu/Live Deform Arch"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-004"
+      ]
+    },
+    {
+      "order": 18,
+      "label": "效果 ▸ 变形 ▸ 凸出...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Bulge",
+        "ai:menu/Live Deform Bulge"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-005"
+      ]
+    },
+    {
+      "order": 19,
+      "label": "效果 ▸ 变形 ▸ 凹壳...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Shell Lower",
+        "ai:menu/Live Deform Shell Lower"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-006"
+      ]
+    },
+    {
+      "order": 20,
+      "label": "效果 ▸ 变形 ▸ 凸壳...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Shell Upper",
+        "ai:menu/Live Deform Shell Upper"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-007"
+      ]
+    },
+    {
+      "order": 21,
+      "label": "效果 ▸ 变形 ▸ 旗形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Flag",
+        "ai:menu/Live Deform Flag"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-008"
+      ]
+    },
+    {
+      "order": 22,
+      "label": "效果 ▸ 变形 ▸ 波形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Wave",
+        "ai:menu/Live Deform Wave"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-009"
+      ]
+    },
+    {
+      "order": 23,
+      "label": "效果 ▸ 变形 ▸ 鱼形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Fish",
+        "ai:menu/Live Deform Fish"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-010"
+      ]
+    },
+    {
+      "order": 24,
+      "label": "效果 ▸ 变形 ▸ 上升...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Rise",
+        "ai:menu/Live Deform Rise"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-011"
+      ]
+    },
+    {
+      "order": 25,
+      "label": "效果 ▸ 变形 ▸ 鱼眼...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Fisheye",
+        "ai:menu/Live Deform Fisheye"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-012"
+      ]
+    },
+    {
+      "order": 26,
+      "label": "效果 ▸ 变形 ▸ 膨胀...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Inflate",
+        "ai:menu/Live Deform Inflate"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-013"
+      ]
+    },
+    {
+      "order": 27,
+      "label": "效果 ▸ 变形 ▸ 挤压...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Squeeze",
+        "ai:menu/Live Deform Squeeze"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-014"
+      ]
+    },
+    {
+      "order": 28,
+      "label": "效果 ▸ 变形 ▸ 扭转...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Deform Twist",
+        "ai:menu/Live Deform Twist"
+      ],
+      "record": "warp-options.md",
+      "cases": [
+        "AI-WARPOPT-015"
+      ]
+    },
+    {
+      "order": 29,
+      "label": "效果 ▸ 扭曲和变换 ▸ 变换...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Transform",
+        "ai:menu/Live Transform"
+      ],
+      "record": "transform-effect.md",
+      "cases": [
+        "AI-FXTRANSFORM-001",
+        "AI-FXTRANSFORM-002"
+      ]
+    },
+    {
+      "order": 30,
+      "label": "效果 ▸ 扭曲和变换 ▸ 扭拧...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Scribble and Tweak",
+        "ai:menu/Live Scribble and Tweak"
+      ],
+      "record": "tweak-effect.md",
+      "cases": [
+        "AI-FXTWEAK-001",
+        "AI-FXTWEAK-002"
+      ]
+    },
+    {
+      "order": 31,
+      "label": "效果 ▸ 扭曲和变换 ▸ 扭转...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Twist",
+        "ai:menu/Live Twist"
+      ],
+      "record": "twist-effect.md",
+      "cases": [
+        "AI-FXTWIST-001",
+        "AI-FXTWIST-002"
+      ]
+    },
+    {
+      "order": 32,
+      "label": "效果 ▸ 扭曲和变换 ▸ 收缩和膨胀...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Pucker & Bloat",
+        "ai:menu/Live Pucker & Bloat"
+      ],
+      "record": "pucker-and-bloat.md",
+      "cases": [
+        "AI-FXPUCKER-001",
+        "AI-FXPUCKER-002"
+      ]
+    },
+    {
+      "order": 33,
+      "label": "效果 ▸ 扭曲和变换 ▸ 波纹效果...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Zig Zag",
+        "ai:menu/Live Zig Zag"
+      ],
+      "record": "zig-zag.md",
+      "cases": [
+        "AI-FXZIGZAG-001",
+        "AI-FXZIGZAG-002"
+      ]
+    },
+    {
+      "order": 34,
+      "label": "效果 ▸ 扭曲和变换 ▸ 粗糙化...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Roughen",
+        "ai:menu/Live Roughen"
+      ],
+      "record": "roughen-effect.md",
+      "cases": [
+        "AI-FXROUGH-001",
+        "AI-FXROUGH-002"
+      ]
+    },
+    {
+      "order": 35,
+      "label": "效果 ▸ 扭曲和变换 ▸ 自由扭曲...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Free Distort",
+        "ai:menu/Live Free Distort"
+      ],
+      "record": "free-distort.md",
+      "cases": [
+        "AI-FXFREEDISTORT-001",
+        "AI-FXFREEDISTORT-002"
+      ]
+    },
+    {
+      "order": 36,
+      "label": "效果 ▸ 路径 ▸ 偏移路径...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Offset Path",
+        "ai:menu/Live Offset Path"
+      ],
+      "record": "offset-path-effect.md",
+      "cases": [
+        "AI-FXOFFSET-001",
+        "AI-FXOFFSET-002"
+      ]
+    },
+    {
+      "order": 37,
+      "label": "效果 ▸ 路径 ▸ 轮廓化对象",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Outline Object",
+        "ai:menu/Live Outline Object"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-001",
+        "AI-FXNOW-002"
+      ]
+    },
+    {
+      "order": 38,
+      "label": "效果 ▸ 路径 ▸ 轮廓化描边",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Outline Stroke",
+        "ai:menu/Live Outline Stroke"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-007",
+        "AI-FXNOW-008"
+      ]
+    },
+    {
+      "order": 39,
+      "label": "效果 ▸ 路径查找器 ▸ 相加",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Add",
+        "ai:menu/Live Pathfinder Add"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-013",
+        "AI-FXNOW-014"
+      ]
+    },
+    {
+      "order": 40,
+      "label": "效果 ▸ 路径查找器 ▸ 交集",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Intersect",
+        "ai:menu/Live Pathfinder Intersect"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-015",
+        "AI-FXNOW-016"
+      ]
+    },
+    {
+      "order": 41,
+      "label": "效果 ▸ 路径查找器 ▸ 差集",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Exclude",
+        "ai:menu/Live Pathfinder Exclude"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-017",
+        "AI-FXNOW-018"
+      ]
+    },
+    {
+      "order": 42,
+      "label": "效果 ▸ 路径查找器 ▸ 相减",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Subtract",
+        "ai:menu/Live Pathfinder Subtract"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-019",
+        "AI-FXNOW-020"
+      ]
+    },
+    {
+      "order": 43,
+      "label": "效果 ▸ 路径查找器 ▸ 减去后方对象",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Minus Back",
+        "ai:menu/Live Pathfinder Minus Back"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-021",
+        "AI-FXNOW-022"
+      ]
+    },
+    {
+      "order": 44,
+      "label": "效果 ▸ 路径查找器 ▸ 分割",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Divide",
+        "ai:menu/Live Pathfinder Divide"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-023",
+        "AI-FXNOW-024"
+      ]
+    },
+    {
+      "order": 45,
+      "label": "效果 ▸ 路径查找器 ▸ 修边",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Trim",
+        "ai:menu/Live Pathfinder Trim"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-025",
+        "AI-FXNOW-026"
+      ]
+    },
+    {
+      "order": 46,
+      "label": "效果 ▸ 路径查找器 ▸ 合并",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Merge",
+        "ai:menu/Live Pathfinder Merge"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-027",
+        "AI-FXNOW-028"
+      ]
+    },
+    {
+      "order": 47,
+      "label": "效果 ▸ 路径查找器 ▸ 裁剪",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Crop",
+        "ai:menu/Live Pathfinder Crop"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-029",
+        "AI-FXNOW-030"
+      ]
+    },
+    {
+      "order": 48,
+      "label": "效果 ▸ 路径查找器 ▸ 轮廓",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Outline",
+        "ai:menu/Live Pathfinder Outline"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-031",
+        "AI-FXNOW-032"
+      ]
+    },
+    {
+      "order": 49,
+      "label": "效果 ▸ 路径查找器 ▸ 实色混合",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Hard Mix",
+        "ai:menu/Live Pathfinder Hard Mix"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-033",
+        "AI-FXNOW-034"
+      ]
+    },
+    {
+      "order": 50,
+      "label": "效果 ▸ 路径查找器 ▸ 透明混合...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Soft Mix",
+        "ai:menu/Live Pathfinder Soft Mix"
+      ],
+      "record": "pathfinder-options.md",
+      "cases": [
+        "AI-FXPATH-001",
+        "AI-FXPATH-002"
+      ]
+    },
+    {
+      "order": 51,
+      "label": "效果 ▸ 路径查找器 ▸ 陷印...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Pathfinder Trap",
+        "ai:menu/Live Pathfinder Trap"
+      ],
+      "record": "pathfinder-options.md",
+      "cases": [
+        "AI-FXPATH-003",
+        "AI-FXPATH-004"
+      ]
+    },
+    {
+      "order": 52,
+      "label": "效果 ▸ 转换为形状 ▸ 矩形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Rectangle",
+        "ai:menu/Live Rectangle"
+      ],
+      "record": "convert-to-shape.md",
+      "cases": [
+        "AI-CONVERTSHAPE-001"
+      ]
+    },
+    {
+      "order": 53,
+      "label": "效果 ▸ 转换为形状 ▸ 圆角矩形...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Rounded Rectangle",
+        "ai:menu/Live Rounded Rectangle"
+      ],
+      "record": "convert-to-shape.md",
+      "cases": [
+        "AI-CONVERTSHAPE-002"
+      ]
+    },
+    {
+      "order": 54,
+      "label": "效果 ▸ 转换为形状 ▸ 椭圆...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Ellipse",
+        "ai:menu/Live Ellipse"
+      ],
+      "record": "convert-to-shape.md",
+      "cases": [
+        "AI-CONVERTSHAPE-003"
+      ]
+    },
+    {
+      "order": 55,
+      "label": "效果 ▸ 风格化 ▸ 内发光...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Inner Glow",
+        "ai:menu/Live Inner Glow"
+      ],
+      "record": "inner-glow.md",
+      "cases": [
+        "AI-FXINNER-001",
+        "AI-FXINNER-002"
+      ]
+    },
+    {
+      "order": 56,
+      "label": "效果 ▸ 风格化 ▸ 圆角...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Adobe Round Corners",
+        "ai:menu/Live Adobe Round Corners"
+      ],
+      "record": "round-corners-effect.md",
+      "cases": [
+        "AI-FXROUND-001",
+        "AI-FXROUND-002"
+      ]
+    },
+    {
+      "order": 57,
+      "label": "效果 ▸ 风格化 ▸ 外发光...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Outer Glow",
+        "ai:menu/Live Outer Glow"
+      ],
+      "record": "outer-glow.md",
+      "cases": [
+        "AI-FXOUTER-001",
+        "AI-FXOUTER-002"
+      ]
+    },
+    {
+      "order": 58,
+      "label": "效果 ▸ 风格化 ▸ 投影...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Adobe Drop Shadow",
+        "ai:menu/Live Adobe Drop Shadow"
+      ],
+      "record": "drop-shadow.md",
+      "cases": [
+        "AI-FXSHADOW-001",
+        "AI-FXSHADOW-002"
+      ]
+    },
+    {
+      "order": 59,
+      "label": "效果 ▸ 风格化 ▸ 涂抹...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Scribble Fill",
+        "ai:menu/Live Scribble Fill"
+      ],
+      "record": "scribble-options.md",
+      "cases": [
+        "AI-FXSCRIBBLE-001",
+        "AI-FXSCRIBBLE-002"
+      ]
+    },
+    {
+      "order": 60,
+      "label": "效果 ▸ 风格化 ▸ 羽化...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Feather",
+        "ai:menu/Live Feather"
+      ],
+      "record": "feather-effect.md",
+      "cases": [
+        "AI-FXFEATHER-001",
+        "AI-FXFEATHER-002"
+      ]
+    },
+    {
+      "order": 61,
+      "label": "效果 ▸ 栅格化...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Rasterize",
+        "ai:menu/Live Rasterize"
+      ],
+      "record": "rasterize-effect.md",
+      "cases": [
+        "AI-FXRASTER-001",
+        "AI-FXRASTER-002"
+      ]
+    },
+    {
+      "order": 62,
+      "label": "效果 ▸ 裁剪标记",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live Trim Marks",
+        "ai:menu/Live Trim Marks"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-009",
+        "AI-FXNOW-010"
+      ]
+    },
+    {
+      "order": 63,
+      "label": "效果 ▸ 效果画廊...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_GEfc",
+        "ai:menu/Live PSAdapter_plugin_GEfc"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-001",
+        "AI-GALLERY-049",
+        "AI-GALLERY-050",
+        "AI-GALLERY-051"
+      ]
+    },
+    {
+      "order": 64,
+      "label": "效果 ▸ 像素化 ▸ 彩色半调...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_ClrH",
+        "ai:menu/Live PSAdapter_plugin_ClrH"
+      ],
+      "record": "color-halftone.md",
+      "cases": [
+        "AI-FXHALFTONE-001",
+        "AI-FXHALFTONE-002"
+      ]
+    },
+    {
+      "order": 65,
+      "label": "效果 ▸ 像素化 ▸ 晶格化...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Crst",
+        "ai:menu/Live PSAdapter_plugin_Crst"
+      ],
+      "record": "crystallize.md",
+      "cases": [
+        "AI-FXCRYSTAL-001",
+        "AI-FXCRYSTAL-002"
+      ]
+    },
+    {
+      "order": 66,
+      "label": "效果 ▸ 像素化 ▸ 点状化...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Pntl",
+        "ai:menu/Live PSAdapter_plugin_Pntl"
+      ],
+      "record": "pointillize.md",
+      "cases": [
+        "AI-FXPOINT-001",
+        "AI-FXPOINT-002"
+      ]
+    },
+    {
+      "order": 67,
+      "label": "效果 ▸ 像素化 ▸ 铜版雕刻...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Mztn",
+        "ai:menu/Live PSAdapter_plugin_Mztn"
+      ],
+      "record": "mezzotint.md",
+      "cases": [
+        "AI-FXMEZZO-001",
+        "AI-FXMEZZO-002"
+      ]
+    },
+    {
+      "order": 68,
+      "label": "效果 ▸ 扭曲 ▸ 扩散亮光...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_DfsG",
+        "ai:menu/Live PSAdapter_plugin_DfsG"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-002"
+      ]
+    },
+    {
+      "order": 69,
+      "label": "效果 ▸ 扭曲 ▸ 海洋波纹...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_OcnR",
+        "ai:menu/Live PSAdapter_plugin_OcnR"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-003"
+      ]
+    },
+    {
+      "order": 70,
+      "label": "效果 ▸ 扭曲 ▸ 玻璃...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Gls ",
+        "ai:menu/Live PSAdapter_plugin_Gls "
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-004"
+      ]
+    },
+    {
+      "order": 71,
+      "label": "效果 ▸ 模糊 ▸ 径向模糊...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_RdlB",
+        "ai:menu/Live PSAdapter_plugin_RdlB"
+      ],
+      "record": "radial-blur.md",
+      "cases": [
+        "AI-FXRADIAL-001",
+        "AI-FXRADIAL-002"
+      ]
+    },
+    {
+      "order": 72,
+      "label": "效果 ▸ 模糊 ▸ 特殊模糊...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_SmrB",
+        "ai:menu/Live PSAdapter_plugin_SmrB"
+      ],
+      "record": "smart-blur.md",
+      "cases": [
+        "AI-FXSMART-001",
+        "AI-FXSMART-002"
+      ]
+    },
+    {
+      "order": 73,
+      "label": "效果 ▸ 模糊 ▸ 高斯模糊...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live Adobe PSL Gaussian Blur",
+        "ai:menu/Live Adobe PSL Gaussian Blur"
+      ],
+      "record": "gaussian-blur.md",
+      "cases": [
+        "AI-FXGAUSS-001",
+        "AI-FXGAUSS-002"
+      ]
+    },
+    {
+      "order": 74,
+      "label": "效果 ▸ 画笔描边 ▸ 喷溅...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Spt ",
+        "ai:menu/Live PSAdapter_plugin_Spt "
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-005"
+      ]
+    },
+    {
+      "order": 75,
+      "label": "效果 ▸ 画笔描边 ▸ 喷色描边...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_SprS",
+        "ai:menu/Live PSAdapter_plugin_SprS"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-006"
+      ]
+    },
+    {
+      "order": 76,
+      "label": "效果 ▸ 画笔描边 ▸ 墨水轮廓...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_InkO",
+        "ai:menu/Live PSAdapter_plugin_InkO"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-007"
+      ]
+    },
+    {
+      "order": 77,
+      "label": "效果 ▸ 画笔描边 ▸ 强化的边缘...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_AccE",
+        "ai:menu/Live PSAdapter_plugin_AccE"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-008"
+      ]
+    },
+    {
+      "order": 78,
+      "label": "效果 ▸ 画笔描边 ▸ 成角的线条...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_AngS",
+        "ai:menu/Live PSAdapter_plugin_AngS"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-009"
+      ]
+    },
+    {
+      "order": 79,
+      "label": "效果 ▸ 画笔描边 ▸ 深色线条...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_DrkS",
+        "ai:menu/Live PSAdapter_plugin_DrkS"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-010"
+      ]
+    },
+    {
+      "order": 80,
+      "label": "效果 ▸ 画笔描边 ▸ 烟灰墨...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Smie",
+        "ai:menu/Live PSAdapter_plugin_Smie"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-011"
+      ]
+    },
+    {
+      "order": 81,
+      "label": "效果 ▸ 画笔描边 ▸ 阴影线...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Crsh",
+        "ai:menu/Live PSAdapter_plugin_Crsh"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-012"
+      ]
+    },
+    {
+      "order": 82,
+      "label": "效果 ▸ 素描 ▸ 便条纸...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_NtPr",
+        "ai:menu/Live PSAdapter_plugin_NtPr"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-013"
+      ]
+    },
+    {
+      "order": 83,
+      "label": "效果 ▸ 素描 ▸ 半调图案...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_HlfS",
+        "ai:menu/Live PSAdapter_plugin_HlfS"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-014"
+      ]
+    },
+    {
+      "order": 84,
+      "label": "效果 ▸ 素描 ▸ 图章...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Stmp",
+        "ai:menu/Live PSAdapter_plugin_Stmp"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-015"
+      ]
+    },
+    {
+      "order": 85,
+      "label": "效果 ▸ 素描 ▸ 基底凸现...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_BsRl",
+        "ai:menu/Live PSAdapter_plugin_BsRl"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-016"
+      ]
+    },
+    {
+      "order": 86,
+      "label": "效果 ▸ 素描 ▸ 影印...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Phtc",
+        "ai:menu/Live PSAdapter_plugin_Phtc"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-017"
+      ]
+    },
+    {
+      "order": 87,
+      "label": "效果 ▸ 素描 ▸ 撕边...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_TrnE",
+        "ai:menu/Live PSAdapter_plugin_TrnE"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-018"
+      ]
+    },
+    {
+      "order": 88,
+      "label": "效果 ▸ 素描 ▸ 水彩画纸...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_WtrP",
+        "ai:menu/Live PSAdapter_plugin_WtrP"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-019"
+      ]
+    },
+    {
+      "order": 89,
+      "label": "效果 ▸ 素描 ▸ 炭笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Chrc",
+        "ai:menu/Live PSAdapter_plugin_Chrc"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-020"
+      ]
+    },
+    {
+      "order": 90,
+      "label": "效果 ▸ 素描 ▸ 炭精笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_CntC",
+        "ai:menu/Live PSAdapter_plugin_CntC"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-021"
+      ]
+    },
+    {
+      "order": 91,
+      "label": "效果 ▸ 素描 ▸ 石膏效果...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Plst",
+        "ai:menu/Live PSAdapter_plugin_Plst"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-022"
+      ]
+    },
+    {
+      "order": 92,
+      "label": "效果 ▸ 素描 ▸ 粉笔和炭笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_ChlC",
+        "ai:menu/Live PSAdapter_plugin_ChlC"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-023"
+      ]
+    },
+    {
+      "order": 93,
+      "label": "效果 ▸ 素描 ▸ 绘图笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_GraP",
+        "ai:menu/Live PSAdapter_plugin_GraP"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-024"
+      ]
+    },
+    {
+      "order": 94,
+      "label": "效果 ▸ 素描 ▸ 网状...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Rtcl",
+        "ai:menu/Live PSAdapter_plugin_Rtcl"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-025"
+      ]
+    },
+    {
+      "order": 95,
+      "label": "效果 ▸ 素描 ▸ 铬黄...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Chrm",
+        "ai:menu/Live PSAdapter_plugin_Chrm"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-026"
+      ]
+    },
+    {
+      "order": 96,
+      "label": "效果 ▸ 纹理 ▸ 拼缀图...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Ptch",
+        "ai:menu/Live PSAdapter_plugin_Ptch"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-027"
+      ]
+    },
+    {
+      "order": 97,
+      "label": "效果 ▸ 纹理 ▸ 染色玻璃...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_StnG",
+        "ai:menu/Live PSAdapter_plugin_StnG"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-028"
+      ]
+    },
+    {
+      "order": 98,
+      "label": "效果 ▸ 纹理 ▸ 纹理化...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Txtz",
+        "ai:menu/Live PSAdapter_plugin_Txtz"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-029"
+      ]
+    },
+    {
+      "order": 99,
+      "label": "效果 ▸ 纹理 ▸ 颗粒...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Grn ",
+        "ai:menu/Live PSAdapter_plugin_Grn "
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-030"
+      ]
+    },
+    {
+      "order": 100,
+      "label": "效果 ▸ 纹理 ▸ 马赛克拼贴...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_MscT",
+        "ai:menu/Live PSAdapter_plugin_MscT"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-031"
+      ]
+    },
+    {
+      "order": 101,
+      "label": "效果 ▸ 纹理 ▸ 龟裂缝...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Crql",
+        "ai:menu/Live PSAdapter_plugin_Crql"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-032"
+      ]
+    },
+    {
+      "order": 102,
+      "label": "效果 ▸ 艺术效果 ▸ 塑料包装...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_PlsW",
+        "ai:menu/Live PSAdapter_plugin_PlsW"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-033"
+      ]
+    },
+    {
+      "order": 103,
+      "label": "效果 ▸ 艺术效果 ▸ 壁画...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Frsc",
+        "ai:menu/Live PSAdapter_plugin_Frsc"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-034"
+      ]
+    },
+    {
+      "order": 104,
+      "label": "效果 ▸ 艺术效果 ▸ 干画笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_DryB",
+        "ai:menu/Live PSAdapter_plugin_DryB"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-035"
+      ]
+    },
+    {
+      "order": 105,
+      "label": "效果 ▸ 艺术效果 ▸ 底纹效果...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Undr",
+        "ai:menu/Live PSAdapter_plugin_Undr"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-036"
+      ]
+    },
+    {
+      "order": 106,
+      "label": "效果 ▸ 艺术效果 ▸ 彩色铅笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_ClrP",
+        "ai:menu/Live PSAdapter_plugin_ClrP"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-037"
+      ]
+    },
+    {
+      "order": 107,
+      "label": "效果 ▸ 艺术效果 ▸ 木刻...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Ct  ",
+        "ai:menu/Live PSAdapter_plugin_Ct  "
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-038"
+      ]
+    },
+    {
+      "order": 108,
+      "label": "效果 ▸ 艺术效果 ▸ 水彩...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Wtrc",
+        "ai:menu/Live PSAdapter_plugin_Wtrc"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-039"
+      ]
+    },
+    {
+      "order": 109,
+      "label": "效果 ▸ 艺术效果 ▸ 海报边缘...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_PstE",
+        "ai:menu/Live PSAdapter_plugin_PstE"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-040"
+      ]
+    },
+    {
+      "order": 110,
+      "label": "效果 ▸ 艺术效果 ▸ 海绵...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Spng",
+        "ai:menu/Live PSAdapter_plugin_Spng"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-041"
+      ]
+    },
+    {
+      "order": 111,
+      "label": "效果 ▸ 艺术效果 ▸ 涂抹棒...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_SmdS",
+        "ai:menu/Live PSAdapter_plugin_SmdS"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-042"
+      ]
+    },
+    {
+      "order": 112,
+      "label": "效果 ▸ 艺术效果 ▸ 粗糙蜡笔...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_RghP",
+        "ai:menu/Live PSAdapter_plugin_RghP"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-043"
+      ]
+    },
+    {
+      "order": 113,
+      "label": "效果 ▸ 艺术效果 ▸ 绘画涂抹...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_PntD",
+        "ai:menu/Live PSAdapter_plugin_PntD"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-044"
+      ]
+    },
+    {
+      "order": 114,
+      "label": "效果 ▸ 艺术效果 ▸ 胶片颗粒...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_FlmG",
+        "ai:menu/Live PSAdapter_plugin_FlmG"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-045"
+      ]
+    },
+    {
+      "order": 115,
+      "label": "效果 ▸ 艺术效果 ▸ 调色刀...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_PltK",
+        "ai:menu/Live PSAdapter_plugin_PltK"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-046"
+      ]
+    },
+    {
+      "order": 116,
+      "label": "效果 ▸ 艺术效果 ▸ 霓虹灯光...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_NGlw",
+        "ai:menu/Live PSAdapter_plugin_NGlw"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-047"
+      ]
+    },
+    {
+      "order": 117,
+      "label": "效果 ▸ 视频 ▸ NTSC 颜色",
+      "entry": "无选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_NTSC",
+        "ai:menu/Live PSAdapter_plugin_NTSC"
+      ],
+      "record": "effects-without-dialog.md",
+      "cases": [
+        "AI-FXNOW-011",
+        "AI-FXNOW-012"
+      ]
+    },
+    {
+      "order": 118,
+      "label": "效果 ▸ 视频 ▸ 逐行...",
+      "entry": "选项窗",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_Dntr",
+        "ai:menu/Live PSAdapter_plugin_Dntr"
+      ],
+      "record": "de-interlace.md",
+      "cases": [
+        "AI-FXDEINT-001",
+        "AI-FXDEINT-002"
+      ]
+    },
+    {
+      "order": 119,
+      "label": "效果 ▸ 风格化 ▸ 照亮边缘...",
+      "entry": "滤镜库",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_GlwE",
+        "ai:menu/Live PSAdapter_plugin_GlwE"
+      ],
+      "record": "filter-gallery.md",
+      "cases": [
+        "AI-GALLERY-048"
+      ]
+    }
+  ]
+}
