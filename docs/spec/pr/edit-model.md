@@ -264,7 +264,7 @@ Pr 每个视频片段都有"运动""不透明度""时间重映射"，音频片�
 |---|---|
 | Asset（`kind = generator`） | Premiere 自己生成的：图形、彩条、倒计时…… |
 | Effect | BAE 没有的效果；带蒙版的；参数里有读不懂的数据的（Lumetri 的曲线、文字图形的内容）。能全部读懂的不存 |
-| Transition | BAE 没有的过渡 |
+| Transition | BAE 没有的过渡；BAE 有、但里面有没画出来的设置的（边框、描边、拉伸、色差……，见 `bae-interop-edit` 的 `transitions.rs`） |
 | Track | 整条轨道的效果；字幕轨是整条轨道，下面的片段只有起止时间，没有来源 |
 | Sequence | 序列自己的效果 |
 
