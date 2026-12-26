@@ -15,6 +15,7 @@ use std::sync::Arc;
 use bae_gpu::{GpuContext, wgpu};
 use bae_render::{BatchTarget, FrameBatch, GpuImage, IRect, ImageAlpha};
 use kurbo::{Affine, Rect};
+use rustc_hash::FxHashMap;
 use vello::peniko;
 
 use crate::render::{RenderMemo, VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer};
@@ -62,8 +63,13 @@ struct Atlas {
 #[derive(Default)]
 pub struct VectorBatch {
     jobs: Vec<Job>,
+    /// Where a job is by its memo, `roi` and `scale` (bits).
+    index: FxHashMap<(usize, IRect, u64), usize>,
     group: u32,
 }
+
+/// Counts the batches drawn ([`RenderMemo::give_once`]).
+static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl VectorBatch {
     /// Draws `roi` (layer pixels) of `draw` at `scale` with the batch, into
@@ -90,14 +96,13 @@ impl VectorBatch {
         if size[0] == 0 || size[1] == 0 {
             return;
         }
-        if let Some(job) = self
-            .jobs
-            .iter_mut()
-            .find(|j| Arc::ptr_eq(&j.memo, memo) && j.roi == roi && j.scale == scale)
-        {
-            job.uses += 1;
+        // (Its memo lives as long as the job does.)
+        let key = (Arc::as_ptr(memo) as usize, roi, scale.to_bits());
+        if let Some(&job) = self.index.get(&key) {
+            self.jobs[job].uses += 1;
             return;
         }
+        self.index.insert(key, self.jobs.len());
         self.jobs.push(Job {
             draw,
             kept: memo.kept(gpu, roi, scale),
@@ -159,11 +164,14 @@ impl FrameBatch for VectorBatch {
     fn flush(&mut self, target: &mut BatchTarget<'_>) {
         let gpu = &target.gpu().clone();
         let mut jobs = std::mem::take(&mut self.jobs);
+        self.index.clear();
+        let turn = TURN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         jobs.retain_mut(|job| {
             let Some(image) = job.kept.take() else {
                 return true;
             };
-            job.memo.give_once(job.roi, job.scale, image, job.uses);
+            job.memo
+                .give_once(turn, job.roi, job.scale, image, job.uses);
             false
         });
         if jobs.is_empty() {
@@ -212,13 +220,13 @@ impl FrameBatch for VectorBatch {
             let mut images = Vec::with_capacity(atlas.slots.len());
             for slot in &atlas.slots {
                 let job = &jobs[slot.job];
-                if !job.memo.drawn_again() {
+                if !job.memo.drawn_again(job.roi, job.scale) {
                     // Drawn for the first time at this transform (a moving
                     // layer is, every frame): the frame's composite draws
                     // its slot of the atlas, no copy and nothing kept.
                     let mut part = texture.part(slot.at, job.roi, 1.0 / job.scale);
                     part.alpha = ImageAlpha::Straight;
-                    job.memo.give_once(job.roi, job.scale, part, job.uses);
+                    job.memo.give_once(turn, job.roi, job.scale, part, job.uses);
                     continue;
                 }
                 let size = wgpu::Extent3d {
@@ -257,7 +265,8 @@ impl FrameBatch for VectorBatch {
                 let job = &jobs[i];
                 job.memo.remember(gpu, job.roi, job.scale, &image);
                 // This frame has it even if the ones after it push it out.
-                job.memo.give_once(job.roi, job.scale, image, job.uses);
+                job.memo
+                    .give_once(turn, job.roi, job.scale, image, job.uses);
             }
         }
     }
@@ -347,6 +356,118 @@ pub(crate) mod tests {
                 .render_frame(&comp, &RenderRequest::full())
                 .expect("the frame");
             assert_eq!(ALONE.with(std::cell::Cell::get), 0, "frame {frame}");
+        }
+    }
+
+    /// Equal shapes in space, each at its own distance from a camera that moves, are drawn
+    /// together: each has its own size in a frame, and none of them the size of the frame
+    /// before. They were drawn one by one, a thousand of them in 220 ms.
+    #[test]
+    fn shapes_in_space_are_drawn_in_one_batch() {
+        use crate::{
+            BlendMode, Brush, Composite, Direction, FillRule, Paint, PaintKind, PathItem,
+            PathSource, RectShape, ShapeGroup, ShapeItem, VectorScene,
+        };
+        use bae_render::{
+            Camera, CustomContent, LayerContent, OutputAlpha, RenderComp, RenderLayer,
+            RenderRequest, Renderer, RendererConfig,
+        };
+        use glam::{DMat4, DVec3};
+        const ZOOM: f64 = 1000.0;
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        if VectorBackend::for_adapter(&gpu) != VectorBackend::Gpu {
+            return;
+        }
+        let mut renderer = Renderer::with_config(
+            gpu,
+            RendererConfig {
+                frame_cache_bytes: 0,
+                layer_cache: false,
+                ..RendererConfig::default()
+            },
+        );
+        renderer
+            .providers_mut()
+            .register(Arc::new(crate::render::ShapeProvider::new()));
+        let shape = ShapeGroup::new()
+            .with(ShapeItem::Path(PathItem {
+                source: PathSource::Rect(RectShape {
+                    size: [90.0, 60.0],
+                    position: [0.0, 0.0],
+                    roundness: 20.0,
+                }),
+                direction: Direction::Normal,
+            }))
+            .with(ShapeItem::Paint(Paint {
+                kind: PaintKind::Fill(FillRule::NonZero),
+                brush: Brush::Solid([1.0, 0.5, 0.2, 1.0]),
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                composite: Composite::Below,
+            }));
+        let scene = Arc::new(VectorScene::from_group(&shape));
+        let path = bae_model::PrimPath::new("/comps/C").unwrap();
+        // Side by side in a comp of 500 x 400, however far away.
+        let comp = |layers: std::ops::Range<i32>, frame: i32| {
+            let mut comp = RenderComp::new(path.clone(), 500, 400);
+            let camera = DVec3::new(250.0, 200.0, -ZOOM);
+            comp.camera = Some(Camera::new(DMat4::from_translation(camera), ZOOM));
+            for i in layers {
+                let prim = path.child(&format!("l{i}")).unwrap();
+                let mut layer = RenderLayer::new(
+                    prim.clone(),
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::SHAPE_PROVIDER.to_owned(),
+                        prim,
+                        size: None,
+                        hash: scene.content_hash(),
+                        data: scene.clone(),
+                    }),
+                );
+                let z = f64::from(i * 90 + frame * 13);
+                let at = [
+                    f64::from(i % 5) * 100.0 + 50.0,
+                    f64::from(i / 5) * 100.0 + 50.0,
+                ];
+                let far = (ZOOM + z) / ZOOM;
+                layer.matrix_3d = Some(DMat4::from_translation(DVec3::new(
+                    camera.x + (at[0] - camera.x) * far,
+                    camera.y + (at[1] - camera.y) * far,
+                    z,
+                )));
+                comp.layers.push(layer);
+            }
+            comp
+        };
+        let draw = |renderer: &mut Renderer, comp: &RenderComp| {
+            let frame = renderer
+                .render_frame(comp, &RenderRequest::full())
+                .expect("the frame");
+            let draws = frame.stats.draw_calls;
+            let picture = renderer.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+            (picture.data, draws)
+        };
+        ALONE.with(|n| n.set(0));
+        for frame in 0..3 {
+            let (all, draws) = draw(&mut renderer, &comp(0..20, frame));
+            assert_eq!(ALONE.with(std::cell::Cell::get), 0, "frame {frame}");
+            // From one atlas, without a copy each.
+            assert_eq!(draws, 1, "frame {frame}");
+            // Each as it is without the others.
+            for i in [0, 7, 19] {
+                let (one, _) = draw(&mut renderer, &comp(i..i + 1, frame));
+                let mut texels = 0;
+                for (a, b) in all.as_chunks::<4>().0.iter().zip(one.as_chunks::<4>().0) {
+                    if b[3] > 0 {
+                        texels += 1;
+                        let apart = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
+                        assert!(apart <= Some(2), "frame {frame}, shape {i}: {a:?} {b:?}");
+                    }
+                }
+                assert!(texels > 500, "frame {frame}, shape {i}: {texels}");
+            }
         }
     }
 
