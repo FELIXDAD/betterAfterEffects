@@ -97,7 +97,7 @@ pub struct View {
     pub zoom: [f32; 2],
     pub high: HashMap<PrimPath, f32>,
     /// Targets that were none at first, and the other way round.
-    turned: HashSet<PrimPath>,
+    pub(crate) turned: HashSet<PrimPath>,
     /// Where the picture and the sound of a source go.
     pub patch: [Patch; 2],
     /// What it was before all of it was asked for: that is gone back to.
