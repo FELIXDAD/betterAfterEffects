@@ -1218,10 +1218,11 @@ fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response 
     resp
 }
 
-/// Search field with the magnifier-and-chevron glyph on the left.
+/// Search field with the magnifier-and-chevron glyph on the left. (In a panel
+/// dragged very narrow `width` can come out negative.)
 pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let height = 20.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(width.max(0.0), height), Sense::hover());
     let p = ui.painter();
     // Accessibility Color Contrast: a black well with a bright border (AE 26).
     let fill = if theme::accessible_contrast() {
@@ -1249,7 +1250,7 @@ pub fn search_field(ui: &mut Ui, text: &mut String, width: f32) -> Response {
     let resp = child.add(
         TextEdit::singleline(text)
             .frame(egui::Frame::NONE)
-            .desired_width(inner.width() - 6.0)
+            .desired_width((inner.width() - 6.0).max(0.0))
             .vertical_align(egui::Align::Center)
             .min_size(vec2(0.0, height))
             .text_color(color::TEXT_STRONG),

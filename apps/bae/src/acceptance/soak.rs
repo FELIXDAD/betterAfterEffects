@@ -19,12 +19,17 @@ use super::*;
 
 /// Of the process, and of its Metal device, in MiB.
 #[derive(Clone, Copy, Default)]
-struct Memory {
+pub(super) struct Memory {
     process: f64,
     metal: f64,
 }
 
 impl Memory {
+    /// Of the process, on the GPU too, in bytes.
+    pub(super) fn footprint() -> u64 {
+        (Self::now().process * 1048576.0) as u64
+    }
+
     fn now() -> Self {
         let mut usage = std::mem::MaybeUninit::<libc::rusage_info_v2>::zeroed();
         // SAFETY: the flavor and the buffer agree.

@@ -3174,7 +3174,65 @@ impl Evaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<EvaluatedComp, EvalError> {
-        self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[])
+        let out = self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[]);
+        #[cfg(debug_assertions)]
+        if let Ok(out) = &out {
+            self.check(stage, comp, time, out, "evaluated");
+        }
+        out
+    }
+
+    /// Stress tests ([`crate::fresh`]): `out` against a new evaluator's.
+    #[cfg(debug_assertions)]
+    fn check(&self, stage: &Stage, comp: &PrimPath, time: Time, out: &EvaluatedComp, how: &str) {
+        if !crate::fresh::due() || self.samples.as_ref().is_some_and(|s| s.is_waiting()) {
+            return;
+        }
+        let mut fresh = Evaluator::new();
+        fresh.samples = self.samples.clone();
+        fresh.overrides = self.overrides.clone();
+        let anew = crate::fresh::unchecked(|| fresh.evaluate_comp(stage, comp, time));
+        let what = format!("{how} {comp} at {}", time.as_seconds());
+        let anew = match anew {
+            Ok(anew) => anew,
+            Err(e) => return crate::fresh::wrong(&what, "a comp", &e.to_string()),
+        };
+        // All but the layers, which are compared one by one.
+        let rest = |c: &EvaluatedComp| EvaluatedComp {
+            path: c.path.clone(),
+            time: c.time,
+            width: c.width,
+            height: c.height,
+            pixel_aspect: c.pixel_aspect,
+            frame_rate: c.frame_rate,
+            duration: c.duration,
+            bg_color: c.bg_color,
+            motion_blur: c.motion_blur,
+            frame_blending: c.frame_blending,
+            advanced_3d: c.advanced_3d,
+            layers: Vec::new(),
+            camera: c.camera,
+            errors: c.errors.clone(),
+        };
+        let (a, b) = (rest(out), rest(&anew));
+        if !crate::fresh::same(&a, &b) || out.layers.len() != anew.layers.len() {
+            let count = |c: &EvaluatedComp| c.layers.len();
+            let what = format!("{what}, {} and {} layers", count(out), count(&anew));
+            crate::fresh::wrong(&what, &format!("{a:#?}"), &format!("{b:#?}"));
+        }
+        for (a, b) in out.layers.iter().zip(&anew.layers) {
+            // (Which layers an expression read is said only when it ran.)
+            let plain = |l: &EvaluatedLayer| {
+                let mut l = l.clone();
+                l.depends_on.clear();
+                l
+            };
+            let (a, b) = (plain(a), plain(b));
+            if !crate::fresh::same(&a, &b) {
+                let what = format!("{what}, layer “{}”", a.name);
+                crate::fresh::wrong(&what, &format!("{a:#?}"), &format!("{b:#?}"));
+            }
+        }
     }
 
     /// Like [Self::evaluate_comp], with the inputs actually read this frame.
@@ -3323,6 +3381,8 @@ impl Evaluator {
         {
             let out = l.out.clone();
             self.last.extend(last);
+            #[cfg(debug_assertions)]
+            self.check(stage, comp, time, &out, "kept");
             return Ok(out);
         }
         let compiled = self.compiled(stage, comp)?;
@@ -3377,6 +3437,8 @@ impl Evaluator {
             edited: false,
             waiting: self.samples.as_ref().is_some_and(|s| s.is_waiting()),
         });
+        #[cfg(debug_assertions)]
+        self.check(stage, comp, time, &out, "shared");
         Ok(out)
     }
 
