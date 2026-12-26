@@ -1,0 +1,580 @@
+   Compiling stable_deref_trait v1.2.1
+   Compiling serde v1.0.229
+   Compiling bytemuck v1.25.2
+   Compiling thiserror v2.0.21
+   Compiling windows-sys v0.61.2
+   Compiling zerofrom v0.1.8
+   Compiling yoke v0.8.4
+   Compiling cobs v0.3.0
+   Compiling num-complex v0.4.6
+   Compiling arbitrary v1.5.0
+   Compiling smallvec v1.16.6
+   Compiling arrayvec v0.7.8
+   Compiling parking_lot_core v0.9.12
+   Compiling parking_lot v0.12.5
+   Compiling heapless v0.7.17
+   Compiling blake3 v1.8.7
+   Compiling postcard v1.1.3
+   Compiling num v0.4.3
+   Compiling loro-rle v1.6.0
+   Compiling serde_columnar v0.3.14
+   Compiling heapless v0.9.4
+   Compiling safe_arch v0.7.4
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling wide v0.7.33
+   Compiling generic-btree v0.10.8
+   Compiling quick_cache v0.6.24
+   Compiling heapless v0.8.0
+   Compiling imbl v7.0.2
+   Compiling loro-delta v1.18.0
+   Compiling loro-kv-store v1.18.0
+   Compiling zerovec v0.11.9
+   Compiling loro_fractional_index v1.18.0
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling ref-cast v1.0.27
+   Compiling writeable v0.6.4
+   Compiling schemars v1.2.3
+   Compiling zip v9.8.0
+   Compiling windows v0.62.2
+   Compiling tinystr v0.8.5
+   Compiling litemap v0.8.3
+   Compiling icu_locale_core v2.4.0
+   Compiling potential_utf v0.1.6
+   Compiling zerotrie v0.2.5
+   Compiling utf_types v1.0.0
+   Compiling utf8_iter v1.1.0
+   Compiling icu_provider v2.4.0
+   Compiling font-types v0.12.7
+   Compiling naga-types v30.0.2
+   Compiling read-fonts v0.46.0
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling icu_collections v2.3.0
+   Compiling polycool v0.4.0
+   Compiling half v2.7.1
+   Compiling wgpu-types v30.0.2
+   Compiling bae-anim v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-anim)
+   Compiling anstyle-wincon v3.0.11
+   Compiling naga v30.0.2
+   Compiling kurbo v0.13.1
+   Compiling icu_locale_fallback_data v2.3.0
+   Compiling icu_properties_data v2.3.0
+   Compiling anstyle-query v1.1.5
+   Compiling anstream v1.0.0
+   Compiling gpu-allocator v0.28.0
+   Compiling bae-app v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-app)
+   Compiling rust-motion-color v1.1.0
+   Compiling icu_properties v2.3.0
+   Compiling icu_locale_fallback v2.3.0
+   Compiling wgpu-naga-bridge v30.0.2
+   Compiling icu_segmenter_data v2.3.0
+   Compiling skrifa v0.49.0
+   Compiling icu_normalizer_data v2.3.0
+   Compiling linebender_resource_handle v0.1.1
+   Compiling memmap2 v0.9.12
+   Compiling parlance v0.1.1
+   Compiling fontique v0.13.0
+   Compiling wgpu-hal v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-hal)
+   Compiling clap_builder v4.6.7
+   Compiling dirs-sys v0.5.0
+   Compiling icu_normalizer v2.3.0
+   Compiling icu_segmenter v2.3.0
+   Compiling parley_data v0.13.0
+   Compiling rust-motion-psd v1.1.0
+   Compiling linesweeper v0.5.0
+   Compiling harfrust v0.15.0
+   Compiling nu-ansi-term v0.50.3
+   Compiling bae-color v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-color)
+   Compiling bae-interop-ae v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ae)
+   Compiling parley_emoji v0.13.0
+   Compiling tracing-subscriber v0.3.23
+   Compiling parley_engine v0.13.0
+   Compiling bae-interop-psd v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-psd)
+   Compiling bae-vector v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vector)
+   Compiling clap v4.6.8
+   Compiling directories v6.0.0
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling wgpu-core v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-core)
+   Compiling bae-platform v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-platform)
+   Compiling parley v0.13.0
+   Compiling ruzstd v0.9.1
+   Compiling bae-interop-ai v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ai)
+   Compiling bae-text v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-text)
+warning: function `run_of` is never used
+  --> crates\bae-text\src\outline.rs:59:15
+   |
+59 | pub(crate) fn run_of(run: &GlyphRun, glyph: crate::layout::PositionedGlyph) -> GlyphRun {
+   |               ^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `wider_than_a_contour` is never used
+  --> crates\bae-text\src\outline.rs:71:15
+   |
+71 | pub(crate) fn wider_than_a_contour(run: &GlyphRun, glyph: u32, width: f64) -> bool {
+   |               ^^^^^^^^^^^^^^^^^^^^
+
+   Compiling wgpu v30.0.2
+warning: `bae-text` (lib) generated 2 warnings
+   Compiling libc v0.2.191
+   Compiling bae-vision v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vision)
+   Compiling uuid v1.29.3
+   Compiling bae-render v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+   Compiling bae-script v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-script)
+   Compiling winnow v1.0.5
+   Compiling image v0.25.10
+   Compiling bae-gpu v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-gpu)
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling bae-ipc v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ipc)
+   Compiling bae-motion v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-motion)
+   Compiling bae-package v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-package)
+   Compiling bae-extendscript v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-extendscript)
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling toml v1.2.1+spec-1.1.0
+   Compiling bae-plugin-sdk v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin-sdk)
+   Compiling bae-aex-host v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex-host)
+   Compiling after-effects-sys v0.4.0
+warning: constant `STRAIGHT` is never used
+  --> crates\bae-render\src\color_pass.rs:83:7
+   |
+83 | const STRAIGHT: u32 = 1 << 30;
+   |       ^^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `INWARDS` is never used
+  --> crates\bae-render\src\color_pass.rs:84:7
+   |
+84 | const INWARDS: u32 = 1 << 31;
+   |       ^^^^^^^
+
+warning: method `for_one_frame` is never used
+   --> crates\bae-render\src\source.rs:135:19
+    |
+ 94 | impl GpuImage {
+    | ------------- method in this implementation
+...
+135 |     pub(crate) fn for_one_frame(mut self) -> Self {
+    |                   ^^^^^^^^^^^^^
+
+warning: field `revision` is never read
+  --> crates\bae-render\src\source_sound.rs:59:16
+   |
+57 | pub struct CompSound {
+   |            --------- field in this struct
+58 |     /// The state of the document it was read in, by whoever read it.
+59 |     pub(crate) revision: u64,
+   |                ^^^^^^^^
+
+   Compiling bae-plugin v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin)
+   Compiling bae-aex v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex)
+warning: `bae-render` (lib) generated 4 warnings
+   Compiling bae-aex-runner v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-aex-runner)
+    Finished `test` profile [unoptimized] target(s) in 4m 52s
+     Running unittests src\lib.rs (target\debug\build\bae-aex-runner/5cf59b6614338461\out\bae_aex_runner-5cf59b6614338461.exe)
+
+running 167 tests
+bae-aex-runner: refused a call from the plug-in (aegp/comp.rs:376, error 1)
+bae-aex-runner: refused a call from the plug-in (aegp/comp.rs:1347, error 1)
+test aegp::comp::tests::a_render_asks_its_comp ... ok
+test aegp::camera::tests::a_2d_layer_has_no_default_camera ... ok
+bae-aex-runner: suite AEGP Comp Suite v26
+bae-aex-runner: suite AEGP Comp Suite v25
+bae-aex-runner: suite AEGP Comp Suite v18
+test aegp::composite::tests::worlds_are_copied_and_cleared ... ok
+test aegp::comp::tests::tables_follow_each_version ... ok
+test aegp::camera::tests::a_camera_bae_did_not_speak_of ... ok
+bae-aex-runner: suite AEGP Stream Suite v10
+test aegp::camera::tests::the_effect_sees_the_active_camera ... bae-aex-runner: suite AEGP Iterate Suite v1
+ok
+bae-aex-runner: suite AEGP Hash Suite v1
+bae-aex-runner: refused a call from the plug-in (aegp/hash.rs:48, error 516)
+test aegp::hash::tests::a_hash_is_of_everything_mixed_in ... ok
+bae-aex-runner: suite AEGP Iterate Suite v2
+test aegp::iterate::tests::everything_is_done_once ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/dynamic.rs:285, error 3)
+bae-aex-runner: refused a call from the plug-in (aegp/dynamic.rs:82, error 1)
+test aegp::dynamic::tests::a_layer_tree_is_walked_and_a_missing_one_asked_for ... ok
+test aegp::keyframes::tests::keys_cost ... ignored, a measurement
+bae-aex-runner: an expression of a layer's at another time: it got the one of the frame
+bae-aex-runner: suite AEGP Item Suite v14
+test aegp::keyframes::tests::a_layers_expression_is_told ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/keyframes.rs:146, error 516)
+test aegp::layers::tests::a_nested_comp_is_walked_into ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:105, error 1)
+bae-aex-runner: refused a call from the plug-in (ops/function.rs:250, error 516)
+test aegp::keyframes::tests::a_parameters_keyframes_are_told ... ok
+test aegp::keyframes::tests::a_layers_keyframes_are_told ... ok
+bae-aex-runner: suite AEGP Stream Suite v11
+test aegp::layers::tests::frame_layers_answer_from_what_bae_sent ... ok
+bae-aex-runner: BAE does not give stream 11 (Zoom) of layer 5 in idle time yet
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:635, error 1)
+bae-aex-runner: suite test aegp::layers::tests::idle_layer_streams_go_through_bae ... ok
+AEGP Layer Suite v15
+test aegp::layers::tests::idle_layers_are_made_read_and_changed_through_bae ... ok
+test aegp::places::tests::a_camera_keeps_looking_at_its_point_of_interest ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/project.rs:58, error 3)
+bae-aex-runner: a moving layer's transform at another time: it got the one of the frame
+test aegp::places::tests::an_orientation_turns_as_a_whole ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/project.rs:128, error 516)
+test aegp::places::tests::a_frame_rendered_ahead_says_nothing_old ... ok
+test aegp::places::tests::a_layer_is_where_its_parent_has_turned_it ... ok
+test aegp::project::tests::one_project ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/project.rs:85, error 516)
+test aegp::project::tests::the_items_of_a_frame ... ok
+test aegp::project::tests::where_the_project_is ... ok
+test aegp::render::tests::dialog_checks_out_upstream_pixels_by_comp_time_in_both_suites ... ok
+test aegp::render::tests::dialog_stream_edits_are_limited_to_interactions_and_mark_changes ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/script.rs:395, error 1)
+test aegp::script::tests::idle_hooks_run_scripts_through_bae ... okbae-aex-runner: refused a call from the plug-in (aegp/script.rs:375, error 516)
+
+test aegp::render::tests::layer_renders_are_noted_then_given ... ok
+test aegp::script::tests::scripts_run_in_commands_that_are_not_of_a_frame ... ok
+test aegp::streams::tests::a_layer_moves_with_its_transform_animated ... ok
+test aegp::streams::tests::a_points_depth_is_in_full_pixels ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:1176, error 516)
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:847, error 516)
+test aegp::streams::tests::layers_have_the_streams_of_ae ... ok
+test aegp::streams::tests::arbitrary_data_and_values_left_unfilled ... ok
+test aegp::streams::tests::masks_and_outlines ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:1300, error 3)
+test aegp::streams::tests::layer_streams_read_what_bae_sent ... ok
+test aegp::streams::tests::parameters_at_other_times ... ok
+test aegp::streams::tests::streams_bae_does_not_send_are_answered ... ok
+test aegp::tests::compute_cache_computes_once_per_key ... bae-aex-runner: discover: AEGP Layer Suite v15/11 #0 AEGP_GetCompNumLayers
+ok
+bae-aex-runner: suite AEGP Light Suite v3
+bae-aex-runner: suite AEGP Effect Suite v1
+test aegp::tests::discover_mode_zeroes_outputs_and_names_the_call ... ok
+bae-aex-runner: suite AEGP Effect Suite v2
+bae-aex-runner: suite AEGP Effect Suite v3
+bae-aex-runner: suite AEGP Effect Suite v4
+bae-aex-runner: suite AEGP Effect Suite v5
+bae-aex-runner: suite AEGP Utility Suite v3
+bae-aex-runner: suite AEGP Utility Suitetest aegp::tests::layer_matrix_answers_at_the_frame_time ... ok v5
+
+bae-aex-runner: suite AEGP Utility Suite v7
+bae-aex-runner: suite AEGP Utility Suite v10
+bae-aex-runner: suite AEGP Utility Suite v11
+test aegp::tests::gaps_are_named ... okbae-aex-runner: suite AEGP Utility Suite v13
+
+bae-aex-runner: suite PF AE App Suite v6
+bae-aex-runner: suite PF AE App Suite v7
+test aegp::tests::layer_queries_answer_from_the_frame ... okbae-aex-runner: suite PF AE App Suite v1
+
+test aegp::tests::layer_times_answer_in_layer_and_comp_time ... ok
+test aegp::tests::masked_bounds_are_the_paths ... ok
+test aegp::tests::every_version_has_the_functions_in_its_slots ... ok
+test aegp::tests::persistent_data_keeps_what_plug_ins_set ... bae-aex-runner: ok
+refused a call from the plug-in (aegp.rs:820, error 516)
+bae-aex-runner: refused a call from the plug-in (aegp.rs:585, error 516)
+test aegp::tests::persistent_data_is_text ... ok
+test aegp::tests::sequence_setup_knows_the_layer_and_its_effects ... okbae-aex-runner: refused a call from the plug-in (aegp.rs:482, error 516)
+
+test aegp::tests::sequence_setup_knows_the_time_in_the_comp ... ok
+test aegp::tests::stream_values_are_full_resolution ... ok
+bae-aex-runner: suite AEGP Footage Suite v11
+test aegp::tests::sequence_setup_reports_the_owner_before_rendering ... ok
+bae-aex-runner: suite AEGP Memory Suite v1
+bae-aex-runner: refused a call from the plug-in (aegp/text.rs:182, error 516)
+bae-aex-runner: callback not provided: AEGP Footage Suite #3 (AEGP_GetFootagePath)
+test aegp::text::tests::a_text_document_reads_as_its_text ... okbae-aex-runner: refused a call from the plug-in (aegp/text.rs:113, error 1)
+
+bae-aex-runner: refused a call from the plug-in (aegp/script.rs:228, error 516)
+bae-aex-runner: refused a call from the plug-in (aegp/script.rs:244, error 516)
+test aegp::tests::what_is_not_there_leaves_no_handle ... ok
+bae-aex-runner: refused a call from the plug-in (aegp/streams.rs:148, error 1)
+test color::tests::colors_come_back_as_in_ae ... ok
+test aegp::text::tests::text_outlines_are_paths_and_missing_ones_asked_for ... ok
+bae-aex-runner: refused a call from the plug-in (color.rs:339, error 516)
+test color::tests::colors_are_told_as_in_ae ... ok
+test color::tests::no_pixel_is_refused ... ok
+test crash::tests::what_the_plugin_does_is_noted ... ok
+test crash::tests::libraries_stay_at_the_end ... ok
+bae-aex-runner: refused a call from the plug-in (gaps.rs:111, error 516)
+bae-aex-runner: refused a call from the plug-in (gaps.rs:112, error 516)
+test gaps::tests::a_refusal_is_said_where_it_happened ... ok
+bae-aex-runner: suite not provided: SP Suites Suite v1 (not a suite BAE knows)
+bae-aex-runner: suite not provided: BAE Duck Suite 1 v1 (not a suite BAE knows)
+bae-aex-runner: suite not provided: BAE Duck Suite 1 v0 (not a suite BAE knows)
+bae-aex-runner: suite not provided: BAE Duck Suite 1 v2 (not a suite BAE knows)
+bae-aex-runner: suite not provided: BAE Duck Suite 1 v3 (not a suite BAE knows)
+test general::tests::offered_suites_are_as_in_ae ... ok
+test general::tests::plugins_are_numbered ... ok
+test host::blur::tests::rows_are_aes ... ok
+test host::blur::tests::weights_are_aes ... ok
+test host::copy_test::a_rect_the_wrong_way_round_is_filled ... ok
+test gdiplus::tests::plugins_can_draw_with_it ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:3908, error 3)
+test host::copy_test::blends_are_aes ... ok
+test host::copy_test::copies_are_aes ... ok
+test host::dialog::tests::dialog_owns_menu_text_and_restores_ui_flags ... ok
+test host::dialog::tests::a_plugin_answers_a_changed_parameter ... ok
+test crash::tests::a_crash_says_where_it_happened ... ok
+test host::events::tests::a_handle_is_where_the_layer_is_seen ... ok
+test crash::tests::a_crash_at_the_end_is_none ... ok
+test host::events::tests::a_plugin_without_handles_says_so ... ok
+bae-aex-runner: refused a call from the plug-in (drawbot.rs:538, error 516) during EVENT
+bae-aex-runner: refused a call from the plug-in (drawbot.rs:334, error 516) during EVENT
+test host::events::tests::points_go_between_the_layer_and_the_panel ... ok
+test host::events::tests::only_a_control_of_its_own_gets_events ... ok
+test host::events::tests::a_plugin_draws_its_control_and_follows_the_pointer ... ok
+test host::events::tests::clip_bounds_are_of_what_is_drawn_in ... ok
+test host::sound::tests::samples_are_in_the_form_asked_for ... ok
+bae-aex-runner: refused a call from the plug-in (host/sound.rs:35, error 4) during EVENT
+test host::kept::tests::data_of_nothing_is_kept ... ok
+bae-aex-runner: what the plug-in kept is left out: SEQUENCE_RESETUP failed (512)
+test host::sound::tests::sounds_are_given_back ... ok
+test host::tests::a_handle_of_nothing_points_nowhere ... ok
+test host::tests::a_chosen_mask_reaches_the_plugin ... ok
+bae-aex-runner: what the plug-in kept is left out: SEQUENCE_RESETUP failed (512)
+test host::kept::tests::what_a_plugin_keeps_comes_back_when_it_changes ... ok
+bae-aex-runner: a layer at another time: it got the one of the frame during PARAMS_SETUP
+test host::tests::a_layer_at_another_time_asked_for_when_rendering ... ok
+test host::tests::a_masked_layer_is_as_large_as_its_layer ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:511, error 3) during PARAMS_SETUP
+bae-aex-runner: refused a call from the plug-in (host.rs:516, error 516) during PARAMS_SETUP
+test host::tests::a_new_world_has_ae_s_rows_flags_and_limits ... ok
+test host::tests::a_layer_parameter_is_the_effects_own_layer_until_it_is_set ... ok
+test host::kept::tests::what_is_rendered_was_unpacked ... ok
+test host::tests::a_plug_in_gets_what_it_asks_for_of_a_layer ... ok
+bae-aex-runner: refused: the layer at a time it was not rendered during SMART_RENDER
+test host::tests::a_layer_parameters_layer_at_the_steps_before ... ok
+test host::tests::a_picture_larger_than_its_input_without_smartfx ... ok
+test host::tests::a_picture_past_the_largest_is_refused ... ok
+test host::tests::a_repeated_id_is_told_apart_as_ae_does ... ok
+test host::tests::a_slider_without_end_has_numbers ... ok
+test host::tests::a_plug_in_says_whether_the_picture_is_another_one ... ok
+test host::tests::a_plug_in_without_smartfx_gets_all_of_a_masked_layer ... ok
+test host::tests::a_plugin_says_what_its_data_is_between_keyframes ... ok
+test host::tests::an_empty_part_of_a_layer_has_no_pixels ... ok
+bae-aex-runner: suite not provided: Combustion Basic Suite v1 (not a suite BAE knows) during GLOBAL_SETUP
+test host::tests::an_effect_is_told_of_its_layer_as_ae_does ... ok
+test host::tests::blend_transform_and_convolve_worlds ... ok
+bae-aex-runner: no utility callback 0 during PARAMS_SETUP
+bae-aex-runner: refused a call from the plug-in (host.rs:5214, error 515) during PARAMS_SETUP
+bae-aex-runner: no utility callback -7 during PARAMS_SETUP
+test host::tests::callback_addresses_are_the_tables_functions ... ok
+test host::tests::definitions_are_given_as_ae_does ... ok
+test host::tests::an_effect_is_told_the_shutter_of_a_blurred_layer ... ok
+test host::tests::an_effect_that_did_not_start_is_not_set_down ... bae-aex-runner: suite not provided: PF World Suite v3 (BAE knows versions 1, 2) during PARAMS_SETUP
+ok
+test host::tests::each_world_suite_version_has_its_own_new_world ... ok
+bae-aex-runner: the plug-in called the host while no command ran during PARAMS_SETUP
+test host::tests::empty_vector_uses_both_full_resolution_input_dimensions ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:1954, error 512) during PARAMS_SETUP
+bae-aex-runner: refused a call from the plug-in (host.rs:2752, error 516) during PARAMS_SETUP
+test host::tests::iterate_origin_is_where_the_source_goes ... ok
+test host::tests::handed_between_commands_answers_with_errors ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:2805, error 516) during PARAMS_SETUP
+test host::tests::iterating_into_nothing_and_handles_without_room_are_errors ... ok
+test host::tests::iterating_skips_pixels_outside_a_smaller_source ... ok
+test host::tests::labels_survive_plug_ins_reusing_their_strings_after_add_param ... ok
+test host::tests::iterating_in_bands_calls_each_pixel_once ... ok
+test host::tests::an_instance_is_handed_the_same_structs ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:2592, error 516) during PARAMS_SETUP
+test host::tests::only_layers_are_checked_out ... ok
+test host::tests::main_window_is_valid_hidden_and_stable ... ok
+test host::tests::parameters_there_are_not ... ok
+test host::tests::pixels_of_another_depth_are_null ... ok
+test host::tests::premultiply_with_a_matte_colour ... ok
+test host::tests::premultiplying_and_back_keeps_the_colour ... ok
+test host::tests::render_time_suites_are_given ... ok
+test host::tests::resolutions_and_pixel_shapes_are_ae_s_fractions ... ok
+test host::tests::resource_instance_is_the_loaded_dll ... ok
+test host::tests::samplers_by_number_go_by_quality_and_alpha ... ok
+test host::tests::samples_are_as_ae_takes_them ... ok
+test host::tests::samples_blend_between_pixel_centres_and_fade_outside ... ok
+bae-aex-runner: suite AEGP Layer Render Options Suite v2
+bae-aex-runner: suite AEGP Compute Cache v1
+bae-aex-runner: suite AEGP Render Suite v8
+test host::tests::smart_vector_bounds_cover_each_intersected_pixel ... ok
+bae-aex-runner: suite AEGP PF Interface Suite v1
+test host::tests::layers_at_other_times_without_smartfx ... ok
+test host::tests::the_layer_before_it_starts_has_no_pixels ... ok
+bae-aex-runner: refused: a layer render BAE did not send during PARAMS_SETUP
+test host::tests::transfer_rect_composites_like_ae ... ok
+test host::tests::layers_rendered_while_rendering_come_with_the_next_frame ... ok
+test host::tests::world_pixels_are_aligned_as_in_after_effects ... ok
+test host::tests::worlds_have_room_after_them ... ok
+test host::times::tests::a_frame_is_not_drawn_again_for_ever ... ok
+test host::times::tests::a_scale_of_its_own ... ok
+test host::times::tests::the_next_frame_reads_as_far_from_its_time ... ok
+test host::tests::what_is_kept_by_state_is_of_the_frames_pixels ... ok
+test host::tests::what_there_is_to_draw_is_told_in_the_inputs_pixels ... ok
+bae-aex-runner: refused a call from the plug-in (host.rs:2695, error 516) during SMART_PRE_RENDER
+test host::tests::only_who_said_so_mixes_into_the_frames_key ... ok
+test host::transfer_test::dissolve_takes_whole_pixels ... ok
+test host::tree::tests::an_effect_has_all_its_parameters ... ok
+test host::transfer_test::ways_to_transfer_are_aes ... ok
+test host::tree::tests::tree_cost ... ignored, a measurement
+test host::tree::tests::what_bae_sends_is_in_its_place ... ok
+test host::tree::tests::an_untouched_layer_has_all_of_ae_s_groups ... ok
+test interface::list ... ignored, prints the list
+bae-aex-runner: suite PF AE Adv App Suite v1
+bae-aex-runner: suite PF AE Adv App Suite v2
+bae-aex-runner: suite PF AE Adv Time Suite v1
+bae-aex-runner: suite PF AE Adv Time Suite v2
+bae-aex-runner: suite PF AE Adv Time Suite v3
+bae-aex-runner: suite PF AE Adv Time Suite v4
+test host::transfer_test::transfer_modes_in_float_are_aes ... ok
+bae-aex-runner: suite AEGP Proj Suite v8
+bae-aex-runner: suite AEGP Proj Suite v9
+bae-aex-runner: suite AEGP Item Suite v3
+bae-aex-runner: suite AEGP Item Suite v4
+bae-aex-runner: suite AEGP Item Suite v5
+bae-aex-runner: suite AEGP Item Suite v6
+bae-aex-runner: suite AEGP Item Suite v7
+bae-aex-runner: suite AEGP Item Suite v10
+bae-aex-runner: suite AEGP Item Suite v11
+bae-aex-runner: suite AEGP Item Suite v13
+bae-aex-runner: suite AEGP Item View Suite v1
+bae-aex-runner: suite AEGP Item View Suite v2
+bae-aex-runner: suite AEGP Comp Suite v4
+bae-aex-runner: suite AEGP Comp Suite v6
+bae-aex-runner: suite AEGP Comp Suite v7
+bae-aex-runner: suite AEGP Comp Suite v9
+bae-aex-runner: suite AEGP Comp Suite v11
+bae-aex-runner: suite AEGP Comp Suite v14
+bae-aex-runner: suite AEGP Comp Suite v15
+bae-aex-runner: suite AEGP Comp Suite v19
+bae-aex-runner: suite AEGP Comp Suite v21
+bae-aex-runner: suite AEGP Layer Suite v5
+bae-aex-runner: suite AEGP Layer Suite v7
+bae-aex-runner: suite AEGP Layer Suite v8
+bae-aex-runner: suite AEGP Layer Suite v10
+bae-aex-runner: suite AEGP Layer Suite v12
+bae-aex-runner: suite AEGP Layer Suite v13
+bae-aex-runner: suite AEGP Layer Suite v14
+bae-aex-runner: suite AEGP Stream Suite v4
+bae-aex-runner: suite AEGP Stream Suite v7
+bae-aex-runner: suite AEGP Stream Suite v8
+test host::transfer_test::transfer_modes_are_aes ... ok
+bae-aex-runner: suite AEGP Stream Suite v9
+bae-aex-runner: suite AEGP Dynamic Stream Suite v1
+bae-aex-runner: suite AEGP Dynamic Stream Suite v2
+bae-aex-runner: suite AEGP Dynamic Stream Suite v3
+bae-aex-runner: suite AEGP Dynamic Stream Suite v5
+bae-aex-runner: suite test lens::tests::a_drawing_goes_where_the_camera_shows_it ... ok
+AEGP Keyframe Suite v1
+bae-aex-runner: suite AEGP Keyframe Suite v2
+bae-aex-runner: suite AEGP Keyframe Suite v3
+bae-aex-runner: suite AEGP Keyframe Suite v4
+bae-aex-runner: suite AEGP Keyframe Suite v5
+test lens::tests::curves_stay_curves ... ok
+bae-aex-runner: suite AEGP Text Document Suite v1
+bae-aex-runner: suite AEGP Marker Suite v1
+bae-aex-runner: suite AEGP Marker Suite v2
+bae-aex-runner: suite AEGP Marker Suite v3
+test lens::tests::nothing_is_drawn_from_behind_the_camera ... ok
+bae-aex-runner: suite AEGP Text Layer Suite v1
+bae-aex-runner: suite AEGP Text Layer Suite v2
+bae-aex-runner: suite AEGP Layer Mask Suite v2
+bae-aex-runner: suite AEGP Layer Mask Suite v3
+bae-aex-runner: suite AEGP Layer Mask Suite v4
+bae-aex-runner: suite AEGP Layer Mask Suite v5
+bae-aex-runner: suite AEGP Layer Mask Suite v6
+bae-aex-runner: suite AEGP Layer Mask Suite v7
+bae-aex-runner: suite AEGP Mask Outline Suite v2
+bae-aex-runner: suite AEGP Mask Outline Suite v3
+bae-aex-runner: suite AEGP Mask Outline Suite v5
+bae-aex-runner: suite AEGP Register Suite v6
+bae-aex-runner: suite AEGP Register Suite v7
+bae-aex-runner: suite AEGP Register Suite v8
+bae-aex-runner: suite AEGP Command Suite v1
+bae-aex-runner: suite AEGP Math Suite v1
+bae-aex-runner: suite PF Color Settings Suite v1
+bae-aex-runner: suite PF Color Settings Suite v3
+bae-aex-runner: suite PF Color Settings Suite v4
+bae-aex-runner: suite PF Color Settings Suite v5
+bae-aex-runner: suite PF Color Settings Suite v6
+bae-aex-runner: suite PF Color Settings Suite v7
+bae-aex-runner: suite AEGP Render Queue Suite v1
+bae-aex-runner: suite AEGP Artisan Util Suite v1
+bae-aex-runner: suite AEGP Artisan Util Suite v2
+bae-aex-runner: suite AEGP Render Queue Item Suite v1
+bae-aex-runner: suite AEGP Render Queue Item Suite v3
+bae-aex-runner: suite AEGP Render Queue Item Suite v4
+bae-aex-runner: suite AEGP Render Queue Item Suite v5
+bae-aex-runner: suite AEGP Output Module Suite v4
+bae-aex-runner: suite AEGP Camera Suite v1
+bae-aex-runner: suite AEGP Camera Suite v2
+bae-aex-runner: suite AEGP Canvas Suite v9
+bae-aex-runner: suite AEGP Canvas Suite v10
+bae-aex-runner: suite AEGP Canvas Suite v11
+bae-aex-runner: suite AEGP Canvas Suite v13
+bae-aex-runner: suite AEGP Canvas Suite v14
+bae-aex-runner: suite AEGP Light Suite v1
+bae-aex-runner: suite AEGP Light Suite v2
+bae-aex-runner: suite AEGP QueryXform Suite v1
+bae-aex-runner: suite AEGP QueryXform Suite v4
+bae-aex-runner: suite AEGP Collection Suite v1
+bae-aex-runner: suite AEGP Composite Suite v4
+bae-aex-runner: suite AEGP Collection Suite v2
+bae-aex-runner: suite AEGP IO In Suite v5
+bae-aex-runner: suite AEGP IO In Suite v6
+bae-aex-runner: suite AEGP IO In Suite v7
+bae-aex-runner: suite AEGP IO In Suite v8
+bae-aex-runner: suite AEGP IO Out Suite v7
+bae-aex-runner: suite AEGP IO Out Suite v8
+bae-aex-runner: suite AEGP IO Out Suite v9
+bae-aex-runner: suite AEGP File Import Manager Suite v3
+bae-aex-runner: suite AEGP File Import Manager Suite v4
+bae-aex-runner: suite AEGP Persistent Data Suite v3
+bae-aex-runner: suite AEGP Persistent Data Suite v4
+bae-aex-runner: suite AEGP World Suite v1
+bae-aex-runner: suite AEGP World Suite v2
+bae-aex-runner: suite AEGP World Suite v3
+bae-aex-runner: suite AEGP Render Options Suite v1
+bae-aex-runner: suite AEGP Render Options Suite v2
+bae-aex-runner: suite AEGP Render Options Suite v3
+bae-aex-runner: suite AEGP Render Options Suite v4
+bae-aex-runner: suite AEGP Layer Render Options Suite v1
+bae-aex-runner: suite AEGP Render Suite v1
+bae-aex-runner: suite AEGP Render Suite v2
+bae-aex-runner: suite AEGP Render Suite v3
+bae-aex-runner: suite AEGP Render Suite v5
+bae-aex-runner: suite AEGP Render Asyc Manager Suite v1
+bae-aex-runner: suite AEGP Tracker Suite v1
+bae-aex-runner: suite AEGP Tracker Utility Suite v1
+bae-aex-runner: suite AEGP RenderQueue Monitor Suite v1
+bae-aex-runner: suite AEGP Sound Data Suite v1
+bae-aex-runner: suite PF ANSI Suite v2
+test interface::suites_are_given_as_ae_gives_them ... ok
+test masking::tests::a_path_covers_what_it_covers_in_ae ... ok
+test interface::what_was_compared_is_there ... ok
+test interface::the_list_has_what_the_runner_knows ... ok
+bae-aex-runner: refused a call from the plug-in (param_utils.rs:524, error 3) during PARAMS_SETUP
+test param_utils::tests::colour_parameters_read_at_full_precision ... ok
+test param_utils::tests::keyframes_come_from_the_frame ... ok
+test param_utils::tests::parameters_checked_out_at_other_times ... ok
+bae-aex-runner: refused a call from the plug-in (param_utils.rs:550, error 516) during PARAMS_SETUP
+test param_utils::tests::points_and_angles_are_given_as_floating_point ... ok
+test param_utils::tests::states_follow_what_they_cover ... ok
+bae-aex-runner: refused a call from the plug-in (paths.rs:21, error 516) during PARAMS_SETUP
+test paths::tests::path_data_walks_a_mask ... ok
+bae-aex-runner call: Test #0 many(0x1, 0x7ff75af381c0, 0x4106afec0c, 0xc8, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #0 many -> 0x1b5, 2: 0xc8
+bae-aex-runner call: Test #1 (0x0, 0x0, 0x7ff75b390138, 0x0, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x1
+bae-aex-runner call: Test #1 (0x1, 0x1, 0x7ff75b390138, 0x36, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x2
+bae-aex-runner call: Test #1 (0x2, 0x2, 0x7ff75b390138, 0x36, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x3
+bae-aex-runner call: Test #1 (0x3, 0x3, 0x7ff75b390138, 0x36, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x4
+bae-aex-runner call: Test #1 (0x4, 0x4, 0x7ff75b390138, 0x36, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x5
+bae-aex-runner call: Test #1 (0x5, 0x5, 0x7ff75b390138, 0x36, 0xfffffffffffffffd, 0x401c000000000000)
+bae-aex-runner call:   Test #1  -> 0x6
+test spy::tests::a_traced_function_is_as_the_real_one ... ok
+test using::tests::pictures_are_as_far_apart_as_their_pixels ... ok
+test using::tests::steps_become_a_line ... ok
+test masking::tests::a_feather_is_the_one_of_ae ... ok
+test masking::tests::paths_of_no_use_are_no_trouble ... ok
+test masking::tests::a_wide_feather_is_made_of_a_smaller_picture ... ok
+
+test result: ok. 164 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.38s
+

@@ -1,0 +1,250 @@
+ Downloading crates ...
+  Downloaded futures-core v0.3.34
+  Downloaded guillotiere v0.7.0
+  Downloaded glifo v0.2.0
+  Downloaded peniko v0.6.1
+  Downloaded chrono v0.4.45
+  Downloaded color v0.3.3
+  Downloaded futures-intrusive v0.5.0
+  Downloaded fearless_simd v0.4.1
+  Downloaded roxmltree v0.21.2
+  Downloaded read-fonts v0.41.0
+  Downloaded skrifa v0.44.0
+  Downloaded svg_fmt v0.4.5
+  Downloaded vello_encoding v0.12.0
+  Downloaded vello v0.12.0
+  Downloaded vello_cpu v0.1.0
+   Compiling windows v0.62.2
+   Compiling loro-rle v1.6.0
+   Compiling symphonia-core v0.6.1
+   Compiling linebender_resource_handle v0.1.1
+   Compiling num-traits v0.2.19
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling thiserror v2.0.21
+   Compiling loro-kv-store v1.18.0
+   Compiling symphonia-metadata v0.6.1
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling symphonia-common v0.6.1
+   Compiling hashbrown v0.17.1
+   Compiling indexmap v2.14.2
+   Compiling naga v30.0.2
+   Compiling color v0.3.3
+   Compiling euclid v0.22.14
+   Compiling svg_fmt v0.4.5
+   Compiling symphonia-format-riff v0.6.1
+   Compiling guillotiere v0.7.0
+   Compiling peniko v0.6.1
+   Compiling naga-types v30.0.2
+   Compiling half v2.7.1
+   Compiling symphonia-format-isomp4 v0.6.1
+   Compiling symphonia-codec-aac v0.6.1
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling symphonia-bundle-flac v0.6.1
+   Compiling bae-anim v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-anim)
+   Compiling symphonia-codec-pcm v0.6.1
+   Compiling symphonia-bundle-mp3 v0.6.1
+   Compiling gpu-allocator v0.28.0
+   Compiling wgpu-hal v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-hal)
+   Compiling arrayvec v0.7.8
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling wgpu-core v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-core)
+   Compiling tiff v0.11.3
+   Compiling wgpu v30.0.2
+   Compiling bae-gpu v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-gpu)
+   Compiling exr v1.74.3
+   Compiling cpal v0.18.2
+   Compiling tempfile v3.27.0
+   Compiling bae-interop-psd v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-psd)
+   Compiling symphonia v0.6.1
+   Compiling image v0.25.10
+   Compiling bae-media v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-media)
+   Compiling vello_shaders v0.12.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_shaders)
+   Compiling bae-color v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-color)
+   Compiling vello_encoding v0.12.0
+   Compiling bae-render v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+   Compiling futures-core v0.3.34
+   Compiling fearless_simd v0.4.1
+   Compiling futures-intrusive v0.5.0
+   Compiling vello_common v0.1.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_common)
+   Compiling bae-package v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-package)
+   Compiling fontique v0.13.0
+   Compiling vello_cpu v0.1.0
+   Compiling vello v0.12.0
+   Compiling parley_engine v0.13.0
+   Compiling bae-vector v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vector)
+   Compiling serde_core v1.0.229
+   Compiling bae-interop-ae v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ae)
+   Compiling parley v0.13.0
+   Compiling serde_json v1.0.154
+   Compiling bae-text v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-text)
+   Compiling bae-interop-ai v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ai)
+   Compiling bae-vision v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vision)
+   Compiling bae-motion v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-motion)
+   Compiling bae-effects v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+   Compiling roxmltree v0.21.2
+   Compiling chrono v0.4.45
+   Compiling bae-script v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-script)
+   Compiling bae-plugin v0.2.4 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin)
+    Finished `test` profile [unoptimized] target(s) in 4m 38s
+     Running unittests src\lib.rs (target\debug\build\bae-effects/0604c7c58d28a66f\out\bae_effects-0604c7c58d28a66f.exe)
+
+running 100 tests
+test ae_static::tests::registered_defs_have_no_stopwatch_where_ae_has_none ... ok
+test ae_start::tests::registered_defs_say_where_references_start ... ok
+test ae_sliders::tests::sliders_show_as_in_ae ... ok
+test ae_sliders::tests::the_table_is_sorted_and_names_sliders ... ok
+test blur::fit::tests::taps_halve_again_and_again ... ok
+test ae_twirl::tests::the_table_is_sorted_and_names_real_rows ... ok
+test ae_twirl::tests::rows_start_twirled_as_in_ae ... ok
+test blur::tests::levels ... ok
+test blur::tests::levels_hold_no_more_than_the_picture ... ok
+test blur::tests::plan_regions_cover_reads ... ok
+test categories::color::ocio::tests::selected_cdl_grade_round_trips ... ok
+test blur::tests::convolutions_fit_their_cache ... ok
+test categories::generate::native::waves::tests::a_keyed_frequency_adds_up ... ok
+test categories::generate::strokes::paint_strokes::tests::a_brush_reaches_as_far_as_it_is_stretched ... ok
+test categories::generate::strokes::paint_strokes::tests::a_dab_ends_within_its_reach ... ok
+test blur::tests::a_shadow_of_the_alpha_alone_is_the_same ... ok
+test categories::generate::native::bucket::tests::scratch_buffers_grow_individually_and_are_reused ... ok
+test categories::keying::inner_outer::field::tests::a_path_holds_the_pixels_it_does_in_ae ... ok
+test categories::keying::inner_outer::field::tests::what_is_not_needed_changes_nothing ... ok
+test blur::fit::tests::a_blurred_level_makes_the_shape ... ok
+test categories::generate::strokes::paint_strokes::tests::heavy_paintings_take_several_passes ... ok
+test categories::layer_styles::native::tests::skipped_even_tiles_have_the_same_bits ... ok
+test categories::layer_styles::native::tests::backdrops_the_layer_cache_keeps_are_not_overwritten ... ok
+test categories::layer_styles::native::tests::styled_layers_in_a_row_are_written_in_place ... ok
+test categories::layer_styles::native::tests::styles_written_into_their_backdrop_match_a_copy ... ok
+test categories::layer_styles::native::tests::blurred_coverage_alone_has_the_same_bits has been running for over 60 seconds
+test categories::layer_styles::native::tests::near_and_far_outlines_draw_the_same_stroke_and_glow has been running for over 60 seconds
+test categories::layer_styles::native::tests::styles_use_only_kernels_that_are_shipped has been running for over 60 seconds
+test categories::layer_styles::native::tests::the_few_kernels_draw_the_same has been running for over 60 seconds
+test categories::layer_styles::native::tests::styles_use_only_kernels_that_are_shipped ... ok
+test categories::layer_styles::native::tests::the_light_kernel_draws_the_same has been running for over 60 seconds
+test categories::layer_styles::native::tests::near_and_far_outlines_draw_the_same_stroke_and_glow ... ok
+test categories::matte::roto::chain::tests::milestones_of_a_long_span_stay ... ok
+test categories::simulation::particles::bubbles::tests::bubbles_are_the_same_whichever_way_a_time_is_reached ... ok
+test categories::simulation::particles::bubbles::tests::crowds_spread_as_in_ae ... ok
+test categories::simulation::particles::bubbles::tests::two_bubbles_push_and_stick_as_in_ae ... ok
+test categories::simulation::particles::bubbles::tests::weak_bubbles_pop_in_a_crowd ... ok
+test categories::simulation::particles::custom::tests::patches_cover_the_picture_once_and_have_straight_edges ... ok
+test categories::simulation::particles::emission::tests::packed_intervals_preserve_slots_and_birth_ids_across_draws ... ok
+test categories::layer_styles::native::tests::the_few_kernels_draw_the_same ... ok
+test categories::simulation::particles::glue::tests::blobs_are_where_ae_has_them ... ok
+test categories::simulation::particles::near::tests::every_pair_is_there_once_unless_there_are_too_many ... ok
+test categories::simulation::particles::near::tests::very_many_in_one_place_take_no_longer ... ok
+test categories::simulation::particles::patterns::tests::a_triangle_is_lopsided ... ok
+test categories::simulation::particles::patterns::tests::every_pattern_covers_the_layer_once ... ok
+test categories::simulation::particles::play::tests::friction_and_mass_are_as_in_ae ... ok
+test categories::simulation::particles::play::tests::maps_are_read_as_in_ae ... ok
+test categories::simulation::particles::play::tests::particles_are_the_same_whichever_way_a_time_is_reached ... ok
+test categories::simulation::particles::play::tests::particles_burst_as_in_ae ... ok
+test categories::simulation::particles::play::tests::particles_repel_as_in_ae ... ok
+test categories::simulation::particles::play::tests::the_cannon_shoots_as_in_ae ... ok
+test categories::simulation::particles::play::tests::walls_turn_particles_back_as_in_ae ... ok
+test categories::layer_styles::native::tests::blurred_coverage_alone_has_the_same_bits ... ok
+test categories::simulation::particles::waves::tests::nothing_blows_up ... ok
+test categories::simulation::particles::waves::tests::water_is_the_same_whichever_way_a_time_is_reached ... ok
+test categories::simulation::particles::waves::tests::waves_run_as_in_ae ... ok
+test categories::text::glyphs::format::drop_frame_skips_two_labels_except_at_ten_minutes ... ok
+test categories::transition::block_dissolve::tests::blocks_go_in_the_order_of_ae ... ok
+test categories::utility::aliases::tests::project_profile_and_grown_bounds ... ok
+test categories::utility::profiles::tests::a_menu_entry_is_a_profile_or_says_that_it_is_not ... ok
+test categories::utility::profiles::tests::every_profile_goes_both_ways ... ok
+test categories::utility::profiles::tests::mid_grey_is_where_the_makers_put_it ... ok
+test categories::utility::profiles::tests::primaries_give_the_published_matrices ... ok
+test categories::utility::profiles::tests::profiles_as_ae ... ok
+test categories::utility::profiles::tests::white_is_one ... ok
+test effects::color::arbitrary_map::tests::levels_turn_and_change_as_in_ae ... ok
+test effects::color::colorama::tests::a_custom_palette_is_read_from_the_data_ae_keeps ... ok
+test effects::color::curve_settings::tests::acv_files_read_and_write_as_ae_does ... ok
+test effects::color::curve_settings::tests::amp_files_hold_five_maps_or_photoshops_three ... ok
+test effects::color::curve_settings::tests::auto_stretches_the_input_levels ... ok
+test effects::color::curve_settings::tests::pencil_maps_are_aes_spline_tables ... ok
+test effects::color::curve_settings::tests::smooth_matches_ae ... ok
+test effects::color::curve_settings::tests::the_parameter_round_trips_both_modes ... ok
+test effects::color::curves::tests::in_32_bpc_a_curve_goes_on_past_its_ends ... ok
+test effects::color::curves::tests::spline_interpolates_knots_and_preserves_endpoints ... ok
+test effects::color::hue_saturation::tests::interpolated_numbers_read_as_ae_reads_them ... ok
+test effects::color::hue_saturation::tests::range_points_keep_their_order ... ok
+test effects::color::hue_saturation::tests::switching_ranges_keeps_each_slot ... ok
+test effects::color::levels::tests::a_channel_is_written_where_it_is_read ... ok
+test effects::deep_glow::controls::tests::a_switch_that_does_nothing_in_an_older_version_is_the_plug_ins ... ok
+test effects::deep_glow::controls::tests::controls_are_found_by_name_and_menus_by_text ... ok
+test effects::deep_glow::controls::tests::the_plug_in_draws_what_only_it_knows ... ok
+test effects::distort::warps::style::tests::patches_are_after_effects ... ok
+test effects::morphology::tests::a_usual_radius_takes_two_images_in_one_place ... ok
+test effects::morphology::tests::huge_radii_take_no_more_room_than_the_picture ... ok
+test effects::morphology::tests::steps_cover_every_integer_in_the_radius ... ok
+test categories::simulation::particles::waves::tests::waves_leave_or_come_back ... ok
+test effects::puppet::tests::a_bend_pin_turns_the_mesh_around_it ... ok
+test effects::puppet::tests::one_pin_moves_the_mesh_and_two_pins_stretch_it_rigidly ... ok
+test effects::puppet::tests::the_engine_is_the_one_chosen ... ok
+test effects::sampled::lights::tests::scene_lights_reach_the_uniforms_in_layer_coordinates ... ok
+test effects::spatial::spread::tests::every_pixel_has_the_giver_a_walk_there_and_back_finds ... ok
+test effects::temporal::tests::echo_asks_for_what_there_is_to_see ... ok
+test effects::temporal::tests::time_displacement_shares_the_frames_that_fit ... ok
+test categories::layer_styles::native::tests::the_light_kernel_draws_the_same ... ok
+test ink::tests::what_wraps_an_effect_passes_every_method_on ... ok
+test module::tests::registers_every_builtin ... ok
+test obsolete::tests::legacy_levels_borrows_the_instance_and_unchanged_values ... ok
+test obsolete::weather::tests::weather_keeps_signed_speed_opacity_and_source_depth ... ok
+test stored_tests::stored_slots_move_into_numbers ... ok
+test stored_tests::what_ae_keeps_another_way ... ok
+test target_tests::work_recorded_after_dispatches_follows_them ... ok
+test gpu::tests::commands_not_submitted_yet_keep_their_parameters ... ok
+test effects::morphology::tests::the_picture_is_the_same_however_far_it_is_worth_to_reach ... ok
+test categories::simulation::particles::engine::tests::unified_warmup_prepares_particles_before_the_first_frame has been running for over 60 seconds
+test categories::simulation::particles::engine::tests::unified_warmup_prepares_particles_before_the_first_frame ... ok
+
+test result: ok. 100 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 388.90s
+
+     Running tests\ink.rs (target\debug\build\bae-effects/07faa70b4a220b68\out\ink-07faa70b4a220b68.exe)
+
+running 9 tests
+test a_part_of_folded_glass_is_that_of_the_whole ... ok
+test a_part_of_turned_tiles_and_blended_borders_is_that_of_the_whole ... ok
+test a_part_is_that_part_of_the_whole has been running for over 60 seconds
+test a_part_is_that_part_of_the_whole_2 has been running for over 60 seconds
+test a_part_is_that_part_of_the_whole_3 has been running for over 60 seconds
+test an_input_cropped_to_the_ink_draws_the_same has been running for over 60 seconds
+test a_part_is_that_part_of_the_whole_2 ... ok
+test a_part_is_that_part_of_the_whole_3 ... ok
+test a_part_is_that_part_of_the_whole ... ok
+test an_input_cropped_to_the_ink_draws_the_same ... ok
+test what_repeats_the_edges_draws_the_same_from_a_part ... ok
+test an_input_cropped_to_the_ink_draws_the_same_3 ... ok
+test an_input_cropped_to_the_ink_draws_the_same_2 ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 209.97s
+
+     Running tests\whole_layers.rs (target\debug\build\bae-effects/2f3570eaf8a9fb5e\out\whole_layers-2f3570eaf8a9fb5e.exe)
+
+running 23 tests
+test a_comp_keeps_the_colours_under_its_transparent_pixels ... ok
+test a_blur_that_repeats_edges_needs_only_where_a_shape_is ... ok
+test a_still_comp_of_a_project_is_kept_while_it_leaves_the_frame ... ok
+test a_picture_with_margins_is_worked_on_where_it_has_anything ... ok
+test a_still_picture_is_kept_while_its_matte_moves ... ok
+test a_blur_that_repeats_edges_draws_where_it_gets_to ... ok
+test a_masked_layer_is_worked_on_where_the_masks_leave_it ... ok
+test around_a_small_picture_handed_back_is_nothing ... ok
+test behind_a_matte_an_effect_draws_what_shows ... ok
+test an_effect_on_a_masked_layer_draws_beyond_the_mask ... ok
+test an_inverted_matte_cuts_nothing_away ... ok
+test comps_in_comps_differ_by_no_more_than_one ... ok
+test an_adjustment_layer_is_worked_on_where_something_is_below ... ok
+test blurs_leave_nothing_unwritten ... ok
+test random_comps_are_the_same_as_drawn_whole ... ok
+test what_is_not_drawn_is_not_read ... ok
+test what_is_still_is_not_drawn_again ... ignored, timing
+test what_it_saves ... ignored, timing
+test what_goes_by_the_edges_of_its_input_gets_all_of_it ... ok
+test what_the_usual_blurs_save ... ignored, timing
+test what_counts_the_colours_a_mask_hides ... ok
+test what_never_changes_is_kept_while_it_leaves_the_frame ... ok
+test smaller_copies_of_a_part_have_the_cells_of_the_whole has been running for over 60 seconds
+test smaller_copies_of_a_part_have_the_cells_of_the_whole ... ok
+
+test result: ok. 20 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 89.00s
+
