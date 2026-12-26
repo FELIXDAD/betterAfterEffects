@@ -11,7 +11,7 @@
 | Illustrator 效果 | 119 | 0 | 0 | 119 | 0 |
 | Illustrator 脚本属性 | 779 | 0 | 0 | 779 | 0 |
 | Illustrator 脚本方法 | 231 | 0 | 0 | 231 | 0 |
-| Premiere 功能条目 | 228 | 0 | 17 | 211 | 0 |
+| Premiere 功能条目 | 228 | 0 | 20 | 208 | 0 |
 | Premiere 菜单命令 | 还没采 | | | | |
 | Premiere 工具 | 还没采 | | | | |
 | Premiere 面板 | 还没采 | | | | |
@@ -49,10 +49,13 @@
 - `pr:feature/PR-TL-019`（波纹编辑（Ripple Edit Tool, B））：the command only, no tool yet
 - `pr:feature/PR-TL-020`（滚动编辑（Rolling Edit Tool, N））：the command only, no tool yet
 - `pr:feature/PR-TL-023`（外滑（Slip Tool, Y））：the command only, no tool yet
+- `pr:feature/PR-TL-024`（内滑（Slide Tool, U））：the command only, no tool yet
 - `pr:feature/PR-TL-026`（剃刀与添加编辑（Razor Tool, C / Add Edit））：the command only, no tool yet
 - `pr:feature/PR-TL-028`（移动与微移（Move / Nudge））：the command only, no dragging and no keys
 - `pr:feature/PR-TL-029`（插入移动与交换（Rearrange / Swap））：moves and makes room, does not swap
 - `pr:feature/PR-TL-034`（链接与链接选择项（Link / Unlink / Linked Selection））：the command only, no Linked Selection switch
+- `pr:feature/PR-TL-036`（嵌套（Nest））：the command only, no dialog for the name
+- `pr:feature/PR-TL-038`（速度/持续时间（Speed/Duration））：the command only; no pitch, no frame interpolation
 
 ## 不做的
 
