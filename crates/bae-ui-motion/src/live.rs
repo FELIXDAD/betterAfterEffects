@@ -334,11 +334,32 @@ fn count(info: &query::CompInfo) -> usize {
     info.frame_rate.time_to_frame(info.duration).max(1) as usize
 }
 
+/// What `placed.json` says. It comes with projects of other people: only what
+/// can be a movie of its folder is believed, for these files are read and
+/// deleted.
 fn read(folder: PathBuf) -> Written {
     let file = std::fs::read(folder.join("placed.json"));
-    file.ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
+    let written = file.ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let mut written: Written = written.unwrap_or_default();
+    written.comps.retain(|p| is_movie_here(&p.file));
+    for p in &mut written.comps {
+        p.old.retain(|f| is_movie_here(f));
+        p.number = p.number.min(MOST_MOVIES);
+    }
+    written
+}
+
+/// More movies of one comp than anybody makes.
+const MOST_MOVIES: u32 = 1_000_000;
+
+/// The name of a movie and nothing but a name: no folder, no drive, no stream
+/// of a file on Windows.
+fn is_movie_here(name: &str) -> bool {
+    let plain = !name.contains(['/', '\\', ':']) && !name.chars().any(char::is_control);
+    let mut parts = Path::new(name).components();
+    let one = matches!(parts.next(), Some(std::path::Component::Normal(p)) if p == name);
+    let movie = Path::new(name).extension().is_some_and(|e| e == "mov");
+    plain && one && parts.next().is_none() && movie
 }
 
 fn write(folder: &Path, written: &Written) {
@@ -846,6 +867,66 @@ mod tests {
         assert_eq!(s.render(), 10);
         let opaque = format_for(true, [64, 32]);
         assert_eq!(s.live.state().written.comps[0].format, opaque.name());
+    }
+
+    /// A project somebody sent, with names in `placed.json` that lead out of
+    /// its folder: nothing there is read or deleted.
+    #[test]
+    fn names_that_lead_elsewhere_are_not_believed() {
+        for good in ["Title 3.mov", "片头 1.mov", "a..b.mov", "..mov.mov"] {
+            assert!(is_movie_here(good), "{good}");
+        }
+        let elsewhere = [
+            "../film.mov",
+            "..",
+            ".",
+            "",
+            "/film.mov",
+            "a/film.mov",
+            r"..\film.mov",
+            r"C:\film.mov",
+            "C:film.mov",
+            r"\\server\share\film.mov",
+            "film.mov:stream.mov",
+            "film.mov/",
+            "film.mov\n",
+            "placed.json",
+            ".mov",
+        ];
+        for bad in elsewhere {
+            assert!(!is_movie_here(bad), "{bad}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("Film.bae");
+        let folder = folder_of(&project);
+        std::fs::create_dir_all(&folder).unwrap();
+        let (outside, own) = (dir.path().join("film.mov"), folder.join("Title 1.mov"));
+        for f in [&outside, &own] {
+            std::fs::write(f, "movie").unwrap();
+        }
+        let comp = |id: i64, file: &str, old: Vec<String>| {
+            serde_json::json!({"id": id, "name": "Title", "file": file, "number": u32::MAX,
+                "size": [64, 32], "rate": [25, 1], "format": "prores4444", "frames": [1], "old": old})
+        };
+        let up = "../../film.mov".to_owned();
+        let old = vec![
+            up.clone(),
+            outside.display().to_string(),
+            "Title 1.mov".into(),
+        ];
+        let comps = [comp(1, "Title 2.mov", old), comp(2, &up, Vec::new())];
+        let text = serde_json::json!({"bae": "0.3.0", "comps": comps}).to_string();
+        std::fs::write(folder.join("placed.json"), text).unwrap();
+        let live = LiveComps::default();
+        {
+            let mut s = live.state();
+            s.written = read(folder.clone());
+            s.project = Some(project);
+            assert_eq!(s.written.comps.len(), 1);
+            assert_eq!(s.written.comps[0].old, ["Title 1.mov"]);
+        }
+        live.shown(&[]);
+        assert!(outside.exists() && !own.exists());
     }
 
     #[test]
