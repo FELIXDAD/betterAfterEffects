@@ -307,7 +307,7 @@ fn a_layer_that_mixes_is_not_put_together_with_others() {
 fn long_names_keep_their_number() {
     let mut stage = edit();
     change(&mut stage, |tx| {
-        let long = bae_model::Value::String("很长的名字".repeat(40).into());
+        let long = bae_model::Value::String("很长的名字".repeat(40));
         for (name, from) in [("a", 1.0), ("b", 3.0)] {
             let attrs = [
                 ("kind", kind("shape")),

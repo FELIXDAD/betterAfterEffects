@@ -5,7 +5,7 @@
 
 --footage  what tests/data/make_ae_projects.jsx says how to make
 --base     what `cargo run -p bae-interop-edit --example premiere_check` wrote
---comp     Main.prproj, Main.xml and Main.otio as BAE exported them, with their folders
+--comp     where BAE exported Main.prproj, Main.xml and Main.otio to, with their folders
 --ae       a project After Effects exported, with /footage for the footage's folder
 
 The files in it say @ROOT@ where a path of this computer was; run.ps1 puts its own there.
@@ -48,15 +48,16 @@ def main():
     media.mkdir()
     for f in ("clip_a.mov", "clip_b.mov", "clip_ntsc.mov", "still.png", "tone.wav"):
         shutil.copy(a.footage / f, media / f)
-    footage = [str(a.footage), str(a.footage.resolve())]
-    places = [(f, "files/media") for f in dict.fromkeys(footage)]
+    # (A save panel says /tmp for /private/tmp.)
+    def names(folder):
+        full = str(folder.resolve())
+        return dict.fromkeys([full, str(folder.absolute()), full.removeprefix("/private")])
+    places = [(f, "files/media") for f in names(a.footage)]
     comp = a.comp.resolve()
     for d in comp.glob("Main.* Media"):
         short = "files/" + d.name.replace("Main.", "main-").replace(" ", "-")
         shutil.copytree(d, out / short)
-        # (A save panel says /tmp for /private/tmp.)
-        for base in dict.fromkeys([str(d), str(d).removeprefix("/private"), str(a.comp / d.name)]):
-            places.insert(0, (base, short))
+        places[:0] = [(f, short) for f in names(d)]
     sources = [a.base / f"base.{e}" for e in ("prproj", "xml")] + [comp / f"Main.{e}" for e in ("prproj", "xml", "otio")]
     if a.ae:
         sources.append(a.ae)
@@ -70,7 +71,7 @@ def main():
         left = re.findall(r"(?:/private/tmp|/tmp|/Users|/footage)/[^<\"]*", text)
         if left:
             sys.exit(f"{f}: still names {sorted(set(left))[:3]}")
-        (files / (name + ".template")).write_text(text, encoding="utf-8", newline="")
+        (files / (name + ".template")).write_bytes(text.encode("utf-8"))
     # The panel's: something with transparency, and the same in another color.
     for name, color in (("a", "red"), ("b", "lime")):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",

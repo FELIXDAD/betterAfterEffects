@@ -4,7 +4,7 @@
 
 ## 要什么
 
-- Windows，装了 Premiere 2026（25 也行，低于 25 时 `.otio` 那几步会没成）。有 After Effects 2026 更好，没有就跳过那一半。
+- Windows，装了 Premiere 2026。更老的版本打不开这里的 `.prproj`，脚本会改用 XML 接着跑，但最想知道的那一条就问不到了。有 After Effects 2026 更好，没有就跳过那一半。
 - 已经登录好 Adobe 账号，Premiere 自己打开时不会停在登录、更新或者欢迎页。
 - Premiere 和 After Effects 都关着。脚本发现它们开着就不开始，不会去关别人的。
 - 文件夹放在只有英文的路径里，例如 `D:\AITEMP\bae-pr-check`。磁盘至少剩 8 GB。
