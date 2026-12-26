@@ -193,8 +193,7 @@ fn coarser(finest: Waveform) -> Levels {
     all.into()
 }
 
-/// From the bottom up how loud the loudest channel is, a column for each point: as
-/// Premiere draws them unless told otherwise.
+/// From the bottom up how loud the loudest channel is, a column for each point.
 fn wave(
     mesh: &mut Mesh,
     clip: &Clip,

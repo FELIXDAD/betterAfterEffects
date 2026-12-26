@@ -51,6 +51,8 @@ pub(crate) struct Held {
     pub insert: bool,
     pub copy: bool,
     pub linked: bool,
+    /// Pictures and sounds do not change their tracks together.
+    pub apart: bool,
     /// Of guests: the tracks for the picture and for the sound.
     pub onto: [Option<usize>; 2],
 }
@@ -205,10 +207,11 @@ fn slipped(t: &Timeline, clip: &PrimPath, by: Time) -> Option<Time> {
     Some(Time((-by.0 as f64 * speed).round() as i64))
 }
 
-/// Up and down only those go that are like the one held: the sound of a picture stays on its
-/// track.
-fn kind(t: &Timeline, track: usize) -> Option<TrackKind> {
-    t.tracks.get(track).map(|t| t.info.kind)
+/// Where the sound of a picture stays on its track up and down only those go that are like
+/// the one held.
+fn kind(t: &Timeline, track: usize, held: Held) -> Option<TrackKind> {
+    let own = t.tracks.get(track).filter(|_| held.apart);
+    own.map(|t| t.info.kind)
 }
 
 fn paths(t: &Timeline, onto: [Option<usize>; 2]) -> [Option<&PrimPath>; 2] {
@@ -244,7 +247,7 @@ impl Drag {
                     linked,
                     by,
                     up: held.up,
-                    of: kind(t, *track),
+                    of: kind(t, *track, held),
                     way,
                     copies: held.copy,
                 };
@@ -283,7 +286,7 @@ impl Drag {
                 ("clip.place", params)
             }
             Drag::Move { clips, track } => {
-                let of = kind(t, *track).map(TrackKind::as_str);
+                let of = kind(t, *track, held).map(TrackKind::as_str);
                 let params = json!({
                     "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
                     "copy": held.copy, "linked": linked,
