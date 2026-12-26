@@ -1,0 +1,127 @@
+   Compiling loro-common v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-common)
+   Compiling bae-app v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-app)
+   Compiling bae-anim v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-anim)
+   Compiling bae-interop-ae v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-ae)
+   Compiling bae-color v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-color)
+   Compiling loro-kv-store v1.18.0
+   Compiling loro-internal v1.18.0 (/home/runner/work/betterAfterEffects/betterAfterEffects/vendor/loro-internal)
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-model)
+   Compiling bae-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-edit)
+   Compiling bae-interop-psd v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-psd)
+   Compiling bae-interop-edit v0.2.4 (/home/runner/work/betterAfterEffects/betterAfterEffects/crates/bae-interop-edit)
+    Finished `test` profile [unoptimized] target(s) in 1m 01s
+     Running unittests src/lib.rs (target/debug/build/bae-interop-edit/2a28607bb9e0e844/out/bae_interop_edit-2a28607bb9e0e844)
+
+running 2 tests
+test curve::tests::between_keys ... ok
+test curve::tests::joined_keys ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/comps.rs (target/debug/build/bae-interop-edit/5f3b368a0d1b1f23/out/comps-5f3b368a0d1b1f23)
+
+running 17 tests
+test a_dip_to_black_is_a_solid_above ... ok
+test a_dissolve_multiplies_the_opacity_a_clip_has ... ok
+test a_cross_dissolve_is_the_next_clip_coming_in ... ok
+test a_track_matte_key_is_a_track_matte ... ok
+test a_transition_bae_does_not_have_is_said_and_marked ... ok
+test a_transition_past_the_end_of_the_media_holds_its_last_frame ... ok
+test effects_get_the_parameters_bae_has ... ok
+test clips_with_transparency_dissolve_in_a_comp_of_their_own ... ok
+test hidden_tracks_and_disabled_clips ... ok
+test a_linked_after_effects_comp_comes_from_its_project ... ok
+test masks_of_the_opacity ... ok
+test layers_are_where_the_clips_are ... ok
+test motion_and_opacity ... ok
+test speeds_of_a_moving_point ... ok
+test time_remapping_with_a_change_of_speed ... ok
+test only_the_sequences_asked_for_and_what_they_show ... ok
+test a_thousand_clips ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running tests/exchange.rs (target/debug/build/bae-interop-edit/0b3a72043a461381/out/exchange-0b3a72043a461381)
+
+running 4 tests
+test which_files_are_timelines ... ok
+test open_timeline_io ... ok
+test final_cut_pro_xml ... ok
+test damaged_files_are_errors ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/export.rs (target/debug/build/bae-interop-edit/99fdd9b8dd37e571/out/export-99fdd9b8dd37e571)
+
+running 11 tests
+test a_layer_that_works_on_what_is_below_takes_it_along ... ok
+test a_premiere_project_says_the_same_when_it_is_read_again ... ok
+test a_still_picture_is_one_frame ... ok
+test a_layer_that_mixes_is_not_put_together_with_others ... ok
+test footage_that_is_only_placed_keeps_its_file ... ok
+test a_premiere_project_is_made_of_what_after_effects_writes ... ok
+test layers_that_are_drawn_are_rendered_together ... ok
+test long_names_keep_their_number ... ok
+test nested_comps ... ok
+test open_timeline_io_says_the_same_when_it_is_read_again ... ok
+test the_xml_says_the_same_when_it_is_read_again ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/premiere.rs (target/debug/build/bae-interop-edit/3d8fe7e1f3c84afa/out/premiere-3d8fe7e1f3c84afa)
+
+running 2 tests
+test the_same_as_final_cut_pro_xml ... ok
+test a_project_premiere_saved ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/premiere_scripts.rs (target/debug/build/bae-interop-edit/980b43fc02de8cb1/out/premiere_scripts-980b43fc02de8cb1)
+
+running 2 tests
+test scripts_are_ascii ... ok
+test scripts_against_a_mock_of_premiere ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.70s
+
+     Running tests/prproj.rs (target/debug/build/bae-interop-edit/6529ff2923c09002/out/prproj-6529ff2923c09002)
+
+running 12 tests
+test a_comp_of_an_after_effects_project ... ok
+test a_sequence_in_itself_does_not_end_it ... ok
+test effects_are_in_the_order_they_apply ... ok
+test clips_of_a_project_after_effects_wrote ... ok
+test keys_of_a_clip ... ok
+test damaged_files_are_errors ... ok
+test time_remapping_and_other_settings_of_clips ... ok
+test transitions_with_a_clip_on_each_side_or_one ... ok
+test what_the_clips_show ... ok
+test every_blending_mode ... ok
+test keys_of_clips_at_another_speed ... ok
+test other_kinds_of_sequences_and_clips ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/sequences.rs (target/debug/build/bae-interop-edit/6d7796bfa9ae0544/out/sequences-6d7796bfa9ae0544)
+
+running 10 tests
+test parts_of_transitions ... ok
+test clips_are_where_they_were ... ok
+test picture_and_sound_are_linked ... ok
+test sound_keeps_its_gain_and_its_keys ... ok
+test settings_of_transitions ... ok
+test transitions ... ok
+test what_a_clip_has ... ok
+test a_project_premiere_saved ... ok
+test what_is_not_understood_is_kept ... ok
+test captions_keep_their_places ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests bae_interop_edit
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
