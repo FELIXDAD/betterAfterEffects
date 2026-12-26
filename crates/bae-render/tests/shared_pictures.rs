@@ -149,3 +149,66 @@ fn layers_of_one_picture_share_what_it_is_converted_into() {
     });
     assert!(together.pool_stats().most <= 8 * TEXTURE);
 }
+
+/// A picture that shows a few pixels large is drawn from sums of its texels, up to 22 MB of
+/// them for a 4K picture, which each layer had for itself and nothing counted: a frame of a
+/// thousand small layers took 22 GB, and on a Mac more passes than the device survives.
+#[test]
+fn pictures_a_few_pixels_large_share_what_they_are_drawn_from() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    // The frame, and the sums of a picture: 80 x 45 of 4 x 4 texels, up to a power of two.
+    const FRAME: u64 = 320 * 192 * 8;
+    const SUMS: u64 = 128 * 64 * 16 * 4 / 3;
+    const ROOM: u64 = FRAME + 4 * SUMS;
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: String| {
+        let file = dir.path().join(name);
+        write(&file, 3);
+        file
+    };
+    let one = vec![write("one.png".into()); PICTURES];
+    let each: Vec<PathBuf> = (0..PICTURES).map(|i| write(format!("{i}.png"))).collect();
+    let request = RenderRequest {
+        purpose: RenderPurpose::Preview,
+        ..Default::default()
+    };
+    let draw = |renderer: &mut Renderer, files: &[PathBuf], frame: i64| {
+        let mut comp = comp(files, frame);
+        for (i, layer) in comp.layers.iter_mut().enumerate() {
+            let at = glam::DVec2::new(20.3 + 19.7 * i as f64, 30.6 + 7.1 * i as f64);
+            layer.transform = glam::DAffine2::from_scale_angle_translation(
+                glam::DVec2::splat(0.0125),
+                0.1 * i as f64,
+                at,
+            );
+        }
+        let drawn = renderer.render_frame(&comp, &request).unwrap();
+        assert!(drawn.warnings.is_empty(), "{:?}", drawn.warnings);
+        let plan = testing::last_frame_plan();
+        let picture = renderer.read_rgba8(&drawn, OutputAlpha::Straight).unwrap();
+        (picture.data, plan, drawn.stats.passes)
+    };
+    let mut free = renderer(&gpu, 100 * BYTES);
+    let expected: Vec<_> = (0..3).map(|n| draw(&mut free, &each, n)).collect();
+    for (picture, plan, passes) in &expected {
+        assert!(picture.iter().any(|&v| v != 0));
+        assert_eq!(plan.parts, 0);
+        assert!(plan.expected >= PICTURES as u64 * SUMS, "{plan:?}");
+        // One for the sums of all, however many levels they have, and the frame's own.
+        assert!(*passes <= 4, "{passes}");
+    }
+    testing::with_frame_budget(ROOM, || {
+        let mut together = renderer(&gpu, 100 * BYTES);
+        let mut apart = renderer(&gpu, 100 * BYTES);
+        for (n, (picture, ..)) in expected.iter().enumerate() {
+            let (drawn, plan, _) = draw(&mut together, &one, n as i64);
+            assert!(drawn == *picture, "one, frame {n}");
+            assert!(plan.parts == 0 && plan.expected <= ROOM, "{plan:?}");
+            let (drawn, plan, _) = draw(&mut apart, &each, n as i64);
+            assert!(drawn == *picture, "each, frame {n}");
+            assert!(plan.parts > 0 && plan.expected <= ROOM + SUMS, "{plan:?}");
+        }
+    });
+}
