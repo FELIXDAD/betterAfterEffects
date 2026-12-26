@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Guest, Move, Put, STILL, Trim, Way, part_of};
+use crate::edits::{Fit, Guest, Move, Put, STILL, Trim, Way, part_of, three_points};
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
@@ -463,6 +463,11 @@ pub struct PlaceParams {
     /// The part of the source; all of it when left out.
     pub source_in: Option<Time>,
     pub source_out: Option<Time>,
+    /// When it is to end in the sequence; as long as its part is when left out.
+    pub until: Option<Time>,
+    /// What gives way where `until`, `source_in` and `source_out` do not agree; without it
+    /// that is refused. (Measured with overwrite only.)
+    pub fit: Option<Fit>,
     /// Other sources that follow it, one behind the other.
     #[serde(default)]
     pub then: Vec<Part>,
@@ -476,6 +481,9 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The sequence's in and out points have been used: they go.
+    #[serde(default)]
+    pub clear_marks: bool,
 }
 
 impl Command for PlaceClip {
@@ -500,11 +508,23 @@ impl Command for PlaceClip {
         if query::shows(tx.stage(), &p.source, &sequence) {
             return failed("the sequence would show itself".into());
         }
-        let (source_in, duration) = part_of(&source, p.source_in, p.source_out, STILL)?;
+        let own = (p.source_in, p.source_out);
+        let (at, source_in, duration, speed) = match p.until {
+            None => {
+                let (from, long) = part_of(&source, own.0, own.1, STILL)?;
+                (p.at, from, long, 100.0)
+            }
+            Some(until) => {
+                let there = (Some(p.at), Some(until));
+                let all = three_points(own, source.duration, there, p.at, p.fit)?;
+                (all.at, all.source_in, all.end - all.at, all.speed)
+            }
+        };
         let mut all = vec![Guest {
             source: p.source,
             source_in,
             duration,
+            speed,
             picture: source.picture,
             sound: source.sound,
         }];
@@ -517,8 +537,12 @@ impl Command for PlaceClip {
         }
         let onto = [p.video.as_ref(), p.audio.as_ref()];
         let clips = edit(tx, &track, |draft| {
-            draft.put_in_turn(&all, p.at, onto, p.mode, p.sync_lock)
+            draft.put_in_turn(&all, at, onto, p.mode, p.sync_lock)
         })?;
+        if p.clear_marks {
+            clear(tx, &sequence, "mark_in")?;
+            clear(tx, &sequence, "mark_out")?;
+        }
         Ok(Edited { clips, by: None })
     }
 }
@@ -952,6 +976,7 @@ impl Command for NestClips {
                 at: start,
                 source_in: Time::ZERO,
                 duration: end - start,
+                speed: 100.0,
                 video: on(TrackKind::Video),
                 audio: on(TrackKind::Audio),
             };

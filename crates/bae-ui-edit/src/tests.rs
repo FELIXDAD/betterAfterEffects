@@ -359,9 +359,25 @@ fn from_the_source_monitor() {
 
     in_source(&mut b, "edit.overwrite", Value::Null);
     assert_eq!(b.picture(), ["V1 0-1@6 1-4@5", "A1 0-1@6 1-4@5"]);
-    // The playhead went on to its end.
+    // The playhead went on to its end. The points of the sequence are used up, those of the
+    // source are not; its playhead stays, and nothing new is selected (measured).
+    b.action("edit.mark", json!({"what": "in"}));
     in_source(&mut b, "edit.insert", Value::Null);
     assert_eq!(b.picture()[0], "V1 0-1@6 1-2@6 2-5@5");
+    b.session.lock().sync(&b.stage);
+    assert_eq!(b.session.lock().marks(), (None, None));
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+    assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
+    assert_eq!(source.lock().playhead(), s(6.96));
+    assert_eq!(b.selected(), 0);
+    // Four points that do not agree: that is not decided here.
+    let cut = b.timeline().sequence.path;
+    let marks = json!({"sequence": cut, "from": s(0.0), "to": s(3.0)});
+    b.run("sequence.mark", marks);
+    let before = b.picture();
+    in_source(&mut b, "edit.overwrite", Value::Null);
+    assert_eq!(b.picture(), before);
+    b.run("sequence.mark", json!({"sequence": cut}));
 
     egui::DragAndDrop::set_payload(
         &b.ctx,

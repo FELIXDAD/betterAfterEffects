@@ -4,7 +4,7 @@
 
 use bae_app::AppBuilder;
 use bae_edit::query::TrackKind;
-use bae_edit::three_points;
+use bae_edit::{three_points, wants_fit};
 use bae_model::Time;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
@@ -305,7 +305,14 @@ fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
         return;
     };
     let long = source.timeline().map(|t| t.duration());
-    let points = three_points(source.marks(), long, session.marks(), session.playhead());
+    let (own, there) = (source.marks(), session.marks());
+    if wants_fit(own, there) {
+        // (Which of the points gives way is for the user to say.)
+        return cx.notice(
+            "The source and the sequence are marked for different lengths. The Fit Clip window is not made yet: clear one of the four points.",
+        );
+    }
+    let points = three_points(own, long, there, session.playhead(), None);
     let points = match points {
         Ok(points) => points,
         Err(why) => return cx.notice(&why.0),
@@ -316,10 +323,10 @@ fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
     };
     let params = json!({
         "source": item, "source_in": points.source_in, "source_out": points.source_out,
-        "at": points.at, "mode": mode,
+        "at": points.at, "mode": mode, "clear_marks": there != (None, None),
         "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
     });
     cx.invoke_with("clip.place", params);
     // On to where it ends, for the next one.
-    session.go_to(points.at + points.source_out - points.source_in);
+    session.go_to(points.end);
 }
