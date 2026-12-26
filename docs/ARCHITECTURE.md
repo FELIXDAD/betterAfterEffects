@@ -301,6 +301,7 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 
 ```
 apps/bae/                桌面应用入口、图标和版本信息
+apps/bai/ apps/bpr/      BAI、BPR 单独打开时的入口
 crates/
   bae-shell/             桌面程序共用的外壳：窗口、菜单、文件、文档和协作、历史、MCP、首选项；也在这里组装各模块
   bae-platform/          路径、日志、崩溃、单实例、命令行

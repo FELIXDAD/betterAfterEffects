@@ -1,8 +1,25 @@
 # 应用外壳（bae-shell）
 
-外壳原来是 `apps/bae/src`，2026-12-26 整个搬到 `crates/bae-shell`，好让 BAI、BPR 共用（见 [packs.md](../packs.md)）。`apps/bae` 只剩入口 `main.rs`、图标和版本信息、跑整个程序的测试。
+外壳原来是 `apps/bae/src`，2026-12-26 整个搬到 `crates/bae-shell`，好让 BAI、BPR 共用（见 [packs.md](../packs.md)）。`apps/bae` 只剩入口 `main.rs`、图标和版本信息、跑整个程序的测试。第 0 节是三个程序怎么拼出来的。
 
 本文说明桌面应用 `bae` 的启动流程、模块注册、窗口与事件循环、GPU 共享和视口纹理。负责工作流：01 `core/foundation`。
+
+## 0. 三个程序
+
+```rust
+// apps/bai/main.rs
+bae_shell::main(bae_shell::Program {
+    product: &bae_platform::BAI,          // 名字、程序名、第一次打开的工作区
+    modules: |app| { app.add_module(bae_ui_draw::DrawUiModule); },
+})
+```
+
+- 三个程序都有的模块（渲染、效果、合成和图层的命令、插件、脚本、协作、命令行）列在 `bae_shell::assemble` 里：谁做的工程，三个程序都要能打开和画出来。只有自己才有的面板、工具、菜单、快捷键、工作区，由 `Program::modules` 加。
+- `bae_platform::product()` 是当前程序，`main` 一开始就定下来。共用代码里要写程序名字的地方都用它，不写死 “BAE”。
+- **文件夹**（`bae_platform::AppDirs`）：BAI、BPR 的设置、状态、缓存、日志各放在以自己名字命名的文件夹里，和 BAE 的并排；`BAE_HOME=<dir>` 时是 `<dir>/bai`、`<dir>/bpr`。插件用 BAE 的。用户不该设三遍的东西放在 `common_config`，素材在这台电脑的什么地方放在 `common_state`，这两个就是 BAE 自己的文件夹，没装 BAE 也在那里。
+- **单实例**：锁在各自的状态文件夹里，三个程序能同时开着，每个只开一份。
+- **菜单和快捷键**：文件、撤消、工作区、首选项、帮助这些三个程序都有的，用 `bae_ui::basics`；BAE 用自己整套 AE 菜单。AE 的工作区和快捷键表由 `bae_ui::presets::AeWorkspaces` 注册，只有动效工作区会加它。
+- BAI、BPR 现在是空的工作区（`crates/bae-ui-draw`、`crates/bae-ui-edit`）：布局里的面板都是占位，做好一个就用同一个 id 注册真的，把它从 `PANELS` 里删掉。
 
 ## 1. 组成
 
@@ -11,7 +28,7 @@
 | `crates/bae-app` | `AppBuilder`、`AppModule`、资源类型表（`Resources`）、运行时注册表（`Registry<T>`）。不依赖界面、GPU 和平台，任何 crate 都可以实现 `AppModule`。 |
 | `crates/bae-platform` | 目录、日志、崩溃报告与紧急保存、单实例、设置文件、命令行（子命令注册表）。`PlatformModule` 注册保留子命令的占位。 |
 | `crates/bae-gpu` | 全进程唯一的 `GpuContext`、窗口表面、能力报告、计时、回读/上传、原生句柄、`ViewportTextureRegistry`。`GpuModule` 注册 `bae gpu-info`。 |
-| `apps/bae/main.rs` | 入口，只调用 `bae_shell::main()`。 |
+| `apps/bae/main.rs`、`apps/bai/main.rs`、`apps/bpr/main.rs` | 入口：`Program` 一份，交给 `bae_shell::main`。 |
 | `crates/bae-shell/src/lib.rs` | **只做组装**：按顺序 `add_module(...)`，然后交给 `startup::run`。 |
 | `crates/bae-shell/src/startup.rs` | 解析命令行 → 目录 → 日志 → 崩溃钩子 → 分派到界面 / 无界面 / 子命令。 |
 | `crates/bae-shell/src/shell/` | winit 窗口、事件循环、原生菜单（muda）、窗口位置记忆、设备丢失恢复、`--smoke-test`。 |

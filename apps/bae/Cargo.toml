@@ -16,7 +16,9 @@ name = "bae"
 path = "main.rs"
 
 [dependencies]
+bae-platform.workspace = true
 bae-shell.workspace = true
+bae-ui-motion.workspace = true
 
 # The tests run the program and read what it wrote.
 [dev-dependencies]
@@ -24,7 +26,6 @@ bae-app.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
 bae-package.workspace = true
-bae-platform.workspace = true
 bae-sync.workspace = true
 bae-ui.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae.

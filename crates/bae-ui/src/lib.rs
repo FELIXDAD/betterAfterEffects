@@ -19,6 +19,7 @@
 pub mod a11y;
 pub mod action;
 pub mod agent;
+pub mod basics;
 pub mod clicks;
 pub mod color_picker;
 pub mod dialog;
@@ -85,18 +86,6 @@ impl AppModule for UiModule {
                 }
             }
         });
-        for (id, preset) in [
-            ("motion", presets::motion()),
-            ("review", presets::review()),
-            ("agent", presets::agent()),
-        ] {
-            if let Err(error) = app.register(id, preset) {
-                debug_assert!(false, "workspace {id}: {error}");
-            }
-        }
-        if let Err(error) = app.register(presets::AE_KEYMAP, presets::ae_keymap()) {
-            debug_assert!(false, "keymap: {error}");
-        }
         settings::register(app);
         // The history log the shell feeds from `Stage::subscribe`.
         if app
@@ -209,7 +198,9 @@ mod tests {
     #[test]
     fn module_fills_missing_panels_and_registers_actions() {
         let mut b = AppBuilder::new();
-        b.add_module(UiModule).add_module(Motion);
+        b.add_module(UiModule)
+            .add_module(presets::AeWorkspaces)
+            .add_module(Motion);
         let mut app = b.build();
         let kinds = app.registry::<PanelKind>();
         assert_eq!(kinds.get("project").unwrap().title, "Project");

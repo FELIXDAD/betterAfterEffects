@@ -194,7 +194,7 @@ pub fn debug_crash(project: Option<&Path>, untitled_dir: PathBuf) -> std::proces
     match project {
         Some(path) => {
             if let Err(error) = doc.open(path) {
-                eprintln!("{}: {error:#}", bae_platform::BINARY_NAME);
+                eprintln!("{}: {error:#}", bae_platform::product().binary);
                 return std::process::ExitCode::FAILURE;
             }
         }

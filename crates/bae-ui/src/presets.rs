@@ -1,4 +1,5 @@
-//! Built-in workspaces and keymaps, registered by [`crate::UiModule`].
+//! BAE's own workspaces and the After Effects keymap, registered by [`AeWorkspaces`],
+//! which the motion workspace adds: BAI and BPR on their own have neither.
 //!
 //! * **Motion (动效)**: AE's Default workspace (sizes measured from AE 2026 at
 //!   1728×1000, see the dock tests).
@@ -10,6 +11,7 @@
 //! same keymap through their own registrations or by registering a keymap of their
 //! own (see `docs/spec/ui-shell.md`).
 
+use bae_app::{AppBuilder, AppModule};
 use serde_json::json;
 
 use crate::action::ids;
@@ -19,6 +21,30 @@ use crate::workspace::WorkspacePreset;
 
 /// Id of the After Effects keymap.
 pub const AE_KEYMAP: &str = "ae";
+
+/// Id of the Agent workspace.
+pub const AGENT: &str = "agent";
+
+/// Registers the workspaces and the keymap of this file.
+#[derive(Debug, Default)]
+pub struct AeWorkspaces;
+
+impl AppModule for AeWorkspaces {
+    fn name(&self) -> &str {
+        "bae-ui.ae"
+    }
+
+    fn build(&self, app: &mut AppBuilder) {
+        for (id, preset) in [("motion", motion()), ("review", review()), (AGENT, agent())] {
+            if let Err(error) = app.register(id, preset) {
+                debug_assert!(false, "workspace {id}: {error}");
+            }
+        }
+        if let Err(error) = app.register(AE_KEYMAP, ae_keymap()) {
+            debug_assert!(false, "keymap: {error}");
+        }
+    }
+}
 
 /// The three slots in Window > Assign Shortcut to Workspace.
 pub const WORKSPACE_KEYS: [&str; 3] = ["Shift+F10", "Shift+F11", "Shift+F12"];

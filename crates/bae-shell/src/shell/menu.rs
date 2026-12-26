@@ -47,6 +47,9 @@ const LINE: &str = "bae.line:";
 /// The submenu that lists the project's lines.
 const SWITCH_TO: &str = "Switch To";
 
+/// Window ▸ Workspace ▸ Agent, in programs with that workspace.
+pub const AGENT_WORKSPACE: &str = "shell.window.workspace.agent";
+
 /// Actions a focused text field takes over from the Edit menu (their native key
 /// equivalents would otherwise never reach it).
 pub const TEXT_EDIT_ACTIONS: &[&str] = &[
@@ -272,11 +275,11 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             panel("agent_proposals", "Proposals", 3),
         ),
         (
-            "shell.window.workspace.agent",
+            AGENT_WORKSPACE,
             MenuItemSpec::new(&["Window", "Workspace"], "Agent", ids::SWITCH_WORKSPACE)
-                .params(serde_json::json!({ "id": "agent" }))
+                .params(serde_json::json!({ "id": bae_ui::presets::AGENT }))
                 .at(vec![MenuPos::new(0, 1), MenuPos::new(0, 0).sorted()])
-                .checked_when(|cx| cx.workspace == "agent"),
+                .checked_when(|cx| cx.workspace == bae_ui::presets::AGENT),
         ),
     ]
 }
@@ -432,7 +435,7 @@ impl AppMenu {
             if title == APP_MENU {
                 // The macOS application menu, under the application's name.
                 if cfg!(target_os = "macos") {
-                    let app = Submenu::new(bae_platform::APP_NAME, true);
+                    let app = Submenu::new(bae_platform::product().name, true);
                     append_entries(&app, entries, &mut items, &mut special)?;
                     menu.append(&app)?;
                 }
@@ -1283,7 +1286,7 @@ fn mac_extended_key(key: egui::Key) -> Option<Code> {
 #[cfg(target_os = "macos")]
 fn about_metadata() -> AboutMetadata {
     AboutMetadata {
-        name: Some(bae_platform::APP_NAME.to_owned()),
+        name: Some(bae_platform::product().name.to_owned()),
         version: Some(bae_platform::VERSION.to_owned()),
         license: Some("Apache-2.0".to_owned()),
         comments: Some(tr("GPU-first motion graphics and compositing.").to_owned()),

@@ -1,0 +1,18 @@
+[package]
+name = "bae-ui-edit"
+description = "BPR's workspace: monitors, timeline, tools and panels for editing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-app.workspace = true
+bae-ui.workspace = true
+egui.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
