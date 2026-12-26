@@ -1,0 +1,946 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "locale": "zh_CN",
+    "platform": "Windows 11 Pro 26200",
+    "dpi": 144,
+    "date": "2026-12-27"
+  },
+  "tools": [
+    {
+      "id": "moveTool",
+      "label": "移动工具",
+      "group": 1,
+      "options": null,
+      "shortcut": [
+        "V"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "artboardTool",
+      "label": "画板工具",
+      "group": 1,
+      "options": null,
+      "shortcut": [
+        "V"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "marqueeRectTool",
+      "label": "矩形选框工具",
+      "group": 2,
+      "options": null,
+      "shortcut": [
+        "M"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "marqueeEllipTool",
+      "label": "椭圆选框工具",
+      "group": 2,
+      "options": null,
+      "shortcut": [
+        "M"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "marqueeSingleRowTool",
+      "label": "单行选框工具",
+      "group": 2,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "marqueeSingleColumnTool",
+      "label": "单列选框工具",
+      "group": 2,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "selectionBrushTool",
+      "label": "选区画笔工具",
+      "group": 3,
+      "options": null,
+      "shortcut": [
+        "L"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "lassoTool",
+      "label": "套索工具",
+      "group": 3,
+      "options": null,
+      "shortcut": [
+        "L"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "polySelTool",
+      "label": "多边形套索工具",
+      "group": 3,
+      "options": null,
+      "shortcut": [
+        "L"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "magneticLassoTool",
+      "label": "磁性套索工具",
+      "group": 3,
+      "options": null,
+      "shortcut": [
+        "L"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "magicLassoTool",
+      "label": "对象选择工具",
+      "group": 4,
+      "options": null,
+      "shortcut": [
+        "W"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "quickSelectTool",
+      "label": "快速选择工具",
+      "group": 4,
+      "options": null,
+      "shortcut": [
+        "W"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "magicWandTool",
+      "label": "魔棒工具",
+      "group": 4,
+      "options": null,
+      "shortcut": [
+        "W"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "cropTool",
+      "label": "裁剪工具",
+      "group": 5,
+      "options": null,
+      "shortcut": [
+        "C"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "perspectiveCropTool",
+      "label": "透视裁剪工具",
+      "group": 5,
+      "options": null,
+      "shortcut": [
+        "C"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "sliceTool",
+      "label": "切片工具",
+      "group": 5,
+      "options": null,
+      "shortcut": [
+        "C"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "sliceSelectTool",
+      "label": "切片选择工具",
+      "group": 5,
+      "options": null,
+      "shortcut": [
+        "C"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "framedGroupTool",
+      "label": "图框工具",
+      "group": 6,
+      "options": null,
+      "shortcut": [
+        "K"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "eyedropperTool",
+      "label": "吸管工具",
+      "group": 7,
+      "options": null,
+      "shortcut": [
+        "I"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "colorSamplerTool",
+      "label": "颜色取样器工具",
+      "group": 7,
+      "options": null,
+      "shortcut": [
+        "I"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "rulerTool",
+      "label": "标尺工具",
+      "group": 7,
+      "options": null,
+      "shortcut": [
+        "I"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "textAnnotTool",
+      "label": "注释工具",
+      "group": 7,
+      "options": null,
+      "shortcut": [
+        "I"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "countTool",
+      "label": "计数工具",
+      "group": 7,
+      "options": null,
+      "shortcut": [
+        "I"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "spotHealingBrushTool",
+      "label": "污点修复画笔工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "removeTool",
+      "label": "移除工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "magicStampTool",
+      "label": "修复画笔工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "patchSelection",
+      "label": "修补工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "recomposeSelection",
+      "label": "内容感知移动工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "redEyeTool",
+      "label": "红眼工具",
+      "group": 8,
+      "options": null,
+      "shortcut": [
+        "J"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "paintbrushTool",
+      "label": "画笔工具",
+      "group": 9,
+      "options": null,
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "pencilTool",
+      "label": "铅笔工具",
+      "group": 9,
+      "options": null,
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "colorReplacementBrushTool",
+      "label": "颜色替换工具",
+      "group": 9,
+      "options": null,
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "wetBrushTool",
+      "label": "混合器画笔工具",
+      "group": 9,
+      "options": null,
+      "shortcut": [
+        "B"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "cloneStampTool",
+      "label": "仿制图章工具",
+      "group": 10,
+      "options": null,
+      "shortcut": [
+        "S"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "patternStampTool",
+      "label": "图案图章工具",
+      "group": 10,
+      "options": null,
+      "shortcut": [
+        "S"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "historyBrushTool",
+      "label": "历史记录画笔工具",
+      "group": 11,
+      "options": null,
+      "shortcut": [
+        "Y"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "artBrushTool",
+      "label": "历史记录艺术画笔工具",
+      "group": 11,
+      "options": null,
+      "shortcut": [
+        "Y"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "eraserTool",
+      "label": "橡皮擦工具",
+      "group": 12,
+      "options": null,
+      "shortcut": [
+        "E"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "backgroundEraserTool",
+      "label": "背景橡皮擦工具",
+      "group": 12,
+      "options": null,
+      "shortcut": [
+        "E"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "magicEraserTool",
+      "label": "魔术橡皮擦工具",
+      "group": 12,
+      "options": null,
+      "shortcut": [
+        "E"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "gradientTool",
+      "label": "渐变工具",
+      "group": 13,
+      "options": null,
+      "shortcut": [
+        "G"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "bucketTool",
+      "label": "油漆桶工具",
+      "group": 13,
+      "options": null,
+      "shortcut": [
+        "G"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "blurTool",
+      "label": "模糊工具",
+      "group": 14,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": true
+    },
+    {
+      "id": "sharpenTool",
+      "label": "锐化工具",
+      "group": 14,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "smudgeTool",
+      "label": "涂抹工具",
+      "group": 14,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "adjustmentBrushTool",
+      "label": "调整画笔工具",
+      "group": 15,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": true
+    },
+    {
+      "id": "dodgeTool",
+      "label": "减淡工具",
+      "group": 16,
+      "options": null,
+      "shortcut": [
+        "O"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "burnInTool",
+      "label": "加深工具",
+      "group": 16,
+      "options": null,
+      "shortcut": [
+        "O"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "saturationTool",
+      "label": "海绵工具",
+      "group": 16,
+      "options": null,
+      "shortcut": [
+        "O"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "penTool",
+      "label": "钢笔工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [
+        "P"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "freeformPenTool",
+      "label": "自由钢笔工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [
+        "P"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "curvaturePenTool",
+      "label": "弯度钢笔工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [
+        "P"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "addKnotTool",
+      "label": "添加锚点工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "deleteKnotTool",
+      "label": "删除锚点工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "convertKnotTool",
+      "label": "转换点工具",
+      "group": 17,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": false
+    },
+    {
+      "id": "typeCreateOrEditTool",
+      "label": "横排文字工具",
+      "group": 18,
+      "options": null,
+      "shortcut": [
+        "T"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "typeVerticalCreateOrEditTool",
+      "label": "直排文字工具",
+      "group": 18,
+      "options": null,
+      "shortcut": [
+        "T"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "typeVerticalCreateMaskTool",
+      "label": "直排文字蒙版工具",
+      "group": 18,
+      "options": null,
+      "shortcut": [
+        "T"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "typeCreateMaskTool",
+      "label": "横排文字蒙版工具",
+      "group": 18,
+      "options": null,
+      "shortcut": [
+        "T"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "pathComponentSelectTool",
+      "label": "路径选择工具",
+      "group": 19,
+      "options": null,
+      "shortcut": [
+        "A"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "directSelectTool",
+      "label": "直接选择工具",
+      "group": 19,
+      "options": null,
+      "shortcut": [
+        "A"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "rectangleTool",
+      "label": "矩形工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "ellipseTool",
+      "label": "椭圆工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "triangleTool",
+      "label": "三角形工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "polygonTool",
+      "label": "多边形工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "StarTool",
+      "label": "星形工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "lineTool",
+      "label": "直线工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "customShapeTool",
+      "label": "自定形状工具",
+      "group": 20,
+      "options": null,
+      "shortcut": [
+        "U"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "handTool",
+      "label": "抓手工具",
+      "group": 21,
+      "options": null,
+      "shortcut": [
+        "H"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "rotateTool",
+      "label": "旋转视图工具",
+      "group": 21,
+      "options": null,
+      "shortcut": [
+        "R"
+      ],
+      "activeInGroup": false
+    },
+    {
+      "id": "zoomTool",
+      "label": "缩放工具",
+      "group": 22,
+      "options": null,
+      "shortcut": [
+        "Z"
+      ],
+      "activeInGroup": true
+    },
+    {
+      "id": "editToolbar",
+      "label": "编辑工具栏...",
+      "group": 23,
+      "options": null,
+      "shortcut": [],
+      "activeInGroup": true
+    },
+    {
+      "id": "selectionLabLassoTool",
+      "label": "套索工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchLassoTool",
+      "label": "套索工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "selectionLabPolyLassoTool",
+      "label": "多边形套索工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchPolyLassoTool",
+      "label": "多边形套索工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "selectionLabMagicLassoTool",
+      "label": "对象选择工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "selectionLabSmartBrushTool",
+      "label": "快速选择工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "eyedropper2Tool",
+      "label": "吸管工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "removeBrushTool",
+      "label": "移除工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "selectionLabDumbBrushTool",
+      "label": "画笔工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchHandTool",
+      "label": "抓手工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "neuralGalleryHandTool",
+      "label": "抓手工具",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "patchMatchZoomTool",
+      "label": "缩放工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "neuralGalleryZoomTool",
+      "label": "缩放工具",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "distort",
+      "label": "自由变换",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "placeRasterSmartObject",
+      "label": "置入",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "placeVectorTool",
+      "label": "置入",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "CATracePenTool",
+      "label": "内容感知描摹工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "targetedAdjustorTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "eyedropperPlusTool",
+      "label": "添加到取样",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "eyedropperMinusTool",
+      "label": "从取样中减去",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "blackAndWhiteTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "hueSatTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "curvesTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "blackPointTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "grayPointTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "whitePointTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "ColorVibrancePointTool",
+      "label": null,
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "BlurGalleryTool",
+      "label": "模糊画廊",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "PuppetWarpTool",
+      "label": "操控变形",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "PerspectiveWarpTool",
+      "label": "透视变形",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "selectionLabRefineTool",
+      "label": "调整边缘画笔工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchTool",
+      "label": "CAF 工作区",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchSamplingBrushTool",
+      "label": "取样画笔工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "patchMatchAlignmentTool",
+      "label": "对齐工具",
+      "group": null,
+      "options": null
+    },
+    {
+      "id": "neuralGalleryTool",
+      "label": "Neural Filters",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "neuralGalleryBrushTool",
+      "label": "取样画笔工具",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "neuralGallerySelectionBrushTool",
+      "label": "添加到选区",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    },
+    {
+      "id": "neuralGallerySelectionRemovalBrushTool",
+      "label": "从选区中减去",
+      "group": null,
+      "options": null,
+      "scope": "excluded"
+    }
+  ]
+}
