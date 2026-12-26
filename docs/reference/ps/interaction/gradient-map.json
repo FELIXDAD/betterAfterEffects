@@ -1,0 +1,211 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-GRADIENTMAP-001",
+      "covers": [
+        "ps:menu/image-3062",
+        "ps:filter/image-3062"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 渐变映射",
+      "result": "窗口 644 × 353 物理像素，折算 429.33 × 235.33 px。当前前景为蓝，背景为白。条带从蓝过渡到白。仿色、反向均关，方法平滑，预览开。",
+      "screenshot": "gradient-map.png"
+    },
+    {
+      "id": "PS-GRADIENTMAP-002",
+      "covers": [
+        "ps:menu/image-3062",
+        "ps:filter/image-3062"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        644,
+        353
+      ],
+      "size": [
+        429.33,
+        235.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "仿色",
+          "rect": [
+            27.33,
+            134.67,
+            81.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "反向",
+          "rect": [
+            27.33,
+            161.33,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "方法",
+          "rect": [
+            27.33,
+            190.67,
+            35.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "平滑",
+          "rect": [
+            66.67,
+            187.33,
+            69.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            332.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            332.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            332.0,
+            121.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#3C3C3C",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "渐变",
+          "rect": [
+            28.0,
+            68.67,
+            278.67,
+            19.33
+          ]
+        }
+      ],
+      "screenshot": "gradient-map.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 155430
+        },
+        {
+          "color": "#292929",
+          "pixels": 2967
+        },
+        {
+          "color": "#262626",
+          "pixels": 1920
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 804
+        },
+        {
+          "color": "#474747",
+          "pixels": 625
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 436
+        },
+        {
+          "color": "#424242",
+          "pixels": 412
+        },
+        {
+          "color": "#955732",
+          "pixels": 238
+        }
+      ]
+    }
+  ]
+}
