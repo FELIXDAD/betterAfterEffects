@@ -82,6 +82,18 @@ pub struct GpuContextDescriptor {
     pub load_edge_texels: Option<bool>,
 }
 
+/// Textures and buffers of up to so many bytes share blocks of the graphics card's memory on
+/// Windows, larger ones (a picture of 4K) have one of their own. wgpu's own choice, blocks of
+/// 128 and 256 MiB, held twice what was in them: 2.9 GB for 1.5 in an export of 4K60. A block
+/// goes back only when all of it is unused, so what Windows had moved out of the card stayed
+/// out, and the next pictures were put into it.
+const MEMORY: wgpu::MemoryHints = {
+    const BLOCK: u64 = 32 << 20;
+    wgpu::MemoryHints::Manual {
+        suballocated_device_memory_block_size: BLOCK..BLOCK,
+    }
+};
+
 impl Default for GpuContextDescriptor {
     fn default() -> Self {
         Self {
@@ -92,7 +104,7 @@ impl Default for GpuContextDescriptor {
             required_features: wgpu::Features::empty(),
             optional_features: optional_features(),
             limits: LimitsPreference::default(),
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: MEMORY,
             validation: cfg!(debug_assertions),
             panic_on_uncaptured_error: cfg!(debug_assertions),
             load_edge_texels: None,
