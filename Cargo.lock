@@ -846,6 +846,7 @@ version = "0.2.4"
 dependencies = [
  "bae-anim",
  "bae-color",
+ "bae-draw",
  "bae-gpu",
  "bae-interop-ae",
  "bae-interop-ai",

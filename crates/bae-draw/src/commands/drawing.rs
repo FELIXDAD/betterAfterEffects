@@ -12,7 +12,7 @@ pub enum ColorMode {
     Cmyk,
 }
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 pub struct CreateDrawingParams {
     /// Shown name (default the next free "Drawing N").
     #[serde(default)]
@@ -23,6 +23,9 @@ pub struct CreateDrawingParams {
     /// Its artboards (default one of 1920 × 1080). Those without a place are laid in a row.
     #[serde(default)]
     pub artboards: Vec<NewArtboard>,
+    /// The name of its first layer (default "Layer 1").
+    #[serde(default)]
+    pub layer: Option<String>,
     #[serde(default)]
     pub color_mode: ColorMode,
     /// Document Raster Effects Settings: pixels per inch (default 300).
@@ -34,6 +37,9 @@ pub struct CreateDrawingParams {
     /// Of rulers and panels: pt (default), pc, in, mm, cm, px, q, ft, yd, m.
     #[serde(default)]
     pub units: Option<String>,
+    /// Its layers come next.
+    #[serde(skip)]
+    pub without_layer: bool,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -98,7 +104,11 @@ impl Command for CreateDrawing {
         for new in new {
             artboards.push(artboard::add(tx, &path, new, None)?);
         }
-        let layer = art::add_layer(tx, &child(&path, LAYERS)?, None, None)?;
+        let layers = child(&path, LAYERS)?;
+        let layer = match p.without_layer {
+            true => layers,
+            false => art::add_layer(tx, &layers, p.layer, None)?,
+        };
         Ok(DrawingOutput {
             path,
             artboards,
