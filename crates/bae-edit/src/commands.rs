@@ -29,7 +29,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-TL-003`: the command only, no track headers yet
     // Covers in part: `pr:PR-TL-013`: the command only
     r.register(SetTrack)?;
-    // Covers in part: `pr:PR-TL-008`, `pr:PR-TL-009`: the command only; what Premiere does with transitions on the way is not measured
+    // Covers in part: `pr:PR-TL-008`, `pr:PR-TL-009`: the command only; what becomes of transitions on the way is not measured
     // Covers in part: `pr:PR-TL-015`: one picture and one sound track, no more channels
     r.register(PlaceClip)?;
     // Covers in part: `pr:PR-TL-028`: the command only, no dragging and no keys
@@ -47,7 +47,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
-    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far Premiere closes a gap when a track in step has no room is not measured
+    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far a gap closes when a track in step has no room is not measured
     r.register(DeleteClips)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
     r.register(LinkClips)?;
@@ -956,7 +956,7 @@ impl Command for NestClips {
                 audio: on(TrackKind::Audio),
             };
             // (What lies between them on those tracks and was not chosen is
-            // covered, as in Premiere.)
+            // covered.)
             draft.put_source(&put, Way::Overwrite, true)
         })?;
         Ok(Nested {

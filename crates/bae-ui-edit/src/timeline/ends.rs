@@ -1,25 +1,31 @@
-//! Where the ends of clips are taken hold of. Around a cut that is not the same on both sides:
-//! so it is in Premiere 26.0.2 (`docs/reference/pr/interaction`), measured pixel by pixel.
+//! Where the ends of clips are taken hold of. Around a cut that need not be the same on both
+//! sides ([`Ends`]).
 
 use bae_edit::query::Clip;
 use bae_edit::{Edge, Timeline, Trim};
 use bae_model::PrimPath;
 
 use super::scale::Scale;
+use crate::habits::Ends;
 use crate::session::{Points, Tool};
 
-/// In points from a cut: from the first to the second it is the clip that ends there, from
-/// there to the third the one that begins there.
-const LEFT: f32 = -7.7;
-const CUT: f32 = 1.7;
-const RIGHT: f32 = 13.7;
-/// With Ctrl held, both of them between these.
-const BOTH: std::ops::Range<f32> = -2.3..5.7;
-/// How far beside a clip its end is taken where nothing else is. (Not measured.)
-const BESIDE: f32 = 5.0;
+/// The pointer: at `x`, with a tool, and the key held that trims the other way.
+#[derive(Clone, Copy)]
+pub(super) struct Taking<'a> {
+    pub x: f32,
+    pub tool: Tool,
+    pub other: bool,
+    pub ends: &'a Ends,
+}
 
-/// The ends of `clips`, those of a track, that a press at `x` takes hold of.
-pub(super) fn at(clips: &[Clip], scale: &Scale, x: f32, tool: Tool, ctrl: bool) -> Option<Points> {
+/// The ends of `clips`, those of a track, that a press takes hold of.
+pub(super) fn at(clips: &[Clip], scale: &Scale, taking: Taking<'_>) -> Option<Points> {
+    let Taking {
+        x,
+        tool,
+        other,
+        ends: own,
+    } = taking;
     let how = match tool {
         Tool::Selection => Trim::Regular,
         Tool::Ripple => Trim::Ripple,
@@ -27,7 +33,7 @@ pub(super) fn at(clips: &[Clip], scale: &Scale, x: f32, tool: Tool, ctrl: bool) 
         _ => return None,
     };
     // Of the cuts near by the nearest one.
-    let near = scale.long(RIGHT);
+    let near = scale.long(own.right);
     let until = clips.partition_point(|c| c.place.start() <= scale.time(x) + near);
     let around = &clips[until.saturating_sub(4)..until];
     let ends = around.iter().flat_map(|c| [c.place.start(), c.place.end()]);
@@ -38,25 +44,27 @@ pub(super) fn at(clips: &[Clip], scale: &Scale, x: f32, tool: Tool, ctrl: bool) 
     let after = around.iter().find(|c| c.place.start() == cut);
     // (A clip that is only a few points wide is taken in its middle.)
     let third = |c: &Clip| (scale.x(c.place.end()) - scale.x(c.place.start())) / 3.0;
-    let left = before.map_or(-BESIDE, |c| LEFT.max(-third(c)));
-    let right = after.map_or(BESIDE, |c| RIGHT.min(third(c)));
+    let left = before.map_or(-own.beside, |c| own.left.max(-third(c)));
+    let right = after.map_or(own.beside, |c| own.right.min(third(c)));
     if !(left..right).contains(&off) {
         return None;
     }
     let tail = before.map(|c| (c.path.clone(), Edge::Out));
     let head = after.map(|c| (c.path.clone(), Edge::In));
     let (ends, how) = match (tail, head) {
-        (Some(tail), Some(head)) if how == Trim::Roll || (ctrl && BOTH.contains(&off)) => {
+        (Some(tail), Some(head))
+            if how == Trim::Roll || (other && (own.both.0..own.both.1).contains(&off)) =>
+        {
             (vec![tail, head], Trim::Roll)
         }
-        (Some(tail), Some(_)) if off < CUT => (vec![tail], how),
+        (Some(tail), Some(_)) if off < own.cut => (vec![tail], how),
         (Some(tail), None) => (vec![tail], how),
         (_, head) => (vec![head?], how),
     };
     let how = match how {
         // (Alone there is nothing to roll against.)
         Trim::Roll if ends.len() < 2 => Trim::Regular,
-        Trim::Regular if ctrl => Trim::Ripple,
+        Trim::Regular if other => Trim::Ripple,
         how => how,
     };
     Some(Points { ends, how })
@@ -114,9 +122,16 @@ mod tests {
             from: Time::ZERO,
             scale: 87.533_333,
         };
-        let taken = |pixel: i32, tool: Tool, ctrl: bool| {
+        let ends = &crate::habits::PREMIERE.ends;
+        let taken = |pixel: i32, tool: Tool, other: bool| {
             let x = scale.x(s(10.0)) + (pixel - 1313) as f32 / 1.5;
-            let points = at(&clips, &scale, x, tool, ctrl)?;
+            let taking = Taking {
+                x,
+                tool,
+                other,
+                ends,
+            };
+            let points = at(&clips, &scale, taking)?;
             let name = |(c, e): &(PrimPath, Edge)| format!("{}{e:?}", c.name());
             let ends: Vec<_> = points.ends.iter().map(name).collect();
             Some(format!("{} {:?}", ends.join("+"), points.how))
@@ -144,7 +159,13 @@ mod tests {
         assert_eq!(taken(1305, Tool::Slip, false), None);
         // With nothing on the other side.
         let end = scale.x(s(20.0));
-        let points = at(&clips, &scale, end + 2.0, Tool::Roll, false).unwrap();
+        let taking = Taking {
+            x: end + 2.0,
+            tool: Tool::Roll,
+            other: false,
+            ends,
+        };
+        let points = at(&clips, &scale, taking).unwrap();
         assert_eq!((points.ends.len(), points.how), (1, Trim::Regular));
     }
 }

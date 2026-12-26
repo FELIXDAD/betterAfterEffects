@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+pub mod habits;
 mod meters;
 mod monitor;
 mod play;
@@ -20,14 +21,10 @@ mod zh;
 pub use session::{EditSession, Points, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
-use bae_ui::action::ids;
-use bae_ui::dock::Node;
-use bae_ui::{Binding, Keymap, PanelKind, WorkspacePreset};
+use bae_ui::PanelKind;
 
 /// Id of the workspace.
 pub const WORKSPACE: &str = "edit";
-/// Id of the keymap with Premiere's shortcuts.
-pub const KEYMAP: &str = "pr";
 
 /// Registers the workspace, its panels, menus and shortcuts.
 #[derive(Debug, Default)]
@@ -40,17 +37,23 @@ impl AppModule for EditUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_edit::EditModule);
-        bae_ui::i18n::register(ZH);
-        bae_ui::i18n::register(zh::ZH);
         let session = SharedEdit::default();
+        let habits = session.lock().habits;
+        bae_ui::i18n::register(habits.zh);
+        bae_ui::i18n::register(zh::ZH);
         app.insert_resource(session.clone());
-        actions::register(app);
-        bae_ui::basics::register(app, WORKSPACE, TITLE);
+        actions::register(app, habits);
+        let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));
+        if let Err(error) = app.register_arc::<dyn bae_ui::ActionHandler>("bae-ui-edit", everywhere)
+        {
+            debug_assert!(false, "actions: {error}");
+        }
+        bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
         let kit = monitor::Kit {
             sources: app.registry::<dyn bae_render::SourceProvider>(),
             effects: app.registry::<dyn bae_render::Effect>(),
         };
-        for (id, title) in PANELS {
+        for (id, title) in habits.panels {
             let (session, kit) = (session.clone(), kit.clone());
             let kind = match *id {
                 // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
@@ -84,79 +87,21 @@ impl AppModule for EditUiModule {
                 debug_assert!(false, "panel {id}: {error}");
             }
         }
-        if let Err(error) = app.register(WORKSPACE, workspace()) {
+        if let Err(error) = app.register(habits.workspace.0, habits.preset()) {
             debug_assert!(false, "workspace: {error}");
         }
-        if let Err(error) = app.register(KEYMAP, keymap()) {
+        if let Err(error) = app.register(habits.keymap.0, habits.keymap()) {
             debug_assert!(false, "keymap: {error}");
         }
     }
 }
 
-/// Premiere's name for the workspace it starts with.
-const TITLE: &str = "Editing";
-
-/// The panels of the layout, until each is there.
-const PANELS: &[(&str, &str)] = &[
-    ("edit_source", "Source"),
-    ("edit_effect_controls", "Effect Controls"),
-    ("edit_program", "Program"),
-    ("edit_project", "Project"),
-    ("edit_effects", "Effects"),
-    ("edit_tools", "Tools"),
-    ("edit_timeline", "Timeline"),
-    ("edit_meters", "Audio Meters"),
-];
-
-/// Premiere's Editing workspace.
-fn workspace() -> WorkspacePreset {
-    WorkspacePreset::new(
-        TITLE,
-        KEYMAP,
-        Node::column(vec![
-            (
-                500.0,
-                Node::row(vec![
-                    (861.0, Node::tabs(&["edit_source", "edit_effect_controls"])),
-                    (861.0, Node::tabs(&["edit_program"])),
-                ]),
-            ),
-            (
-                435.0,
-                Node::row(vec![
-                    (460.0, Node::tabs(&["edit_project", "edit_effects"])),
-                    (40.0, Node::tabs(&["edit_tools"])),
-                    (1162.0, Node::tabs(&["edit_timeline"])),
-                    (60.0, Node::tabs(&["edit_meters"])),
-                ]),
-            ),
-        ]),
-    )
-    .order(0)
-}
-
-fn keymap() -> Keymap {
-    let mut keys = bae_ui::basics::bindings();
-    keys.extend(actions::bindings());
-    keys.extend([
-        Binding::new("Cmd+Alt+N", ids::NEW_PROJECT),
-        Binding::new("Cmd+Alt+S", ids::SAVE_A_COPY),
-        Binding::new("Cmd+Alt+K", ids::KEYBOARD_SHORTCUTS),
-    ]);
-    Keymap::new("Premiere", keys)
-}
-
-const ZH: &[(&str, &str)] = &[
-    (TITLE, "编辑"),
-    ("Source", "源"),
-    ("Program", "节目"),
-    ("Effects", "效果"),
-    ("Audio Meters", "音频仪表"),
-];
-
 #[cfg(test)]
 mod layout_tests {
+    use bae_ui::{Keymap, WorkspacePreset};
+
     use super::*;
+    use crate::habits::PREMIERE;
 
     #[test]
     fn the_workspace_has_all_its_panels_in_both_languages() {
@@ -172,7 +117,7 @@ mod layout_tests {
             assert!(bae_ui::i18n::has_translation(&kind.title), "{}", kind.title);
         }
         assert!(bae_ui::i18n::has_translation(&preset.title));
-        assert!(keymap().conflicts().is_empty());
+        assert!(PREMIERE.keymap().conflicts().is_empty());
         // Nothing of the Motion workspace comes along.
         assert_eq!(
             app.registry::<WorkspacePreset>().snapshot().iter().count(),
