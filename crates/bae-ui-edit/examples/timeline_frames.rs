@@ -23,7 +23,7 @@ const TRACKS: usize = 20;
 const CLIPS: usize = 250;
 /// Left of it are the names of the tracks, above it the ruler.
 const HEADS: f32 = 206.0;
-const TOP: f32 = 52.0;
+const TOP: f32 = 60.0;
 
 fn path(s: &str) -> PrimPath {
     PrimPath::new(s).expect("a path")
