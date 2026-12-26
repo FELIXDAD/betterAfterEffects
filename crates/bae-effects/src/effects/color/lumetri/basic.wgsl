@@ -16,8 +16,9 @@ fn response(x:f32,curve:u32)->f32 {
 }
 fn tone(value:f32)->f32 {
     var x=value;
-    if u.light.x>1. && x>=0. {
-        x=select(1.-pow(max(0.,1.-x),u.light.x),x,x>1.);
+    if u.light.x>1. {
+        // What Blacks took below black stays where it is, and what is above white.
+        if x>0. && x<=1. {x=1.-pow(1.-x,u.light.x);}
     } else {
         x*=u.light.x;
     }
@@ -42,5 +43,7 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
         mapped*=(1.+(peak-1.)*u.specular_gain)/peak;
     }
     mapped*=u.light.w*linear(u.balance);
-    textureStore(dst,id.xy,fx_output(encoded(saturation(mapped,u.sat)),c.a,u.store));
+    // Nothing below black goes on to the next section; what is above white does.
+    let out=max(vec3f(0.),saturation(mapped,u.sat));
+    textureStore(dst,id.xy,fx_output(encoded(out),c.a,u.store));
 }

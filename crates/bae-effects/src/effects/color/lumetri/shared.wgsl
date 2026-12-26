@@ -5,12 +5,15 @@ fn least(c:vec3f)->f32 { return min(c.r,min(c.g,c.b)); }
 fn greatest(c:vec3f)->f32 { return max(c.r,max(c.g,c.b)); }
 
 // Raising saturation compresses chroma as the first channel approaches
-// either gamut boundary. Desaturation is a linear-light Rec.709 blend.
+// either gamut boundary. Desaturation is a linear-light Rec.709 blend. How near it is
+// goes by the colour as it would be shown: what is above white counts as white.
 fn saturation(c:vec3f,s:f32)->vec3f {
     let y=dot(c,luma);
     var k=s;
     if s>1. {
-        let chroma=max((y-least(c))/max(y,1e-8),(greatest(c)-y)/max(1.-y,1e-8));
+        let shown=clamp(c,vec3f(0.),vec3f(1.));
+        let light=dot(shown,luma);
+        let chroma=max((light-least(shown))/max(light,1e-8),(greatest(shown)-light)/max(1.-light,1e-8));
         let knee=min(.98,.5/s+.13*max(0.,1.8-s));
         if chroma>knee {
             let t=clamp((chroma-knee)/(1.-knee),0.,1.);

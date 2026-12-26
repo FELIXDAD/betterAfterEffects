@@ -40,6 +40,12 @@
     {"name": "lumetri_mask_blur10", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 10}, "tolerance": 21, "mean": 0.883},
     {"name": "lumetri_mask_blur30", "input": "chart", "effect": "ADBE Lumetri", "params": {"70": [1, 0, 0, 1], "74": 1, "75": 3, "82": 30}, "tolerance": 10, "mean": 1.264},
     {"name": "lumetri_all_six", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"1004": [1, 0.75, 0.75, 1], "1014": 40, "1001": [1, 0.75, 0.75, 1], "1002": [0.75, 1, 0.75, 1], "7": 17, "11": -0.3, "28": 16, "30": 18, "51": -0.8, "70": [1, 0, 0, 1], "90": 35}, "points": {"39": [0, 0, 0, 0, 0.5, 0.72, 0, 1, 1]}, "wheels": [{"id": 47, "offset": 24, "values": [0, 0.7, 0.25]}, {"id": 32, "offset": 0, "values": [0, 0.25, 120, 0.25]}], "tolerance": 65, "mean": 1.602},
-    {"name": "lumetri_alpha", "input": "soft", "effect": "ADBE Lumetri", "params": {"7": 30, "11": 1, "29": 18, "51": -1}, "tolerance": 4, "mean": 0.184}
-  ]
+    {"name": "lumetri_alpha", "input": "soft", "effect": "ADBE Lumetri", "params": {"7": 30, "11": 1, "29": 18, "51": -1}, "tolerance": 4, "mean": 0.184},
+    {"name": "lumetri_exposure_blacks", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"11": 1.5, "16": -80}, "tolerance": 4, "mean": 0.3},
+    {"name": "lumetri_over_white", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"7": 20, "11": 0.5, "12": 25, "13": -30, "14": 20, "16": -20, "20": 120, "30": 30, "51": -1.5}, "tolerance": 13, "mean": 0.6},
+    {"name": "lumetri_graded", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"7": -25, "8": 10, "11": -0.4, "12": -15, "15": 20, "20": 90, "28": 20, "30": -30, "31": 110, "51": 0.8}, "tolerance": 4, "mean": 0.7},
+    {"name": "lumetri_dark_mix", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"11": 1, "12": 40, "16": -30, "30": 50, "31": 120, "51": -2}, "tolerance": 121, "mean": 0.9},
+    {"name": "lumetri_vignette_dark4", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"51": -4, "52": 0, "54": 0}, "tolerance": 40, "mean": 0.2},
+    {"name": "lumetri_vignette_bright3", "input": "rgb-cube", "effect": "ADBE Lumetri", "params": {"51": 3, "52": 0, "54": 0}, "tolerance": 43, "mean": 0.25}
+]
 }
