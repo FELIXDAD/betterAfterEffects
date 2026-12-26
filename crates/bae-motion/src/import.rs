@@ -644,24 +644,15 @@ impl Command for ReplaceFile {
         // default (a sequence pattern, a duration of a movie …); the label stays.
         for attr in ATTRS.iter().filter(|a| **a != "label" && **a != "kind") {
             if !attrs.contains_key(*attr) {
-                tx.apply(bae_model::Op::SetValue {
-                    path: p.item.clone(),
-                    attr: (*attr).to_owned(),
-                    value: None,
-                })?;
+                tx.clear_attr(&p.item, attr)?;
             }
         }
-        tx.apply(bae_model::Op::SetValue {
-            path: p.item.clone(),
-            attr: crate::interpret::FILE_FRAME_RATE.into(),
-            value: stored_file_rate,
-        })?;
+        match stored_file_rate {
+            Some(rate) => set(tx, &p.item, crate::interpret::FILE_FRAME_RATE, rate)?,
+            None => tx.clear_attr(&p.item, crate::interpret::FILE_FRAME_RATE)?,
+        }
         if !p.keep_interpretation {
-            tx.apply(bae_model::Op::SetValue {
-                path: p.item.clone(),
-                attr: "premultiply_color".into(),
-                value: None,
-            })?;
+            tx.clear_attr(&p.item, "premultiply_color")?;
         }
         if !attrs.contains_key("kind") {
             set(tx, &p.item, "kind", Value::Enum("footage".into()))?;

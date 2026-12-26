@@ -42,8 +42,8 @@ pub(crate) const MODEL_ANIMATION: &str = "ae:modelAnimation";
 
 pub(crate) use write::is_model;
 pub use write::{
-    EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
-    with_ids, without_unwritable,
+    EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unread,
+    unwritable, with_ids, without_unwritable,
 };
 pub(crate) mod arbitrary_map;
 mod color;
@@ -1185,13 +1185,103 @@ impl<'a> Reader<'a> {
                 out.push(self.comp(i));
             }
         }
+        // A comp publishes properties of other comps too.
+        let comps = self.items.iter().filter(|it| it.kind == ItemKind::Comp);
+        let by_id: HashMap<u32, &PrimTree> = comps.map(|it| it.id).zip(&out).collect();
+        let mut report = Vec::new();
+        let comps = self.items.iter().filter(|it| it.kind == ItemKind::Comp);
+        let lists: Vec<_> = comps
+            .map(|it| self.essential(it, &by_id, &mut report))
+            .collect();
+        for (t, list) in out.iter_mut().zip(lists) {
+            let before = t.children.iter().position(|c| c.name == "layers");
+            let at = before.unwrap_or(t.children.len());
+            t.children.splice(at..at, list);
+        }
+        self.report.extend(report);
+        self.values_of_unread(&out);
+        keep_unread(&mut out, &self.report);
         out
+    }
+
+    /// Reports the values layers of `comps` give properties that were not found
+    /// ([`Reader::essential`]): they are not read either.
+    fn values_of_unread(&mut self, comps: &[PrimTree]) {
+        let listed = |t: &PrimTree, entry: &str| {
+            fn within(t: &PrimTree, entry: &str) -> bool {
+                t.name == entry || t.children.iter().any(|c| within(c, entry))
+            }
+            (t.children.iter()).any(|c| c.name == "essential" && within(c, entry))
+        };
+        let by_path: HashMap<String, &PrimTree> = comps
+            .iter()
+            .map(|t| (format!("/comps/{}", t.name), t))
+            .collect();
+        for t in comps {
+            let layers = t.children.iter().filter(|c| c.name == "layers");
+            for layer in layers.flat_map(|l| &l.children) {
+                let source = layer.spec.attrs.get("source");
+                let Some(Value::PrimRef(source)) = source.and_then(|a| a.value.as_ref()) else {
+                    continue;
+                };
+                let Some(shown) = by_path.get(source.as_str()) else {
+                    continue;
+                };
+                let it = self.items.iter().find(|it| it.path == source.as_str());
+                let controllers = it.and_then(|it| self.controllers.get(&it.id));
+                for c in controllers.into_iter().flatten() {
+                    let attr = format!("{}{}", bae_model::essential::OVERRIDE_PREFIX, c.entry);
+                    if layer.spec.attrs.contains_key(&attr) && !listed(shown, &c.entry) {
+                        let path = format!("/comps/{}/layers/{}", t.name, layer.name);
+                        unsupported(&mut self.report, &path, Some(&c.name), NOT_READ_YET);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The comp's Essential Graphics: the published properties, as prims of the
+    /// interchange, where they are in the comps `read`.
+    fn essential(
+        &self,
+        it: &Item<'_>,
+        read: &HashMap<u32, &PrimTree>,
+        report: &mut Vec<ReportItem>,
+    ) -> Option<PrimTree> {
+        let listed = essential_entries(it.chunk);
+        if listed.is_empty() {
+            return None;
+        }
+        let controllers = self.controllers.get(&it.id);
+        let mut property = |i: usize| {
+            let c = controllers?.get(i)?;
+            let comps = [c.comp, Some(it.id)].into_iter().flatten();
+            let found = comps
+                .filter_map(|id| read.get(&id))
+                .find_map(|t| c.resolve(t));
+            let Some((target, attr)) = found else {
+                unsupported(report, &it.path, Some(&c.name), NOT_READ_YET);
+                return None;
+            };
+            let mut spec = PrimSpec::def(PrimType::ESSENTIAL_PROPERTY);
+            set(&mut spec, "name", Value::String(c.name.clone()));
+            if let Ok(target) = bae_model::PrimPath::new(&target) {
+                set(&mut spec, "target", Value::PrimRef(target));
+            }
+            set(&mut spec, "target_attr", Value::String(attr));
+            Some(PrimTree {
+                name: c.entry.clone(),
+                spec,
+                children: Vec::new(),
+            })
+        };
+        let entries = essential_tree(&listed, &mut property);
+        Some(container("essential", entries))
     }
 
     fn comp(&mut self, index: usize) -> PrimTree {
         let it = &self.items[index];
         let chunk = it.chunk;
-        let it_id = it.id;
         let path = it.path.clone();
         let mut t = self.base(it, PrimType::COMP);
         let cd = Fields(chunk.child(b"cdta").map_or(&[][..], |c| c.data));
@@ -1343,39 +1433,10 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        // Essential Graphics: the published properties, as prims of the
-        // interchange (their targets resolved now that the layers are read).
-        let controllers = self.controllers.get(&it_id).cloned().unwrap_or_default();
-        let listed = essential_entries(chunk);
-        if !listed.is_empty() {
-            let mut property = |i: usize| {
-                let c = controllers.get(i)?;
-                match c.resolve(&ids, &layers, &path) {
-                    Some((target, attr)) => {
-                        let mut spec = PrimSpec::def(PrimType::ESSENTIAL_PROPERTY);
-                        set(&mut spec, "name", Value::String(c.name.clone()));
-                        if let Ok(target) = bae_model::PrimPath::new(&target) {
-                            set(&mut spec, "target", Value::PrimRef(target));
-                        }
-                        set(&mut spec, "target_attr", Value::String(attr));
-                        Some(PrimTree {
-                            name: c.entry.clone(),
-                            spec,
-                            children: Vec::new(),
-                        })
-                    }
-                    None => {
-                        unsupported(&mut report, &path, Some(&c.name), NOT_READ_YET);
-                        None
-                    }
-                }
-            };
-            let entries = essential_tree(&listed, &mut property);
-            t.children.push(container("essential", entries));
-        }
+        let listed = !essential_entries(chunk).is_empty();
         // What AE names it at first ("Untitled") is no name.
         let name = template_name(chunk)
-            .filter(|n| !listed.is_empty() || !["", "Untitled", "未命名"].contains(&n.as_str()));
+            .filter(|n| listed || !["", "Untitled", "未命名"].contains(&n.as_str()));
         if let Some(name) = name {
             set(&mut t.spec, "essential_name", Value::String(name));
         }
@@ -1512,12 +1573,7 @@ impl<'a> Reader<'a> {
         set(s, "auto_orient", Value::Enum(orient.into()));
         if info.towards_letters {
             set(s, "ae:autoOrient", Value::Enum(LETTERS_ORIENT.into()));
-            unsupported(
-                report,
-                layer_path,
-                Some("Auto-Orient"),
-                "characters that turn towards the camera, each by itself: kept, not drawn so",
-            );
+            unsupported(report, layer_path, Some("Auto-Orient"), LETTERS_KEPT);
         }
         if info.kind == "light"
             && let Some(t) = LIGHT_TYPES.get(usize::from(info.light))
@@ -1612,6 +1668,8 @@ impl<'a> Reader<'a> {
                 }
                 // A mesh layer's without a displacement map.
                 "ADBE Displacement Options" if hidden(c) => {}
+                // Every 3D model's: nothing to lose while it is as AE adds it.
+                mesh::COMPOSITING | "ADBE3D Material Parade" if all_on(c) => {}
                 // Anything else, when it holds a value.
                 _ if !holds_values(c) => {}
                 _ => unsupported(report, layer_path, Some(&mn), NOT_READ_YET),
@@ -1843,6 +1901,16 @@ fn holds_values(c: &Chunk<'_>) -> bool {
             || raw.cdat.is_some_and(|d| d.len() >= 8);
     }
     items(c).iter().any(|(_, k)| holds_values(k))
+}
+
+/// Whether every property in the group is 1, without keys or an expression.
+fn all_on(c: &Chunk<'_>) -> bool {
+    if c.is_list(b"tdbs") {
+        let raw = raw_prop(c);
+        let on = raw.cdat.is_some_and(|d| doubles(d, 1) == [1.0]);
+        return on && raw.expression.is_none() && raw.keys.is_none();
+    }
+    items(c).iter().all(|(_, k)| all_on(k))
 }
 
 /// A group's name (`tdsn`), unless it is AE's default ("-_0_/-").
@@ -2242,8 +2310,10 @@ struct Controller {
     name: String,
     /// Its entry's prim name in the interchange list.
     entry: String,
-    /// The property: its layer's id and the matchNames down to it (with the
-    /// index into indexed groups such as the Effect Parade).
+    /// The property: the comp and the layer it is in, by their ids (AE lets a
+    /// comp publish properties of the comps in it), and the matchNames down to
+    /// it (with the index into indexed groups such as the Effect Parade).
+    comp: Option<u32>,
     layer: Option<u32>,
     path: Vec<(Option<u32>, String)>,
 }
@@ -2298,6 +2368,7 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
             uuid,
             name,
             entry: format!("Property_{}", out.len() + 1),
+            comp: prp.child(b"CCId").and_then(|k| Fields(k.data).u32(0)),
             layer: prp.child(b"CLId").and_then(|k| Fields(k.data).u32(0)),
             path: steps.into_iter().map(|(_, i, m)| (i, m)).collect(),
         });
@@ -2427,17 +2498,17 @@ fn template_name(comp: &Chunk<'_>) -> Option<String> {
 }
 
 impl Controller {
-    /// The interchange prim and attribute it publishes, from its comp's
-    /// layers as read.
-    fn resolve(
-        &self,
-        ids: &HashMap<u32, String>,
-        layers: &[PrimTree],
-        comp_path: &str,
-    ) -> Option<(String, String)> {
-        let name = ids.get(&self.layer?)?;
-        let layer_path = format!("{comp_path}/layers/{name}");
-        let tree = layers.iter().find(|l| l.name == *name)?;
+    /// The interchange prim and attribute it publishes, from the comp it is in
+    /// as read.
+    fn resolve(&self, comp: &PrimTree) -> Option<(String, String)> {
+        let id = Value::Int(i64::from(self.layer?));
+        let layers = comp.children.iter().find(|c| c.name == "layers")?;
+        let is_it = |l: &&PrimTree| {
+            let own = l.spec.attrs.get(bae_model::AE_ID);
+            own.is_some_and(|a| a.value.as_ref() == Some(&id))
+        };
+        let tree = layers.children.iter().find(is_it)?;
+        let layer_path = format!("/comps/{}/layers/{}", comp.name, tree.name);
         // Item `i` of `parent`'s container `list` (effects, masks,
         // animators, selectors: in AE's order).
         fn nth<'t>(parent: &'t PrimTree, list: &str, i: u32) -> Option<&'t PrimTree> {
@@ -2623,7 +2694,10 @@ impl Reader<'_> {
             let attr = format!("{}{}", bae_model::essential::OVERRIDE_PREFIX, ctrl.entry);
             let [source_size, size] = ctrl
                 .layer
-                .and_then(|l| self.layer_sizes(comp, l))
+                .and_then(|l| {
+                    let comps = [ctrl.comp, Some(comp)].into_iter().flatten();
+                    comps.filter_map(|c| self.layer_sizes(c, l)).next()
+                })
                 .unwrap_or_default()
                 .map(|size| {
                     size.map_or([1.0; 3], |(w, h)| {
@@ -4063,6 +4137,61 @@ fn unsupported(report: &mut Vec<ReportItem>, path: &str, what: Option<&str>, mes
     });
 }
 
+/// What was not read of a comp or a layer, by name, one a line: it is in the
+/// `.aep` alone. Said before the project is saved as something else.
+pub const UNREAD: &str = "ae:unread";
+
+const LETTERS_KEPT: &str =
+    "characters that turn towards the camera, each by itself: kept, not drawn so";
+
+/// Notes on each of `comps` and its layers what `report` says was not read.
+fn keep_unread(comps: &mut [PrimTree], report: &[ReportItem]) {
+    // (Of these nothing is lost.)
+    let lost = |i: &&ReportItem| {
+        let said = i.message.as_deref();
+        said != Some(LETTERS_KEPT) && said != Some(puppet::ON_NO_MESH)
+    };
+    for item in report.iter().filter(lost) {
+        let Some(path) = item.path.as_deref().and_then(|p| p.strip_prefix("/comps/")) else {
+            continue;
+        };
+        let mut names = path.split('/');
+        let comp = names.next();
+        let Some(mut on) = comps.iter_mut().find(|c| Some(&*c.name) == comp) else {
+            continue;
+        };
+        if names.next() == Some("layers") {
+            let layer = names.next();
+            let layers = on.children.iter().position(|c| c.name == "layers");
+            let at = layers.and_then(|l| {
+                let layers = &on.children[l].children;
+                Some((l, layers.iter().position(|t| Some(&*t.name) == layer)?))
+            });
+            if let Some((l, i)) = at {
+                on = &mut on.children[l].children[i];
+            }
+        }
+        // The effect, mask or shape in the layer, and its property.
+        let (mut inside, mut words) = (&*on, Vec::new());
+        for name in names {
+            let Some(next) = inside.children.iter().find(|c| c.name == name) else {
+                break;
+            };
+            inside = next;
+            let named = next.spec.attrs.get("name").and_then(|a| a.value.as_ref());
+            words.extend(named.and_then(Value::as_str));
+        }
+        words.extend(item.match_name.as_deref());
+        let line = words.join(" › ");
+        let had = on.spec.attrs.get(UNREAD).and_then(|a| a.value.as_ref());
+        let had = had.and_then(Value::as_str).unwrap_or_default();
+        if !line.is_empty() && !had.lines().any(|l| l == line) {
+            let all = [had, &line].join(if had.is_empty() { "" } else { "\n" });
+            set(&mut on.spec, UNREAD, Value::String(all));
+        }
+    }
+}
+
 /// AE's value for a Transform property the file leaves out.
 fn default_transform(
     mn: &str,
@@ -4517,7 +4646,15 @@ impl RawProp<'_> {
             let item = Fields(&data[k * size..(k + 1) * size]);
             let ticks = item.i32(0).unwrap_or(0);
             let (interp_in, interp_out, mut flags, label) = key_header(&item);
-            let ease = |speed: f64, influence: f64| ease(speed, influence, scale);
+            let ease = |side: Interpolation, speed: f64, influence: f64| {
+                let mut ease = ease(speed, influence, scale);
+                // (A side made Bezier by a script, never eased: AE 26.2.1 says 0 % and
+                // draws that.)
+                if side == Interpolation::Bezier && influence == 0.0 {
+                    ease.influence = 0.0;
+                }
+                ease
+            };
             let (value, ease_in, ease_out, spatial_in, spatial_out) = if mn == "ADBE Orientation" {
                 let v = self
                     .orientation
@@ -4527,8 +4664,8 @@ impl RawProp<'_> {
                 let e = |o: usize| item.f64(o).unwrap_or(0.0);
                 (
                     v,
-                    vec![ease(e(16), e(24))],
-                    vec![ease(e(32), e(40))],
+                    vec![ease(interp_in, e(16), e(24))],
+                    vec![ease(interp_out, e(32), e(40))],
                     None,
                     None,
                 )
@@ -4548,8 +4685,8 @@ impl RawProp<'_> {
                 };
                 (
                     v,
-                    vec![ease(at(1), at(2))],
-                    vec![ease(at(3), at(4))],
+                    vec![ease(interp_in, at(1), at(2))],
+                    vec![ease(interp_out, at(3), at(4))],
                     spatial.then(|| tan(n)),
                     spatial.then(|| tan(2 * n)),
                 )
@@ -4557,12 +4694,12 @@ impl RawProp<'_> {
                 let n = dims;
                 let at = |i: usize| item.f64(8 + i * 8).unwrap_or(0.0);
                 let v: Vec<f64> = (0..n).map(at).collect();
-                let eases = |o: usize| -> Vec<Ease> {
+                let eases = |side: Interpolation, o: usize| -> Vec<Ease> {
                     (0..n)
-                        .map(|i| ease(at(o * n + i), at((o + 1) * n + i)))
+                        .map(|i| ease(side, at(o * n + i), at((o + 1) * n + i)))
                         .collect()
                 };
-                (v, eases(1), eases(3), None, None)
+                (v, eases(interp_in, 1), eases(interp_out, 3), None, None)
             };
             spec.keyframes.insert(
                 key_time(ticks, flags.roving, clock, layer),

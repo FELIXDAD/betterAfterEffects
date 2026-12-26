@@ -1,16 +1,18 @@
-//! Which layers at other times a plug-in reads while it draws.
+//! Which pictures of layers a plug-in asks for only while it draws: its layers at other
+//! times, and layers of the comp it has rendered.
 //!
-//! AE makes such a layer when the plug-in asks for it (PF_CHECKOUT_PARAM). BAE has to
-//! make it before the frame: what the last frame read, as far from its time, is made
-//! for the next one too. A frame that asks for others is drawn again with them.
+//! AE makes such a picture when the plug-in asks for it (PF_CHECKOUT_PARAM,
+//! AEGP_RenderAndCheckoutLayerFrame). BAE has to make it before the frame: what the last
+//! frame read, as far from its time, is made for the next one too. A frame that asks for
+//! others is drawn again with them.
 
 use std::collections::VecDeque;
 
 use bae_aex_host::ipc::{FrameTime, LayerTime};
 
 /// A layer at another time: whose (0 the effect's own, else the layer parameter), and
-/// when.
-pub(super) type AtTime = (u32, LayerTime);
+/// when. Of a layer render `W` is the layer and how many of its effects it has.
+pub(super) type AtTime<W = u32> = (W, LayerTime);
 
 /// How often a frame is drawn again for layers it asks for: a plug-in may choose one
 /// after it saw another.
@@ -20,24 +22,24 @@ const FRAMES: usize = 64;
 
 /// What one use of an effect reads.
 #[derive(Default)]
-pub(super) struct TimesRead {
+pub(super) struct TimesRead<W = u32> {
     /// The last frame drawn, and what it read.
-    last: Option<(FrameTime, Vec<AtTime>)>,
+    last: Option<(FrameTime, Vec<AtTime<W>>)>,
     /// The frames asked about, newest last. BAE makes the layers after the first
     /// question and sends them after another: both get the same answer, whatever was
     /// drawn in between.
-    said: VecDeque<Said>,
+    said: VecDeque<Said<W>>,
 }
 
-struct Said {
+struct Said<W> {
     at: FrameTime,
-    times: Vec<AtTime>,
+    times: Vec<AtTime<W>>,
     again: u8,
 }
 
-impl TimesRead {
+impl<W: Copy + PartialEq> TimesRead<W> {
     /// What the frame `at` will read, as far as is known.
-    pub(super) fn of(&mut self, at: FrameTime) -> Vec<AtTime> {
+    pub(super) fn of(&mut self, at: FrameTime) -> Vec<AtTime<W>> {
         if let Some(said) = self.said.iter().find(|s| s.at == at) {
             return said.times.clone();
         }
@@ -50,7 +52,7 @@ impl TimesRead {
 
     /// The frame `at` was drawn and read `read`; `missing`: BAE had not sent all of it.
     /// Whether to draw it again: BAE knows of them now.
-    pub(super) fn drawn(&mut self, at: FrameTime, read: Vec<AtTime>, missing: bool) -> bool {
+    pub(super) fn drawn(&mut self, at: FrameTime, read: Vec<AtTime<W>>, missing: bool) -> bool {
         let i = self.said.iter().position(|s| s.at == at);
         let mut again = false;
         match i.map(|i| &mut self.said[i]) {
@@ -74,7 +76,7 @@ impl TimesRead {
         again
     }
 
-    fn say(&mut self, at: FrameTime, times: Vec<AtTime>) -> &mut Said {
+    fn say(&mut self, at: FrameTime, times: Vec<AtTime<W>>) -> &mut Said<W> {
         if self.said.len() == FRAMES {
             self.said.pop_front();
         }
@@ -88,7 +90,7 @@ impl TimesRead {
 }
 
 /// `t`, read by the frame `then`, as far from the frame `now`.
-fn moved((whose, t): AtTime, then: FrameTime, now: FrameTime) -> Option<AtTime> {
+fn moved<W>((whose, t): AtTime<W>, then: FrameTime, now: FrameTime) -> Option<AtTime<W>> {
     if then.scale != now.scale || now.scale == 0 {
         return None;
     }
@@ -117,7 +119,7 @@ mod tests {
 
     #[test]
     fn the_next_frame_reads_as_far_from_its_time() {
-        let mut t = TimesRead::default();
+        let mut t = TimesRead::<u32>::default();
         assert_eq!(t.of(at(2002)), []);
         assert!(t.drawn(at(2002), vec![layer(0, 1001), layer(3, 4004)], true));
         // Drawn again, with what it asked for; a layer it chose from that is added.
@@ -139,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_frame_is_not_drawn_again_for_ever() {
-        let mut t = TimesRead::default();
+        let mut t = TimesRead::<u32>::default();
         let again = (0..10).filter(|n| t.drawn(at(0), vec![layer(0, 1001 * (n + 1))], true));
         assert_eq!(again.count(), usize::from(MOST_AGAIN));
     }

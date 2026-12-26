@@ -11,7 +11,7 @@
 
 mod image;
 mod look;
-mod mesh;
+pub(crate) mod mesh;
 pub(crate) mod pattern;
 mod style;
 mod text;

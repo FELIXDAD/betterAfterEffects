@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 
 pub(crate) mod auto_reload;
 mod decoder;
+mod drawings;
 pub(crate) mod locate;
 mod saved;
 mod verify;
@@ -288,10 +289,13 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let Ok([w, h]) = bae_interop_ai::footage::read(path) else {
+        let Ok(page) = bae_interop_ai::footage::read(path) else {
             out.failed.push(file_name(path));
             return;
         };
+        let [w, h] = page.size;
+        let notice = drawings::notice(&file_name(path), &page.lacks);
+        out.notices.extend(notice);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("vector".into()));
         // AE rounds the artboard up to whole pixels.
@@ -1369,6 +1373,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 /// Registers this module's Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    bae_ui::i18n::register(drawings::ZH);
     let watcher = Arc::new(auto_reload::FocusReload::default());
     app.insert_resource(watcher.clone());
     let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.media/focus-reload", watcher);

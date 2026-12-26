@@ -1147,6 +1147,9 @@ mod tests {
             bae_aex_host::binary::registers_itself(&folder.join("Other.aex")),
             None
         );
+        // One for AE 27 may have the newest of the functions only.
+        std::fs::write(folder.join("New.aex"), b"\0PluginDataEntryFunction3\0").unwrap();
+        assert!(bae_aex_host::binary::registers_itself(&folder.join("New.aex")).is_some());
         let runner = root.join("runner");
         std::fs::write(&runner, "1").unwrap();
         let reads = Arc::new(AtomicUsize::new(0));

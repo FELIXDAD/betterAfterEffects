@@ -150,7 +150,7 @@
     if (v !== v) refuse(call, parameter, "NaN is not a number.");
     // (A script's own array: no `map`, no `forEach`.)
     for (var i = 0; Array.isArray(v) && i < v.length; i++)
-      if (v[i] !== v[i] || typeof v[i] === "string" && Number(v[i]) !== Number(v[i]))
+      if (v[i] !== v[i] || typeof v[i] === "boolean" || typeof v[i] === "string" && Number(v[i]) !== Number(v[i]))
         refuse(call, parameter, "Value \u201c" + v[i] + "\u201d of element " + i + " in the array is not a valid float.");
     if (min === undefined && max === undefined) return v;
     var least = min === undefined ? -Infinity : min, most = max === undefined ? Infinity : max;

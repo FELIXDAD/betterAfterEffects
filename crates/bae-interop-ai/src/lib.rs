@@ -64,6 +64,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 pub use native::{Board, write_native};
+pub use pdf::draw::{Lack, Page};
 pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
@@ -115,6 +116,19 @@ pub fn read_document(path: &Path) -> Result<AiDocument, Error> {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     read_bytes(&name, &bytes)
+}
+
+/// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the
+/// PDF in it.
+pub fn draw_page(path: &Path) -> Result<Page, Error> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    match sniff(&bytes) {
+        FileKind::Pdf => pdf::draw::first_page(&bytes),
+        _ => read_bytes("", &bytes).map(|_| Page::default()),
+    }
 }
 
 /// Reads a document from memory; `name` becomes the document name.

@@ -65,6 +65,10 @@ pub fn is_pseudo(match_name: &str) -> bool {
     match_name.starts_with("Pseudo/")
 }
 
+/// The category of effects no menu or list shows, as AE has it: their makers took them out
+/// of use, and they are there for the projects that have them.
+pub const UNLISTED: &str = "_Obsolete";
+
 /// The product whose effect `match_name` names, if BAE leaves it out on
 /// purpose. Its plug-in is not read, and nothing warns that it is missing:
 /// only Effect Controls says so. An instance keeps its data like any effect

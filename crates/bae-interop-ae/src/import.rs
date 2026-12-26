@@ -303,7 +303,10 @@ pub(crate) fn set_project(
     let known = |attr: &str| here.as_ref().is_some_and(|p| p.value(attr).is_some());
     let definitions = definitions.into_iter().filter(|(attr, _)| !known(attr));
     let values: Vec<_> = settings.into_iter().chain(definitions).collect();
-    if !values.is_empty() && here.is_none() {
+    if values.is_empty() {
+        return Ok(());
+    }
+    if here.is_none() {
         tx.apply(Op::CreatePrim {
             path: project.clone(),
             specifier: Specifier::Def,
@@ -311,6 +314,8 @@ pub(crate) fn set_project(
             index: None,
         })?;
     }
+    // (It can be in another sublayer than the edit target.)
+    tx.ensure_spec(&project)?;
     for (attr, value) in values {
         tx.apply(Op::SetValue {
             path: project.clone(),

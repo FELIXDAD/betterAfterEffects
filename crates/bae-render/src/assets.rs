@@ -26,6 +26,8 @@ const OPENED: &str = ".opened";
 #[derive(Clone, Debug)]
 pub struct AssetFiles {
     locator: AssetLocator,
+    /// The project's own file.
+    location: Option<PathBuf>,
     cache_dir: PathBuf,
     preview: Option<Arc<HashMap<PrimPath, PathBuf>>>,
     /// How the files of `preview` were when they were looked at.
@@ -84,10 +86,16 @@ impl AssetFiles {
         let cache_dir = unpacked_dir().join(format!("{:016x}", h.finish()));
         Self {
             locator,
+            location: location.map(Path::to_owned),
             cache_dir,
             preview: None,
             stamps: Arc::default(),
         }
+    }
+
+    /// The file of the project they are of, if it has one.
+    pub fn location(&self) -> Option<&Path> {
+        self.location.as_deref()
     }
 
     /// The locator (for reports and relinking).
@@ -234,6 +242,45 @@ mod tests {
             let path = files.resolve_file(&file).unwrap().expect("in the package");
             assert_eq!(std::fs::read(path).unwrap(), bytes);
         }
+    }
+
+    /// A comp's facts say which file the project is in; saved somewhere else its frames are
+    /// the same ones.
+    #[test]
+    fn a_comp_knows_the_projects_file() {
+        use crate::graph::CompFrames as _;
+        use bae_model::{AuthorId, Op, PrimType, Specifier};
+        use std::hash::{Hash as _, Hasher as _};
+
+        let mut stage = Stage::new();
+        let comp = PrimPath::new("/comp").unwrap();
+        let made = Op::CreatePrim {
+            path: comp.clone(),
+            prim_type: Some(PrimType::COMP),
+            specifier: Specifier::Def,
+            index: None,
+        };
+        stage
+            .transact(&AuthorId::system(), "comp", |tx| tx.apply(made).map(drop))
+            .unwrap();
+        let facts = |file: Option<&str>| {
+            let assets =
+                AssetFiles::from_locator(AssetLocator::new(None, Vec::new()), file.map(Path::new));
+            let mut evaluator = crate::AnimEvaluator::new(None).with_assets(assets);
+            let frames = crate::eval::EvaluatorFrames {
+                stage: &stage,
+                evaluator: &mut evaluator,
+            };
+            let facts = frames.comp_facts(&comp).unwrap();
+            let mut hasher = FxHasher::default();
+            facts.hash_into(&mut hasher);
+            0_u8.hash(&mut hasher);
+            (facts.project, hasher.finish())
+        };
+        let (none, saved, moved) = (facts(None), facts(Some("/a.bae")), facts(Some("/b.bae")));
+        assert_eq!(none.0, None);
+        assert_eq!(saved.0.as_deref(), Some(Path::new("/a.bae")));
+        assert_eq!([none.1, saved.1], [moved.1; 2]);
     }
 
     /// The sound of footage that is only inside the project is heard, on a
