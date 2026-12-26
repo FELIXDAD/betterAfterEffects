@@ -5,12 +5,12 @@
 
 Each job runs the programs in turn, `--runs` times, one process at a time: the median and the
 best of each, and the median against the first program's. Memory is the most a process had."""
-import argparse, json, os, resource, statistics, subprocess, sys, tempfile, time
+import argparse, gzip, json, os, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 SCENE = """(function () {
-    var c = app.project.items.addComp("Main", 1920, 1080, 1, 4, 25);
-    var back = c.layers.addSolid([0.1, 0.2, 0.4], "Back", 1920, 1080, 1, 4), p = back.property("ADBE Effect Parade");
+    var c = app.project.items.addComp("Main", 1920, 1080, 1, 10, 25);
+    var back = c.layers.addSolid([0.1, 0.2, 0.4], "Back", 1920, 1080, 1, 10), p = back.property("ADBE Effect Parade");
     p.addProperty("ADBE Fractal Noise");
     p.addProperty("ADBE Gaussian Blur 2").property(1).setValue(12);
     var s = c.layers.addShape(), g = s.property("ADBE Root Vectors Group");
@@ -29,9 +29,10 @@ SCENE = """(function () {
     return c.numLayers;
 }())"""
 FOOTAGE = """(function () {
-    var c = app.project.items.addComp("Film", 1920, 1080, 1, 4, 25), n = 0;
+    var c = app.project.items.addComp("Film", 1920, 1080, 1, 10, 25), n = 0;
     for (var f = 0; f < FILES.length; f++) {
-        var i = app.project.importFile(new ImportOptions(new File(FILES[f]))), l = c.layers.add(i);
+        var o = new ImportOptions(new File(FILES[f])); o.sequence = /####|0000/.test(FILES[f]);
+        var i = app.project.importFile(o), l = c.layers.add(i);
         l.property("ADBE Transform Group").property("ADBE Scale").setValue([50, 50, 100]);
         l.property("ADBE Transform Group").property("ADBE Position").setValue([480 + 960 * (f % 2), 270 + 540 * (f >> 1)]); n++;
     }
@@ -50,6 +51,15 @@ BIG = """(function () {
         }
     }
     return n;
+}())"""
+
+
+LOOP = """(function () {
+    var c = app.project.items.addComp("S", 640, 360, 1, 4, 25), s = 0, a = [];
+    for (var i = 0; i < 150000; i++) { a.push((i * 7919) % 10007); s += Math.sqrt(a[i]); if (i % 3 == 0) s -= String(a[i]).length; }
+    a.sort(function (x, y) { return x - y; });
+    for (var i = 0; i < 60; i++) { var l = c.layers.addNull(); l.name = "N" + i; l.property("ADBE Transform Group").property("ADBE Position").setValue([i, i]); s += l.property("ADBE Transform Group").property("ADBE Position").value[0]; }
+    return [Math.round(s), a[777], c.numLayers].join();
 }())"""
 
 
@@ -104,6 +114,14 @@ def commands(program, home, count):
     return took
 
 
+def loop(program, home):
+    began = time.perf_counter()
+    call = {"id": 1, "method": "tools/call", "params": {"name": "script_run", "arguments": {"source": LOOP}}}
+    p = subprocess.run(["bae", "--safe-mode", "mcp", "--permission", "any-layer"], executable=program, env=environment(home), input=requests(call), capture_output=True, timeout=120)
+    if b'"error' in p.stdout or b"isError\":true" in p.stdout: sys.exit(p.stdout[-400:])
+    return (time.perf_counter() - began) * 1e3
+
+
 def whole(program, home, *args):
     """Milliseconds of a whole process, and its memory."""
     began = time.perf_counter()
@@ -130,8 +148,15 @@ def main():
         scene, film = root / "scene.bae", root / "film.bae"
         script(programs[0], homes[0], scene, SCENE)
         movies = {"h264": root / "a.mp4", "hevc": root / "b.mp4", "prores422": root / "c.mov"}
-        for format, to in movies.items(): whole(programs[0], homes[0], "render", scene, "-c", "Main", "--frames", "0-49", "-f", format, "-o", to)
+        for format, to in movies.items(): whole(programs[0], homes[0], "render", scene, "-c", "Main", "--frames", "0-249", "-f", format, "-o", to)
         script(programs[0], homes[0], film, FOOTAGE.replace("FILES", json.dumps([str(m) for m in movies.values()])))
+        stills = root / "stills.bae"
+        for kind in ("exr", "png"):
+            (root / kind).mkdir()
+            whole(programs[0], homes[0], "render", scene, "-c", "Main", "--frames", "0-99", "-f", kind, "-o", root / kind / f"s_####.{kind}")
+        script(programs[0], homes[0], stills, FOOTAGE.replace("FILES", json.dumps([str(root / k / f"s_0000.{k}") for k in ("exr", "png")])))
+        aep = gzip.decompress((Path(__file__).resolve().parents[2] / "crates/bae-interop-ae/tests/aep/real_size.aep.gz").read_bytes())
+        (root / "real.aep").write_bytes(aep)
         big = root / "big.bae"
         script(programs[0], homes[0], big, BIG)
         print(f"(the large project: 2400 layers, 57600 keyframes, {big.stat().st_size / 1e6:.1f} MB)\n")
@@ -143,18 +168,22 @@ def main():
             "open it and render its first frame": lambda i: whole(programs[i], homes[i], "render", big, "-c", "Comp 0", "--frame", "10", "-o", out(i, "b.png"))[:2],
             "100 commands (of 1000 in one session)": lambda i: (commands(programs[i], homes[i], 1000) / 10, 0),
             "one 1080p frame, whole process": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frame", "30", "-o", out(i, ".png"))[:2],
-            "50 frames to PNG": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-49", "-o", out(i, "_####.png"))[:2],
-            "50 frames to H.264": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-49", "-f", "h264", "-o", out(i, ".mp4"))[:2],
-            "50 frames to ProRes": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-49", "-f", "prores422", "-o", out(i, ".mov"))[:2],
-            "50 frames of three movies to PNG": lambda i: whole(programs[i], homes[i], "render", film, "-c", "Film", "--frames", "0-49", "--compression", "fastest", "-o", out(i, "_####.png"))[:2],
+            "250 frames to PNG": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-249", "-o", out(i, "_####.png"))[:2],
+            "250 frames to H.264": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-249", "-f", "h264", "-o", out(i, ".mp4"))[:2],
+            "250 frames to ProRes": lambda i: whole(programs[i], homes[i], "render", scene, "-c", "Main", "--frames", "0-249", "-f", "prores422", "-o", out(i, ".mov"))[:2],
+            "100 frames of an EXR and a PNG sequence": lambda i: whole(programs[i], homes[i], "render", stills, "-c", "Film", "--frames", "0-99", "-f", "h264", "-o", out(i, "s.mp4"))[:2],
+            "a script: loops, sorting, 60 layers": lambda i: (loop(programs[i], homes[i]), 0),
+            "read a large .aep, print it as JSON": lambda i: whole(programs[i], homes[i], "export-json", root / "real.aep", "--compact")[:2],
+            "250 frames of three movies to PNG": lambda i: whole(programs[i], homes[i], "render", film, "-c", "Film", "--frames", "0-249", "--compression", "fastest", "-o", out(i, "_####.png"))[:2],
         }
-        print("| | " + " | ".join(f"{p.name}, median (best) ms, memory" + ("" if i == 0 else " | against the first") for i, p in enumerate(a.programs)) + " |")
+        print("| | " + " | ".join(f"{p.parent.name}/{p.name}, median (best) ms, memory" + ("" if i == 0 else " | against the first") for i, p in enumerate(a.programs)) + " |")
         print("|---" * (2 * len(programs)) + "|")
         kept = {}
         for name, job in jobs.items():
             if a.only and not any(o in name for o in a.only): continue
             times = [[] for _ in programs]
             for i in range(len(programs)): job(i)  # (Once first: files in the system's cache.)
+            for old in root.glob("out*"): old.unlink()
             for run in range(a.runs):
                 order = range(len(programs)) if run % 2 == 0 else reversed(range(len(programs)))
                 for i in order: times[i].append(job(i))

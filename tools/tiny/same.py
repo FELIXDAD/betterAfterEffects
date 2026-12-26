@@ -132,6 +132,8 @@ def commands(program, home):
 
 def behaviour(programs, folder, quick=False):
     """What each of the two programs did."""
+    if len(AEP) < 50:
+        raise ValueError(f"only {len(AEP)} After Effects projects to read, the tests have about 100")
     aep = AEP[::max(1, len(AEP) // 4)] if quick else AEP
     sides = [{}, {}]
     with concurrent.futures.ThreadPoolExecutor(3) as pool, \
