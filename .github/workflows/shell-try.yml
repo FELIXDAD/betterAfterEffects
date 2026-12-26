@@ -1,0 +1,48 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: ${{ matrix.os }} / ${{ matrix.what }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, what: workspace }
+          - { os: macos-latest, what: shell }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin' || 'x86_64-pc-windows-msvc' }}-build
+          save-if: false
+      - if: matrix.os == 'windows-latest'
+        run: cargo check --locked --workspace --all-targets --keep-going
+      - if: always() && matrix.os == 'windows-latest'
+        run: |
+          cargo test --locked --no-fail-fast -p bae-effects --lib module::
+      - if: always() && matrix.os == 'windows-latest'
+        run: |
+          cargo test --locked --no-fail-fast -p bae-shell --lib -- menus:: startup:: i18n names
+      # What only runs on a Mac of what failed the last time.
+      - if: matrix.os == 'macos-latest'
+        run: |
+          cargo test --locked --no-fail-fast -p bae-shell --lib -- chinese_ui_names_every new_ui_has_no_english controls_have_
