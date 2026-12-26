@@ -1213,35 +1213,265 @@
       "kind": "filter",
       "label": "场景模糊...",
       "en": "Field Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "选区出血",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "聚焦",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模糊",
+          "initialText": "15 像素",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光源散景",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "散景颜色",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围下限",
+          "initialText": "191",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围上限",
+          "initialText": "255",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "field-blur"
+      ]
     },
     {
       "id": "filter-2224",
       "kind": "filter",
       "label": "光圈模糊...",
       "en": "Iris Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "选区出血",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "聚焦",
+          "initialText": "100%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模糊",
+          "initialText": "15 像素",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光源散景",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "散景颜色",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围下限",
+          "initialText": "191",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围上限",
+          "initialText": "255",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "iris-blur"
+      ]
     },
     {
       "id": "filter-2226",
       "kind": "filter",
       "label": "移轴模糊...",
       "en": "Tilt-Shift",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "选区出血",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "聚焦",
+          "initialText": "100%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模糊",
+          "initialText": "15 像素",
+          "unit": "px",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "扭曲度",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "光源散景",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "散景颜色",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围下限",
+          "initialText": "191",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "范围上限",
+          "initialText": "255",
+          "unit": "levels",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "tilt-shift"
+      ]
     },
     {
       "id": "filter-2227",
       "kind": "filter",
       "label": "路径模糊...",
       "en": "Path Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "选区出血",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "聚焦",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "速度",
+          "initialText": "50%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "锥度",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "终点速度",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "path-blur"
+      ]
     },
     {
       "id": "filter-2229",
       "kind": "filter",
       "label": "旋转模糊...",
       "en": "Spin Blur",
-      "parameters": null
+      "parameters": [
+        {
+          "label": "选区出血",
+          "initialText": "0%",
+          "unit": "%",
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "聚焦",
+          "initialText": null,
+          "unit": null,
+          "minimum": null,
+          "maximum": null
+        },
+        {
+          "label": "模糊角度",
+          "initialText": "30°",
+          "unit": "°",
+          "minimum": null,
+          "maximum": null
+        }
+      ],
+      "observations": [
+        "spin-blur"
+      ]
     },
     {
       "id": "filter-d526",

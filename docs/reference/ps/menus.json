@@ -13329,6 +13329,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "field-blur"
       ]
     },
     {
@@ -13353,6 +13356,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "iris-blur"
       ]
     },
     {
@@ -13377,6 +13383,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "tilt-shift"
       ]
     },
     {
@@ -13401,6 +13410,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "path-blur"
       ]
     },
     {
@@ -13425,6 +13437,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "spin-blur"
       ]
     },
     {

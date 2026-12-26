@@ -5340,7 +5340,14 @@
       "id": "BlurGalleryTool",
       "label": "模糊画廊",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "field-blur",
+        "iris-blur",
+        "path-blur",
+        "spin-blur",
+        "tilt-shift"
+      ]
     },
     {
       "id": "PuppetWarpTool",
