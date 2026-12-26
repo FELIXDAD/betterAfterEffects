@@ -32,6 +32,7 @@ pub mod settings;
 pub mod single_instance;
 mod stack;
 mod time;
+pub mod watch;
 pub use awake::KeepAwake;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};

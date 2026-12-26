@@ -3,7 +3,7 @@
 use super::{ImportDefaults, Probed};
 use bae_app::Resources;
 use bae_interop_psd::{format::PsdFile, import::Document};
-use bae_model::{AssetFile, PrimPath};
+use bae_model::{AssetFile, PrimPath, Stage};
 use bae_ui::PanelContext;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::SystemTime;
 
-struct Source {
-    item: PrimPath,
-    file: AssetFile,
+pub(super) struct Source {
+    pub(super) item: PrimPath,
+    pub(super) file: AssetFile,
     sequence: bool,
     mode: bae_media::SequenceMode,
     /// The part of the sequence its item is ([`bae_model::asset::sequence_part`]).
@@ -27,6 +27,28 @@ struct Source {
 }
 
 impl Source {
+    pub(super) fn of(stage: &Stage, item: &PrimPath) -> Option<Self> {
+        let prim = stage.prim(item)?;
+        if !prim.is_a(&bae_model::PrimType::ASSET) {
+            return None;
+        }
+        let pixels = |attr: &str| match prim.value(attr) {
+            Some(bae_model::Value::Int(v)) => u32::try_from(*v).ok(),
+            _ => None,
+        };
+        Some(Self {
+            file: AssetFile::from_prim(&prim)?,
+            mode: super::sequence_mode(&prim),
+            sequence: prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence"),
+            part: bae_model::asset::sequence_part(&prim),
+            pictures: crate::model_layers::pictures(&prim),
+            size: pixels("width").zip(pixels("height")).map(|(w, h)| [w, h]),
+            unplaced: prim.value("model:anchor").is_none()
+                && bae_render::model::TopNode::of(&prim) == bae_render::model::TopNode::InLayer,
+            item: item.clone(),
+        })
+    }
+
     /// Whether the project has the file as it is now (`current`). Of a Photoshop
     /// file its time counts alone: projects BAE up to 0.2.4 read from AE's have
     /// the size of the layer's picture for the file's.
@@ -90,6 +112,7 @@ pub(super) struct FocusReload {
     opened: Mutex<Vec<PrimPath>>,
     /// Items to read again, from the next frame on ([`read_again`]).
     again: Mutex<Vec<PrimPath>>,
+    saved: super::saved::Saved,
 }
 
 impl FocusReload {
@@ -146,32 +169,40 @@ fn read_photoshop(path: &Path) -> Result<(Arc<PsdFile>, Document), String> {
     Ok((file, document))
 }
 
+/// Where the files of a project are.
+pub(super) fn asset_files(project: Option<&Path>) -> bae_render::AssetFiles {
+    let Some(path) = project else {
+        return bae_render::AssetFiles::new(None);
+    };
+    bae_render::AssetFiles::for_location(path, vec![])
+        .unwrap_or_else(|_| bae_render::AssetFiles::beside(path))
+}
+
+/// The file an item was imported from, not a copy of it in the project, if it is there.
+pub(super) fn located(assets: &bae_render::AssetFiles, file: &AssetFile) -> Option<PathBuf> {
+    let mut location = assets.locator().locate_source(file);
+    if location.is_missing() {
+        location = assets.locator().locate(file);
+    }
+    location.path().map(Path::to_owned)
+}
+
 fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Batch>) {
     let mut sequences = Stamps::new();
     // Photoshop files that could not be read, as they were then: said once.
     let mut unreadable = HashMap::<PathBuf, (u64, Option<i64>)>::new();
     for scan in scans {
-        let assets = match &scan.project {
-            Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
-                Ok(assets) => assets,
-                Err(_) => bae_render::AssetFiles::beside(path),
-            },
-            None => bae_render::AssetFiles::new(None),
-        };
+        let assets = asset_files(scan.project.as_deref());
         let mut next = Stamps::new();
         let mut files = Vec::new();
         let mut layered = Vec::<(PathBuf, AssetFile, Vec<Source>)>::new();
         for source in scan.sources {
-            // The file it was imported from, not a copy of it in the project.
-            let mut location = assets.locator().locate_source(&source.file);
-            if location.is_missing() {
-                location = assets.locator().locate(&source.file);
-            }
-            let linked = location.path().or_else(|| {
+            let linked = located(&assets, &source.file).or_else(|| {
                 // If the old first frame disappeared, locate the surviving numbered frames.
-                (source.sequence && location.is_missing()).then(|| Path::new(&source.file.original))
+                (source.sequence).then(|| PathBuf::from(&source.file.original))
             });
-            let Some(mut path) = linked else { continue };
+            let Some(linked) = &linked else { continue };
+            let mut path = linked.as_path();
             let mut changed = false;
             if source.sequence {
                 let original = &source.file.original;
@@ -344,27 +375,8 @@ pub(crate) fn on_focus(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
     let prefs = crate::prefs::current(cx.resources);
     let mode = prefs.str("import.auto_reload_mode");
     let all = mode == "all_footage_types";
-    let source = |item: PrimPath| {
-        let prim = cx.stage.prim(&item)?;
-        if !prim.is_a(&bae_model::PrimType::ASSET) {
-            return None;
-        }
-        let pixels = |attr: &str| match prim.value(attr) {
-            Some(bae_model::Value::Int(v)) => u32::try_from(*v).ok(),
-            _ => None,
-        };
-        Some(Source {
-            file: AssetFile::from_prim(&prim)?,
-            mode: super::sequence_mode(&prim),
-            sequence: prim.value("kind").and_then(bae_model::Value::as_str) == Some("sequence"),
-            part: bae_model::asset::sequence_part(&prim),
-            pictures: crate::model_layers::pictures(&prim),
-            size: pixels("width").zip(pixels("height")).map(|(w, h)| [w, h]),
-            unplaced: prim.value("model:anchor").is_none()
-                && bae_render::model::TopNode::of(&prim) == bae_render::model::TopNode::InLayer,
-            item,
-        })
-    };
+    w.saved.follow(ctx, cx, mode != "off");
+    let source = |item: PrimPath| Source::of(cx.stage, &item);
     #[derive(Clone, Copy, PartialEq)]
     enum Why {
         Opened,
@@ -504,7 +516,7 @@ pub(super) const GONE: &str = "These layers are no longer in the Photoshop file.
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bae_model::{AuthorId, CommandRegistry, Stage, Value};
+    use bae_model::{AuthorId, CommandRegistry, Value};
     use serde_json::json;
 
     /// A picture 1 × 1.

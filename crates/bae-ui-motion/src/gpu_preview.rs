@@ -190,7 +190,7 @@ impl RenderEngine {
         }
         self.renderer.refresh_preview_footage();
         self.files = Some(snapshot.generation);
-        self.anim.set_preview_files(snapshot.files.clone());
+        (self.anim).set_preview_files(snapshot.files.clone(), snapshot.stamps.clone());
         true
     }
 

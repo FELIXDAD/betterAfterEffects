@@ -32,6 +32,7 @@ mod clip;
 mod command;
 mod doc;
 mod error;
+pub mod footage;
 mod import;
 mod inks;
 mod native;

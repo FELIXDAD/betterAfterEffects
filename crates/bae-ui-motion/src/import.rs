@@ -16,6 +16,7 @@ use std::sync::{Arc, OnceLock};
 pub(crate) mod auto_reload;
 mod decoder;
 pub(crate) mod locate;
+mod saved;
 mod verify;
 pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
@@ -287,10 +288,7 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
-        let size = bae_interop_ai::read_document(path)
-            .ok()
-            .and_then(|doc| doc.artboards.first().map(|a| a.size));
-        let Some([w, h]) = size else {
+        let Ok([w, h]) = bae_interop_ai::footage::read(path) else {
             out.failed.push(file_name(path));
             return;
         };

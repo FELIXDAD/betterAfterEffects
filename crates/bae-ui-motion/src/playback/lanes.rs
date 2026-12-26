@@ -208,7 +208,7 @@ impl Evaluate {
         let mut eval = Evaluator::new();
         eval.set_image_samples(Some(samples.clone()));
         let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
-        anim.set_preview_files(scene.files.files.clone());
+        anim.set_preview_files(scene.files.files.clone(), scene.files.stamps.clone());
         let mut engine = RenderEngine::new(gpu.clone(), 0);
         sync_engine(&mut engine, &scene);
         Self {
@@ -250,7 +250,8 @@ impl Evaluate {
             sync_engine(&mut self.engine, scene);
             self.forget_samples();
         }
-        self.anim.set_preview_files(scene.files.files.clone());
+        let files = &scene.files;
+        (self.anim).set_preview_files(files.files.clone(), files.stamps.clone());
         self.scene = scene.clone();
     }
 
