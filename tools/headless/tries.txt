@@ -1,3 +1,2 @@
 # <mac or windows> <options of build.sh, comma separated>: built on GitHub when this file changes.
-mac hot
 mac std,hot
