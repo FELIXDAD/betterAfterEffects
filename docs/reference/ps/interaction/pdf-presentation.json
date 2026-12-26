@@ -1,0 +1,578 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PDFPRESENTATION-001",
+      "covers": [
+        "ps:menu/file-1696"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "文件 → 自动 → PDF 演示文稿",
+      "result": "窗口 1207 × 547 物理像素，折算 804.67 × 364.67 px。左侧源文件表为空，未勾选添加打开的文件。浏览、按名称排序与取消可用，存储、复制和移去变灰。右侧为多页面文档，白色背景，字体大小 12。包含项中只有注释打勾。下方换片间隔 5 秒，过渡效果为无，整组变灰。",
+      "screenshot": "pdf-presentation.png"
+    },
+    {
+      "id": "PS-PDFPRESENTATION-002",
+      "covers": [
+        "ps:menu/file-1696"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1207,
+        547
+      ],
+      "size": [
+        804.67,
+        364.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "添加打开的文件",
+          "rect": [
+            27.33,
+            64.0,
+            150.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            29.33,
+            320.0,
+            230.67,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            260.0,
+            92.0,
+            16.0,
+            228.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "浏览...",
+          "rect": [
+            285.33,
+            135.33,
+            93.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "复制",
+          "rect": [
+            285.33,
+            170.0,
+            93.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "移去",
+          "rect": [
+            285.33,
+            204.67,
+            93.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "按名称排序",
+          "rect": [
+            285.33,
+            238.67,
+            93.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "存储为",
+          "rect": [
+            406.67,
+            66.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "多页面文档",
+          "rect": [
+            465.33,
+            64.67,
+            126.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "演示文稿",
+          "rect": [
+            599.33,
+            64.67,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "背景",
+          "rect": [
+            406.67,
+            94.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "背景",
+          "rect": [
+            472.67,
+            91.33,
+            56.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "字体大小",
+          "rect": [
+            536.67,
+            94.67,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "字体大小",
+          "rect": [
+            628.67,
+            91.33,
+            42.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "包含",
+          "rect": [
+            406.67,
+            120.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "文件名",
+          "rect": [
+            451.33,
+            120.0,
+            93.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "标题",
+          "rect": [
+            451.33,
+            146.67,
+            78.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "作者",
+          "rect": [
+            451.33,
+            172.67,
+            81.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "EXIF 信息",
+          "rect": [
+            451.33,
+            199.33,
+            109.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "扩展名",
+          "rect": [
+            569.33,
+            120.0,
+            95.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "说明",
+          "rect": [
+            569.33,
+            146.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "版权",
+          "rect": [
+            569.33,
+            172.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "注释",
+          "rect": [
+            569.33,
+            199.33,
+            55.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "换片间隔",
+          "rect": [
+            406.67,
+            260.0,
+            107.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "换片间隔秒 5",
+          "rect": [
+            525.33,
+            262.0,
+            18.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "秒",
+          "rect": [
+            554.67,
+            262.0,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "在最后一页之后循环",
+          "rect": [
+            406.67,
+            288.67,
+            174.67,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "过渡效果",
+          "rect": [
+            406.67,
+            318.67,
+            80.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "过渡效果",
+          "rect": [
+            495.33,
+            315.33,
+            110.0,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "存储",
+          "rect": [
+            734.67,
+            48.0,
+            52.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            734.67,
+            82.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#3C3C3C",
+        "#151515",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "源文件列表",
+          "rect": [
+            28.0,
+            90.67,
+            248.67,
+            245.33
+          ]
+        }
+      ],
+      "screenshot": "pdf-presentation.png",
+      "fields": [
+        {
+          "label": "换片间隔秒",
+          "display": "5"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 497749
+        },
+        {
+          "color": "#292929",
+          "pixels": 41336
+        },
+        {
+          "color": "#262626",
+          "pixels": 5582
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1952
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 1729
+        },
+        {
+          "color": "#737373",
+          "pixels": 1051
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 672
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 562
+        }
+      ]
+    }
+  ]
+}
