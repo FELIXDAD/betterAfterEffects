@@ -1,0 +1,2068 @@
+    Updating crates.io index
+   Compiling loro-common v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-common)
+   Compiling wgpu-hal v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-hal)
+   Compiling wgpu-core v30.0.2 (D:\a\betterAfterEffects\betterAfterEffects\vendor\wgpu-core)
+   Compiling bae-anim v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-anim)
+   Compiling loro-kv-store v1.18.0
+   Compiling bae-app v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-app)
+   Compiling bae-platform v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-platform)
+   Compiling loro-internal v1.18.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\loro-internal)
+   Compiling wgpu-core-deps-windows-linux-android v30.0.2
+   Compiling vello_shaders v0.12.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_shaders)
+   Compiling wgpu v30.0.2
+   Compiling loro v1.18.0
+   Compiling bae-model v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-model)
+   Compiling bae-gpu v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-gpu)
+   Compiling bae-render v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-render)
+   Compiling vello_common v0.1.0 (D:\a\betterAfterEffects\betterAfterEffects\vendor\vello_common)
+   Compiling bae-interop-psd v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-psd)
+   Compiling bae-media v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-media)
+   Compiling bae-package v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-package)
+   Compiling bae-color v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-color)
+   Compiling vello v0.12.0
+   Compiling vello_cpu v0.1.0
+   Compiling bae-interop-ae v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ae)
+   Compiling bae-vector v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vector)
+   Compiling bae-interop-ai v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-interop-ai)
+   Compiling bae-text v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-text)
+   Compiling bae-vision v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-vision)
+   Compiling bae-script v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-script)
+   Compiling bae-motion v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-motion)
+   Compiling bae-extendscript v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-extendscript)
+   Compiling bae-ipc v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-ipc)
+   Compiling bae-effects v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+   Compiling bae-plugin-sdk v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin-sdk)
+   Compiling bae-plugin v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-plugin)
+    Finished `test` profile [unoptimized] target(s) in 2m 56s
+     Running tests\ae_golden.rs (target\debug\build\bae-effects/5f580a3e7e40a99a\out\ae_golden-5f580a3e7e40a99a.exe)
+
+running 1 test
+Rendering cc_curves_default
+cc_curves_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_curves_contrast
+cc_curves_contrast: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_curves_contrast_soft
+cc_curves_contrast_soft: max 1 mean 0.032 >1: 0 >3: 0
+Rendering cc_curves_contrast_16
+cc_curves_contrast_16: max 1 mean 0.003 >1: 0 >3: 0
+Rendering cc_curves_contrast_32
+cc_curves_contrast_32: max 1 mean 0.039 >1: 0 >3: 0
+Rendering cc_curves_channels
+cc_curves_channels: max 1 mean 0.448 >1: 0 >3: 0
+Rendering cc_curves_channels_soft
+cc_curves_channels_soft: max 1 mean 0.097 >1: 0 >3: 0
+Rendering cc_curves_channels_16
+cc_curves_channels_16: max 1 mean 0.082 >1: 0 >3: 0
+Rendering cc_curves_channels_32
+cc_curves_channels_32: max 1 mean 0.090 >1: 0 >3: 0
+Rendering cc_curves_gray4
+cc_curves_gray4: max 1 mean 0.004 >1: 0 >3: 0
+Rendering cc_hls_hue
+cc_hls_hue: max 1 mean 0.051 >1: 0 >3: 0
+Rendering cc_hls_light
+cc_hls_light: max 1 mean 0.070 >1: 0 >3: 0
+Rendering cc_hls_sat
+cc_hls_sat: max 1 mean 0.054 >1: 0 >3: 0
+Rendering cc_hls_satplus
+cc_hls_satplus: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_hls_all
+cc_hls_all: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_mixer_swap
+cc_mixer_swap: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_mixer_matrix
+cc_mixer_matrix: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_mixer_mono
+cc_mixer_mono: max 1 mean 0.017 >1: 0 >3: 0
+Rendering cc_mixer_soft
+cc_mixer_soft: max 1 mean 0.013 >1: 0 >3: 0
+Rendering cc_change_1_hard
+cc_change_1_hard: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_change_1_soft
+cc_change_1_soft: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_change_1_corrected
+cc_change_1_corrected: max 1 mean 0.010 >1: 0 >3: 0
+Rendering cc_change_2_hard
+cc_change_2_hard: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_change_2_soft
+cc_change_2_soft: max 255 mean 0.243 >1: 28 >3: 28
+Rendering cc_change_2_corrected
+cc_change_2_corrected: max 1 mean 0.046 >1: 0 >3: 0
+Rendering cc_change_3_hard
+cc_change_3_hard: max 255 mean 0.054 >1: 7 >3: 7
+Rendering cc_change_3_soft
+cc_change_3_soft: max 255 mean 0.896 >1: 1750 >3: 83
+Rendering cc_change_3_corrected
+cc_change_3_corrected: max 3 mean 0.304 >1: 2535 >3: 0
+Rendering cc_change_invert
+cc_change_invert: max 255 mean 0.058 >1: 94 >3: 69
+Rendering cc_to_1_1
+cc_to_1_1: max 1 mean 0.193 >1: 0 >3: 0
+Rendering cc_to_1_2
+cc_to_1_2: max 1 mean 0.207 >1: 0 >3: 0
+Rendering cc_to_2_1
+cc_to_2_1: max 1 mean 0.036 >1: 0 >3: 0
+Rendering cc_to_2_2
+cc_to_2_2: max 1 mean 0.148 >1: 0 >3: 0
+Rendering cc_to_3_1
+cc_to_3_1: max 1 mean 0.093 >1: 0 >3: 0
+Rendering cc_to_3_2
+cc_to_3_2: max 1 mean 0.086 >1: 0 >3: 0
+Rendering cc_to_4_1
+cc_to_4_1: max 1 mean 0.614 >1: 0 >3: 0
+Rendering cc_to_4_2
+cc_to_4_2: max 1 mean 0.114 >1: 0 >3: 0
+Rendering cc_to_matte_0
+cc_to_matte_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_to_matte_0_16
+cc_to_matte_0_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_to_matte_0_32
+cc_to_matte_0_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_to_matte_1
+cc_to_matte_1: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_to_matte_2
+cc_to_matte_2: max 1 mean 0.042 >1: 0 >3: 0
+Rendering cc_to_matte_3
+cc_to_matte_3: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_to_matte_soft
+cc_to_matte_soft: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_shadow_auto
+cc_shadow_auto: max 12 mean 2.135 >1: 17263 >3: 6239
+Rendering cc_shadow_auto_ramp
+cc_shadow_auto_ramp: max 5 mean 0.801 >1: 4392 >3: 116
+Rendering cc_shadow_manual
+cc_shadow_manual: max 15 mean 1.511 >1: 13113 >3: 2349
+Rendering cc_shadow_ramp
+cc_shadow_ramp: max 1 mean 0.234 >1: 0 >3: 0
+Rendering cc_shadow_highlight
+cc_shadow_highlight: max 11 mean 1.373 >1: 12004 >3: 1445
+Rendering cc_shadow_widths
+cc_shadow_widths: max 13 mean 1.028 >1: 6399 >3: 384
+Rendering cc_shadow_clip
+cc_shadow_clip: max 1 mean 0.035 >1: 0 >3: 0
+Rendering cc_shadow_midtone
+cc_shadow_midtone: max 1 mean 0.133 >1: 0 >3: 0
+Rendering cc_shadow_gray_edge
+cc_shadow_gray_edge: max 4 mean 0.059 >1: 47 >3: 5
+Rendering cc_shadow_gray_steps
+cc_shadow_gray_steps: max 4 mean 0.334 >1: 390 >3: 1
+Rendering cc_shadow_soft
+cc_shadow_soft: max 9 mean 0.975 >1: 6567 >3: 4854
+Rendering cc_curves_16
+cc_curves_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_hls_16
+cc_hls_16: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cc_mixer_16
+cc_mixer_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_change_16
+cc_change_16: max 1 mean 0.021 >1: 0 >3: 0
+Rendering cc_to_16
+cc_to_16: max 1 mean 0.004 >1: 0 >3: 0
+Rendering cc_shadow_16
+cc_shadow_16: max 11 mean 2.437 >1: 19526 >3: 8272
+Rendering cc_curves_32
+cc_curves_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_hls_32
+cc_hls_32: max 1 mean 0.132 >1: 0 >3: 0
+Rendering cc_mixer_32
+cc_mixer_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_change_32
+cc_change_32: max 1 mean 0.022 >1: 0 >3: 0
+Rendering cc_to_32
+cc_to_32: max 1 mean 0.019 >1: 0 >3: 0
+Rendering cc_shadow_32
+cc_shadow_32: max 11 mean 2.456 >1: 19656 >3: 8384
+Rendering gauss_5
+gauss_5: max 4 mean 0.078 >1: 54 >3: 3
+Rendering gauss_25_repeat
+gauss_25_repeat: max 8 mean 1.075 >1: 7825 >3: 3648
+Rendering gauss_60
+gauss_60: max 3 mean 0.821 >1: 4201 >3: 0
+Rendering gauss_150_h
+gauss_150_h: max 3 mean 0.707 >1: 1189 >3: 0
+Rendering gauss_20_soft
+gauss_20_soft: max 1 mean 0.151 >1: 0 >3: 0
+Rendering gauss_legacy_20
+gauss_legacy_20: max 4 mean 1.418 >1: 13323 >3: 452
+Rendering box_4
+box_4: max 1 mean 0.013 >1: 0 >3: 0
+Rendering box_10_x3
+box_10_x3: max 5 mean 0.418 >1: 2140 >3: 313
+Rendering box_3_5_x2_repeat
+box_3_5_x2_repeat: max 2 mean 0.057 >1: 227 >3: 0
+Rendering box_8_soft
+box_8_soft: max 1 mean 0.165 >1: 0 >3: 0
+Rendering tint_default
+tint_default: max 1 mean 0.000 >1: 0 >3: 0
+Rendering tint_colors_50
+tint_colors_50: max 1 mean 0.803 >1: 0 >3: 0
+Rendering tritone_default
+tritone_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering levels_gamma
+levels_gamma: max 0 mean 0.000 >1: 0 >3: 0
+Rendering levels_red
+levels_red: max 0 mean 0.000 >1: 0 >3: 0
+Rendering levels_alpha
+levels_alpha: max 0 mean 0.000 >1: 0 >3: 0
+Rendering pro_levels_red_gamma
+pro_levels_red_gamma: max 0 mean 0.000 >1: 0 >3: 0
+Rendering huesat_master
+huesat_master: max 1 mean 0.044 >1: 0 >3: 0
+Rendering huesat_desaturate
+huesat_desaturate: max 0 mean 0.000 >1: 0 >3: 0
+Rendering huesat_colorize
+huesat_colorize: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bc_modern
+bc_modern: max 1 mean 0.026 >1: 0 >3: 0
+Rendering bc_modern_dark
+bc_modern_dark: max 1 mean 0.014 >1: 0 >3: 0
+Rendering bc_modern_ramp_dark
+bc_modern_ramp_dark: max 1 mean 0.055 >1: 0 >3: 0
+Rendering bc_modern_ramp_contrast
+bc_modern_ramp_contrast: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bc_legacy
+bc_legacy: max 0 mean 0.000 >1: 0 >3: 0
+Rendering exposure_1
+exposure_1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering exposure_offset_gamma
+exposure_offset_gamma: max 0 mean 0.000 >1: 0 >3: 0
+Rendering exposure_bypass
+exposure_bypass: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_box
+bs_box: max 2 mean 0.042 >1: 32 >3: 0
+Rendering bs_direction
+bs_direction: max 2 mean 0.156 >1: 256 >3: 0
+Rendering bs_direction_oblique
+bs_direction_oblique: max 2 mean 0.148 >1: 477 >3: 0
+Rendering bs_spin
+bs_spin: max 44 mean 2.526 >1: 16115 >3: 7577
+Rendering bs_spin_5
+bs_spin_5: max 57 mean 2.114 >1: 8994 >3: 4540
+Rendering bs_zoom
+bs_zoom: max 20 mean 0.737 >1: 3428 >3: 2292
+Rendering bs_sharpen
+bs_sharpen: max 1 mean 0.025 >1: 0 >3: 0
+Rendering bs_unsharp
+bs_unsharp: max 3 mean 0.128 >1: 1137 >3: 0
+Rendering bs_unsharp_color
+bs_unsharp_color: max 2 mean 0.070 >1: 75 >3: 0
+Rendering bs_shadow
+bs_shadow: max 1 mean 0.064 >1: 0 >3: 0
+Rendering bs_bevel
+bs_bevel: max 3 mean 0.065 >1: 132 >3: 0
+Rendering bs_motion0
+bs_motion0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_motion1
+bs_motion1: max 1 mean 0.008 >1: 0 >3: 0
+Rendering bs_motion2
+bs_motion2: max 1 mean 0.051 >1: 0 >3: 0
+Rendering bs_motion4
+bs_motion4: max 1 mean 0.039 >1: 0 >3: 0
+Rendering bs_motion8
+bs_motion8: max 2 mean 0.117 >1: 256 >3: 0
+Rendering bs_motion10
+bs_motion10: max 2 mean 0.105 >1: 256 >3: 0
+Rendering bs_motion20
+bs_motion20: max 2 mean 0.168 >1: 256 >3: 0
+Rendering bs_motion50
+bs_motion50: max 2 mean 0.383 >1: 768 >3: 0
+Rendering bs_sharp25
+bs_sharp25: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_sharp50
+bs_sharp50: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_sharp100
+bs_sharp100: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_sharp200
+bs_sharp200: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_usm1
+bs_usm1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_usm3
+bs_usm3: max 1 mean 0.038 >1: 0 >3: 0
+Rendering bs_usm10
+bs_usm10: max 2 mean 0.230 >1: 224 >3: 0
+Rendering bs_usm_color_10
+bs_usm_color_10: max 2 mean 0.353 >1: 324 >3: 0
+Rendering bs_usm_color_3
+bs_usm_color_3: max 6 mean 0.396 >1: 3316 >3: 111
+Rendering bs_usm_color_50
+bs_usm_color_50: max 8 mean 1.677 >1: 14502 >3: 4647
+Rendering bs_soft_bevel_alpha
+bs_soft_bevel_alpha: max 3 mean 0.065 >1: 132 >3: 0
+Rendering bs_soft_drop_shadow
+bs_soft_drop_shadow: max 1 mean 0.040 >1: 0 >3: 0
+Rendering bs_soft_radial_blur
+bs_soft_radial_blur: max 3 mean 0.216 >1: 547 >3: 0
+Rendering fill_soft
+fill_soft: max 0 mean 0.000 >1: 0 >3: 0
+Rendering fill_mix
+fill_mix: max 1 mean 0.034 >1: 0 >3: 0
+Rendering fill_invert
+fill_invert: max 0 mean 0.000 >1: 0 >3: 0
+Rendering fill_feather
+fill_feather: max 0 mean 0.000 >1: 0 >3: 0
+Rendering ramp_linear
+ramp_linear: max 1 mean 0.014 >1: 0 >3: 0
+Rendering ramp_radial
+ramp_radial: max 1 mean 0.000 >1: 0 >3: 0
+Rendering four_default
+four_default: max 1 mean 0.213 >1: 0 >3: 0
+Rendering four_blend_25
+four_blend_25: max 1 mean 1.000 >1: 0 >3: 0
+Rendering four_blend_50
+four_blend_50: max 1 mean 1.000 >1: 0 >3: 0
+Rendering four_blend_200
+four_blend_200: max 1 mean 1.000 >1: 0 >3: 0
+Rendering grid_corner
+grid_corner: max 1 mean 0.091 >1: 0 >3: 0
+Rendering grid_feather
+grid_feather: max 4 mean 0.256 >1: 1230 >3: 9
+Rendering linear
+linear: max 1 mean 0.002 >1: 0 >3: 0
+Rendering linear_diag
+linear_diag: max 7 mean 0.287 >1: 1694 >3: 874
+Rendering radial
+radial: max 9 mean 0.013 >1: 70 >3: 66
+Rendering radial_both
+radial_both: max 3 mean 0.065 >1: 134 >3: 0
+Rendering blinds
+blinds: max 1 mean 0.034 >1: 0 >3: 0
+Rendering blinds_angle
+blinds_angle: max 7 mean 0.301 >1: 631 >3: 105
+Rendering linear_feather2
+linear_feather2: max 10 mean 0.029 >1: 161 >3: 8
+Rendering linear_feather50
+linear_feather50: max 11 mean 0.653 >1: 4401 >3: 2421
+Rendering blinds_feather10
+blinds_feather10: max 7 mean 0.456 >1: 2574 >3: 564
+Rendering radial_ccw16
+radial_ccw16: max 8 mean 0.086 >1: 500 >3: 182
+Rendering radial_feather64
+radial_feather64: max 8 mean 0.762 >1: 5253 >3: 2273
+Rendering cc_radial_fast_a20
+cc_radial_fast_a20: max 108 mean 0.849 >1: 36 >3: 14
+Rendering cc_radial_fast_a50
+cc_radial_fast_a50: max 118 mean 0.834 >1: 30 >3: 18
+Rendering cc_radial_fast_a90
+cc_radial_fast_a90: max 125 mean 0.825 >1: 39 >3: 26
+Rendering cc_radial_fast_bright
+cc_radial_fast_bright: max 57 mean 0.601 >1: 1 >3: 1
+Rendering cc_radial_fast_dark
+cc_radial_fast_dark: max 118 mean 0.318 >1: 21 >3: 14
+Rendering cc_radial_fast_off
+cc_radial_fast_off: max 3 mean 0.862 >1: 34 >3: 0
+Rendering block
+block: max 1 mean 0.136 >1: 0 >3: 0
+Rendering gradwipe
+gradwipe: max 0 mean 0.000 >1: 0 >3: 0
+Rendering gradwipe_soft
+gradwipe_soft: max 4 mean 0.096 >1: 17 >3: 17
+Rendering noise_color
+noise_color: max 64 mean 30.781 >1: 32697 >3: 32549
+Rendering noise_mono
+noise_mono: max 38 mean 2.658 >1: 7282 >3: 6048
+Rendering fractal_basic
+fractal_basic: max 85 mean 4.460 >1: 7535 >3: 6599
+Rendering fractal_seed
+fractal_seed: max 116 mean 28.350 >1: 31633 >3: 30025
+Rendering fractal_evolution
+fractal_evolution: max 140 mean 29.045 >1: 31578 >3: 30096
+Rendering fractal_fraction
+fractal_fraction: max 127 mean 39.887 >1: 32064 >3: 31099
+Rendering fractal_cycle_start
+fractal_cycle_start: max 110 mean 30.356 >1: 31863 >3: 30612
+Rendering fractal_cycle_end
+fractal_cycle_end: max 110 mean 30.356 >1: 31863 >3: 30612
+Rendering fractal_block
+fractal_block: max 162 mean 71.835 >1: 32768 >3: 32768
+Rendering fractal_block_seed
+fractal_block_seed: max 178 mean 54.791 >1: 32768 >3: 32768
+Rendering fractal_block_zoom
+fractal_block_zoom: max 243 mean 58.246 >1: 32240 >3: 31543
+Rendering fractal_linear_zoom
+fractal_linear_zoom: max 207 mean 43.910 >1: 32073 >3: 31120
+Rendering fractal_block_turn
+fractal_block_turn: max 236 mean 58.311 >1: 32230 >3: 31496
+Rendering fractal_block_half
+fractal_block_half: max 245 mean 58.069 >1: 32221 >3: 31530
+Rendering grain_preview
+grain_preview: max 18 mean 3.440 >1: 21866 >3: 14988
+Rendering grain_final
+grain_final: max 20 mean 4.588 >1: 28646 >3: 19971
+Rendering grain_seed
+grain_seed: max 22 mean 4.519 >1: 28581 >3: 19678
+Rendering grain_stock_3
+grain_stock_3: max 118 mean 23.982 >1: 32719 >3: 32474
+Rendering grain_stock_4
+grain_stock_4: max 86 mean 18.257 >1: 32679 >3: 32158
+Rendering grain_stock_5
+grain_stock_5: max 53 mean 12.471 >1: 32531 >3: 31050
+Rendering grain_stock_6
+grain_stock_6: max 89 mean 16.634 >1: 32659 >3: 32042
+Rendering grain_stock_7
+grain_stock_7: max 73 mean 17.321 >1: 32684 >3: 32205
+Rendering grain_stock_8
+grain_stock_8: max 108 mean 19.761 >1: 32698 >3: 32306
+Rendering grain_stock_9
+grain_stock_9: max 97 mean 18.696 >1: 32693 >3: 32268
+Rendering grain_stock_10
+grain_stock_10: max 151 mean 27.630 >1: 32728 >3: 32514
+Rendering grain_stock_11
+grain_stock_11: max 131 mean 22.989 >1: 32712 >3: 32385
+Rendering grain_stock_12
+grain_stock_12: max 144 mean 28.523 >1: 32727 >3: 32550
+Rendering grain_stock_13
+grain_stock_13: max 79 mean 14.376 >1: 32615 >3: 31690
+Rendering grain_stock_14
+grain_stock_14: max 142 mean 26.993 >1: 32722 >3: 32518
+Rendering grain_stock_15
+grain_stock_15: max 106 mean 21.539 >1: 32713 >3: 32400
+Rendering distort_transform
+distort_transform: max 1 mean 0.173 >1: 0 >3: 0
+Rendering distort_transform_chart
+distort_transform_chart: max 1 mean 0.135 >1: 0 >3: 0
+Rendering distort_skew
+distort_skew: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_rotate
+distort_rotate: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_bicubic
+distort_bicubic: max 1 mean 0.032 >1: 0 >3: 0
+Rendering distort_corner
+distort_corner: max 7 mean 0.059 >1: 316 >3: 125
+Rendering distort_corner_chart
+distort_corner_chart: max 7 mean 0.076 >1: 651 >3: 161
+Rendering distort_corner_soft
+distort_corner_soft: max 1 mean 0.042 >1: 0 >3: 0
+Rendering distort_offset
+distort_offset: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_offset_chart
+distort_offset_chart: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_offset_soft
+distort_offset_soft: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_mirror
+distort_mirror: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_mirror_chart
+distort_mirror_chart: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_mirror90
+distort_mirror90: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge1
+distort_bulge1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulgeneg1
+distort_bulgeneg1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge2
+distort_bulge2: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge4
+distort_bulge4: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge_taper
+distort_bulge_taper: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge_chart
+distort_bulge_chart: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge_pin
+distort_bulge_pin: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_twirl30
+distort_twirl30: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_twirl30_chart
+distort_twirl30_chart: max 1 mean 0.010 >1: 0 >3: 0
+Rendering distort_twirl80
+distort_twirl80: max 1 mean 0.013 >1: 0 >3: 0
+Rendering distort_twirl80_chart
+distort_twirl80_chart: max 1 mean 0.011 >1: 0 >3: 0
+Rendering distort_polar1_50
+distort_polar1_50: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_polar1_50_chart
+distort_polar1_50_chart: max 1 mean 0.008 >1: 0 >3: 0
+Rendering distort_polar1_100
+distort_polar1_100: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_polar1_100_chart
+distort_polar1_100_chart: max 1 mean 0.006 >1: 0 >3: 0
+Rendering distort_polar2_50
+distort_polar2_50: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_polar2_50_chart
+distort_polar2_50_chart: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_polar2_100
+distort_polar2_100: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_polar2_100_chart
+distort_polar2_100_chart: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_sphere
+distort_sphere: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_sphere_chart
+distort_sphere_chart: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_sphere_soft
+distort_sphere_soft: max 1 mean 0.052 >1: 0 >3: 0
+Rendering distort_wave1
+distort_wave1: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave2
+distort_wave2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave3
+distort_wave3: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave4
+distort_wave4: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave5
+distort_wave5: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave6
+distort_wave6: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave7
+distort_wave7: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave8
+distort_wave8: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_wave9
+distort_wave9: max 64 mean 0.033 >1: 8 >3: 8
+Rendering distort_wave_angle
+distort_wave_angle: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave_angle_chart
+distort_wave_angle_chart: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave_time
+distort_wave_time: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_wave_pin
+distort_wave_pin: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave_high
+distort_wave_high: max 1 mean 0.050 >1: 0 >3: 0
+Rendering distort_ripple1_30
+distort_ripple1_30: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_ripple1_80
+distort_ripple1_80: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_ripple2_30
+distort_ripple2_30: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_ripple2_80
+distort_ripple2_80: max 1 mean 0.005 >1: 0 >3: 0
+Rendering distort_ripple_phase
+distort_ripple_phase: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_ripple_time
+distort_ripple_time: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_ripple_chart
+distort_ripple_chart: max 1 mean 0.006 >1: 0 >3: 0
+Rendering distort_optic0_35
+distort_optic0_35: max 1 mean 0.006 >1: 0 >3: 0
+Rendering distort_optic0_80
+distort_optic0_80: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_optic0_110
+distort_optic0_110: max 1 mean 0.008 >1: 0 >3: 0
+Rendering distort_optic_optimal0
+distort_optic_optimal0: max 1 mean 0.005 >1: 0 >3: 0
+Rendering distort_optic1_35
+distort_optic1_35: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_optic1_80
+distort_optic1_80: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_optic1_110
+distort_optic1_110: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_optic_optimal1
+distort_optic_optimal1: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_optic_chart
+distort_optic_chart: max 1 mean 0.014 >1: 0 >3: 0
+Rendering distort_optic_vertical
+distort_optic_vertical: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_turb1
+distort_turb1: max 255 mean 99.972 >1: 31960 >3: 31958
+Rendering distort_turb2
+distort_turb2: max 255 mean 52.025 >1: 31566 >3: 31323
+Rendering distort_turb3
+distort_turb3: max 255 mean 72.709 >1: 30115 >3: 29909
+Rendering distort_turb5
+distort_turb5: max 255 mean 52.176 >1: 28630 >3: 28629
+Rendering distort_turb6
+distort_turb6: max 255 mean 35.101 >1: 32476 >3: 31009
+Rendering distort_turb7
+distort_turb7: max 255 mean 48.897 >1: 32391 >3: 31926
+Rendering distort_turb9
+distort_turb9: max 255 mean 88.793 >1: 32110 >3: 31606
+Rendering distort_turb10
+distort_turb10: max 255 mean 67.380 >1: 32768 >3: 32768
+Rendering distort_turb11
+distort_turb11: max 255 mean 122.699 >1: 32133 >3: 32132
+Rendering distort_turb_default
+distort_turb_default: max 53 mean 19.413 >1: 31410 >3: 29150
+Rendering distort_turb_seed
+distort_turb_seed: max 255 mean 14.867 >1: 30943 >3: 27129
+Rendering distort_turb_chart
+distort_turb_chart: max 255 mean 36.569 >1: 25967 >3: 24307
+Rendering distort_transform_fine
+distort_transform_fine: max 1 mean 0.200 >1: 0 >3: 0
+Rendering distort_skew_fine
+distort_skew_fine: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_rotate_fine
+distort_rotate_fine: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_corner_fine
+distort_corner_fine: max 7 mean 0.240 >1: 1436 >3: 587
+Rendering distort_offset_fine
+distort_offset_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_mirror_fine
+distort_mirror_fine: max 1 mean 0.009 >1: 0 >3: 0
+Rendering distort_mirror90_fine
+distort_mirror90_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge1_fine
+distort_bulge1_fine: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulgeneg1_fine
+distort_bulgeneg1_fine: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge2_fine
+distort_bulge2_fine: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge4_fine
+distort_bulge4_fine: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_bulge_taper_fine
+distort_bulge_taper_fine: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_bulge_pin_fine
+distort_bulge_pin_fine: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_twirl30_fine
+distort_twirl30_fine: max 2 mean 0.042 >1: 1 >3: 0
+Rendering distort_twirl80_fine
+distort_twirl80_fine: max 1 mean 0.038 >1: 0 >3: 0
+Rendering distort_polar1_50_fine
+distort_polar1_50_fine: max 1 mean 0.024 >1: 0 >3: 0
+Rendering distort_polar1_100_fine
+distort_polar1_100_fine: max 1 mean 0.019 >1: 0 >3: 0
+Rendering distort_polar2_50_fine
+distort_polar2_50_fine: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_polar2_100_fine
+distort_polar2_100_fine: max 1 mean 0.003 >1: 0 >3: 0
+Rendering distort_sphere_fine
+distort_sphere_fine: max 1 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave1_fine
+distort_wave1_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave2_fine
+distort_wave2_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave3_fine
+distort_wave3_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave4_fine
+distort_wave4_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave5_fine
+distort_wave5_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave6_fine
+distort_wave6_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave7_fine
+distort_wave7_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave8_fine
+distort_wave8_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave9_fine
+distort_wave9_fine: max 64 mean 0.235 >1: 1024 >3: 1024
+Rendering distort_wave_angle_fine
+distort_wave_angle_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave_time_fine
+distort_wave_time_fine: max 0 mean 0.000 >1: 0 >3: 0
+Rendering distort_wave_pin_fine
+distort_wave_pin_fine: max 4 mean 0.000 >1: 1 >3: 1
+Rendering distort_wave_pin_center_fine
+distort_wave_pin_center_fine: max 64 mean 0.024 >1: 129 >3: 129
+Rendering distort_twirl720_fine
+distort_twirl720_fine: max 5 mean 0.186 >1: 158 >3: 3
+Rendering distort_transform_shutter_bicubic
+distort_transform_shutter_bicubic: max 1 mean 0.047 >1: 0 >3: 0
+Rendering distort_transform_shutter_opacity
+distort_transform_shutter_opacity: max 1 mean 0.082 >1: 0 >3: 0
+Rendering distort_transform_smaller_bicubic
+distort_transform_smaller_bicubic: max 3 mean 0.436 >1: 2251 >3: 0
+Rendering distort_ripple1_30_fine
+distort_ripple1_30_fine: max 1 mean 0.002 >1: 0 >3: 0
+Rendering distort_ripple1_80_fine
+distort_ripple1_80_fine: max 1 mean 0.005 >1: 0 >3: 0
+Rendering distort_ripple2_30_fine
+distort_ripple2_30_fine: max 1 mean 0.005 >1: 0 >3: 0
+Rendering distort_ripple2_80_fine
+distort_ripple2_80_fine: max 1 mean 0.025 >1: 0 >3: 0
+Rendering distort_ripple_phase_fine
+distort_ripple_phase_fine: max 1 mean 0.019 >1: 0 >3: 0
+Rendering distort_ripple_time_fine
+distort_ripple_time_fine: max 1 mean 0.025 >1: 0 >3: 0
+Rendering distort_optic0_35_fine
+distort_optic0_35_fine: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_optic0_80_fine
+distort_optic0_80_fine: max 1 mean 0.008 >1: 0 >3: 0
+Rendering distort_optic0_110_fine
+distort_optic0_110_fine: max 1 mean 0.010 >1: 0 >3: 0
+Rendering distort_optic_optimal0_fine
+distort_optic_optimal0_fine: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_optic1_35_fine
+distort_optic1_35_fine: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_optic1_80_fine
+distort_optic1_80_fine: max 1 mean 0.001 >1: 0 >3: 0
+Rendering distort_optic1_110_fine
+distort_optic1_110_fine: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_optic_optimal1_fine
+distort_optic_optimal1_fine: max 1 mean 0.004 >1: 0 >3: 0
+Rendering distort_optic_vertical_fine
+distort_optic_vertical_fine: max 1 mean 0.008 >1: 0 >3: 0
+Rendering cal_twirl_comb_180
+cal_twirl_comb_180: max 3 mean 0.218 >1: 310 >3: 0
+Rendering cal_twirl_shift_negative
+cal_twirl_shift_negative: max 2 mean 0.036 >1: 12 >3: 0
+Rendering cal_bulge_pin_high
+cal_bulge_pin_high: max 1 mean 0.008 >1: 0 >3: 0
+Rendering cal_bulge_boundary_33
+cal_bulge_boundary_33: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cal_bulge_boundary_37
+cal_bulge_boundary_37: max 1 mean 0.000 >1: 0 >3: 0
+Rendering cal_bulge_boundary_90
+cal_bulge_boundary_90: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cal_ripple_short_symmetric
+cal_ripple_short_symmetric: max 1 mean 0.047 >1: 0 >3: 0
+Rendering cal_ripple_fractional_center
+cal_ripple_fractional_center: max 1 mean 0.028 >1: 0 >3: 0
+Rendering cal_ripple_animated
+cal_ripple_animated: max 1 mean 0.009 >1: 0 >3: 0
+Rendering cal_ripple_max_height
+cal_ripple_max_height: max 1 mean 0.090 >1: 0 >3: 0
+Rendering cal_optics_vertical_crop
+cal_optics_vertical_crop: max 1 mean 0.014 >1: 0 >3: 0
+Rendering cal_optics_optimal_vertical
+cal_optics_optimal_vertical: max 1 mean 0.024 >1: 0 >3: 0
+Rendering cal_optics_wide_off_axis
+cal_optics_wide_off_axis: max 1 mean 0.001 >1: 0 >3: 0
+Rendering cal_optics_wide_reverse
+cal_optics_wide_reverse: max 1 mean 0.002 >1: 0 >3: 0
+Rendering pp_gen_p0
+pp_gen_p0: max 2 mean 0.005 >1: 2 >3: 0
+Rendering pp_gen_p50
+pp_gen_p50: max 3 mean 0.009 >1: 27 >3: 0
+Rendering pp_trap_p25
+pp_trap_p25: max 4 mean 0.008 >1: 10 >3: 2
+Rendering pp_gen_p50_unstretch
+pp_gen_p50_unstretch: max 1 mean 0.007 >1: 0 >3: 0
+Rendering distort_magnify_normal
+distort_magnify_normal: max 2 mean 0.009 >1: 3 >3: 0
+Rendering distort_magnify_feather
+distort_magnify_feather: max 2 mean 0.196 >1: 57 >3: 0
+Rendering distort_magnify_feather_none
+distort_magnify_feather_none: max 2 mean 0.189 >1: 4 >3: 0
+Rendering distort_magnify_corner
+distort_magnify_corner: max 2 mean 0.031 >1: 6 >3: 0
+Rendering distort_magnify_square_multiply
+distort_magnify_square_multiply: max 7 mean 0.031 >1: 4 >3: 3
+Rendering distort_magnify_opacity_none
+distort_magnify_opacity_none: max 1 mean 0.156 >1: 0 >3: 0
+Rendering stroke_soft_spaced
+stroke_soft_spaced: max 1 mean 0.009 >1: 0 >3: 0
+Rendering stroke_opacity
+stroke_opacity: max 1 mean 0.049 >1: 0 >3: 0
+Rendering stroke_hard_brush
+stroke_hard_brush: max 8 mean 0.018 >1: 125 >3: 23
+Rendering stroke_all_parallel
+stroke_all_parallel: max 3 mean 0.008 >1: 72 >3: 0
+Rendering stroke_all_sequential
+stroke_all_sequential: max 3 mean 0.011 >1: 80 >3: 0
+Rendering stroke_reversed_trim
+stroke_reversed_trim: max 3 mean 0.012 >1: 74 >3: 0
+Rendering stroke_no_mask
+stroke_no_mask: max 0 mean 0.000 >1: 0 >3: 0
+Rendering stroke_diagonal_dense
+stroke_diagonal_dense: max 6 mean 0.077 >1: 640 >3: 200
+Rendering stroke_curve_reveal
+stroke_curve_reveal: max 10 mean 0.100 >1: 768 >3: 330
+Rendering write_on_static
+write_on_static: max 1 mean 0.004 >1: 0 >3: 0
+Rendering write_on_permanent
+write_on_permanent: max 2 mean 0.008 >1: 21 >3: 0
+Rendering write_on_window
+write_on_window: max 2 mean 0.003 >1: 14 >3: 0
+Rendering write_on_current_dynamics
+write_on_current_dynamics: max 2 mean 0.024 >1: 35 >3: 0
+Rendering write_on_opacity_size_hardness
+write_on_opacity_size_hardness: max 2 mean 0.011 >1: 33 >3: 0
+Rendering write_on_color_size
+write_on_color_size: max 2 mean 0.008 >1: 23 >3: 0
+Rendering scribble_inside_horizontal
+scribble_inside_horizontal: max 128 mean 0.379 >1: 388 >3: 388
+Rendering scribble_inside_oblique
+scribble_inside_oblique: max 255 mean 0.998 >1: 1089 >3: 1089
+Rendering scribble_centered_edge
+scribble_centered_edge: max 255 mean 6.347 >1: 2306 >3: 2306
+Rendering scribble_outside_edge
+scribble_outside_edge: max 255 mean 4.851 >1: 2558 >3: 2558
+Rendering vegas_mask_soft
+vegas_mask_soft: max 40 mean 0.358 >1: 671 >3: 666
+Rendering vegas_mask_hard
+vegas_mask_hard: max 217 mean 1.138 >1: 683 >3: 675
+Rendering vegas_bunched_rotation
+vegas_bunched_rotation: max 130 mean 0.523 >1: 1139 >3: 937
+Rendering vegas_open_mask
+vegas_open_mask: max 37 mean 0.509 >1: 1957 >3: 1553
+Rendering vegas_image_contour
+vegas_image_contour: max 45 mean 1.131 >1: 3327 >3: 2907
+Rendering vegas_image_contour_rotated
+vegas_image_contour_rotated: max 173 mean 1.277 >1: 775 >3: 758
+Rendering stroke_subpixel_dabs
+stroke_subpixel_dabs: max 5 mean 0.026 >1: 257 >3: 51
+Rendering write_on_subpixel_dab
+write_on_subpixel_dab: max 1 mean 0.000 >1: 0 >3: 0
+Rendering stroke_start_end_closed
+stroke_start_end_closed: max 3 mean 0.028 >1: 193 >3: 0
+Rendering stroke_on_original
+stroke_on_original: max 3 mean 0.106 >1: 416 >3: 0
+Rendering stroke_reveal
+stroke_reveal: max 7 mean 0.195 >1: 1767 >3: 415
+Rendering stroke_opacity_orig
+stroke_opacity_orig: max 2 mean 0.370 >1: 2519 >3: 0
+Rendering stroke_closed_soft
+stroke_closed_soft: max 5 mean 0.244 >1: 1390 >3: 12
+Rendering bs_glow
+bs_glow: max 5 mean 0.525 >1: 3844 >3: 128
+Rendering bs_glow_32
+bs_glow_32: max 14 mean 1.768 >1: 13481 >3: 5835
+Rendering bs_glow_ramp_32
+bs_glow_ramp_32: max 6 mean 0.131 >1: 971 >3: 281
+Rendering bs_glow_alpha
+bs_glow_alpha: max 5 mean 0.333 >1: 2477 >3: 756
+Rendering bs_edges
+bs_edges: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_edges_invert
+bs_edges_invert: max 1 mean 0.060 >1: 0 >3: 0
+Rendering bs_mosaic
+bs_mosaic: max 1 mean 0.128 >1: 0 >3: 0
+Rendering bs_mosaic_sharp
+bs_mosaic_sharp: max 1 mean 0.003 >1: 0 >3: 0
+Rendering bs_posterize
+bs_posterize: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_glow0_0
+bs_glow0_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_glow0_10
+bs_glow0_10: max 3 mean 0.072 >1: 141 >3: 0
+Rendering bs_glow100_0
+bs_glow100_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_glow100_10
+bs_glow100_10: max 2 mean 0.074 >1: 77 >3: 0
+Rendering bs_glow153_0
+bs_glow153_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_glow153_10
+bs_glow153_10: max 2 mean 0.039 >1: 4 >3: 0
+Rendering bs_glow245_0
+bs_glow245_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_glow245_10
+bs_glow245_10: max 1 mean 0.016 >1: 0 >3: 0
+Rendering bs_glowline1
+bs_glowline1: max 2 mean 0.016 >1: 256 >3: 0
+Rendering bs_glowline5
+bs_glowline5: max 2 mean 0.031 >1: 8 >3: 0
+Rendering bs_glowline10
+bs_glowline10: max 1 mean 0.016 >1: 0 >3: 0
+Rendering bs_glowline25
+bs_glowline25: max 1 mean 0.038 >1: 0 >3: 0
+Rendering bs_poster2
+bs_poster2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_poster3
+bs_poster3: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_poster4
+bs_poster4: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_poster7
+bs_poster7: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_poster255
+bs_poster255: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_findline0
+bs_findline0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_findline1
+bs_findline1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_findramp
+bs_findramp: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_mosaicline
+bs_mosaicline: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_mosaicsharp
+bs_mosaicsharp: max 0 mean 0.000 >1: 0 >3: 0
+Rendering bs_soft_posterize
+bs_soft_posterize: max 1 mean 0.010 >1: 0 >3: 0
+Rendering bs_soft_find_edges
+bs_soft_find_edges: max 1 mean 0.028 >1: 0 >3: 0
+Rendering bs_soft_mosaic
+bs_soft_mosaic: max 1 mean 0.128 >1: 0 >3: 0
+Rendering bs_soft_glo2
+bs_soft_glo2: max 2 mean 0.204 >1: 399 >3: 0
+Rendering cal_mosaic_outer_coverage
+cal_mosaic_outer_coverage: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cal_mosaic_fractional_blocks
+cal_mosaic_fractional_blocks: max 1 mean 0.456 >1: 0 >3: 0
+Rendering glow_int3
+glow_int3: max 13 mean 1.295 >1: 9948 >3: 4909
+Rendering glow_op_normal
+glow_op_normal: max 0 mean 0.000 >1: 0 >3: 0
+Rendering glow_op_overlay
+glow_op_overlay: max 6 mean 0.553 >1: 2676 >3: 141
+Rendering glow_ab_default
+glow_ab_default: max 12 mean 0.748 >1: 5572 >3: 1653
+Rendering glow_ab_loops2_phase90
+glow_ab_loops2_phase90: max 20 mean 0.755 >1: 4757 >3: 1824
+Rendering glow_ab_mid30_colors
+glow_ab_mid30_colors: max 11 mean 0.704 >1: 4432 >3: 1096
+Rendering glow_alpha_r20
+glow_alpha_r20: max 6 mean 0.550 >1: 3734 >3: 1096
+Rendering glow_soft_ab
+glow_soft_ab: max 1 mean 0.030 >1: 0 >3: 0
+Rendering glow_alone_alpha
+glow_alone_alpha: max 6 mean 0.537 >1: 3604 >3: 1104
+Rendering glow_alone_ab_saw
+glow_alone_ab_saw: max 4 mean 0.307 >1: 1348 >3: 24
+Rendering glow_alone_ab_r0
+glow_alone_ab_r0: max 1 mean 0.266 >1: 0 >3: 0
+Rendering glow_op13
+glow_op13: max 16 mean 1.071 >1: 7946 >3: 1380
+Rendering glow_op15
+glow_op15: max 15 mean 0.819 >1: 5715 >3: 741
+Rendering glow_op5
+glow_op5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering glow_soft_op21
+glow_soft_op21: max 2 mean 0.120 >1: 4 >3: 0
+Rendering glow_soft_c3_op2
+glow_soft_c3_op2: max 2 mean 0.163 >1: 393 >3: 0
+Rendering cc_slider
+cc_slider: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_point
+cc_point: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_point3d
+cc_point3d: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_angle
+cc_angle: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_checkbox
+cc_checkbox: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_color
+cc_color: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_layer
+cc_layer: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_dropdown
+cc_dropdown: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_invert_rgb
+cc_invert_rgb: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_invert_red
+cc_invert_red: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_invert_hls
+cc_invert_hls: max 1 mean 0.095 >1: 0 >3: 0
+Rendering cc_invert_hue
+cc_invert_hue: max 1 mean 0.072 >1: 0 >3: 0
+Rendering cc_invert_lightness
+cc_invert_lightness: max 1 mean 0.087 >1: 0 >3: 0
+Rendering cc_invert_saturation
+cc_invert_saturation: max 1 mean 0.023 >1: 0 >3: 0
+Rendering cc_invert_yiq
+cc_invert_yiq: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_invert_luminance
+cc_invert_luminance: max 1 mean 0.007 >1: 0 >3: 0
+Rendering cc_invert_i
+cc_invert_i: max 1 mean 0.062 >1: 0 >3: 0
+Rendering cc_invert_q
+cc_invert_q: max 1 mean 0.015 >1: 0 >3: 0
+Rendering cc_invert_alpha
+cc_invert_alpha: max 1 mean 0.776 >1: 0 >3: 0
+Rendering cc_shift_color
+cc_shift_color: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_shift_alpha
+cc_shift_alpha: max 1 mean 0.012 >1: 0 >3: 0
+Rendering cc_shift_hsl
+cc_shift_hsl: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_set_matte
+cc_set_matte: max 1 mean 0.033 >1: 0 >3: 0
+Rendering cc_set_matte_red
+cc_set_matte_red: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_minimax_min
+cc_minimax_min: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_minimax_max
+cc_minimax_max: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_minimax_open
+cc_minimax_open: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_choke
+cc_choke: max 5 mean 0.044 >1: 456 >3: 68
+Rendering cc_spread
+cc_spread: max 6 mean 0.058 >1: 510 >3: 120
+Rendering cc_choke_matte
+cc_choke_matte: max 2 mean 0.031 >1: 16 >3: 0
+Rendering cc_choke_soft_10
+cc_choke_soft_10: max 1 mean 0.008 >1: 0 >3: 0
+Rendering cc_choke_soft_20
+cc_choke_soft_20: max 4 mean 0.016 >1: 160 >3: 26
+Rendering cc_black_white
+cc_black_white: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_black_white_tint
+cc_black_white_tint: max 2 mean 0.314 >1: 64 >3: 0
+Rendering cc_vibrance
+cc_vibrance: max 4 mean 0.990 >1: 8352 >3: 1704
+Rendering cc_vibrance_saturation
+cc_vibrance_saturation: max 8 mean 0.616 >1: 4096 >3: 146
+Rendering cc_photo_filter
+cc_photo_filter: max 8 mean 0.705 >1: 1696 >3: 189
+Rendering cc_photo_filter_cooling
+cc_photo_filter_cooling: max 5 mean 0.107 >1: 76 >3: 5
+Rendering cc_photo_filter_cooling_preserve
+cc_photo_filter_cooling_preserve: max 5 mean 0.761 >1: 2223 >3: 45
+Rendering cc_color_balance
+cc_color_balance: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_color_balance_preserve
+cc_color_balance_preserve: max 1 mean 0.016 >1: 0 >3: 0
+Rendering cc_color_balance_strong
+cc_color_balance_strong: max 1 mean 0.007 >1: 0 >3: 0
+Rendering cc_color_balance_strong_16bpc
+cc_color_balance_strong_16bpc: max 1 mean 0.007 >1: 0 >3: 0
+Rendering cc_color_balance_mids
+cc_color_balance_mids: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_color_balance_strong_preserve
+cc_color_balance_strong_preserve: max 0 mean 0.000 >1: 0 >3: 0
+Rendering cc_solid_dodge
+cc_solid_dodge: max 1 mean 0.799 >1: 0 >3: 0
+Rendering cc_solid_burn
+cc_solid_burn: max 4 mean 0.748 >1: 4408 >3: 141
+Rendering cc_solid_difference
+cc_solid_difference: max 1 mean 0.969 >1: 0 >3: 0
+Rendering cc_solid_hue
+cc_solid_hue: max 2 mean 0.746 >1: 628 >3: 0
+Rendering cc_solid_saturation
+cc_solid_saturation: max 5 mean 0.933 >1: 2664 >3: 16
+Rendering cc_solid_color
+cc_solid_color: max 4 mean 0.927 >1: 1570 >3: 1
+Rendering cc_solid_luminosity
+cc_solid_luminosity: max 3 mean 0.928 >1: 1927 >3: 0
+Rendering cc_solid_soft_burn
+cc_solid_soft_burn: max 2 mean 0.166 >1: 234 >3: 0
+Rendering inputs_matte_alpha
+inputs_matte_alpha: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_matte_luma
+inputs_matte_luma: max 1 mean 0.150 >1: 0 >3: 0
+Rendering inputs_matte_invert
+inputs_matte_invert: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_wipe_ramp
+inputs_wipe_ramp: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_wipe_soft
+inputs_wipe_soft: max 3 mean 0.234 >1: 3249 >3: 0
+Rendering inputs_wipe_16
+inputs_wipe_16: max 1 mean 0.012 >1: 0 >3: 0
+Rendering inputs_wipe_32
+inputs_wipe_32: max 1 mean 0.073 >1: 0 >3: 0
+Rendering inputs_displace_full
+inputs_displace_full: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_displace_wrap
+inputs_displace_wrap: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_displace_half
+inputs_displace_half: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_displace_gradient
+inputs_displace_gradient: max 1 mean 0.002 >1: 0 >3: 0
+Rendering inputs_displace_alpha
+inputs_displace_alpha: max 1 mean 0.000 >1: 0 >3: 0
+Rendering inputs_displace_colors
+inputs_displace_colors: max 1 mean 0.003 >1: 0 >3: 0
+Rendering inputs_compound_white
+inputs_compound_white: max 2 mean 0.307 >1: 4 >3: 0
+Rendering inputs_compound_black
+inputs_compound_black: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_compound_step
+inputs_compound_step: max 1 mean 0.193 >1: 0 >3: 0
+Rendering inputs_compound_ramp
+inputs_compound_ramp: max 3 mean 0.700 >1: 814 >3: 0
+Rendering inputs_compound_invert
+inputs_compound_invert: max 2 mean 0.449 >1: 275 >3: 0
+Rendering inputs_compound_large
+inputs_compound_large: max 2 mean 0.829 >1: 545 >3: 0
+Rendering inputs_texture_flat
+inputs_texture_flat: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_texture_x
+inputs_texture_x: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_texture_y
+inputs_texture_y: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_texture_diag
+inputs_texture_diag: max 1 mean 0.003 >1: 0 >3: 0
+Rendering inputs_texture_edge
+inputs_texture_edge: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_fill_one
+inputs_fill_one: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_fill_all
+inputs_fill_all: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_fill_invert
+inputs_fill_invert: max 0 mean 0.000 >1: 0 >3: 0
+Rendering inputs_fill_feather_x
+inputs_fill_feather_x: max 1 mean 0.016 >1: 0 >3: 0
+Rendering inputs_fill_feather_y
+inputs_fill_feather_y: max 1 mean 0.024 >1: 0 >3: 0
+Rendering fill_feather_both
+fill_feather_both: max 1 mean 0.022 >1: 0 >3: 0
+Rendering fill_feather_invert
+fill_feather_invert: max 0 mean 0.000 >1: 0 >3: 0
+Rendering fill_all_feather
+fill_all_feather: max 1 mean 0.035 >1: 0 >3: 0
+Rendering grain_mask
+grain_mask: max 0 mean 0.000 >1: 0 >3: 0
+Rendering grain_mask_alpha
+grain_mask_alpha: max 0 mean 0.000 >1: 0 >3: 0
+Rendering grain_mask_blur
+grain_mask_blur: max 0 mean 0.000 >1: 0 >3: 0
+Rendering grain_mask_blur_wide
+grain_mask_blur_wide: max 1 mean 0.040 >1: 0 >3: 0
+Rendering grain_match
+grain_match: max 1 mean 0.258 >1: 0 >3: 0
+Rendering grain_match_luma
+grain_match_luma: max 1 mean 0.051 >1: 0 >3: 0
+Rendering grain_match_screen
+grain_match_screen: max 1 mean 0.000 >1: 0 >3: 0
+Rendering grain_match_16
+grain_match_16: max 1 mean 0.002 >1: 0 >3: 0
+Rendering grain_match_32
+grain_match_32: max 1 mean 0.025 >1: 0 >3: 0
+Rendering grain_remove_matte
+grain_remove_matte: max 1 mean 0.000 >1: 0 >3: 0
+Rendering grain_duplicate_matte
+grain_duplicate_matte: max 1 mean 0.000 >1: 0 >3: 0
+Rendering c3_gamma_identity
+c3_gamma_identity: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_gamma_gamma
+c3_gamma_gamma: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_gamma_pedestal
+c3_gamma_pedestal: max 1 mean 0.053 >1: 0 >3: 0
+Rendering c3_gamma_gain
+c3_gamma_gain: max 1 mean 0.131 >1: 0 >3: 0
+Rendering c3_gamma_stretch
+c3_gamma_stretch: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_gamma_mixed
+c3_gamma_mixed: max 1 mean 0.070 >1: 0 >3: 0
+Rendering c3_leave_default
+c3_leave_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_leave_gray
+c3_leave_gray: max 1 mean 0.312 >1: 0 >3: 0
+Rendering c3_leave_rgb
+c3_leave_rgb: max 3 mean 0.745 >1: 4284 >3: 0
+Rendering c3_leave_soft
+c3_leave_soft: max 3 mean 0.791 >1: 5116 >3: 0
+Rendering c3_leave_hue
+c3_leave_hue: max 1 mean 0.293 >1: 0 >3: 0
+Rendering c3_leave_hue_soft
+c3_leave_hue_soft: max 4 mean 0.665 >1: 5345 >3: 40
+Rendering c3_broadcast_1_1
+c3_broadcast_1_1: max 1 mean 0.011 >1: 0 >3: 0
+Rendering c3_broadcast_1_2
+c3_broadcast_1_2: max 1 mean 0.008 >1: 0 >3: 0
+Rendering c3_broadcast_1_4
+c3_broadcast_1_4: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_broadcast_1_5
+c3_broadcast_1_5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_broadcast_1_ire90
+c3_broadcast_1_ire90: max 1 mean 0.074 >1: 0 >3: 0
+Rendering c3_broadcast_1_ire100
+c3_broadcast_1_ire100: max 1 mean 0.064 >1: 0 >3: 0
+Rendering c3_broadcast_1_ire120
+c3_broadcast_1_ire120: max 1 mean 0.007 >1: 0 >3: 0
+Rendering c3_broadcast_2_1
+c3_broadcast_2_1: max 1 mean 0.017 >1: 0 >3: 0
+Rendering c3_broadcast_2_2
+c3_broadcast_2_2: max 1 mean 0.010 >1: 0 >3: 0
+Rendering c3_broadcast_2_4
+c3_broadcast_2_4: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_broadcast_2_5
+c3_broadcast_2_5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_broadcast_2_ire90
+c3_broadcast_2_ire90: max 1 mean 0.102 >1: 0 >3: 0
+Rendering c3_broadcast_2_ire100
+c3_broadcast_2_ire100: max 1 mean 0.095 >1: 0 >3: 0
+Rendering c3_broadcast_2_ire120
+c3_broadcast_2_ire120: max 1 mean 0.009 >1: 0 >3: 0
+Rendering c3_select_1_1
+c3_select_1_1: max 2 mean 0.084 >1: 114 >3: 0
+Rendering c3_select_1_2
+c3_select_1_2: max 1 mean 0.072 >1: 0 >3: 0
+Rendering c3_select_1_3
+c3_select_1_3: max 1 mean 0.017 >1: 0 >3: 0
+Rendering c3_select_1_4
+c3_select_1_4: max 1 mean 0.067 >1: 0 >3: 0
+Rendering c3_select_1_5
+c3_select_1_5: max 2 mean 0.079 >1: 104 >3: 0
+Rendering c3_select_1_6
+c3_select_1_6: max 2 mean 0.095 >1: 142 >3: 0
+Rendering c3_select_1_7
+c3_select_1_7: max 1 mean 0.034 >1: 0 >3: 0
+Rendering c3_select_1_8
+c3_select_1_8: max 1 mean 0.271 >1: 0 >3: 0
+Rendering c3_select_1_9
+c3_select_1_9: max 2 mean 0.096 >1: 48 >3: 0
+Rendering c3_select_2_1
+c3_select_2_1: max 2 mean 0.148 >1: 104 >3: 0
+Rendering c3_select_2_2
+c3_select_2_2: max 2 mean 0.044 >1: 1 >3: 0
+Rendering c3_select_2_3
+c3_select_2_3: max 1 mean 0.047 >1: 0 >3: 0
+Rendering c3_select_2_4
+c3_select_2_4: max 2 mean 0.079 >1: 1 >3: 0
+Rendering c3_select_2_5
+c3_select_2_5: max 2 mean 0.102 >1: 93 >3: 0
+Rendering c3_select_2_6
+c3_select_2_6: max 2 mean 0.104 >1: 100 >3: 0
+Rendering c3_select_2_7
+c3_select_2_7: max 1 mean 0.042 >1: 0 >3: 0
+Rendering c3_select_2_8
+c3_select_2_8: max 2 mean 0.361 >1: 432 >3: 0
+Rendering c3_select_2_9
+c3_select_2_9: max 2 mean 0.111 >1: 96 >3: 0
+Rendering c3_select_default
+c3_select_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_select_panel
+c3_select_panel: max 1 mean 0.012 >1: 0 >3: 0
+Rendering c3_levels_default
+c3_levels_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_levels_zero
+c3_levels_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_levels_clip
+c3_levels_clip: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_levels_blend
+c3_levels_blend: max 1 mean 0.295 >1: 0 >3: 0
+Rendering c3_levels_alpha
+c3_levels_alpha: max 1 mean 0.053 >1: 0 >3: 0
+Rendering c3_contrast_default
+c3_contrast_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_contrast_zero
+c3_contrast_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_contrast_clip
+c3_contrast_clip: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_contrast_blend
+c3_contrast_blend: max 1 mean 0.206 >1: 0 >3: 0
+Rendering c3_contrast_alpha
+c3_contrast_alpha: max 1 mean 0.051 >1: 0 >3: 0
+Rendering c3_color_default
+c3_color_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_color_zero
+c3_color_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_color_clip
+c3_color_clip: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_color_blend
+c3_color_blend: max 1 mean 0.292 >1: 0 >3: 0
+Rendering c3_color_alpha
+c3_color_alpha: max 1 mean 0.053 >1: 0 >3: 0
+Rendering c3_color_neutral
+c3_color_neutral: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_equal_1_cast
+c3_equal_1_cast: max 1 mean 0.767 >1: 0 >3: 0
+Rendering c3_equal_1_ramp
+c3_equal_1_ramp: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_equal_2_cast
+c3_equal_2_cast: max 4 mean 1.251 >1: 7952 >3: 720
+Rendering c3_equal_2_ramp
+c3_equal_2_ramp: max 1 mean 0.500 >1: 0 >3: 0
+Rendering c3_equal_3_cast
+c3_equal_3_cast: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_equal_3_ramp
+c3_equal_3_ramp: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_equal_blend
+c3_equal_blend: max 1 mean 0.886 >1: 0 >3: 0
+Rendering c3_wheel_default
+c3_wheel_default: max 1 mean 0.074 >1: 0 >3: 0
+Rendering c3_wheel_shift
+c3_wheel_shift: max 1 mean 0.516 >1: 0 >3: 0
+Rendering c3_wheel_steps
+c3_wheel_steps: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_alpha
+c3_wheel_alpha: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_match
+c3_wheel_match: max 2 mean 0.046 >1: 125 >3: 0
+Rendering c3_wheel_match_hue
+c3_wheel_match_hue: max 1 mean 0.055 >1: 0 >3: 0
+Rendering c3_wheel_match_chroma
+c3_wheel_match_chroma: max 1 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_fire
+c3_wheel_fire: max 1 mean 0.014 >1: 0 >3: 0
+Rendering c3_wheel_earthenware
+c3_wheel_earthenware: max 1 mean 0.016 >1: 0 >3: 0
+Rendering c3_wheel_golden
+c3_wheel_golden: max 1 mean 0.064 >1: 0 >3: 0
+Rendering c3_wheel_copper
+c3_wheel_copper: max 1 mean 0.021 >1: 0 >3: 0
+Rendering c3_wheel_original_alpha
+c3_wheel_original_alpha: max 2 mean 0.160 >1: 239 >3: 0
+Rendering c3_wheel_empty
+c3_wheel_empty: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_phase_2
+c3_wheel_phase_2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_phase_5
+c3_wheel_phase_5: max 2 mean 0.027 >1: 48 >3: 0
+Rendering c3_wheel_phase_6
+c3_wheel_phase_6: max 1 mean 0.018 >1: 0 >3: 0
+Rendering c3_wheel_phase_9
+c3_wheel_phase_9: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_wheel_modify_8
+c3_wheel_modify_8: max 2 mean 0.196 >1: 180 >3: 0
+Rendering c3_wheel_modify_10
+c3_wheel_modify_10: max 1 mean 0.056 >1: 0 >3: 0
+Rendering c3_wheel_modify_14
+c3_wheel_modify_14: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_gamma_16
+c3_gamma_16: max 8 mean 0.009 >1: 27 >3: 9
+Rendering c3_leave_16
+c3_leave_16: max 2 mean 0.772 >1: 4073 >3: 0
+Rendering c3_select_16
+c3_select_16: max 1 mean 0.005 >1: 0 >3: 0
+Rendering c3_broadcast_16
+c3_broadcast_16: max 3 mean 0.108 >1: 2 >3: 0
+Rendering c3_wheel_16
+c3_wheel_16: max 1 mean 0.022 >1: 0 >3: 0
+Rendering c3_levels_16
+c3_levels_16: max 1 mean 0.238 >1: 0 >3: 0
+Rendering c3_contrast_16
+c3_contrast_16: max 1 mean 0.098 >1: 0 >3: 0
+Rendering c3_color_16
+c3_color_16: max 1 mean 0.137 >1: 0 >3: 0
+Rendering c3_equal_16
+c3_equal_16: max 7 mean 1.713 >1: 20594 >3: 43
+Rendering c3_gamma_32
+c3_gamma_32: max 3 mean 0.003 >1: 5 >3: 0
+Rendering c3_leave_32
+c3_leave_32: max 2 mean 0.771 >1: 4075 >3: 0
+Rendering c3_select_32
+c3_select_32: max 1 mean 0.045 >1: 0 >3: 0
+Rendering c3_broadcast_32
+c3_broadcast_32: max 2 mean 0.105 >1: 1 >3: 0
+Rendering c3_wheel_32
+c3_wheel_32: max 1 mean 0.049 >1: 0 >3: 0
+Rendering c3_levels_32
+c3_levels_32: max 1 mean 0.362 >1: 0 >3: 0
+Rendering c3_contrast_32
+c3_contrast_32: max 1 mean 0.109 >1: 0 >3: 0
+Rendering c3_color_32
+c3_color_32: max 1 mean 0.261 >1: 0 >3: 0
+Rendering c3_equal_32
+c3_equal_32: max 5 mean 0.004 >1: 41 >3: 6
+Rendering c3_lut_8
+c3_lut_8: max 1 mean 0.010 >1: 0 >3: 0
+Rendering c3_lut_16
+c3_lut_16: max 1 mean 0.018 >1: 0 >3: 0
+Rendering c3_lut_32
+c3_lut_32: max 1 mean 0.089 >1: 0 >3: 0
+Rendering c3_color_midtones_off
+c3_color_midtones_off: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_color_midtones_on
+c3_color_midtones_on: max 2 mean 0.779 >1: 1024 >3: 0
+Rendering c3_wheel_selected_alpha
+c3_wheel_selected_alpha: max 6 mean 0.167 >1: 1460 >3: 687
+Rendering c3_snap_cast_2_0
+c3_snap_cast_2_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_cast_2_1
+c3_snap_cast_2_1: max 1 mean 0.804 >1: 0 >3: 0
+Rendering c3_snap_cast_3_0
+c3_snap_cast_3_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_cast_3_1
+c3_snap_cast_3_1: max 1 mean 0.031 >1: 0 >3: 0
+Rendering c3_snap_flip_0_0
+c3_snap_flip_0_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_flip_0_1
+c3_snap_flip_0_1: max 1 mean 0.796 >1: 0 >3: 0
+Rendering c3_snap_flip_3_0
+c3_snap_flip_3_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_flip_3_1
+c3_snap_flip_3_1: max 1 mean 0.031 >1: 0 >3: 0
+Rendering c3_snap_cool_0_0
+c3_snap_cool_0_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_cool_0_1
+c3_snap_cool_0_1: max 1 mean 0.816 >1: 0 >3: 0
+Rendering c3_snap_cool_2_0
+c3_snap_cool_2_0: max 1 mean 0.014 >1: 0 >3: 0
+Rendering c3_snap_cool_2_1
+c3_snap_cool_2_1: max 1 mean 0.512 >1: 0 >3: 0
+Rendering c3_snap_warm_1_0
+c3_snap_warm_1_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_warm_1_1
+c3_snap_warm_1_1: max 1 mean 0.439 >1: 0 >3: 0
+Rendering c3_snap_warm_3_0
+c3_snap_warm_3_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_warm_3_1
+c3_snap_warm_3_1: max 1 mean 0.541 >1: 0 >3: 0
+Rendering c3_snap_patch_0_0
+c3_snap_patch_0_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_patch_0_1
+c3_snap_patch_0_1: max 2 mean 0.957 >1: 128 >3: 0
+Rendering c3_snap_patch_2_0
+c3_snap_patch_2_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering c3_snap_patch_2_1
+c3_snap_patch_2_1: max 3 mean 1.893 >1: 30336 >3: 0
+Rendering sh_cube_shadows
+sh_cube_shadows: max 5 mean 0.385 >1: 752 >3: 46
+Rendering sh_cube_highlights
+sh_cube_highlights: max 12 mean 0.640 >1: 2338 >3: 293
+Rendering sh_cube_colour
+sh_cube_colour: max 21 mean 1.485 >1: 11900 >3: 1395
+Rendering sh_cube_pale
+sh_cube_pale: max 7 mean 0.888 >1: 3631 >3: 117
+Rendering sh_cube_contrast
+sh_cube_contrast: max 8 mean 1.109 >1: 6527 >3: 182
+Rendering sh_cube_clips
+sh_cube_clips: max 86 mean 9.798 >1: 19568 >3: 17938
+Rendering sh_cube_auto
+sh_cube_auto: max 7 mean 0.997 >1: 4399 >3: 108
+Rendering sh_radius_8
+sh_radius_8: max 18 mean 1.222 >1: 8898 >3: 1804
+Rendering sh_radius_100
+sh_radius_100: max 24 mean 1.777 >1: 11842 >3: 4596
+Rendering sh_two_radii
+sh_two_radii: max 4 mean 1.141 >1: 6615 >3: 53
+Rendering sh_cast_auto
+sh_cast_auto: max 4 mean 1.309 >1: 11091 >3: 62
+Rendering sh_bars_auto
+sh_bars_auto: max 6 mean 1.301 >1: 11021 >3: 204
+Rendering sh_soft
+sh_soft: max 10 mean 1.065 >1: 6553 >3: 5050
+Rendering sh_radius_16
+sh_radius_16: max 14 mean 1.658 >1: 11584 >3: 3992
+Rendering sh_radius_32
+sh_radius_32: max 14 mean 1.667 >1: 11639 >3: 3988
+Rendering sh_blend
+sh_blend: max 28 mean 1.111 >1: 4381 >3: 1884
+Rendering lumetri_temperature
+lumetri_temperature: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_tint
+lumetri_tint: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_exposure
+lumetri_exposure: max 1 mean 0.092 >1: 0 >3: 0
+Rendering lumetri_contrast
+lumetri_contrast: max 1 mean 0.115 >1: 0 >3: 0
+Rendering lumetri_highlights
+lumetri_highlights: max 1 mean 0.013 >1: 0 >3: 0
+Rendering lumetri_shadows
+lumetri_shadows: max 1 mean 0.010 >1: 0 >3: 0
+Rendering lumetri_whites
+lumetri_whites: max 1 mean 0.005 >1: 0 >3: 0
+Rendering lumetri_blacks
+lumetri_blacks: max 1 mean 0.087 >1: 0 >3: 0
+Rendering lumetri_saturation
+lumetri_saturation: max 5 mean 0.708 >1: 5010 >3: 953
+Rendering lumetri_film
+test matches_after_effects has been running for over 60 seconds
+lumetri_film: max 4 mean 0.196 >1: 386 >3: 15
+Rendering lumetri_vibrance
+lumetri_vibrance: max 10 mean 0.591 >1: 1693 >3: 602
+Rendering lumetri_soften
+lumetri_soften: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_sharpen
+lumetri_sharpen: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_vignette
+lumetri_vignette: max 2 mean 0.215 >1: 360 >3: 0
+Rendering lumetri_vignette_shape
+lumetri_vignette_shape: max 2 mean 0.300 >1: 190 >3: 0
+Rendering lumetri_vignette_hard
+lumetri_vignette_hard: max 31 mean 0.263 >1: 242 >3: 151
+Rendering lumetri_vignette_hard_dark
+lumetri_vignette_hard_dark: max 22 mean 0.278 >1: 234 >3: 148
+Rendering lumetri_mask
+lumetri_mask: max 25 mean 0.020 >1: 45 >3: 7
+Rendering lumetri_secondary
+lumetri_secondary: max 11 mean 0.015 >1: 34 >3: 6
+Rendering lumetri_basic_mix
+lumetri_basic_mix: max 1 mean 0.229 >1: 0 >3: 0
+Rendering lumetri_creative_mix
+lumetri_creative_mix: max 3 mean 0.209 >1: 138 >3: 0
+Rendering lumetri_groups
+lumetri_groups: max 16 mean 0.792 >1: 2869 >3: 82
+Rendering lumetri_bypass
+lumetri_bypass: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_16
+lumetri_16: max 1 mean 0.248 >1: 0 >3: 0
+Rendering lumetri_32
+lumetri_32: max 1 mean 0.183 >1: 0 >3: 0
+Rendering lumetri_master
+lumetri_master: max 1 mean 0.185 >1: 0 >3: 0
+Rendering lumetri_red
+lumetri_red: max 1 mean 0.062 >1: 0 >3: 0
+Rendering lumetri_hue_sat
+lumetri_hue_sat: max 4 mean 0.020 >1: 9 >3: 2
+Rendering lumetri_lift
+lumetri_lift: max 1 mean 0.288 >1: 0 >3: 0
+Rendering lumetri_midtones
+lumetri_midtones: max 1 mean 0.149 >1: 0 >3: 0
+Rendering lumetri_gain
+lumetri_gain: max 5 mean 1.082 >1: 7168 >3: 4096
+Rendering lumetri_split
+lumetri_split: max 2 mean 0.753 >1: 1024 >3: 0
+Rendering lumetri_secondary_contrast
+lumetri_secondary_contrast: max 15 mean 0.634 >1: 2550 >3: 703
+Rendering lumetri_secondary_soften
+lumetri_secondary_soften: max 1 mean 0.002 >1: 0 >3: 0
+Rendering lumetri_secondary_sharpen
+lumetri_secondary_sharpen: max 0 mean 0.000 >1: 0 >3: 0
+Rendering lumetri_secondary_saturation
+lumetri_secondary_saturation: max 5 mean 0.706 >1: 5040 >3: 953
+Rendering lumetri_mask_denoise
+lumetri_mask_denoise: max 8 mean 0.098 >1: 894 >3: 135
+Rendering lumetri_mask_blur10
+lumetri_mask_blur10: max 21 mean 0.882 >1: 7209 >3: 1584
+Rendering lumetri_mask_blur30
+lumetri_mask_blur30: max 10 mean 1.263 >1: 10647 >3: 2578
+Rendering lumetri_all_six
+lumetri_all_six: max 18 mean 1.128 >1: 6485 >3: 179
+Rendering lumetri_alpha
+lumetri_alpha: max 3 mean 0.093 >1: 308 >3: 0
+Rendering lumetri_exposure_blacks
+lumetri_exposure_blacks: max 3 mean 0.085 >1: 24 >3: 0
+Rendering lumetri_over_white
+lumetri_over_white: max 12 mean 0.793 >1: 3260 >3: 354
+Rendering lumetri_graded
+lumetri_graded: max 3 mean 0.863 >1: 3282 >3: 0
+Rendering lumetri_dark_mix
+lumetri_dark_mix: max 121 mean 1.329 >1: 7159 >3: 1782
+Rendering lumetri_vignette_dark4
+lumetri_vignette_dark4: max 40 mean 0.098 >1: 265 >3: 222
+Rendering lumetri_vignette_bright3
+lumetri_vignette_bright3: max 43 mean 0.164 >1: 270 >3: 221
+Rendering km_linear_1_default
+km_linear_1_default: max 1 mean 0.031 >1: 0 >3: 0
+Rendering km_linear_1_soft
+km_linear_1_soft: max 1 mean 0.094 >1: 0 >3: 0
+Rendering km_linear_2_default
+km_linear_2_default: max 2 mean 0.155 >1: 196 >3: 0
+Rendering km_linear_2_soft
+km_linear_2_soft: max 2 mean 0.282 >1: 1578 >3: 0
+Rendering km_linear_3_default
+km_linear_3_default: max 5 mean 0.270 >1: 2199 >3: 1447
+Rendering km_linear_3_soft
+km_linear_3_soft: max 4 mean 0.258 >1: 1066 >3: 1
+Rendering km_linear_keep
+km_linear_keep: max 1 mean 0.010 >1: 0 >3: 0
+Rendering km_linear_alpha
+km_linear_alpha: max 2 mean 0.046 >1: 37 >3: 0
+Rendering km_difference_view_1
+km_difference_view_1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_2
+km_difference_view_2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_3
+km_difference_view_3: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_4
+km_difference_view_4: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_5
+km_difference_view_5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_6
+km_difference_view_6: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_7
+km_difference_view_7: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_8
+km_difference_view_8: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_difference_view_10
+km_difference_view_10: max 2 mean 0.145 >1: 21 >3: 0
+Rendering km_difference_corrected
+km_difference_corrected: max 2 mean 0.033 >1: 1 >3: 0
+Rendering km_range_1
+km_range_1: max 14 mean 0.023 >1: 129 >3: 94
+Rendering km_range_2
+km_range_2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_range_3
+km_range_3: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_range_default
+km_range_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_spill_standard
+km_spill_standard: max 1 mean 0.162 >1: 0 >3: 0
+Rendering km_spill_ultra
+km_spill_ultra: max 1 mean 0.002 >1: 0 >3: 0
+Rendering km_spill_ultra_blue
+km_spill_ultra_blue: max 1 mean 0.113 >1: 0 >3: 0
+Rendering km_median_1
+km_median_1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_median_2
+km_median_2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_median_3
+km_median_3: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_median_8
+km_median_8: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_median_alpha
+km_median_alpha: max 2 mean 0.048 >1: 81 >3: 0
+Rendering km_dust_0
+km_dust_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_dust_15
+km_dust_15: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_dust_70
+km_dust_70: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_dust_alpha
+km_dust_alpha: max 1 mean 0.001 >1: 0 >3: 0
+Rendering km_choker_default
+km_choker_default: max 4 mean 0.137 >1: 1194 >3: 26
+Rendering km_choker_blur
+km_choker_blur: max 9 mean 0.281 >1: 499 >3: 122
+Rendering km_choker_spread
+km_choker_spread: max 23 mean 0.083 >1: 359 >3: 25
+Rendering km_choker_iter
+km_choker_iter: max 5 mean 0.191 >1: 1442 >3: 6
+Rendering km_checker_default
+km_checker_default: max 1 mean 0.121 >1: 0 >3: 0
+Rendering km_checker_corner
+km_checker_corner: max 1 mean 0.040 >1: 0 >3: 0
+Rendering km_checker_feather
+km_checker_feather: max 1 mean 0.282 >1: 0 >3: 0
+Rendering km_checker_composite
+km_checker_composite: max 1 mean 0.316 >1: 0 >3: 0
+Rendering km_circle_1
+km_circle_1: max 1 mean 0.066 >1: 0 >3: 0
+Rendering km_circle_2
+km_circle_2: max 1 mean 0.083 >1: 0 >3: 0
+Rendering km_circle_3
+km_circle_3: max 1 mean 0.116 >1: 0 >3: 0
+Rendering km_circle_4
+km_circle_4: max 2 mean 0.104 >1: 120 >3: 0
+Rendering km_circle_5
+km_circle_5: max 2 mean 0.059 >1: 16 >3: 0
+Rendering km_circle_default
+km_circle_default: max 1 mean 0.007 >1: 0 >3: 0
+Rendering km_circle_stencil
+km_circle_stencil: max 1 mean 0.006 >1: 0 >3: 0
+Rendering km_ellipse_default
+km_ellipse_default: max 10 mean 0.287 >1: 1712 >3: 1384
+Rendering km_ellipse_hard
+km_ellipse_hard: max 57 mean 0.682 >1: 2720 >3: 2000
+Rendering km_ellipse_over
+km_ellipse_over: max 10 mean 0.584 >1: 5206 >3: 1847
+Rendering km_cell_5
+km_cell_5: max 247 mean 132.890 >1: 31909 >3: 31903
+Rendering km_cell_11
+km_cell_11: max 248 mean 133.098 >1: 31933 >3: 31923
+Rendering km_cell_seed
+km_cell_seed: max 105 mean 25.822 >1: 31288 >3: 29289
+Rendering km_linear_16bpc
+km_linear_16bpc: max 1 mean 0.001 >1: 0 >3: 0
+Rendering km_difference_16bpc
+km_difference_16bpc: max 1 mean 0.004 >1: 0 >3: 0
+Rendering km_range_16bpc
+km_range_16bpc: max 11 mean 0.011 >1: 18 >3: 18
+Rendering km_spill_16bpc
+km_spill_16bpc: max 1 mean 0.162 >1: 0 >3: 0
+Rendering km_median_16bpc
+km_median_16bpc: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_dust_16bpc
+km_dust_16bpc: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_choker_16bpc
+km_choker_16bpc: max 1 mean 0.008 >1: 0 >3: 0
+Rendering km_checker_16bpc
+km_checker_16bpc: max 1 mean 0.121 >1: 0 >3: 0
+Rendering km_circle_16bpc
+km_circle_16bpc: max 1 mean 0.007 >1: 0 >3: 0
+Rendering km_ellipse_16bpc
+km_ellipse_16bpc: max 11 mean 0.288 >1: 1728 >3: 1392
+Rendering km_linear_32bpc
+km_linear_32bpc: max 1 mean 0.010 >1: 0 >3: 0
+Rendering km_difference_32bpc
+km_difference_32bpc: max 1 mean 0.062 >1: 0 >3: 0
+Rendering km_range_32bpc
+km_range_32bpc: max 1 mean 0.004 >1: 0 >3: 0
+Rendering km_spill_32bpc
+km_spill_32bpc: max 1 mean 0.156 >1: 0 >3: 0
+Rendering km_median_32bpc
+km_median_32bpc: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_dust_32bpc
+km_dust_32bpc: max 0 mean 0.000 >1: 0 >3: 0
+Rendering km_choker_32bpc
+km_choker_32bpc: max 1 mean 0.024 >1: 0 >3: 0
+Rendering km_checker_32bpc
+km_checker_32bpc: max 1 mean 0.121 >1: 0 >3: 0
+Rendering km_circle_32bpc
+km_circle_32bpc: max 1 mean 0.007 >1: 0 >3: 0
+Rendering km_ellipse_32bpc
+km_ellipse_32bpc: max 11 mean 0.289 >1: 1728 >3: 1392
+Rendering kl_default
+kl_default: max 1 mean 0.364 >1: 0 >3: 0
+Rendering kl_matte
+kl_matte: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_soft_4
+kl_soft_4: max 1 mean 0.466 >1: 0 >3: 0
+Rendering kl_soft_10
+kl_soft_10: max 1 mean 0.512 >1: 0 >3: 0
+Rendering kl_shrink_2_5
+kl_shrink_2_5: max 109 mean 1.917 >1: 2220 >3: 1418
+Rendering kl_shrink_9
+kl_shrink_9: max 38 mean 1.571 >1: 9933 >3: 2749
+Rendering kl_grow_3
+kl_grow_3: max 34 mean 0.927 >1: 1289 >3: 1009
+Rendering kl_grow_12_5
+kl_grow_12_5: max 115 mean 2.964 >1: 6823 >3: 3704
+Rendering kl_despot_black_3
+kl_despot_black_3: max 74 mean 0.744 >1: 1213 >3: 909
+Rendering kl_despot_black_8
+kl_despot_black_8: max 83 mean 0.853 >1: 1540 >3: 1146
+Rendering kl_despot_white_2
+kl_despot_white_2: max 25 mean 0.618 >1: 1261 >3: 871
+Rendering kl_despot_white_6
+kl_despot_white_6: max 25 mean 0.609 >1: 1466 >3: 811
+Rendering kl_alpha_bias
+kl_alpha_bias: max 1 mean 0.358 >1: 0 >3: 0
+Rendering kl_despill_bias
+kl_despill_bias: max 1 mean 0.455 >1: 0 >3: 0
+Rendering kl_unpremult_off
+kl_unpremult_off: max 1 mean 0.081 >1: 0 >3: 0
+Rendering kl_soft_unpremult_off
+kl_soft_unpremult_off: max 21 mean 2.141 >1: 10242 >3: 7308
+Rendering kl_soft_grow
+kl_soft_grow: max 21 mean 2.250 >1: 9912 >3: 7027
+Rendering kl_corrected
+kl_corrected: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_corrected_off
+kl_corrected_off: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_semi
+kl_semi: max 1 mean 0.370 >1: 0 >3: 0
+Rendering kl_semi_unpremult_off
+kl_semi_unpremult_off: max 1 mean 0.024 >1: 0 >3: 0
+Rendering kl_semi_corrected
+kl_semi_corrected: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_semi_add_inside
+kl_semi_add_inside: max 1 mean 0.315 >1: 0 >3: 0
+Rendering kl_semi_ignore
+kl_semi_ignore: max 1 mean 0.364 >1: 0 >3: 0
+Rendering kl_semi_grow
+kl_semi_grow: max 43 mean 1.611 >1: 2434 >3: 2257
+Rendering kl_sweep
+kl_sweep: max 1 mean 0.353 >1: 0 >3: 0
+Rendering kl_sweep_matte
+kl_sweep_matte: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_sweep_alpha_bias
+kl_sweep_alpha_bias: max 0 mean 0.000 >1: 0 >3: 0
+Rendering kl_preblur
+kl_preblur: max 4 mean 0.605 >1: 1367 >3: 1
+Rendering usage1_ds_soft0
+usage1_ds_soft0: max 1 mean 0.036 >1: 0 >3: 0
+Rendering usage1_ds_soft3
+usage1_ds_soft3: max 1 mean 0.043 >1: 0 >3: 0
+Rendering usage1_ds_soft20
+usage1_ds_soft20: max 1 mean 0.048 >1: 0 >3: 0
+Rendering usage1_ds_soft60
+usage1_ds_soft60: max 1 mean 0.052 >1: 0 >3: 0
+Rendering usage1_ds_frac
+usage1_ds_frac: max 1 mean 0.043 >1: 0 >3: 0
+Rendering usage1_ds_dir45_op
+usage1_ds_dir45_op: max 1 mean 0.035 >1: 0 >3: 0
+Rendering usage1_ds_color
+usage1_ds_color: max 1 mean 0.052 >1: 0 >3: 0
+Rendering usage1_ds_only
+usage1_ds_only: max 1 mean 0.035 >1: 0 >3: 0
+Rendering usage1_ds_line
+usage1_ds_line: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_ds_chart
+usage1_ds_chart: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_ls_50
+usage1_ls_50: max 1 mean 0.004 >1: 0 >3: 0
+Rendering usage1_ls_dir45
+usage1_ls_dir45: max 1 mean 0.001 >1: 0 >3: 0
+Rendering usage1_ls_thick
+usage1_ls_thick: max 2 mean 0.008 >1: 1 >3: 0
+Rendering usage1_ls_slant0
+usage1_ls_slant0: max 1 mean 0.009 >1: 0 >3: 0
+Rendering usage1_ls_flip
+usage1_ls_flip: max 1 mean 0.006 >1: 0 >3: 0
+Rendering usage1_ls_soft
+usage1_ls_soft: max 1 mean 0.003 >1: 0 >3: 0
+Rendering usage1_ls_100
+usage1_ls_100: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_ls_frac
+usage1_ls_frac: max 2 mean 0.006 >1: 1 >3: 0
+Rendering ls_band_linear
+ls_band_linear: max 1 mean 0.029 >1: 0 >3: 0
+Rendering ls_band_smooth
+ls_band_smooth: max 1 mean 0.012 >1: 0 >3: 0
+Rendering ls_band_sharp_30
+ls_band_sharp_30: max 1 mean 0.007 >1: 0 >3: 0
+Rendering ls_edges_default
+ls_edges_default: max 2 mean 0.020 >1: 166 >3: 0
+Rendering ls_edges_rect_30
+ls_edges_rect_30: max 1 mean 0.012 >1: 0 >3: 0
+Rendering median_r10
+median_r10: max 0 mean 0.000 >1: 0 >3: 0
+Rendering median_fine_r2
+median_fine_r2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_hs_reds
+usage1_hs_reds: max 1 mean 0.044 >1: 0 >3: 0
+Rendering usage1_hs_greens
+usage1_hs_greens: max 1 mean 0.036 >1: 0 >3: 0
+Rendering usage1_hs_blues
+usage1_hs_blues: max 1 mean 0.050 >1: 0 >3: 0
+Rendering usage1_hs_sat60_32
+usage1_hs_sat60_32: max 2 mean 0.820 >1: 5257 >3: 0
+Rendering usage1_hs_hue_m45
+usage1_hs_hue_m45: max 1 mean 0.080 >1: 0 >3: 0
+Rendering usage1_lv_red_white
+usage1_lv_red_white: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_lv_green_out
+usage1_lv_green_out: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_lv_float_noclip
+usage1_lv_float_noclip: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_lv_out_inverted
+usage1_lv_out_inverted: max 1 mean 0.091 >1: 0 >3: 0
+Rendering usage1_cct_tri
+usage1_cct_tri: max 0 mean 0.000 >1: 0 >3: 0
+Rendering usage1_cct_penta_ramp
+usage1_cct_penta_ramp: max 1 mean 0.016 >1: 0 >3: 0
+Rendering usage1_cct_colors
+usage1_cct_colors: max 1 mean 0.629 >1: 0 >3: 0
+Rendering usage1_cct_blend
+usage1_cct_blend: max 1 mean 0.000 >1: 0 >3: 0
+Rendering usage1_tri_colors
+usage1_tri_colors: max 1 mean 0.000 >1: 0 >3: 0
+Rendering usage1_tri_blend
+usage1_tri_blend: max 1 mean 0.000 >1: 0 >3: 0
+Rendering ls_soft_default
+ls_soft_default: max 3 mean 0.081 >1: 189 >3: 0
+Rendering ls_soft_edges_th8
+ls_soft_edges_th8: max 3 mean 0.071 >1: 257 >3: 0
+Rendering ls_alpha_edges
+ls_alpha_edges: max 3 mean 0.219 >1: 593 >3: 0
+Rendering ls_matte_edges
+ls_matte_edges: max 3 mean 0.186 >1: 654 >3: 0
+Rendering ls_rect_edges_th10
+ls_rect_edges_th10: max 3 mean 0.056 >1: 314 >3: 0
+Rendering ls_chart_edges_135
+ls_chart_edges_135: max 3 mean 0.031 >1: 140 >3: 0
+Rendering ls_soft_comp
+ls_soft_comp: max 2 mean 0.089 >1: 120 >3: 0
+Rendering ls_alpha_cut_edges
+ls_alpha_cut_edges: max 2 mean 0.186 >1: 27 >3: 0
+Rendering ls_chart_comp_strong
+ls_chart_comp_strong: max 1 mean 0.017 >1: 0 >3: 0
+Rendering tint_16
+tint_16: max 1 mean 0.382 >1: 0 >3: 0
+Rendering tint_32
+tint_32: max 1 mean 0.146 >1: 0 >3: 0
+Rendering tint_soft
+tint_soft: max 1 mean 0.119 >1: 0 >3: 0
+Rendering ramp_colors_diag
+ramp_colors_diag: max 1 mean 0.000 >1: 0 >3: 0
+Rendering ramp_radial_soft
+ramp_radial_soft: max 1 mean 0.013 >1: 0 >3: 0
+Rendering ramp_32
+ramp_32: max 1 mean 0.039 >1: 0 >3: 0
+Rendering s2_threshold_zero
+s2_threshold_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_low
+s2_threshold_low: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_default
+s2_threshold_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_quantized
+s2_threshold_quantized: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_white
+s2_threshold_white: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_alpha
+s2_threshold_alpha: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_legacy
+s2_threshold_legacy: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_16
+s2_threshold_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_threshold_32
+s2_threshold_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_emboss_bars
+s2_emboss_bars: max 1 mean 0.001 >1: 0 >3: 0
+Rendering s2_emboss_alpha
+s2_emboss_alpha: max 2 mean 0.205 >1: 58 >3: 0
+Rendering s2_emboss_rectangle
+s2_emboss_rectangle: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_emboss_kernel7
+s2_emboss_kernel7: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_emboss_kernel8
+s2_emboss_kernel8: max 1 mean 0.027 >1: 0 >3: 0
+Rendering s2_emboss_blend
+s2_emboss_blend: max 2 mean 0.779 >1: 61 >3: 0
+Rendering s2_color_emboss_bars
+s2_color_emboss_bars: max 1 mean 0.000 >1: 0 >3: 0
+Rendering s2_color_emboss_alpha
+s2_color_emboss_alpha: max 2 mean 0.207 >1: 51 >3: 0
+Rendering s2_color_emboss_rectangle
+s2_color_emboss_rectangle: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_color_emboss_kernel11
+s2_color_emboss_kernel11: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_color_emboss_blend
+s2_color_emboss_blend: max 2 mean 0.311 >1: 133 >3: 0
+Rendering s2_cartoon_default
+s2_cartoon_default: max 228 mean 3.458 >1: 4849 >3: 2965
+Rendering s2_cartoon_fill
+s2_cartoon_fill: max 55 mean 0.662 >1: 1879 >3: 761
+Rendering s2_cartoon_edges
+s2_cartoon_edges: max 253 mean 3.627 >1: 4209 >3: 2944
+Rendering s2_cartoon_soft_edges
+s2_cartoon_soft_edges: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_cartoon_gradient_steps
+s2_cartoon_gradient_steps: max 78 mean 0.166 >1: 181 >3: 64
+Rendering s2_cartoon_chart
+s2_cartoon_chart: max 246 mean 2.293 >1: 5682 >3: 2989
+Rendering s2_cartoon_alpha
+s2_cartoon_alpha: max 8 mean 0.229 >1: 1623 >3: 550
+Rendering s2_cartoon_rectangle
+s2_cartoon_rectangle: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_cartoon_hdr
+s2_cartoon_hdr: max 228 mean 3.454 >1: 4823 >3: 2965
+Rendering s2_cartoon_color_steps
+s2_cartoon_color_steps: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_roughen_none
+s2_roughen_none: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_roughen_type1
+s2_roughen_type1: max 255 mean 3.827 >1: 1205 >3: 1187
+Rendering s2_roughen_clean1
+s2_roughen_clean1: max 2 mean 0.021 >1: 68 >3: 0
+Rendering s2_roughen_type2
+s2_roughen_type2: max 255 mean 4.263 >1: 1999 >3: 1901
+Rendering s2_roughen_type3
+s2_roughen_type3: max 255 mean 3.701 >1: 1204 >3: 1189
+Rendering s2_roughen_type4
+s2_roughen_type4: max 255 mean 7.067 >1: 2363 >3: 2246
+Rendering s2_roughen_type5
+s2_roughen_type5: max 255 mean 6.115 >1: 2814 >3: 2611
+Rendering s2_roughen_clean5
+s2_roughen_clean5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_roughen_type6
+s2_roughen_type6: max 255 mean 6.117 >1: 2819 >3: 2620
+Rendering s2_roughen_type7
+s2_roughen_type7: max 228 mean 5.584 >1: 5303 >3: 4645
+Rendering s2_roughen_type8
+s2_roughen_type8: max 33 mean 0.814 >1: 3078 >3: 2212
+Rendering s2_roughen_alpha
+s2_roughen_alpha: max 255 mean 2.983 >1: 951 >3: 914
+Rendering s2_roughen_border
+s2_roughen_border: max 255 mean 11.374 >1: 3676 >3: 3612
+Rendering s2_roughen_cycle
+s2_roughen_cycle: max 255 mean 2.231 >1: 685 >3: 678
+Rendering s2_tile_default
+s2_tile_default: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_small
+s2_tile_small: max 1 mean 0.018 >1: 0 >3: 0
+Rendering s2_tile_int_tiles
+s2_tile_int_tiles: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_mirror
+s2_tile_mirror: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_offset
+s2_tile_offset: max 1 mean 0.025 >1: 0 >3: 0
+Rendering s2_tile_phase_v
+s2_tile_phase_v: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_phase_h
+s2_tile_phase_h: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_phase_mirror
+s2_tile_phase_mirror: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_phase_mirror_h
+s2_tile_phase_mirror_h: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_crop
+s2_tile_crop: max 1 mean 0.010 >1: 0 >3: 0
+Rendering s2_tile_expanded
+s2_tile_expanded: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_zero
+s2_tile_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_tile_alpha
+s2_tile_alpha: max 1 mean 0.044 >1: 0 >3: 0
+Rendering s2_tile_fractional_pan
+s2_tile_fractional_pan: max 1 mean 0.160 >1: 0 >3: 0
+Rendering s2_tile_tiny_pan
+s2_tile_tiny_pan: max 2 mean 0.474 >1: 327 >3: 0
+Rendering s2_strobe_op1
+s2_strobe_op1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op2
+s2_strobe_op2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op3
+s2_strobe_op3: max 1 mean 0.500 >1: 0 >3: 0
+Rendering s2_strobe_op4
+s2_strobe_op4: max 1 mean 0.750 >1: 0 >3: 0
+Rendering s2_strobe_op5
+s2_strobe_op5: max 1 mean 0.500 >1: 0 >3: 0
+Rendering s2_strobe_op6
+s2_strobe_op6: max 1 mean 0.250 >1: 0 >3: 0
+Rendering s2_strobe_op7
+s2_strobe_op7: max 1 mean 0.750 >1: 0 >3: 0
+Rendering s2_strobe_op8
+s2_strobe_op8: max 1 mean 1.000 >1: 0 >3: 0
+Rendering s2_strobe_op9
+s2_strobe_op9: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op10
+s2_strobe_op10: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op11
+s2_strobe_op11: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op12
+s2_strobe_op12: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_op13
+s2_strobe_op13: max 1 mean 0.250 >1: 0 >3: 0
+Rendering s2_strobe_alpha
+s2_strobe_alpha: max 1 mean 0.156 >1: 0 >3: 0
+Rendering s2_strobe_blend
+s2_strobe_blend: max 1 mean 0.024 >1: 0 >3: 0
+Rendering s2_strobe_transparent
+s2_strobe_transparent: max 1 mean 0.032 >1: 0 >3: 0
+Rendering s2_strobe_time14
+s2_strobe_time14: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_time15
+s2_strobe_time15: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_period_reset
+s2_strobe_period_reset: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_zero_period
+s2_strobe_zero_period: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_strobe_zero_duration
+s2_strobe_zero_duration: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_radial_distance0
+s2_radial_distance0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_radial_distance10
+s2_radial_distance10: max 1 mean 0.000 >1: 0 >3: 0
+Rendering s2_radial_distance50
+s2_radial_distance50: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_radial_distance100
+s2_radial_distance100: max 0 mean 0.000 >1: 0 >3: 0
+Rendering s2_radial_default
+s2_radial_default: max 1 mean 0.021 >1: 0 >3: 0
+Rendering s2_radial_soft1
+s2_radial_soft1: max 8 mean 0.112 >1: 923 >3: 393
+Rendering s2_radial_soft10
+s2_radial_soft10: max 4 mean 0.170 >1: 923 >3: 5
+Rendering s2_radial_soft100
+s2_radial_soft100: max 4 mean 0.933 >1: 5944 >3: 614
+Rendering s2_radial_glass_half
+s2_radial_glass_half: max 3 mean 0.170 >1: 781 >3: 0
+Rendering s2_radial_glass1
+s2_radial_glass1: max 4 mean 0.166 >1: 944 >3: 10
+Rendering s2_radial_glass2
+s2_radial_glass2: max 5 mean 0.150 >1: 672 >3: 76
+Rendering s2_radial_resize
+s2_radial_resize: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_echo_1
+time_echo_1: max 1 mean 1.000 >1: 0 >3: 0
+Rendering time_echo_2
+time_echo_2: max 1 mean 1.000 >1: 0 >3: 0
+Rendering time_echo_3
+time_echo_3: max 1 mean 1.000 >1: 0 >3: 0
+Rendering time_echo_4
+time_echo_4: max 1 mean 0.750 >1: 0 >3: 0
+Rendering time_echo_5
+time_echo_5: max 1 mean 1.000 >1: 0 >3: 0
+Rendering time_echo_6
+time_echo_6: max 1 mean 1.000 >1: 0 >3: 0
+Rendering time_echo_7
+time_echo_7: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_echo_next
+time_echo_next: max 1 mean 0.250 >1: 0 >3: 0
+Rendering time_echo_start
+time_echo_start: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_echo_zero
+time_echo_zero: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_posterize_5
+time_posterize_5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_posterize_12
+time_posterize_12: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_posterize_15
+time_posterize_15: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_posterize_24
+time_posterize_24: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_0
+time_displace_0: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_1
+time_displace_1: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_2
+time_displace_2: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_3
+time_displace_3: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_levels_scene0
+time_levels_scene0: max 1 mean 0.855 >1: 0 >3: 0
+Rendering time_levels_scene1
+time_levels_scene1: max 1 mean 0.855 >1: 0 >3: 0
+Rendering time_contrast_scene0
+time_contrast_scene0: max 1 mean 0.801 >1: 0 >3: 0
+Rendering time_contrast_scene1
+time_contrast_scene1: max 1 mean 0.801 >1: 0 >3: 0
+Rendering time_color_scene0
+time_color_scene0: max 1 mean 0.801 >1: 0 >3: 0
+Rendering time_color_scene1
+time_color_scene1: max 1 mean 0.801 >1: 0 >3: 0
+Rendering time_shadow_scene0
+time_shadow_scene0: max 13 mean 5.663 >1: 24929 >3: 19176
+Rendering time_shadow_scene1
+time_shadow_scene1: max 13 mean 5.663 >1: 24929 >3: 19176
+Rendering time_echo_blend_16
+time_echo_blend_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_echo_add_32
+time_echo_add_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_echo_first_frame
+time_echo_first_frame: max 1 mean 0.500 >1: 0 >3: 0
+Rendering time_echo_first_frame_blend
+time_echo_first_frame_blend: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_posterize_32
+time_posterize_32: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_24
+time_displace_24: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_16
+time_displace_16: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_no_stretch
+time_displace_no_stretch: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_aligned5
+time_displace_aligned5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_subframe5
+time_displace_subframe5: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_displace_60
+time_displace_60: max 0 mean 0.000 >1: 0 >3: 0
+Rendering time_levels_16
+time_levels_16: max 1 mean 0.816 >1: 0 >3: 0
+Rendering time_color_snap
+time_color_snap: max 13 mean 2.875 >1: 13696 >3: 7296
+Rendering time_shadow_single
+time_shadow_single: max 4 mean 1.310 >1: 10855 >3: 6
+test matches_after_effects ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 97.14s
+

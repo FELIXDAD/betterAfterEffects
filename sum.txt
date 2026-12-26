@@ -1,0 +1,2 @@
+0  cargo test -p bae-effects --test ae_golden matches_after_effects -- --nocapture
+0  export BAE_07_ROOT=$(cygpath -m "$PWD/..")/lum BAE_07_CASES=$(cygpath -m "$PWD")/crates/bae-effects/tests/ae/cases-lumetri.json; mkdir -p ../lum/ae; cargo run -p bae-effects --example ae_compare -- prepare && cp crates/bae-effects/tests/ae/golden/lumetri_*.png ../lum/ae/ && cargo run -p bae-effects --example ae_compare -- compare && tar czf ../out_after.tgz -C ../lum bae

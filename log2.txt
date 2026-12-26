@@ -1,0 +1,55 @@
+   Compiling bae-effects v0.2.5 (D:\a\betterAfterEffects\betterAfterEffects\crates\bae-effects)
+    Finished `dev` profile [unoptimized] target(s) in 3.52s
+     Running `target\debug\examples\ae_compare.exe prepare`
+wrote D:/a/betterAfterEffects//lum/inputs and cases.json
+    Finished `dev` profile [unoptimized] target(s) in 0.52s
+     Running `target\debug\examples\ae_compare.exe compare`
+| case | max Δ | mean Δ | px Δ>1 | px Δ>3 |
+|---|---:|---:|---:|---:|
+| lumetri_temperature | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_tint | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_exposure | 1 | 0.092 | 0 / 32768 | 0 |
+| lumetri_contrast | 1 | 0.115 | 0 / 32768 | 0 |
+| lumetri_highlights | 1 | 0.013 | 0 / 32768 | 0 |
+| lumetri_shadows | 1 | 0.010 | 0 / 32768 | 0 |
+| lumetri_whites | 1 | 0.005 | 0 / 32768 | 0 |
+| lumetri_blacks | 1 | 0.087 | 0 / 32768 | 0 |
+| lumetri_saturation | 5 | 0.708 | 5010 / 32768 | 953 |
+| lumetri_film | 4 | 0.196 | 386 / 32768 | 15 |
+| lumetri_vibrance | 10 | 0.591 | 1693 / 32768 | 602 |
+| lumetri_soften | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_sharpen | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_vignette | 2 | 0.215 | 360 / 32768 | 0 |
+| lumetri_vignette_shape | 2 | 0.300 | 190 / 32768 | 0 |
+| lumetri_vignette_hard | 31 | 0.263 | 242 / 32768 | 151 |
+| lumetri_vignette_hard_dark | 22 | 0.278 | 234 / 32768 | 148 |
+| lumetri_mask | 25 | 0.020 | 45 / 32768 | 7 |
+| lumetri_secondary | 11 | 0.015 | 34 / 32768 | 6 |
+| lumetri_basic_mix | 1 | 0.229 | 0 / 32768 | 0 |
+| lumetri_creative_mix | 3 | 0.209 | 138 / 32768 | 0 |
+| lumetri_groups | 16 | 0.792 | 2869 / 32768 | 82 |
+| lumetri_bypass | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_16 | 1 | 0.248 | 0 / 32768 | 0 |
+| lumetri_32 | 1 | 0.183 | 0 / 32768 | 0 |
+| lumetri_master | 1 | 0.185 | 0 / 32768 | 0 |
+| lumetri_red | 1 | 0.062 | 0 / 32768 | 0 |
+| lumetri_hue_sat | 4 | 0.020 | 9 / 32768 | 2 |
+| lumetri_lift | 1 | 0.288 | 0 / 32768 | 0 |
+| lumetri_midtones | 1 | 0.149 | 0 / 32768 | 0 |
+| lumetri_gain | 5 | 1.082 | 7168 / 32768 | 4096 |
+| lumetri_split | 2 | 0.753 | 1024 / 32768 | 0 |
+| lumetri_secondary_contrast | 15 | 0.634 | 2550 / 32768 | 703 |
+| lumetri_secondary_soften | 1 | 0.002 | 0 / 32768 | 0 |
+| lumetri_secondary_sharpen | 0 | 0.000 | 0 / 32768 | 0 |
+| lumetri_secondary_saturation | 5 | 0.706 | 5040 / 32768 | 953 |
+| lumetri_mask_denoise | 8 | 0.098 | 894 / 32768 | 135 |
+| lumetri_mask_blur10 | 21 | 0.882 | 7209 / 32768 | 1584 |
+| lumetri_mask_blur30 | 10 | 1.263 | 10647 / 32768 | 2578 |
+| lumetri_all_six | 18 | 1.128 | 6485 / 32768 | 179 |
+| lumetri_alpha | 3 | 0.093 | 308 / 32768 | 0 |
+| lumetri_exposure_blacks | 3 | 0.085 | 24 / 32768 | 0 |
+| lumetri_over_white | 12 | 0.793 | 3260 / 32768 | 354 |
+| lumetri_graded | 3 | 0.863 | 3282 / 32768 | 0 |
+| lumetri_dark_mix | 121 | 1.329 | 7159 / 32768 | 1782 |
+| lumetri_vignette_dark4 | 40 | 0.098 | 265 / 32768 | 222 |
+| lumetri_vignette_bright3 | 43 | 0.164 | 270 / 32768 | 221 |
