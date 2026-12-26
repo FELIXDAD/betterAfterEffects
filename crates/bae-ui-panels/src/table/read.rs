@@ -1,11 +1,15 @@
 //! The text of the tables (docs/spec/table-windows.md): a line for a part, what is in it further
 //! to the right.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use bae_ui::Icon;
 
-use super::{Kind, Names, Number, Part, Place, Runs, Value, When, Window};
+use super::{Drawing, Kind, Names, Number, Part, Picture, Place, Runs, Value, When, Window};
+
+/// The pictures that are drawn in the tables, by their names.
+pub type Drawings = HashMap<&'static str, Arc<Drawing>>;
 
 /// A word of a line: `"in quotes"`, or not.
 enum Word {
@@ -27,19 +31,56 @@ struct Line {
 
 type Result<T> = std::result::Result<T, String>;
 
-/// The windows of a text; what is wrong, after the number of its line.
-pub fn windows(text: &'static str) -> Result<Vec<Window>> {
+fn lines(text: &'static str) -> Result<Vec<Line>> {
     let mut lines = Vec::new();
     for (i, line) in text.lines().enumerate() {
         if !matches!(line.trim_start().chars().next(), None | Some('#')) {
             lines.push(read_line(i + 1, line).map_err(|e| format!("{}: {e}", i + 1))?);
         }
     }
+    Ok(lines)
+}
+
+/// Adds the drawings of a text to `out`; what is wrong, after the number of its line.
+pub fn drawings(text: &'static str, out: &mut Drawings) -> Result<()> {
+    for line in lines(text)?.iter().filter(|l| l.kind == "drawing") {
+        let new = drawing(line).map_err(|e| format!("{}: {e}", line.at))?;
+        if out.insert(line.id, Arc::new(new)).is_some() {
+            return Err(format!("{}: there are two drawings `{}`", line.at, line.id));
+        }
+    }
+    Ok(())
+}
+
+fn drawing(line: &Line) -> Result<Drawing> {
+    let mut line = line.clone();
+    let on = line.take("on").map(icon).transpose()?;
+    line.done()?;
+    let [drawn, filled] = match line.names[..] {
+        [drawn] => [drawn, ""],
+        [drawn, filled] => [drawn, filled],
+        _ => return Err("a drawing has lines, and what is filled".into()),
+    };
+    Drawing::read(drawn, filled, on)
+}
+
+/// One of the interface's.
+fn icon(name: &str) -> Result<Icon> {
+    let found = Icon::ALL.iter().find(|i| format!("{i:?}") == name);
+    found.copied().ok_or(format!("there is no icon `{name}`"))
+}
+
+/// The windows of a text; what is wrong, after the number of its line.
+pub fn windows(text: &'static str, drawn: &Drawings) -> Result<Vec<Window>> {
+    let lines = lines(text)?;
     let mut rest = lines.as_slice();
     let mut out = Vec::new();
     while let Some((line, more)) = rest.split_first() {
         let inside = inside(line, more);
-        out.push(window(line, &more[..inside]).map_err(|(n, e)| format!("{n}: {e}"))?);
+        if line.kind != "drawing" {
+            let window = window(line, &more[..inside], drawn);
+            out.push(window.map_err(|(n, e)| format!("{n}: {e}"))?);
+        }
         rest = &more[inside..];
     }
     Ok(out)
@@ -140,7 +181,7 @@ impl Line {
 
 type At<T> = std::result::Result<T, (usize, String)>;
 
-fn window(line: &Line, inside: &[Line]) -> At<Window> {
+fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
     let number = line.at;
     let at = |e: String| (number, e);
     let place = match line.kind {
@@ -166,7 +207,7 @@ fn window(line: &Line, inside: &[Line]) -> At<Window> {
         runs,
         preview,
         wide,
-        parts: parts(inside)?,
+        parts: parts(inside, drawn)?,
     };
     let mut wrong = None;
     let mut ids = HashSet::new();
@@ -207,19 +248,19 @@ fn condition(text: &'static str) -> When {
     When { id, is, not }
 }
 
-fn parts(lines: &[Line]) -> At<Vec<Part>> {
+fn parts(lines: &[Line], drawn: &Drawings) -> At<Vec<Part>> {
     let mut rest = lines;
     let mut out: Vec<Part> = Vec::new();
     while let Some((line, more)) = rest.split_first() {
         let n = inside(line, more);
-        let new = part(line, &more[..n])?;
+        let new = part(line, &more[..n], drawn)?;
         out.push(new);
         rest = &more[n..];
     }
     Ok(out)
 }
 
-fn part(line: &Line, inside: &[Line]) -> At<Part> {
+fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let number = line.at;
     let at = |e: String| (number, e);
     let mut line = line.clone();
@@ -264,9 +305,9 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
         other => return Err(at(format!("there is no `{other}`"))),
     };
     let [when, shown] = ["when", "shown"].map(|key| line.take(key).map(condition));
-    let icon = line.take("icon").map(|name| {
-        let found = Icon::ALL.iter().find(|i| format!("{i:?}") == name);
-        found.copied().ok_or(format!("there is no icon `{name}`"))
+    let icon = line.take("icon").map(|name| match drawn.get(name) {
+        Some(drawing) => Ok(Picture::Drawn(drawing.clone())),
+        None => icon(name).map(Picture::Icon),
     });
     let icon = icon.transpose().map_err(at)?;
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
@@ -286,7 +327,7 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
     if line.range.is_some() {
         return Err(at(format!("`{}` has no range", line.kind)));
     }
-    let parts = parts(inside)?;
+    let parts = parts(inside, drawn)?;
     let is = value(kind, is, &parts).map_err(at)?;
     let needs_id = !matches!(
         kind,

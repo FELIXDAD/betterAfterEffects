@@ -6,7 +6,7 @@ use std::time::Duration;
 use bae_ui::a11y::Accessible as _;
 use bae_ui::i18n::tr;
 use bae_ui::theme::{self, color};
-use bae_ui::{Binding, Chord, clicks, icons};
+use bae_ui::{Binding, Chord, clicks};
 use egui::{Align2, Color32, Id, Rect, Response, Sense, Stroke, Ui, Vec2, WidgetType, pos2, vec2};
 use serde_json::json;
 
@@ -181,8 +181,8 @@ fn paint(ui: &Ui, rect: Rect, tool: &Part, on: bool, done: bool, hovered: bool) 
 
 /// Its picture, or how its name begins.
 fn glyph(ui: &Ui, rect: Rect, tool: &Part, ink: Color32) {
-    match tool.icon {
-        Some(icon) => icons::paint(ui.painter(), rect, icon, ink),
+    match &tool.icon {
+        Some(picture) => picture.paint(ui.painter(), rect, ink),
         None => {
             let begins: String = tool.name.get().chars().take(1).collect();
             let middle = Align2::CENTER_CENTER;

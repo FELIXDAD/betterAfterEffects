@@ -6,9 +6,9 @@ use bae_ui::i18n::tr;
 use bae_ui::theme::{self, color, metrics};
 use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, dialog, form, icons};
-use egui::{Align2, Id, PointerButton, Response, Sense, Ui, WidgetType, vec2};
+use egui::{Align2, Color32, Id, PointerButton, Response, Sense, Ui, Vec2, WidgetType, vec2};
 
-use super::{Is, Kind, Number, Part, Place, Side, Step, Unit, Value, When, Window};
+use super::{Is, Kind, Number, Part, Picture, Place, Side, Step, Unit, Value, When, Window};
 
 /// Space between a name and its control, and between controls side by side.
 const GAP: f32 = 6.0;
@@ -518,14 +518,23 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
 /// A button with an icon; without one, with its name.
 fn icon_button(ui: &mut Ui, part: &Part, on: bool) -> Response {
     let name = part.name.get();
-    match part.icon {
-        Some(icon) => {
-            let button = icons::button(ui, icon, 22.0, on);
-            let button = button.labeled_toggle(WidgetType::Button, name, on);
-            button.on_hover_text(name)
+    let button = match &part.icon {
+        Some(Picture::Icon(icon)) => icons::button(ui, *icon, 22.0, on),
+        Some(picture) => {
+            let (rect, button) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+            let back = match (on, button.hovered()) {
+                (true, _) => color::ROW_SELECTED,
+                (false, true) => color::HOVER,
+                _ => Color32::TRANSPARENT,
+            };
+            ui.painter().rect_filled(rect, 3.0, back);
+            picture.paint(ui.painter(), rect.shrink(3.0), color::ICON);
+            button
         }
-        None => ui.add(egui::Button::selectable(on, name)),
-    }
+        None => return ui.add(egui::Button::selectable(on, name)),
+    };
+    let button = button.labeled_toggle(WidgetType::Button, name, on);
+    button.on_hover_text(name)
 }
 
 /// A field for text: what is typed is seen at once, and stays with Enter or a click elsewhere.
