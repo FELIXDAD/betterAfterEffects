@@ -111,12 +111,14 @@ fn contours(text: &str) -> Result<Vec<Contour>, String> {
         let numbers: Result<Vec<f32>, _> = numbers.collect();
         let numbers = numbers.map_err(|e| format!("`{}`: {e}", &text[pair[0]..pair[1]]))?;
         let points: Vec<Pos2> = numbers.chunks_exact(2).map(|p| pos2(p[0], p[1])).collect();
-        let last = out.last_mut();
-        match (kind, points.as_slice(), last) {
-            ("M", [at], _) => out.push(Contour {
+        if let ("M", [at]) = (kind, points.as_slice()) {
+            out.push(Contour {
                 points: vec![*at],
                 closed: false,
-            }),
+            });
+            continue;
+        }
+        match (kind, points.as_slice(), out.last_mut()) {
             ("L", [to], Some(now)) => now.points.push(*to),
             ("C", [b, c, d], Some(now)) => {
                 let a = now.points[now.points.len() - 1];
