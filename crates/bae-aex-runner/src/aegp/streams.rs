@@ -796,9 +796,9 @@ unsafe extern "C" fn effect_streams(
         // SAFETY: as above.
         let frame = unsafe { frame() };
         let node = frame.and_then(|f| of_effect(f, layer, place));
-        return match (node.map(dynamic::parameter_count), unsafe {
-            count.as_mut()
-        }) {
+        let n = node.map(dynamic::parameter_count);
+        // SAFETY: the plug-in's out value.
+        return match (n, unsafe { count.as_mut() }) {
             (Some(n), Some(out)) => {
                 *out = n as ae::A_long;
                 ok()
