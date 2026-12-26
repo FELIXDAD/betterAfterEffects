@@ -59,10 +59,10 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
     }
 }
 
-struct Draw<'d, 'c> {
+pub(super) struct Draw<'d, 'c> {
     window: &'d Window,
-    cx: &'d mut PanelContext<'c>,
-    side: &'d mut dyn Side,
+    pub cx: &'d mut PanelContext<'c>,
+    pub side: &'d mut dyn Side,
 }
 
 /// Whether its name is before it.
@@ -92,11 +92,14 @@ impl Draw<'_, '_> {
         while let Some((part, more)) = rest.split_first() {
             rest = more;
             match part.kind {
-                Kind::Column => {
-                    let n = more.iter().take_while(|p| p.kind == Kind::Column).count();
-                    let columns = &parts[parts.len() - more.len() - 1..][..n + 1];
+                Kind::Column | Kind::Slot => {
+                    let n = more.iter().take_while(|p| p.kind == part.kind).count();
+                    let these = &parts[parts.len() - more.len() - 1..][..n + 1];
                     rest = &more[n..];
-                    self.columns(ui, columns, can);
+                    match part.kind {
+                        Kind::Column => self.columns(ui, these, can),
+                        _ => self.slots(ui, these),
+                    }
                 }
                 _ => _ = ui.push_id(place_of(part, more), |ui| self.part(ui, part, names, can)),
             }
@@ -129,7 +132,7 @@ impl Draw<'_, '_> {
         }
         let can = can && self.is_so(part.when);
         match part.kind {
-            Kind::Menu | Kind::Option | Kind::Item => {}
+            Kind::Menu | Kind::Option | Kind::Item | Kind::Tool => {}
             Kind::Line => _ = ui.separator(),
             Kind::Space => ui.add_space(8.0),
             Kind::Note => {

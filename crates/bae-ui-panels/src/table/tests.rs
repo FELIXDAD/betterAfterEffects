@@ -560,3 +560,86 @@ fn a_menu_bar_has_all_its_lines_and_those_nobody_handles_are_grey() {
         ]
     );
 }
+
+const TOOLS: &str = r#"
+panel test.tools "Tools" "工具"
+  slot
+    tool pen "Pen Tool" "钢笔工具" key=P
+    tool add "Add Tool" "添加工具" key=+
+  slot
+    tool cut "Cut Tool" "剪切工具" opens=test.cut
+"#;
+
+/// The tool that is in use.
+struct Uses(&'static str);
+
+impl Side for Uses {
+    fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
+        match control.id {
+            "cut" => Is::NotDone,
+            id => Is::Now(Value::On(id == self.0)),
+        }
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Value, _: Step) {}
+
+    fn press(&mut self, _: &mut PanelContext<'_>, control: &Part) {
+        self.0 = control.id;
+    }
+}
+
+#[test]
+fn tools_of_a_slot_are_behind_each_other() {
+    let read = Tables::read(&[("tools.txt", TOOLS)]).unwrap();
+    let window = &read.all()[0];
+    let keys = tool_keys(window, "test.tool");
+    let keys = keys.iter().map(|k| (k.action.as_str(), &k.params["id"]));
+    assert_eq!(
+        keys.collect::<Vec<_>>(),
+        [("test.tool", &json!("pen")), ("test.tool", &json!("add"))]
+    );
+    let mut seen = Seen::new();
+    let mut side = Uses("pen");
+    let mut go = |seen: &mut Seen, events: Vec<Event>| {
+        let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| show(ui, cx, window, &mut side);
+        let did = seen.frame(events, &mut draw);
+        (side.0, did)
+    };
+    for _ in 0..3 {
+        go(&mut seen, vec![]);
+    }
+    let (pen, cut) = (seen.of("Pen Tool").0, seen.of("Cut Tool").0);
+    assert_eq!((pen.top(), pen.left() < cut.left()), (cut.top(), true));
+    // One that nobody made is not chosen, but its options can be looked at.
+    let at = cut.center();
+    let mut opened = Vec::new();
+    go(&mut seen, vec![Event::PointerMoved(at)]);
+    for pressed in [true, false, true, false] {
+        let (uses, did) = go(&mut seen, vec![button(at, pressed)]);
+        assert_eq!(uses, "pen");
+        opened.extend(did);
+    }
+    assert_eq!(opened, [Invocation::new("test.cut")]);
+    // Held, a slot shows what is behind it; let go there, that is chosen.
+    let at = pen.center();
+    go(&mut seen, vec![Event::PointerMoved(at), button(at, true)]);
+    for _ in 0..10 {
+        go(&mut seen, vec![]);
+    }
+    let add = seen.of("Add Tool").0.center();
+    go(&mut seen, vec![Event::PointerMoved(add)]);
+    assert_eq!(go(&mut seen, vec![button(add, false)]).0, "add");
+    go(&mut seen, vec![]);
+    go(&mut seen, vec![]);
+    // It is the one that is seen now, and the list is gone.
+    assert!(seen.named.iter().all(|(name, ..)| name != "Pen Tool"));
+    assert_eq!(seen.of("Add Tool").0, pen);
+}
+
+#[test]
+fn a_tool_needs_a_slot() {
+    assert_eq!(
+        wrong("panel a \"A\"\n  group\n    tool x \"X\""),
+        "a.txt:2: tools are in a slot, and nothing else is"
+    );
+}

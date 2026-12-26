@@ -244,6 +244,8 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
         "color" => Kind::Color,
         "text" => Kind::Text,
         "item" => Kind::Item,
+        "slot" => Kind::Slot,
+        "tool" => Kind::Tool,
         "-" => Kind::Option,
         "own" => Kind::Own(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
         "number" => {
@@ -269,7 +271,7 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
     let icon = icon.transpose().map_err(at)?;
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
     let runs = match kind {
-        Kind::Item => Runs {
+        Kind::Item | Kind::Tool => Runs {
             opens: line.take("opens"),
             action: line.take("runs"),
             key: line.take("key"),
@@ -293,6 +295,7 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
             | Kind::Group
             | Kind::Fold
             | Kind::Tab
+            | Kind::Slot
             | Kind::Line
             | Kind::Space
             | Kind::Note
@@ -300,6 +303,9 @@ fn part(line: &Line, inside: &[Line]) -> At<Part> {
     // (The menu of the panel itself has none, one in it has a name.)
     if needs_id && line.id.is_empty() && kind != Kind::Menu {
         return Err(at(format!("`{}` needs an id", line.kind)));
+    }
+    if (kind == Kind::Slot) != parts.iter().any(|p| p.kind == Kind::Tool) {
+        return Err(at("tools are in a slot, and nothing else is".into()));
     }
     let options = parts.iter().any(|p| p.kind == Kind::Option);
     let chooses = matches!(

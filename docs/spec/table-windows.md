@@ -67,6 +67,19 @@ menubar ai.menus "Menu Bar" "菜单栏"
 - 没人处理的菜单项自动变灰（`MenuItemSpec::needs_handler`），所以原软件的菜单可以一次写全。
 - 代码里建一个 `Menus`：`register` 登记菜单，`bindings` 给快捷键表，`check` 在测试里查打不开的窗口和重复的键。
 
+**工具栏**：在一个 `panel` 里写 `slot`，每个 `slot` 是一格，里面的 `tool` 是藏在同一格后面的几个工具。面板多宽就排几列。
+
+```
+panel ai.tools "Tools" "工具"
+  slot
+    tool rotate "Rotate Tool" "旋转工具" key=R icon=Rotate opens=ai.rotate
+    tool reflect "Reflect Tool" "镜像工具" key=O opens=ai.reflect
+```
+
+- 单击选工具，长按、右键或点右下角的小三角列出这一格的全部，按住 Alt 单击换下一个；双击打开 `opens=` 的窗口（面板写 `opens=panel:编号`），或运行 `runs=` 的动作。
+- `Side::is` 对正在用的工具给 `Now(On(true))`，别的给 `Now(On(false))`，没做的给 `NotDone`：变灰、选不了，但双击照样能看它的选项。选中了走 `Side::press`。
+- `key=` 由 `tool_keys(窗口, 动作)` 变成快捷键表，动作收到 `{"id": 工具编号}`。
+
 ## 接上功能
 
 - **面板、选项栏**：实现 `Side`，交给 `TablePanel`（或自己调用 `table::show`）。`is` 说每个编号现在是什么：`Now(值)`、`Mixed`（选中的几个不一样）、`Idle`（没选中，变灰）、`NotDone`（还没做，默认就该给这个）。`set` 收到新值：`Going` 是拖到一半，只预览；`Done` 是定了，跑一条命令；`Back` 是取消。
