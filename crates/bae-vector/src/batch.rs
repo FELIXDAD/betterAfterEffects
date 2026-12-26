@@ -18,6 +18,7 @@ use kurbo::{Affine, Rect};
 use rustc_hash::FxHashMap;
 use vello::peniko;
 
+use crate::load::Load;
 use crate::render::{RenderMemo, VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer};
 
 /// Longest atlas side (texels): well inside every GPU's texture limit and
@@ -184,21 +185,54 @@ impl FrameBatch for VectorBatch {
         if renderer.backend() != VectorBackend::Gpu {
             return;
         }
-        for atlas in pack(&jobs) {
+        let mut one = vello::Scene::new();
+        let mut waiting: std::collections::VecDeque<Atlas> = pack(&jobs).into();
+        while let Some(mut atlas) = waiting.pop_front() {
             let mut scene = vello::Scene::new();
-            for slot in &atlas.slots {
+            let mut load = Load::default();
+            let mut full = None;
+            for (i, slot) in atlas.slots.iter().enumerate() {
                 let job = &jobs[slot.job];
                 let [x, y] = slot.at.map(f64::from);
                 let viewport =
                     Rect::new(x, y, x + f64::from(job.size[0]), y + f64::from(job.size[1]));
+                one.reset();
                 // Glyphs reaching past the region stay out of the next slot.
-                scene.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &viewport);
+                one.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &viewport);
                 let to_texels = Affine::translate((x, y))
                     * Affine::scale(job.scale)
                     * Affine::translate((-f64::from(job.roi.x0), -f64::from(job.roi.y0)));
-                job.draw.encode(&mut scene, to_texels, viewport);
-                scene.pop_layer();
+                job.draw.encode(&mut one, to_texels, viewport);
+                one.pop_layer();
+                let more = Load::of(one.encoding(), [x, y, viewport.x1, viewport.y1]);
+                if !load.plus(more).fits(atlas.size) {
+                    full = Some(i);
+                    break;
+                }
+                load = load.plus(more);
+                scene.append(&one, None);
             }
+            // Vello has no room for that one with those before it: from there on in another
+            // render, each where it is now (that is in the last bits of its pixels). What is
+            // too much on its own is left to its layer.
+            if let Some(i) = full {
+                let slots = atlas.slots.split_off(i.max(1));
+                if i == 0 {
+                    atlas.slots.clear();
+                }
+                if !slots.is_empty() {
+                    let size = atlas.size;
+                    waiting.push_front(Atlas { size, slots });
+                }
+            }
+            if atlas.slots.is_empty() {
+                continue;
+            }
+            #[cfg(test)]
+            tests::DRAWN.with(|n| {
+                n.set(n.get() + 1);
+                tests::USED.with(|used| used.set(load.used(atlas.size)));
+            });
             // Atlases and rasters come from the renderer's texture pool: the
             // next frame reuses them instead of making new textures.
             let [w, h] = atlas.size;
@@ -277,6 +311,10 @@ pub(crate) mod tests {
     use super::*;
 
     thread_local! {
+        /// Renders of Vello for the frame's batches.
+        pub(crate) static DRAWN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+        /// How much of its room the last of them took.
+        pub(crate) static USED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
         /// Rasters drawn on their own, outside the frame's batch.
         pub(crate) static ALONE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     }
@@ -472,6 +510,260 @@ pub(crate) mod tests {
                 assert!(texels > 500, "frame {frame}, shape {i}: {texels}");
             }
         }
+    }
+
+    /// A renderer that keeps nothing of the frame before; `None` where Vello does not draw.
+    fn drawing_all() -> Option<bae_render::Renderer> {
+        let gpu = bae_gpu::testing::shared_context()?;
+        if VectorBackend::for_adapter(&gpu) != VectorBackend::Gpu {
+            return None;
+        }
+        let config = bae_render::RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..bae_render::RendererConfig::default()
+        };
+        let mut renderer = bae_render::Renderer::with_config(gpu, config);
+        renderer
+            .providers_mut()
+            .register(Arc::new(crate::render::ShapeProvider::new()));
+        Some(renderer)
+    }
+
+    /// `count` layers of `stars` stars each, over each other and turned, somewhere in a
+    /// picture of `size`; `more` says what else the `k`th is.
+    fn starry(
+        size: [u32; 2],
+        count: usize,
+        stars: usize,
+        more: &dyn Fn(usize, &mut bae_render::RenderLayer),
+    ) -> bae_render::RenderComp {
+        use crate::{Brush, DrawItem, FillDraw, FillRule, StrokeDraw, StrokeStyle, VectorScene};
+        use bae_render::{CustomContent, LayerContent, RenderComp, RenderLayer};
+        let root = bae_model::PrimPath::new("/comps/C").unwrap();
+        let mut comp = RenderComp::new(root.clone(), size[0], size[1]);
+        for k in 0..count {
+            let color = [
+                0.2 + 0.1 * (k % 8) as f32,
+                0.9 - 0.1 * (k % 7) as f32,
+                0.4,
+                1.0,
+            ];
+            let items = (0..stars).flat_map(|i| {
+                let around = 8.0 * (i as f64).sqrt();
+                let (sin, cos) = (i as f64 * 2.4).sin_cos();
+                let path = crate::load::tests::star(around * cos, around * sin, 90.0, i as f64);
+                [
+                    DrawItem::Fill(FillDraw {
+                        path: path.clone(),
+                        transform: Affine::IDENTITY,
+                        rule: FillRule::NonZero,
+                        brush: Brush::Solid(color),
+                        opacity: 0.8,
+                    }),
+                    DrawItem::Stroke(StrokeDraw {
+                        path,
+                        transform: Affine::IDENTITY,
+                        style: StrokeStyle {
+                            width: 5.0,
+                            ..StrokeStyle::default()
+                        },
+                        brush: Brush::Solid([0.1, 0.1, 0.5, 1.0]),
+                        opacity: 1.0,
+                        outline: None,
+                    }),
+                ]
+            });
+            let scene = Arc::new(VectorScene {
+                items: items.collect(),
+            });
+            let prim = root.child(&format!("l{k}")).unwrap();
+            let mut layer = RenderLayer::new(
+                prim.clone(),
+                LayerContent::Custom(CustomContent {
+                    provider: crate::SHAPE_PROVIDER.to_owned(),
+                    prim,
+                    size: None,
+                    hash: scene.content_hash(),
+                    data: scene,
+                }),
+            );
+            let at = glam::DVec2::new(
+                (k * 97 % 300) as f64 / 300.0 * f64::from(size[0]),
+                (k * 61 % 200) as f64 / 200.0 * f64::from(size[1]),
+            );
+            layer.transform =
+                glam::DAffine2::from_scale_angle_translation(glam::DVec2::ONE, 0.13 * k as f64, at);
+            more(k, &mut layer);
+            comp.layers.push(layer);
+        }
+        comp
+    }
+
+    /// `comp` drawn with batches filled to `full`: its pixels, how many renders of Vello they
+    /// took and how many layers were drawn on their own.
+    fn filled_to(
+        full: f64,
+        renderer: &mut bae_render::Renderer,
+        comp: &bae_render::RenderComp,
+        resolution: bae_render::Resolution,
+    ) -> (Vec<u8>, u32, u32) {
+        use crate::load::tests::FILLED;
+        let before = FILLED.with(|f| f.replace(full));
+        DRAWN.with(|n| n.set(0));
+        ALONE.with(|n| n.set(0));
+        let request = bae_render::RenderRequest {
+            resolution,
+            ..bae_render::RenderRequest::full()
+        };
+        let frame = renderer.render_frame(comp, &request).expect("the frame");
+        let picture = renderer
+            .read_rgba8(&frame, bae_render::OutputAlpha::Straight)
+            .unwrap();
+        FILLED.with(|f| f.set(before));
+        let count =
+            |n: &'static std::thread::LocalKey<std::cell::Cell<u32>>| n.with(std::cell::Cell::get);
+        (picture.data, count(&DRAWN), count(&ALONE))
+    }
+
+    /// The same picture. Vello adds up the lines of a tile in the order the GPU comes to them:
+    /// drawn twice in one way, a few values in a million are one step off.
+    fn same(a: &[u8], b: &[u8], what: &str) {
+        assert_eq!(a.len(), b.len(), "{what}");
+        assert!(a.iter().any(|v| *v > 0), "{what}: nothing is drawn");
+        let off = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
+        let (most, count) = off.fold((0, 0), |(most, n), d| (d.max(most), n + usize::from(d > 0)));
+        assert!(
+            most <= 1 && count <= 20 + a.len() / 100_000,
+            "{what}: {count} of {} values differ, by {most} at most",
+            a.len()
+        );
+    }
+
+    /// Forty layers cut into many renders make the picture of one render, and of each layer
+    /// on its own.
+    fn cut_makes_no_difference(more: &dyn Fn(usize, &mut bae_render::RenderLayer)) {
+        use bae_render::Resolution;
+        let Some(mut renderer) = drawing_all() else {
+            return;
+        };
+        for (size, resolution) in [
+            ([600, 400], Resolution::Full),
+            ([600, 400], Resolution::Half),
+            ([7680, 4320], Resolution::Full),
+        ] {
+            let what = format!("{size:?} {resolution:?}");
+            let comp = starry(size, 40, 1, more);
+            let mut draw = |full| filled_to(full, &mut renderer, &comp, resolution);
+            // The first frame of a comp makes its textures, later ones use them again: that is
+            // in the last bits too, cut or not.
+            draw(0.85);
+            let (whole, renders, alone) = draw(0.85);
+            assert_eq!(alone, 0, "{what}: none is drawn on its own");
+            let (cut, cuts, alone) = draw(0.005);
+            assert_eq!(alone, 0, "{what}: none is drawn on its own");
+            assert!(cuts > renders + 2, "{what}: {renders} and {cuts} renders");
+            same(&whole, &cut, &what);
+            // Room for not even one: the batch leaves them all to their layers.
+            let (_, none, alone) = draw(0.000_1);
+            assert_eq!((none, alone > 0), (0, true), "{what}");
+        }
+    }
+
+    /// As many layers as one render has room for, and one more: all there in both, as when
+    /// each is drawn on its own.
+    #[test]
+    fn a_batch_as_full_as_it_gets_is_drawn() {
+        use bae_render::Resolution;
+        let Some(mut renderer) = drawing_all() else {
+            return;
+        };
+        for (size, resolution) in [
+            ([3840, 2160], Resolution::Full),
+            ([3840, 2160], Resolution::Half),
+            ([7680, 4320], Resolution::Full),
+        ] {
+            let what = format!("{size:?} {resolution:?}");
+            let mut draw = |full, count| {
+                let comp = starry(size, count, 60, &|_, _| ());
+                filled_to(full, &mut renderer, &comp, resolution)
+            };
+            draw(0.85, 1);
+            let each = USED.with(std::cell::Cell::get);
+            let mut count = (0.85 / each) as usize;
+            while draw(0.85, count).1 > 1 {
+                count -= 1;
+            }
+            while draw(0.85, count + 1).1 == 1 {
+                count += 1;
+            }
+            for (count, renders) in [(count, 1), (count + 1, 2)] {
+                let what = format!("{count} layers, {what}");
+                let (picture, drawn, alone) = draw(0.85, count);
+                assert_eq!((drawn, alone), (renders, 0), "{what}");
+                let (apart, drawn, alone) = draw(1.5 * each, count);
+                // (Two small ones may share a render.)
+                assert!(drawn as usize + 3 > count && alone == 0, "{what}: {drawn}");
+                same(&picture, &apart, &what);
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_batch_keeps_the_order_of_its_layers() {
+        cut_makes_no_difference(&|_, _| ());
+    }
+
+    #[test]
+    fn a_cut_batch_keeps_blending_modes() {
+        use bae_render::BlendMode;
+        cut_makes_no_difference(&|k, layer| {
+            layer.blend_mode = match k % 4 {
+                1 => BlendMode::Multiply,
+                2 => BlendMode::Screen,
+                3 => BlendMode::Difference,
+                _ => BlendMode::Normal,
+            };
+        });
+    }
+
+    #[test]
+    fn a_cut_batch_keeps_masks_and_mattes() {
+        cut_makes_no_difference(&|k, layer| {
+            if k % 3 == 1 {
+                layer.masks.push(bae_render::RenderMask {
+                    path: layer.path.child("m").unwrap(),
+                    shape: bae_render::fixture::rect_path(-60.0, -40.0, 120.0, 90.0),
+                    mode: bae_render::MaskMode::Add,
+                    inverted: k % 2 == 0,
+                    opacity: 0.7,
+                    feather: [6.0; 2],
+                    expansion: 0.0,
+                    linear_falloff: false,
+                    motion: Vec::new(),
+                });
+            }
+            if k % 5 == 4 {
+                layer.track_matte = Some(bae_render::TrackMatte {
+                    layer: k - 1,
+                    mode: match k % 2 {
+                        0 => bae_render::TrackMatteMode::Alpha,
+                        _ => bae_render::TrackMatteMode::LumaInverted,
+                    },
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn a_cut_batch_keeps_layers_in_space() {
+        cut_makes_no_difference(&|k, layer| {
+            if k % 2 == 1 {
+                let at = layer.transform.translation.extend(k as f64);
+                layer.matrix_3d =
+                    Some(glam::DMat4::from_translation(at) * glam::DMat4::from_rotation_y(0.4));
+            }
+        });
     }
 
     /// Hands its input on, as an effect of a plug-in or as one of BAE's.

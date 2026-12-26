@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind};
 
+use super::dynamic;
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
 use super::{STUB_SLOTS, Stub, bad, by_name, is_now, layer_seconds, ok, own_effect};
@@ -775,6 +776,15 @@ unsafe extern "C" fn new_layer_stream(
     ok()
 }
 
+/// Effect `place` of `layer` in the tree BAE sent; BAE is to send it otherwise.
+fn of_effect(frame: &mut FrameCall, layer: u32, place: u32) -> Option<&TreeEntry> {
+    if dynamic::tree(frame, layer).is_none_or(<[TreeEntry]>::is_empty) {
+        frame.want_layers(LayerDetail::Trees);
+        return None;
+    }
+    dynamic::effect_node(frame, layer, place)
+}
+
 /// AEGP_GetEffectNumParamStreams: the effect's parameters, the input layer
 /// included.
 unsafe extern "C" fn effect_streams(
@@ -782,6 +792,21 @@ unsafe extern "C" fn effect_streams(
     count: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: a handle the runner gave out, in a command; the out value.
+    if let Some((layer, place)) = unsafe { super::another_effect(effect) } {
+        // SAFETY: as above.
+        let frame = unsafe { frame() };
+        let node = frame.and_then(|f| of_effect(f, layer, place));
+        let n = node.map(dynamic::parameter_count);
+        // SAFETY: the plug-in's out value.
+        return match (n, unsafe { count.as_mut() }) {
+            (Some(n), Some(out)) => {
+                *out = n as ae::A_long;
+                ok()
+            }
+            _ => bad(),
+        };
+    }
+    // SAFETY: as above.
     match unsafe {
         (
             own_effect(effect).and_then(|c| c.frame.as_ref()),
@@ -804,6 +829,25 @@ unsafe extern "C" fn effect_stream(
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
     // SAFETY: as in `effect_streams`.
+    if let Some((layer, place)) = unsafe { super::another_effect(effect) } {
+        // SAFETY: as above.
+        let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { out.as_mut() }) else {
+            return bad();
+        };
+        if of_effect(frame, layer, place).is_none() {
+            return bad();
+        }
+        let i = usize::try_from(index).ok().filter(|i| *i > 0);
+        let node = i.and_then(|i| dynamic::parameter_node(frame, layer, place, i));
+        return match node {
+            Some(index) => {
+                *out = new_stream(StreamRef::Tree { layer, index });
+                ok()
+            }
+            None => crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err),
+        };
+    }
+    // SAFETY: as above.
     match unsafe {
         (
             own_effect(effect).and_then(|c| c.frame.as_ref()),

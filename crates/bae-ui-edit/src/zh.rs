@@ -18,4 +18,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Full", "完整"),
     ("Select Zoom Level", "选择缩放级别"),
     ("Playback Resolution", "回放分辨率"),
+    (
+        "Nothing is open in the source monitor.",
+        "源监视器里没有打开东西。",
+    ),
+    (
+        "Double-click something in the Project panel to look at it here.",
+        "在项目面板里双击一个条目，就在这里看。",
+    ),
+    ("Not made yet", "还没做"),
+    ("Drag Video Only", "仅拖动视频"),
+    ("Drag Audio Only", "仅拖动音频"),
+    ("Settings", "设置"),
+    ("Button Editor", "按钮编辑器"),
+    ("More", "更多"),
 ];

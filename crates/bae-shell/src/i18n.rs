@@ -91,6 +91,14 @@ const ZH: &[(&str, &str)] = &[
         "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
+    (
+        "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.",
+        "显卡的 {total} 显存，别的程序占了 {others}。BAE 先少用一些，会慢一点。",
+    ),
+    (
+        "Other programs have {others} of the graphics card's {total} of memory, {program} the most ({most}). BAE takes less for now and is slower.",
+        "显卡的 {total} 显存，别的程序占了 {others}，最多的是 {program}（{most}）。BAE 先少用一些，会慢一点。",
+    ),
     ("Window", "窗口"),
     // Auto-save failures (`shell::run_autosave`).
     (

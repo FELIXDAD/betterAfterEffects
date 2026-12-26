@@ -35,6 +35,7 @@ use bae_aex_host::scan::ARCH;
 use crate::sample::{Pixel, Source};
 use crate::trace::{self, trace};
 
+pub(crate) mod beside;
 mod blur;
 #[cfg(test)]
 mod copy_test;
@@ -981,6 +982,7 @@ impl Call {
                 others: Vec::new(),
                 layer_ids: Vec::new(),
                 input_asked: None,
+                asks_whole: false,
                 wanted: Vec::new(),
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
@@ -991,6 +993,10 @@ impl Call {
                 renders_read: Vec::new(),
                 mixed: None,
                 missed: 0,
+                place: None,
+                beside: Vec::new(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: Vec::new(),
                 heard: Vec::new(),
                 handed: Vec::new(),
@@ -1250,6 +1256,9 @@ pub(crate) struct FrameCall {
     pub(crate) layer_ids: Vec<(usize, u32)>,
     /// What of the input the plug-in checked out (SMART_PRE_RENDER).
     input_asked: Option<ae::PF_LRect>,
+    /// It asked for its layer with `preserve_rgb_of_zero_alpha`
+    /// ([`PreRendered::whole`]).
+    asks_whole: bool,
     /// The layers asked for at other times that BAE did not send: the
     /// parameter (0: the effect's own layer) and when.
     wanted: Vec<(u32, LayerTime)>,
@@ -1274,6 +1283,14 @@ pub(crate) struct FrameCall {
     mixed: Option<u64>,
     /// [`Instance::missed`].
     pub(crate) missed: u32,
+    /// Which of its layer's effects it is.
+    pub(crate) place: Option<u32>,
+    /// The effects on its layer ([`beside`]), and the calls of them it made: what they
+    /// handed it goes with the frame.
+    beside: Vec<bae_aex_host::ipc::BesideEffect>,
+    called: Vec<(&'static Module, Box<Call>)>,
+    /// The comp's layers as BAE sent them, which outlive the frame.
+    layers: *const [CompLayer],
     /// The sounds BAE sent, and what the plug-in asked for besides.
     pub(crate) sounds: Vec<Sound>,
     /// Which of them it asked for.
@@ -1710,6 +1727,15 @@ impl FrameCall {
 }
 
 impl FrameCall {
+    /// The depth of its pixels.
+    fn depth(&self) -> Depth {
+        match world_format(&self.input) {
+            ARGB128 => Depth::Float,
+            ARGB64 => Depth::Sixteen,
+            _ => Depth::Eight,
+        }
+    }
+
     /// The pixels of layer parameter `index` (0: the effect's own layer) at `t`, not
     /// the frame's time, as PF_CHECKOUT_PARAM gives them. As in AE there are pixels
     /// before its layer starts too, empty ones, and none when it is set to none. Of a
@@ -2611,7 +2637,9 @@ unsafe extern "C" fn checkout_layer(
     };
     if checkout == Checkout::Input {
         // SAFETY: the plug-in's request, or null.
-        if let Some(r) = unsafe { req.as_ref() }.map(|r| r.rect) {
+        if let Some(request) = unsafe { req.as_ref() } {
+            frame.asks_whole |= request.preserve_rgb_of_zero_alpha != 0;
+            let r = request.rect;
             frame.input_asked = Some(match frame.input_asked {
                 Some(a) => ae::PF_LRect {
                     left: a.left.min(r.left),
@@ -5936,6 +5964,7 @@ impl Module {
                 },
                 layer_ids,
                 input_asked: None,
+                asks_whole: false,
                 wanted: Vec::new(),
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
@@ -5946,6 +5975,10 @@ impl Module {
                 renders_read: Vec::new(),
                 mixed: None,
                 missed: instance.missed,
+                place: context.place,
+                beside: context.beside.clone(),
+                called: Vec::new(),
+                layers: comp,
                 sounds: context.sounds.clone(),
                 heard: vec![false; context.sounds.len()],
                 handed: Vec::new(),
@@ -5978,6 +6011,11 @@ impl Module {
             )
         };
         self.dispose_arbitrary(made);
+        // SAFETY: as above.
+        let called = unsafe { (*call).frame.as_mut() }.map(|f| std::mem::take(&mut f.called));
+        for (module, mut call) in called.unwrap_or_default() {
+            let _ = module.end_frame(&raw mut *call, Ok(()));
+        }
         if let Some(what) = layers {
             return Err(Error::NeedsLayers(what));
         }
@@ -6045,6 +6083,7 @@ impl Module {
                 values_at: Vec::new(),
                 varies: None,
                 mixed: None,
+                whole: false,
             });
         }
         let r = when.request(asked).unwrap_or(input);
@@ -6102,6 +6141,7 @@ impl Module {
                 values_at: Vec::new(),
                 varies: None,
                 mixed: None,
+                whole: false,
             };
             instance.keep_pre_render(LastPreRender {
                 key,
@@ -6121,7 +6161,9 @@ impl Module {
         let varies = self.varies_now(&mut in_data);
         let pre = self.pre_render(&mut in_data, request, depth, None);
         // SAFETY: the pre-render is over; `call` is live.
-        let mixed = unsafe { (*call).frame.as_ref() }.and_then(|f| f.mixed);
+        let (mixed, whole) = unsafe { (*call).frame.as_ref() }
+            .map(|f| (f.mixed, f.asks_whole))
+            .unwrap_or_default();
         // SAFETY: as above.
         let deaf = unsafe { (*call).frame.as_ref() }.is_some_and(|f| !f.sounds_wanted.is_empty());
         // SAFETY: as above.
@@ -6161,6 +6203,7 @@ impl Module {
             values_at,
             varies,
             mixed,
+            whole,
         };
         // (Those it reads only when it draws are no checkouts of this.)
         let own = rendered.times.is_empty()
@@ -8178,6 +8221,14 @@ pub(crate) mod tests {
                 let mix = (*extra.cb).GuidMixInPtr.unwrap();
                 let key = i.current_time / 2;
                 assert_eq!(mix(i.effect_ref, 4, (&raw const key).cast()), 0);
+                // At one time it asks for its layer with the colours under transparent pixels.
+                let mut request = (*extra.input).output_request;
+                request.preserve_rgb_of_zero_alpha = (i.current_time == 2) as _;
+                let mut result = std::mem::zeroed();
+                let (at, step, scale) = (i.current_time, i.time_step, i.time_scale);
+                let checkout = (*extra.cb).checkout_layer.unwrap();
+                let err = checkout(i.effect_ref, 0, 0, &request, at, step, scale, &mut result);
+                assert_eq!(err, 0);
             }
         }
         0
@@ -8185,6 +8236,7 @@ pub(crate) mod tests {
 
     /// What a plug-in says of whether a frame's picture is another one: by its parameters
     /// now, and by what it mixes in. It finds the flags it set that may change (AE 26.2.1).
+    /// And whether it asks for the colours under transparent pixels.
     #[test]
     fn a_plug_in_says_whether_the_picture_is_another_one() {
         let module = super::dialog::tests::set_up("Says", says_when);
@@ -8198,13 +8250,15 @@ pub(crate) mod tests {
             let pre = module
                 .bounds(&mut instance, &when, &[], all, None, eight, &[], &context)
                 .unwrap();
-            (pre.varies, pre.mixed.unwrap())
+            (pre.varies, pre.mixed.unwrap(), pre.whole)
         });
         module.forget(instance);
         let varies = [false, false, false, true, true].map(Some);
         assert_eq!(said.map(|s| s.0), varies);
         assert_eq!((said[0].1, said[3].1), (said[1].1, said[4].1));
         assert_ne!(said[1].1, said[2].1);
+        let whole = [false, false, true, false, false];
+        assert_eq!(said.map(|s| s.2), whole);
         let flags = (
             ae::PF_OutFlag_NON_PARAM_VARY as ae::A_long,
             ae::PF_OutFlag2_REVEALS_ZERO_ALPHA as ae::A_long,

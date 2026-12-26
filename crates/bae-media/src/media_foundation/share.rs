@@ -32,8 +32,10 @@ use crate::yuv::YuvLayout;
 /// in flight is waited for (at most [`WAIT`]).
 const SLOTS: usize = 3;
 /// Longest wait for the GPU (a conversion still reading a texture, the copy
-/// into it) before the frame fails instead of hanging the decoder.
-const WAIT: Duration = Duration::from_secs(2);
+/// into it) before the frame fails instead of hanging the decoder. A card whose memory
+/// other programs have is that slow for a while; one that hangs is reset by Windows
+/// sooner than this, and the wait ends with the device.
+const WAIT: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 struct Fence {

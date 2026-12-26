@@ -18,7 +18,7 @@ mod timeline;
 mod tools;
 mod zh;
 
-pub use session::{EditSession, Points, SharedEdit, Tool, View};
+pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::PanelKind;
@@ -37,7 +37,7 @@ impl AppModule for EditUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_edit::EditModule);
-        let session = SharedEdit::default();
+        let (session, source) = SharedEdit::both();
         let habits = session.lock().habits;
         bae_ui::i18n::register(habits.zh);
         bae_ui::i18n::register(zh::ZH);
@@ -54,7 +54,7 @@ impl AppModule for EditUiModule {
             effects: app.registry::<dyn bae_render::Effect>(),
         };
         for (id, title) in habits.panels {
-            let (session, kit) = (session.clone(), kit.clone());
+            let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
             let kind = match *id {
                 // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
                 // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
@@ -75,7 +75,20 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
                 "edit_program" => PanelKind::new(*title, move |_| {
-                    Box::new(monitor::ProgramPanel::new(session.clone(), kit.clone()))
+                    let program = session.clone();
+                    Box::new(monitor::MonitorPanel::new(
+                        program.clone(),
+                        program,
+                        kit.clone(),
+                    ))
+                }),
+                // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
+                // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
+                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
+                // Covers in part: `pr:PR-MON-022`: its clips do not show
+                "edit_source" => PanelKind::new(*title, move |_| {
+                    let (source, program) = (source.clone(), session.clone());
+                    Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
                 "edit_meters" => PanelKind::new(*title, move |_| {

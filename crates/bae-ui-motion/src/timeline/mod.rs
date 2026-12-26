@@ -30,6 +30,7 @@ mod switches;
 mod tests;
 mod waveform;
 mod wheel;
+mod work_area;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

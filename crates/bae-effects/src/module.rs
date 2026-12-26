@@ -25,7 +25,9 @@ use std::sync::Arc;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::EffectDef;
 use bae_render::Effect;
-use bae_render::effect::{DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, registry_id, transition_id};
+use bae_render::effect::{
+    DEEP_GLOW_ID, FRAME_INTERPOLATOR_ID, LONG_SHADOW_ID, registry_id, transition_id,
+};
 
 use crate::catalog::EffectInfo;
 use crate::premiere::{self, ClipEffect};
@@ -107,6 +109,10 @@ impl AppModule for EffectsModule {
             if let Err(e) = tx.register_arc(owner.clone(), DEEP_GLOW_ID, glow) {
                 tracing::warn!("Deep Glow is not registered: {e}");
             }
+            let shadow = Arc::new(crate::effects::long_shadow::LongShadow::default());
+            if let Err(e) = tx.register_arc(owner.clone(), LONG_SHADOW_ID, shadow) {
+                tracing::warn!("Long Shadow is not registered: {e}");
+            }
             for b in crate::builtins() {
                 if let Err(e) =
                     tx.register_arc(owner.clone(), registry_id(&b.info.match_name), b.effect())
@@ -180,9 +186,11 @@ mod tests {
         let effects = app.get_registry::<dyn Effect>().expect("effects");
         let infos = app.get_registry::<EffectInfo>().expect("infos");
         assert_eq!(defs.len(), n);
+        // (And the interpolator, what stands in for Deep Glow and Long Shadow, the
+        // transitions and Premiere's own.)
         let between = transitions::all();
         let own = premiere::own();
-        assert_eq!(effects.len(), n + 2 + between.len() + own.len());
+        assert_eq!(effects.len(), n + 3 + between.len() + own.len());
         let clips = app.get_registry::<ClipEffect>().expect("clips");
         assert_eq!(clips.len(), premiere::list().len());
         assert!(
@@ -194,7 +202,7 @@ mod tests {
         assert!(library.sync(&effects));
         assert!(!library.sync(&effects));
         assert!(library.frame_interpolator().is_some());
-        assert_eq!(library.len(), n + 1 + own.len());
+        assert_eq!(library.len(), n + 2 + own.len());
         assert!(library.get("ADBE Gaussian Blur 2").is_some());
         for b in crate::builtins() {
             let name = b.info.match_name.as_str();

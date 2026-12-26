@@ -103,6 +103,38 @@ pub(super) enum Move {
     Quarters,
     /// A box from a corner.
     Inset(Side),
+    /// The same quarters that go to the middle.
+    Together,
+    /// So many cells across and down, one after the other.
+    Cells([u32; 2], Order),
+    /// Two bars across and three down, every second row half a bar later.
+    Staggered,
+    /// A triangle from the middle of each edge.
+    Points,
+    /// Three diamonds beside each other.
+    Shapes,
+    Star,
+    /// Eight hands, each clockwise to the next.
+    Pinwheel,
+    /// From the top, with an edge of blocks that is never the same.
+    Ragged,
+    /// Cells of its negative, more and more, and from half way on of the other one in their place.
+    Inverted,
+    /// The one that goes inside itself, a smaller one with every frame.
+    Trails,
+}
+
+/// In which order cells come.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(super) enum Order {
+    /// The white fields of a chessboard, then the black ones.
+    Chess,
+    /// Around, inwards.
+    Spiral,
+    /// There and back.
+    ZigZag,
+    Random,
 }
 
 /// The shapes of the shader.
@@ -118,6 +150,16 @@ enum Kind {
     Wedge,
     Bands,
     Blinds,
+    Around,
+    Cells,
+    Staggered,
+    Points,
+    Shapes,
+    Star,
+    Pinwheel,
+    Ragged,
+    Inverted,
+    Trails,
 }
 
 /// What the shader is told (`Moves` there).
@@ -133,9 +175,9 @@ struct Shape {
 }
 
 impl Move {
-    /// At `p` of the way; `counted` is that for those that count their frames
-    /// ([`super::counted`]).
-    fn shape(self, size: DVec2, p: f64, counted: f64) -> Shape {
+    /// At `p` of the way, a `step` more with every frame; `counted` is that for those that count
+    /// their frames ([`super::counted`]).
+    fn shape(self, size: DVec2, p: f64, counted: f64, step: f64) -> Shape {
         let half = size / 2.0;
         let of = |kind, shape| Shape {
             kind,
@@ -295,7 +337,67 @@ impl Move {
                 let first = from.corner() * (size - by);
                 boxed(first, first + by)
             }
+            Move::Together => {
+                let by = whole(half * p);
+                Shape {
+                    kind: Kind::Around,
+                    gone: -by,
+                    parts: [true; 2],
+                    ..boxed(by, size - by)
+                }
+            }
+            Move::Cells(cells, order) => {
+                let [across, down] = cells.map(f64::from);
+                let some = match order {
+                    Order::Random => p,
+                    _ => (across * down * p + 1e-6).floor(),
+                };
+                of(Kind::Cells, [across, down, some, f64::from(order as u32)])
+            }
+            Move::Staggered => {
+                // (It is there a frame before the end.)
+                let p = (p / (1.0 - step).max(0.5)).min(1.0);
+                let by = (size.x / 2.0 * p + 1e-6).floor();
+                of(Kind::Staggered, [2.0, 3.0, by, 0.0])
+            }
+            Move::Points => of(Kind::Points, [p / 2.0, 0.0, 0.0, 0.0]),
+            Move::Shapes => of(Kind::Shapes, [p, 3.0, 0.0, 0.0]),
+            Move::Star if p >= 1.0 => boxed(DVec2::ZERO, size),
+            Move::Star => of(Kind::Star, [half.x * p, 3.0 * half.x * p, 0.0, 0.0]),
+            Move::Pinwheel => of(Kind::Pinwheel, [p, 8.0, 0.0, 0.0]),
+            Move::Ragged => of(Kind::Ragged, [32.0, 24.0, (27.2 * p).floor(), p]),
+            Move::Inverted => {
+                let middle = middle_frame(step);
+                let (part, second) = match p < middle - 1e-6 {
+                    true => (p / middle, 0.0),
+                    false => ((p - middle) / (1.0 - middle), 1.0),
+                };
+                of(Kind::Inverted, [20.0, 15.0, part, second])
+            }
+            Move::Trails => {
+                let frames = if step > 0.0 { 1.0 / step } else { 25.0 };
+                let (at, middle) = ((p * frames).round(), (frames / 2.0 + 1e-6).floor());
+                let first = if at < middle {
+                    0.0
+                } else {
+                    (at - middle).max(1.0)
+                };
+                of(Kind::Trails, [frames, first, at.min(middle), 0.0])
+            }
         }
+    }
+}
+
+/// To the pixel before, whatever is lost in counting.
+pub(super) fn whole(at: DVec2) -> DVec2 {
+    (at + 1e-6).floor()
+}
+
+/// The frame in the middle of a transition, from where some do something else.
+pub(super) fn middle_frame(step: f64) -> f64 {
+    match step > 0.0 {
+        true => (0.5 / step + 1e-6).floor() * step,
+        false => 0.5,
     }
 }
 
@@ -332,7 +434,7 @@ pub(super) fn draw(
     params: &EffectParams<'_>,
     [goes, comes]: [&GpuImage; 2],
     frame: IRect,
-    (how, p, counted): (Move, f64, f64),
+    (how, p, counted, step): (Move, f64, f64, f64),
     roi: IRect,
 ) -> Result<GpuImage, RenderError> {
     let rt = gpu::runtime(target.gpu());
@@ -345,7 +447,7 @@ pub(super) fn draw(
         ImageAlpha::Opaque => 2,
     };
     let [width, height] = frame.size().map(f64::from);
-    let s = how.shape(dvec2(width, height), p, counted);
+    let s = how.shape(dvec2(width, height), p, counted, step);
     let on = |yes: bool| f64::from(u8::from(yes));
     let corner = [f64::from(frame.x0), f64::from(frame.y0), width, height];
     let numbers = [

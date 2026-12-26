@@ -90,6 +90,7 @@ mod sampler;
 mod shader_compilation;
 mod fxc_cache;
 pub use fxc_cache::{bake_fxc_into, set_fxc_cache_directory};
+pub use suballocation::small_memory_blocks;
 mod suballocation;
 mod types;
 mod view;

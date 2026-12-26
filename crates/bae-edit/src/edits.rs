@@ -718,6 +718,50 @@ pub fn part_of(
     Ok((from, to - from))
 }
 
+/// Where a source goes and which part of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Points {
+    pub at: Time,
+    pub source_in: Time,
+    pub source_out: Time,
+}
+
+/// From the in and out points there are, of a source `long` and of a sequence (three-point
+/// editing): three say where the fourth is, and the playhead is the in point where the sequence
+/// has none. Of four the source's out point does not count.
+pub fn three_points(
+    source: (Option<Time>, Option<Time>),
+    long: Option<Time>,
+    sequence: (Option<Time>, Option<Time>),
+    playhead: Time,
+) -> Result<Points, Refused> {
+    let (source_in, duration) = match (sequence, source) {
+        ((Some(from), Some(to)), (own, end)) => {
+            let duration = to - from;
+            let back = end.map(|end| (end - duration).max(Time::ZERO));
+            (own.or(back).unwrap_or_default(), duration)
+        }
+        (_, (own, end)) => {
+            let from = own.unwrap_or_default();
+            let to = end.or(long).unwrap_or(from + STILL);
+            (from, to - from)
+        }
+    };
+    if duration <= Time::ZERO {
+        return refuse("the out point is not after the in point");
+    }
+    let at = match sequence {
+        (Some(from), _) => from,
+        (None, Some(to)) => to - duration,
+        (None, None) => playhead,
+    };
+    Ok(Points {
+        at: at.max(Time::ZERO),
+        source_in,
+        source_out: source_in + duration,
+    })
+}
+
 /// Whole frames of `t`, towards nothing.
 fn whole(t: Time, frame: Time) -> Time {
     match t {
