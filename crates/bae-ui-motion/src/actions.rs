@@ -5675,6 +5675,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "导入 Adobe Premiere 项目...",
     ),
     ("Import Premiere Sequence...", "导入 Premiere 序列..."),
+    (
+        "Export Adobe Premiere Project...",
+        "导出 Adobe Premiere 项目...",
+    ),
     ("Interpret Footage: Main...", "解释素材：主要..."),
     ("Interpret Footage: Proxy...", "解释素材：代理..."),
     // Expression and keyframe commands (AE 26's Chinese menus).
