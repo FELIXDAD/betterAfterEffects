@@ -1,0 +1,7238 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。下列数值是本次会话进入控件时的显示值，不能当作出厂预设。范围由滑块端点或数值框方向键实测。没有接压感笔，未测硬件实际输出和锁定后切换预设。",
+  "cases": [
+    {
+      "id": "PS-BRUSHSETTINGS-001",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开画笔设置",
+      "result": "515 × 868 物理像素。折算 343.33 × 578.67 px。当前工具为移动，参数为空且灰显。左侧从上到下为笔尖形状、形状动态、散布、纹理、双重画笔、颜色动态、传递、画笔笔势、杂色、湿边、建立、平滑、保护纹理。右侧依次为预设、大小、翻转、角度、圆度、硬度、间距，下方是预览。",
+      "screenshot": "brush-settings.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-002",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 515 物理像素",
+      "result": "515 × 868 物理像素。折算 343.33 × 578.67 px。",
+      "screenshot": "brush-settings-min.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-003",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 868 物理像素。折算 522.0 × 578.67 px。",
+      "screenshot": "brush-settings-wide.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-004",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025"
+      ],
+      "start": "前述文档，画笔设置在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 6 项。弹层折算 155.33 × 142.67 px。按 Esc 收起。",
+      "screenshot": "brush-settings-menu.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-005",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状 · Brush Tip Shape",
+      "action": "关闭所有动态，打开笔尖形状页",
+      "result": "大小 100 px，翻转 X、Y 均关，角度 0°，圆度 100%，硬度 50%，间距勾选，25%。右侧有圆度、角度预览。",
+      "screenshot": "brush-settings-plain.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-006",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，大小 为 100 像素",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1 像素、5000 像素。",
+      "parameter": "大小",
+      "before": "100 像素",
+      "min": "1 像素",
+      "max": "5000 像素",
+      "trackY": 200.0,
+      "screenshot": "brush-settings-plain.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-007",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，硬度 为 50%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "硬度",
+      "before": "50%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 330.0,
+      "screenshot": "brush-settings-plain.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-008",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，间距 为 25%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1%、1000%。",
+      "parameter": "间距",
+      "before": "25%",
+      "min": "1%",
+      "max": "1000%",
+      "trackY": 376.0,
+      "screenshot": "brush-settings-plain.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-009",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · Shape Dynamics",
+      "action": "单击左列文字，坐标 60、106.0",
+      "result": "大小、角度、圆度抖动各有控制下拉框。控制为关时最小直径、倾斜缩放比例、最小圆度无值。下方有翻转 X 抖动、翻转 Y 抖动和画笔投影。",
+      "screenshot": "brush-settings-shape.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-010",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，大小抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "大小抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 68.0,
+      "screenshot": "brush-settings-shape.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-011",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，角度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "角度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 238.0,
+      "screenshot": "brush-settings-shape.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-012",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，圆度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "圆度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 316.0,
+      "screenshot": "brush-settings-shape.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-013",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "散布 · Scattering",
+      "action": "单击左列文字，坐标 60、130.0",
+      "result": "两轴关，散布和数量抖动各有控制下拉框。重新勾选本页时散布显示 30%。",
+      "screenshot": "brush-settings-scatter.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-014",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "散布，散布 为 30%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、1000%。",
+      "parameter": "散布",
+      "before": "30%",
+      "min": "0%",
+      "max": "1000%",
+      "trackY": 68.0,
+      "screenshot": "brush-settings-scatter.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-015",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "散布，数量 为 1",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1、16。",
+      "parameter": "数量",
+      "before": "1",
+      "min": "1",
+      "max": "16",
+      "trackY": 146.0,
+      "screenshot": "brush-settings-scatter.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-016",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "散布，数量抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "数量抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 192.0,
+      "screenshot": "brush-settings-scatter.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-017",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理 · Texture",
+      "action": "单击左列文字，坐标 60、154.0",
+      "result": "先是图案选择、反相和加号。缩放、亮度、对比度下方是已勾选的为每个笔尖设置纹理。模式为高度，深度 100%，控制为关，最小深度无值。",
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-018",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，缩放 为 100%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1%、1000%。",
+      "parameter": "缩放",
+      "before": "100%",
+      "min": "1%",
+      "max": "1000%",
+      "trackY": 104.0,
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-019",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，亮度 为 0",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 -150、150。",
+      "parameter": "亮度",
+      "before": "0",
+      "min": "-150",
+      "max": "150",
+      "trackY": 148.0,
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-020",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，对比度 为 0",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 -50、100。",
+      "parameter": "对比度",
+      "before": "0",
+      "min": "-50",
+      "max": "100",
+      "trackY": 192.0,
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-021",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，深度 为 100%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "深度",
+      "before": "100%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 288.67,
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-022",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，深度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "深度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 380.67,
+      "screenshot": "brush-settings-texture.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-023",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔 · Dual Brush",
+      "action": "单击左列文字，坐标 60、178.0",
+      "result": "模式为颜色加深，翻转关。第二笔尖列表每行五项。散布的两轴关。",
+      "screenshot": "brush-settings-dual.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-024",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔，大小 为 25 像素",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1 像素、5000 像素。",
+      "parameter": "大小",
+      "before": "25 像素",
+      "min": "1 像素",
+      "max": "5000 像素",
+      "trackY": 294.67,
+      "screenshot": "brush-settings-dual.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-025",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔，间距 为 25%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1%、1000%。",
+      "parameter": "间距",
+      "before": "25%",
+      "min": "1%",
+      "max": "1000%",
+      "trackY": 340.67,
+      "screenshot": "brush-settings-dual.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-026",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔，散布 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、1000%。",
+      "parameter": "散布",
+      "before": "0%",
+      "min": "0%",
+      "max": "1000%",
+      "trackY": 386.67,
+      "screenshot": "brush-settings-dual.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-027",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔，数量 为 1",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1、16。",
+      "parameter": "数量",
+      "before": "1",
+      "min": "1",
+      "max": "16",
+      "trackY": 432.67,
+      "screenshot": "brush-settings-dual.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-028",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态 · Color Dynamics",
+      "action": "单击左列文字，坐标 60、202.0",
+      "result": "应用每笔尖已勾选。前景/背景抖动下方为控制，接着是色相、饱和度、亮度抖动和纯度。",
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-029",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态，前景/背景抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "前景/背景抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 85.33,
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-030",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态，色相抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "色相抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 163.33,
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-031",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态，饱和度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "饱和度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 209.33,
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-032",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态，亮度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "亮度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 255.33,
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-033",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态，纯度 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 -100%、+100%。",
+      "parameter": "纯度",
+      "before": "0%",
+      "min": "-100%",
+      "max": "+100%",
+      "trackY": 301.33,
+      "screenshot": "brush-settings-color.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-034",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递 · Transfer",
+      "action": "单击左列文字，坐标 60、226.0",
+      "result": "不透明度和流量每组都有抖动、控制和最小值。普通画笔的湿度、混合两组均灰显。",
+      "screenshot": "brush-settings-transfer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-035",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递，不透明度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "不透明度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 68.0,
+      "screenshot": "brush-settings-transfer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-036",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递，流量抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "流量抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 172.0,
+      "screenshot": "brush-settings-transfer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-037",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔势 · Brush Pose",
+      "action": "单击左列文字，坐标 60、250.0",
+      "result": "倾斜 X、倾斜 Y、旋转和压力各自带覆盖开关，四个覆盖初始均关。",
+      "screenshot": "brush-settings-pose.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-038",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔势，倾斜X 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 -100%、100%。",
+      "parameter": "倾斜X",
+      "before": "0%",
+      "min": "-100%",
+      "max": "100%",
+      "trackY": 68.0,
+      "screenshot": "brush-settings-pose.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-039",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔势，倾斜Y 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 -100%、100%。",
+      "parameter": "倾斜Y",
+      "before": "0%",
+      "min": "-100%",
+      "max": "100%",
+      "trackY": 137.33,
+      "screenshot": "brush-settings-pose.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-040",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔势，旋转 为 0°",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0°、360°。",
+      "parameter": "旋转",
+      "before": "0°",
+      "min": "0°",
+      "max": "360°",
+      "trackY": 206.67,
+      "screenshot": "brush-settings-pose.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-041",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔势，压力 为 100%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1%、100%。",
+      "parameter": "压力",
+      "before": "100%",
+      "min": "1%",
+      "max": "100%",
+      "trackY": 276.0,
+      "screenshot": "brush-settings-pose.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-042",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · Shape Dynamics",
+      "action": "选择钢笔斜度和钢笔压力",
+      "result": "大小控制改为钢笔斜度，圆度控制改为钢笔压力。最小直径、倾斜缩放比例和最小圆度可编辑，控制框前出现警告标记。",
+      "screenshot": "brush-settings-shape-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-043",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，最小直径 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小直径",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 140.0,
+      "screenshot": "brush-settings-shape-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-044",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，倾斜缩放比例 为 200%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、200%。",
+      "parameter": "倾斜缩放比例",
+      "before": "200%",
+      "min": "0%",
+      "max": "200%",
+      "trackY": 186.0,
+      "screenshot": "brush-settings-shape-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-045",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，最小圆度 为 25%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 1%、100%。",
+      "parameter": "最小圆度",
+      "before": "25%",
+      "min": "1%",
+      "max": "100%",
+      "trackY": 388.0,
+      "screenshot": "brush-settings-shape-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-046",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · Shape Dynamics",
+      "action": "切换为渐隐",
+      "result": "大小控制改为渐隐。右边出现步数 25，最小直径仍能编辑，倾斜缩放比例灰显。",
+      "screenshot": "brush-settings-shape-fade.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-047",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理 · Texture",
+      "action": "选择钢笔压力",
+      "result": "深度抖动控制选钢笔压力，最小深度出现 0%。",
+      "screenshot": "brush-settings-texture-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-048",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理，最小深度 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小深度",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 334.67,
+      "screenshot": "brush-settings-texture-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-049",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递 · Transfer",
+      "action": "切换混合器画笔",
+      "result": "混合器画笔工具下不透明度抖动整组灰显，流量、湿度、混合三组可用。左侧双重画笔、颜色动态、杂色和湿边也灰显。",
+      "screenshot": "brush-settings-transfer-mixer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-050",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递，湿度抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "湿度抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 276.0,
+      "screenshot": "brush-settings-transfer-mixer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-051",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递，混合抖动 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "混合抖动",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 380.0,
+      "screenshot": "brush-settings-transfer-mixer.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-052",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递 · Transfer",
+      "action": "湿度与混合均选钢笔压力",
+      "result": "混合器画笔，湿度与混合的控制均选钢笔压力。两个最小值框显示 0%。",
+      "screenshot": "brush-settings-transfer-mixer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-053",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递，最小湿度 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小湿度",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 328.0,
+      "screenshot": "brush-settings-transfer-mixer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-054",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "传递，最小混合 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小混合",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 432.0,
+      "screenshot": "brush-settings-transfer-mixer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-055",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递 · Transfer",
+      "action": "两处均选钢笔压力",
+      "result": "不透明度抖动与流量抖动的控制均切到钢笔压力，两个最小框均显示 0%。",
+      "screenshot": "brush-settings-transfer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-056",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递，最小不透明度 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小不透明度",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 120.0,
+      "screenshot": "brush-settings-transfer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-057",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递，最小流量 为 0%",
+      "action": "从滑块把手先拖至最左，再拖至最右",
+      "result": "数值依次为 0%、100%。",
+      "parameter": "最小流量",
+      "before": "0%",
+      "min": "0%",
+      "max": "100%",
+      "trackY": 224.0,
+      "screenshot": "brush-settings-transfer-pen.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-058",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · 大小",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮"
+      ],
+      "screenshot": "brush-settings-shape-size.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-059",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · 角度",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮 / 旋转 / 初始方向 / 方向。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转",
+        "初始方向",
+        "方向"
+      ],
+      "screenshot": "brush-settings-shape-angle.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-060",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态 · 圆度",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮 / 旋转。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "screenshot": "brush-settings-shape-round.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-061",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "散布 · 散布量",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮 / 旋转。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "screenshot": "brush-settings-scatter-control.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-062",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "纹理 · 模式",
+      "action": "展开下拉框",
+      "result": "正片叠底 / 减去 / 变暗 / 叠加 / 颜色减淡 / 颜色加深 / 线性加深 / 实色混合 / 线性高度 / 高度。",
+      "options": [
+        "正片叠底",
+        "减去",
+        "变暗",
+        "叠加",
+        "颜色减淡",
+        "颜色加深",
+        "线性加深",
+        "实色混合",
+        "线性高度",
+        "高度"
+      ],
+      "screenshot": "brush-settings-texture-mode.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-063",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "双重画笔 · 模式",
+      "action": "展开下拉框",
+      "result": "正片叠底 / 变暗 / 叠加 / 颜色减淡 / 颜色加深 / 线性加深 / 实色混合 / 线性高度。",
+      "options": [
+        "正片叠底",
+        "变暗",
+        "叠加",
+        "颜色减淡",
+        "颜色加深",
+        "线性加深",
+        "实色混合",
+        "线性高度"
+      ],
+      "screenshot": "brush-settings-dual-mode.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-064",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "颜色动态 · 前景/背景",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮 / 旋转。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "screenshot": "brush-settings-color-control.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-065",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "传递 · 不透明度",
+      "action": "展开下拉框",
+      "result": "关 / 渐隐 / 钢笔压力 / 钢笔斜度 / 光笔轮。",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮"
+      ],
+      "screenshot": "brush-settings-transfer-control.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-066",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，焦点在角度",
+      "action": "全选后输入 -180，按 ↓",
+      "result": "仍是 -180°。"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-067",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，焦点在角度",
+      "action": "全选后输入 180，按 ↑",
+      "result": "仍是 180°。"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-068",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，焦点在圆度",
+      "action": "全选后输入 0，按 ↓",
+      "result": "仍是 0%。"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-069",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，焦点在圆度",
+      "action": "全选后输入 100，按 ↑",
+      "result": "仍是 100%。"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-070",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "画笔笔尖形状，圆度为 1%",
+      "action": "按 ↓",
+      "result": "编辑框显示 0%。"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-071",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，大小控制为渐隐",
+      "action": "步数输入 1 后按 ↓",
+      "result": "仍为 1。",
+      "screenshot": "brush-settings-shape-steps.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-072",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "形状动态，大小控制为渐隐",
+      "action": "步数输入 9999 后按 ↑",
+      "result": "仍为 9999。改回原值 25。",
+      "screenshot": "brush-settings-shape-steps.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-073",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "普通画笔，笔尖形状页",
+      "action": "点击杂色开关，坐标 22.67、274.0",
+      "result": "开启后仍显示笔尖形状。五项开启后一起读回，noise 为真。",
+      "property": "noise",
+      "checked": true,
+      "screenshot": "brush-settings-switches.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-074",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "普通画笔，笔尖形状页",
+      "action": "点击湿边开关，坐标 22.67、298.0",
+      "result": "开启后仍显示笔尖形状。五项开启后一起读回，wetEdges 为真。",
+      "property": "wetEdges",
+      "checked": true,
+      "screenshot": "brush-settings-switches.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-075",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "普通画笔，笔尖形状页",
+      "action": "点击建立开关，坐标 22.67、322.0",
+      "result": "开启后仍显示笔尖形状。五项开启后一起读回，repeat 为真。",
+      "property": "repeat",
+      "checked": true,
+      "screenshot": "brush-settings-switches.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-076",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "普通画笔，笔尖形状页",
+      "action": "点击平滑开关，坐标 22.67、346.0",
+      "result": "开启后仍显示笔尖形状。五项开启后一起读回，smoothing 为真。",
+      "property": "smoothing",
+      "checked": true,
+      "screenshot": "brush-settings-switches.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-077",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025",
+        "ps:tool/paintbrushTool"
+      ],
+      "start": "普通画笔，笔尖形状页",
+      "action": "点击保护纹理开关，坐标 22.67、370.0",
+      "result": "开启后仍显示笔尖形状。五项开启后一起读回，protectTexture 为真。",
+      "property": "protectTexture",
+      "checked": true,
+      "screenshot": "brush-settings-switches.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        515,
+        868
+      ],
+      "size": [
+        343.33,
+        578.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            327.33,
+            562.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            350.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            304.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "硬度",
+          "rect": [
+            124.67,
+            305.33,
+            146.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            278.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "圆度:",
+          "rect": [
+            147.33,
+            278.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            248.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "角度:",
+          "rect": [
+            147.33,
+            248.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            272.0,
+            174.0,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大小",
+          "rect": [
+            124.67,
+            174.0,
+            112.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            317.33,
+            40.67,
+            16.0,
+            122.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "画笔",
+          "rect": [
+            35.33,
+            38.67,
+            50.0,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#343434",
+        "#292929",
+        "#262626",
+        "#2B2B2B",
+        "#303030",
+        "#444444"
+      ],
+      "rules": [
+        {
+          "top": 446.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 547.33,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 552.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "brush-settings.png",
+      "originPx": [
+        2780,
+        425
+      ],
+      "body": [
+        0.67,
+        30.0,
+        341.33,
+        547.33
+      ],
+      "footerInk": [
+        {
+          "label": "新建",
+          "rect": [
+            302.0,
+            558.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        515,
+        868
+      ],
+      "size": [
+        343.33,
+        578.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            327.33,
+            562.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            350.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            304.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "硬度",
+          "rect": [
+            124.67,
+            305.33,
+            146.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            278.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "圆度:",
+          "rect": [
+            147.33,
+            278.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            248.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "角度:",
+          "rect": [
+            147.33,
+            248.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            272.0,
+            174.0,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大小",
+          "rect": [
+            124.67,
+            174.0,
+            112.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            317.33,
+            40.67,
+            16.0,
+            122.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "画笔",
+          "rect": [
+            35.33,
+            38.67,
+            50.0,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#343434",
+        "#292929",
+        "#262626",
+        "#2B2B2B",
+        "#303030",
+        "#444444"
+      ],
+      "rules": [
+        {
+          "top": 446.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 547.33,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 552.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "brush-settings-min.png",
+      "originPx": [
+        2780,
+        425
+      ],
+      "body": [
+        0.67,
+        30.0,
+        341.33,
+        547.33
+      ],
+      "footerInk": [
+        {
+          "label": "新建",
+          "rect": [
+            302.0,
+            558.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        868
+      ],
+      "size": [
+        522.0,
+        578.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            562.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            350.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            278.0,
+            304.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "硬度",
+          "rect": [
+            124.67,
+            305.33,
+            146.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            278.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "圆度:",
+          "rect": [
+            147.33,
+            278.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            188.0,
+            248.67,
+            54.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "角度:",
+          "rect": [
+            147.33,
+            248.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            272.0,
+            174.0,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大小",
+          "rect": [
+            124.67,
+            174.0,
+            112.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            496.0,
+            40.67,
+            16.0,
+            122.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "画笔",
+          "rect": [
+            35.33,
+            38.67,
+            50.0,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#343434",
+        "#303030",
+        "#262626",
+        "#292929",
+        "#2B2B2B",
+        "#444444"
+      ],
+      "rules": [
+        {
+          "top": 552.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "brush-settings-wide.png",
+      "originPx": [
+        2512,
+        425
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        547.33
+      ],
+      "footerInk": [
+        {
+          "label": "新建",
+          "rect": [
+            480.67,
+            558.67,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建画笔预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "清除画笔控制",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复位所有锁定设置",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "将纹理拷贝到其它工具",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ],
+  "pages": [
+    {
+      "label": "画笔笔尖形状",
+      "en": "Brush Tip Shape",
+      "screenshot": "brush-settings-plain.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "25%",
+            "rect": [
+              278.0,
+              350.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "50%",
+            "rect": [
+              278.0,
+              304.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "硬度",
+            "rect": [
+              124.67,
+              305.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "100%",
+            "rect": [
+              188.0,
+              278.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "圆度",
+            "rect": [
+              147.33,
+              278.67,
+              33.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0°",
+            "rect": [
+              188.0,
+              248.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "角度",
+            "rect": [
+              147.33,
+              248.67,
+              33.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "100 像素",
+            "rect": [
+              272.0,
+              174.0,
+              60.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "大小",
+            "rect": [
+              124.67,
+              174.0,
+              112.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "ScrollBar",
+            "label": null,
+            "rect": [
+              317.33,
+              40.67,
+              16.0,
+              122.0
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#2B2B2B",
+          "#262626",
+          "#525252",
+          "#292929",
+          "#575757"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "大小",
+          "initial": "100 像素",
+          "minimum": "1 像素",
+          "maximum": "5000 像素",
+          "trackY": 200.0,
+          "case": "PS-BRUSHSETTINGS-006"
+        },
+        {
+          "label": "硬度",
+          "initial": "50%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 330.0,
+          "case": "PS-BRUSHSETTINGS-007"
+        },
+        {
+          "label": "间距",
+          "initial": "25%",
+          "minimum": "1%",
+          "maximum": "1000%",
+          "trackY": 376.0,
+          "case": "PS-BRUSHSETTINGS-008"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-005"
+    },
+    {
+      "label": "形状动态",
+      "en": "Shape Dynamics",
+      "screenshot": "brush-settings-shape.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              362.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小圆度",
+            "rect": [
+              124.67,
+              363.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              336.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.67,
+              337.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              334.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              290.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "圆度抖动",
+            "rect": [
+              124.67,
+              291.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              258.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              259.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              256.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              212.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "角度抖动",
+            "rect": [
+              124.67,
+              213.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              160.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "倾斜缩放比例",
+            "rect": [
+              124.67,
+              161.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小直径",
+            "rect": [
+              124.67,
+              115.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "大小抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#292929",
+          "#FFFFFF",
+          "#262626",
+          "#525252",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "大小抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 68.0,
+          "case": "PS-BRUSHSETTINGS-010"
+        },
+        {
+          "label": "角度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 238.0,
+          "case": "PS-BRUSHSETTINGS-011"
+        },
+        {
+          "label": "圆度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 316.0,
+          "case": "PS-BRUSHSETTINGS-012"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-009"
+    },
+    {
+      "label": "散布",
+      "en": "Scattering",
+      "screenshot": "brush-settings-scatter.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              212.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              213.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              210.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              166.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "数量抖动",
+            "rect": [
+              124.67,
+              167.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "1",
+            "rect": [
+              278.0,
+              120.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "数量",
+            "rect": [
+              124.67,
+              121.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "30%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "散布",
+            "rect": [
+              124.67,
+              43.33,
+              60.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#262626",
+          "#525252",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "散布",
+          "initial": "30%",
+          "minimum": "0%",
+          "maximum": "1000%",
+          "trackY": 68.0,
+          "case": "PS-BRUSHSETTINGS-014"
+        },
+        {
+          "label": "数量",
+          "initial": "1",
+          "minimum": "1",
+          "maximum": "16",
+          "trackY": 146.0,
+          "case": "PS-BRUSHSETTINGS-015"
+        },
+        {
+          "label": "数量抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 192.0,
+          "case": "PS-BRUSHSETTINGS-016"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-013"
+    },
+    {
+      "label": "纹理",
+      "en": "Texture",
+      "screenshot": "brush-settings-texture.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              401.33,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.67,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              355.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "深度抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              309.33,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小深度",
+            "rect": [
+              124.67,
+              309.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "100%",
+            "rect": [
+              278.0,
+              263.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "深度",
+            "rect": [
+              124.67,
+              263.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "模式",
+            "rect": [
+              124.67,
+              238.67,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              161.33,
+              236.0,
+              107.33,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0",
+            "rect": [
+              278.0,
+              168.67,
+              54.0,
+              12.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "对比度",
+            "rect": [
+              124.67,
+              168.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0",
+            "rect": [
+              278.0,
+              124.67,
+              54.0,
+              12.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "亮度",
+            "rect": [
+              124.67,
+              124.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "100%",
+            "rect": [
+              278.0,
+              78.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "缩放",
+            "rect": [
+              124.67,
+              79.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#262626",
+          "#525252",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "缩放",
+          "initial": "100%",
+          "minimum": "1%",
+          "maximum": "1000%",
+          "trackY": 104.0,
+          "case": "PS-BRUSHSETTINGS-018"
+        },
+        {
+          "label": "亮度",
+          "initial": "0",
+          "minimum": "-150",
+          "maximum": "150",
+          "trackY": 148.0,
+          "case": "PS-BRUSHSETTINGS-019"
+        },
+        {
+          "label": "对比度",
+          "initial": "0",
+          "minimum": "-50",
+          "maximum": "100",
+          "trackY": 192.0,
+          "case": "PS-BRUSHSETTINGS-020"
+        },
+        {
+          "label": "深度",
+          "initial": "100%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 288.67,
+          "case": "PS-BRUSHSETTINGS-021"
+        },
+        {
+          "label": "深度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 380.67,
+          "case": "PS-BRUSHSETTINGS-022"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-017"
+    },
+    {
+      "label": "双重画笔",
+      "en": "Dual Brush",
+      "screenshot": "brush-settings-dual.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "1",
+            "rect": [
+              272.0,
+              407.33,
+              60.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "数量",
+            "rect": [
+              124.67,
+              407.33,
+              140.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              272.0,
+              361.33,
+              60.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "散布",
+            "rect": [
+              124.67,
+              361.33,
+              58.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "25%",
+            "rect": [
+              272.0,
+              315.33,
+              60.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "间距",
+            "rect": [
+              124.67,
+              315.33,
+              140.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "25 像素",
+            "rect": [
+              272.0,
+              268.0,
+              60.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "大小",
+            "rect": [
+              124.67,
+              268.67,
+              112.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "ScrollBar",
+            "label": null,
+            "rect": [
+              317.33,
+              70.0,
+              16.0,
+              186.67
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Static",
+            "label": "模式",
+            "rect": [
+              120.0,
+              42.0,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              156.67,
+              38.67,
+              107.33,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#525252",
+          "#2B2B2B",
+          "#292929",
+          "#262626",
+          "#575757"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "大小",
+          "initial": "25 像素",
+          "minimum": "1 像素",
+          "maximum": "5000 像素",
+          "trackY": 294.67,
+          "case": "PS-BRUSHSETTINGS-024"
+        },
+        {
+          "label": "间距",
+          "initial": "25%",
+          "minimum": "1%",
+          "maximum": "1000%",
+          "trackY": 340.67,
+          "case": "PS-BRUSHSETTINGS-025"
+        },
+        {
+          "label": "散布",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "1000%",
+          "trackY": 386.67,
+          "case": "PS-BRUSHSETTINGS-026"
+        },
+        {
+          "label": "数量",
+          "initial": "1",
+          "minimum": "1",
+          "maximum": "16",
+          "trackY": 432.67,
+          "case": "PS-BRUSHSETTINGS-027"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-023"
+    },
+    {
+      "label": "颜色动态",
+      "en": "Color Dynamics",
+      "screenshot": "brush-settings-color.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              276.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "纯度",
+            "rect": [
+              124.67,
+              276.0,
+              128.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              230.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "亮度抖动",
+            "rect": [
+              124.67,
+              230.0,
+              128.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              184.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "饱和度抖动",
+            "rect": [
+              124.67,
+              184.0,
+              128.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              138.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "色相抖动",
+            "rect": [
+              124.67,
+              138.0,
+              128.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              106.0,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              106.0,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              103.33,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              60.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "前景/背景抖动",
+            "rect": [
+              124.67,
+              60.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#525252",
+          "#292929",
+          "#262626",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "前景/背景抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 85.33,
+          "case": "PS-BRUSHSETTINGS-029"
+        },
+        {
+          "label": "色相抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 163.33,
+          "case": "PS-BRUSHSETTINGS-030"
+        },
+        {
+          "label": "饱和度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 209.33,
+          "case": "PS-BRUSHSETTINGS-031"
+        },
+        {
+          "label": "亮度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 255.33,
+          "case": "PS-BRUSHSETTINGS-032"
+        },
+        {
+          "label": "纯度",
+          "initial": "0%",
+          "minimum": "-100%",
+          "maximum": "+100%",
+          "trackY": 301.33,
+          "case": "PS-BRUSHSETTINGS-033"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-028"
+    },
+    {
+      "label": "传递",
+      "en": "Transfer",
+      "screenshot": "brush-settings-transfer.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              426.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              427.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              400.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              354.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "混合抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              322.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              323.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              296.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              297.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              294.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              250.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "湿度抖动",
+            "rect": [
+              124.67,
+              251.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              218.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              219.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              192.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              193.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              190.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              146.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "流量抖动",
+            "rect": [
+              124.67,
+              147.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              115.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "不透明度抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#525252",
+          "#262626",
+          "#4A4A4A",
+          "#444444"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "不透明度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 68.0,
+          "case": "PS-BRUSHSETTINGS-035"
+        },
+        {
+          "label": "流量抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 172.0,
+          "case": "PS-BRUSHSETTINGS-036"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-034"
+    },
+    {
+      "label": "画笔笔势",
+      "en": "Brush Pose",
+      "screenshot": "brush-settings-pose.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "100%",
+            "rect": [
+              278.0,
+              250.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "压力",
+            "rect": [
+              124.67,
+              250.67,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0°",
+            "rect": [
+              278.0,
+              181.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "旋转",
+            "rect": [
+              124.67,
+              181.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              112.0,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "倾斜 Y",
+            "rect": [
+              124.67,
+              112.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "倾斜 X",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#525252",
+          "#262626",
+          "#292929",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "倾斜X",
+          "initial": "0%",
+          "minimum": "-100%",
+          "maximum": "100%",
+          "trackY": 68.0,
+          "case": "PS-BRUSHSETTINGS-038"
+        },
+        {
+          "label": "倾斜Y",
+          "initial": "0%",
+          "minimum": "-100%",
+          "maximum": "100%",
+          "trackY": 137.33,
+          "case": "PS-BRUSHSETTINGS-039"
+        },
+        {
+          "label": "旋转",
+          "initial": "0°",
+          "minimum": "0°",
+          "maximum": "360°",
+          "trackY": 206.67,
+          "case": "PS-BRUSHSETTINGS-040"
+        },
+        {
+          "label": "压力",
+          "initial": "100%",
+          "minimum": "1%",
+          "maximum": "100%",
+          "trackY": 276.0,
+          "case": "PS-BRUSHSETTINGS-041"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-037"
+    },
+    {
+      "label": "形状动态",
+      "en": "Shape Dynamics",
+      "screenshot": "brush-settings-shape-pen.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "25%",
+            "rect": [
+              278.0,
+              362.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小圆度",
+            "rect": [
+              124.67,
+              363.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              336.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.67,
+              337.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              334.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              290.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "圆度抖动",
+            "rect": [
+              124.67,
+              291.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              258.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              259.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              256.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              212.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "角度抖动",
+            "rect": [
+              124.67,
+              213.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "200%",
+            "rect": [
+              278.0,
+              160.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "倾斜缩放比例",
+            "rect": [
+              124.67,
+              161.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小直径",
+            "rect": [
+              124.67,
+              115.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "大小抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#525252",
+          "#262626",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "最小直径",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 140.0,
+          "case": "PS-BRUSHSETTINGS-043"
+        },
+        {
+          "label": "倾斜缩放比例",
+          "initial": "200%",
+          "minimum": "0%",
+          "maximum": "200%",
+          "trackY": 186.0,
+          "case": "PS-BRUSHSETTINGS-044"
+        },
+        {
+          "label": "最小圆度",
+          "initial": "25%",
+          "minimum": "1%",
+          "maximum": "100%",
+          "trackY": 388.0,
+          "case": "PS-BRUSHSETTINGS-045"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-042"
+    },
+    {
+      "label": "形状动态",
+      "en": "Shape Dynamics",
+      "screenshot": "brush-settings-shape-fade.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "25%",
+            "rect": [
+              278.0,
+              362.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小圆度",
+            "rect": [
+              124.67,
+              363.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              336.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.67,
+              337.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              334.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              290.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "圆度抖动",
+            "rect": [
+              124.67,
+              291.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              258.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              259.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              256.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              212.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "角度抖动",
+            "rect": [
+              124.67,
+              213.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              160.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "倾斜缩放比例",
+            "rect": [
+              124.67,
+              161.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小直径",
+            "rect": [
+              124.67,
+              115.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "25",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "大小抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#525252",
+          "#292929",
+          "#FFFFFF",
+          "#262626",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [],
+      "case": "PS-BRUSHSETTINGS-046"
+    },
+    {
+      "label": "纹理",
+      "en": "Texture",
+      "screenshot": "brush-settings-texture-pen.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              401.33,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.67,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              355.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "深度抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              309.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小深度",
+            "rect": [
+              124.67,
+              309.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "100%",
+            "rect": [
+              278.0,
+              263.33,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "深度",
+            "rect": [
+              124.67,
+              263.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "模式",
+            "rect": [
+              124.67,
+              238.67,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              161.33,
+              236.0,
+              107.33,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "-1",
+            "rect": [
+              278.0,
+              168.67,
+              54.0,
+              12.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "对比度",
+            "rect": [
+              124.67,
+              168.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "-1",
+            "rect": [
+              278.0,
+              124.67,
+              54.0,
+              12.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "亮度",
+            "rect": [
+              124.67,
+              124.0,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "99%",
+            "rect": [
+              278.0,
+              78.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "缩放",
+            "rect": [
+              124.67,
+              79.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#525252",
+          "#262626",
+          "#575757",
+          "#4A4A4A"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "最小深度",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 334.67,
+          "case": "PS-BRUSHSETTINGS-048"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-047"
+    },
+    {
+      "label": "传递",
+      "en": "Transfer",
+      "screenshot": "brush-settings-transfer-mixer.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              426.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              427.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              400.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              354.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "混合抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              322.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              323.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              296.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              297.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              294.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              250.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "湿度抖动",
+            "rect": [
+              124.67,
+              251.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              218.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              219.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              192.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              193.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              190.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              146.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "流量抖动",
+            "rect": [
+              124.67,
+              147.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              115.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "不透明度抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#525252",
+          "#292929",
+          "#262626",
+          "#575757",
+          "#4A4A4A",
+          "#212121"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "湿度抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 276.0,
+          "case": "PS-BRUSHSETTINGS-050"
+        },
+        {
+          "label": "混合抖动",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 380.0,
+          "case": "PS-BRUSHSETTINGS-051"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-049"
+    },
+    {
+      "label": "传递",
+      "en": "Transfer",
+      "screenshot": "brush-settings-transfer-mixer-pen.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              426.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              427.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              400.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              354.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "混合抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              322.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              323.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              296.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              297.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              294.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              250.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "湿度抖动",
+            "rect": [
+              124.67,
+              251.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              218.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              219.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              192.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              193.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              190.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              146.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "流量抖动",
+            "rect": [
+              124.67,
+              147.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              115.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "不透明度抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#525252",
+          "#292929",
+          "#262626",
+          "#575757",
+          "#4A4A4A",
+          "#212121"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "最小湿度",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 328.0,
+          "case": "PS-BRUSHSETTINGS-053"
+        },
+        {
+          "label": "最小混合",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 432.0,
+          "case": "PS-BRUSHSETTINGS-054"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-052"
+    },
+    {
+      "label": "传递",
+      "en": "Transfer",
+      "screenshot": "brush-settings-transfer-pen.png",
+      "layout": {
+        "sizePx": [
+          515,
+          868
+        ],
+        "size": [
+          343.33,
+          578.67
+        ],
+        "controls": [
+          {
+            "kind": "OWL.ResizeGripper",
+            "label": null,
+            "rect": [
+              327.33,
+              562.67,
+              15.33,
+              15.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              426.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              427.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              400.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              401.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              398.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              354.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "混合抖动",
+            "rect": [
+              124.67,
+              355.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              322.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              323.33,
+              29.33,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              296.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              297.33,
+              32.67,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              294.0,
+              78.0,
+              21.33
+            ],
+            "enabled": false
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              250.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "湿度抖动",
+            "rect": [
+              124.67,
+              251.33,
+              146.0,
+              12.67
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              218.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              219.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              192.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              193.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              190.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              146.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "流量抖动",
+            "rect": [
+              124.67,
+              147.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              114.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "最小",
+            "rect": [
+              124.67,
+              115.33,
+              29.33,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Edit",
+            "label": "",
+            "rect": [
+              278.0,
+              88.67,
+              54.0,
+              14.0
+            ],
+            "enabled": false,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "控制",
+            "rect": [
+              156.0,
+              89.33,
+              32.67,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -11,
+              "px": 7.33
+            }
+          },
+          {
+            "kind": "ComboBox",
+            "label": null,
+            "rect": [
+              192.67,
+              86.0,
+              78.0,
+              21.33
+            ],
+            "enabled": true
+          },
+          {
+            "kind": "Edit",
+            "label": "0%",
+            "rect": [
+              278.0,
+              42.67,
+              54.0,
+              14.0
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Static",
+            "label": "不透明度抖动",
+            "rect": [
+              124.67,
+              43.33,
+              146.0,
+              12.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          },
+          {
+            "kind": "Button",
+            "label": "画笔",
+            "rect": [
+              35.33,
+              38.67,
+              50.0,
+              24.67
+            ],
+            "enabled": true,
+            "font": {
+              "face": "Tahoma",
+              "lfHeight": -16,
+              "px": 10.67
+            }
+          }
+        ],
+        "frequentColors": [
+          "#323232",
+          "#FFFFFF",
+          "#292929",
+          "#525252",
+          "#262626",
+          "#4A4A4A",
+          "#444444"
+        ]
+      },
+      "parameters": [
+        {
+          "label": "最小不透明度",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 120.0,
+          "case": "PS-BRUSHSETTINGS-056"
+        },
+        {
+          "label": "最小流量",
+          "initial": "0%",
+          "minimum": "0%",
+          "maximum": "100%",
+          "trackY": 224.0,
+          "case": "PS-BRUSHSETTINGS-057"
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-055"
+    }
+  ],
+  "dropdowns": [
+    {
+      "label": "形状动态 · 大小",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮"
+      ],
+      "case": "PS-BRUSHSETTINGS-058",
+      "screenshot": "brush-settings-shape-size.png",
+      "size": [
+        78.0,
+        91.33
+      ]
+    },
+    {
+      "label": "形状动态 · 角度",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转",
+        "初始方向",
+        "方向"
+      ],
+      "case": "PS-BRUSHSETTINGS-059",
+      "screenshot": "brush-settings-shape-angle.png",
+      "size": [
+        78.0,
+        143.33
+      ]
+    },
+    {
+      "label": "形状动态 · 圆度",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "case": "PS-BRUSHSETTINGS-060",
+      "screenshot": "brush-settings-shape-round.png",
+      "size": [
+        78.0,
+        108.67
+      ]
+    },
+    {
+      "label": "散布 · 散布量",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "case": "PS-BRUSHSETTINGS-061",
+      "screenshot": "brush-settings-scatter-control.png",
+      "size": [
+        78.0,
+        108.67
+      ]
+    },
+    {
+      "label": "纹理 · 模式",
+      "options": [
+        "正片叠底",
+        "减去",
+        "变暗",
+        "叠加",
+        "颜色减淡",
+        "颜色加深",
+        "线性加深",
+        "实色混合",
+        "线性高度",
+        "高度"
+      ],
+      "case": "PS-BRUSHSETTINGS-062",
+      "screenshot": "brush-settings-texture-mode.png",
+      "size": [
+        107.33,
+        178.0
+      ]
+    },
+    {
+      "label": "双重画笔 · 模式",
+      "options": [
+        "正片叠底",
+        "变暗",
+        "叠加",
+        "颜色减淡",
+        "颜色加深",
+        "线性加深",
+        "实色混合",
+        "线性高度"
+      ],
+      "case": "PS-BRUSHSETTINGS-063",
+      "screenshot": "brush-settings-dual-mode.png",
+      "size": [
+        107.33,
+        143.33
+      ]
+    },
+    {
+      "label": "颜色动态 · 前景/背景",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮",
+        "旋转"
+      ],
+      "case": "PS-BRUSHSETTINGS-064",
+      "screenshot": "brush-settings-color-control.png",
+      "size": [
+        78.0,
+        108.67
+      ]
+    },
+    {
+      "label": "传递 · 不透明度",
+      "options": [
+        "关",
+        "渐隐",
+        "钢笔压力",
+        "钢笔斜度",
+        "光笔轮"
+      ],
+      "case": "PS-BRUSHSETTINGS-065",
+      "screenshot": "brush-settings-transfer-control.png",
+      "size": [
+        78.0,
+        91.33
+      ]
+    }
+  ]
+}
