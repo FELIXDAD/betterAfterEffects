@@ -31,15 +31,13 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::{Fit, Pictures, Placing};
-use bae_model::{PrimPath, Stage, UNDO_GROUP, UndoGroup};
-use bae_motion::query;
+use bae_artwork::{self as artwork, CANCELLED, Drawn, Job, Place, Progress, take_back};
+use bae_interop_ai::{Fit, Pictures, Placing, Where};
+use bae_model::{PrimPath, Stage};
 use bae_platform::clipboard::{self, Access, Saved};
 use bae_ui::Invocation;
-use bae_ui_motion::SharedSession;
-use bae_ui_motion::artwork::{
-    self, CANCELLED, Drawn, Job, Placement, Progress, Source, System, Target,
-};
+use bae_ui::work::{Project, Work};
+use bae_ui_artwork::{How, Source, System, TakesArtwork, unlike};
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 
@@ -60,19 +58,30 @@ const ARRIVES: Duration = Duration::from_secs(3);
 const TRYING: Duration = Duration::from_secs(10);
 
 /// What only the document's thread can do.
-#[derive(Debug)]
 pub enum Ask {
-    /// The open project and comp, for the panel.
+    /// The open project and what artwork goes into, for the panel.
     Here(Sender<Json>),
-    /// Where to paste; makes a comp of `size` where none is open.
+    /// Where to paste; makes something of `size` where nothing is open.
     Target {
         size: [f64; 2],
-        reply: Sender<Option<Target>>,
+        placing: Placing,
+        reply: Sender<Result<Box<dyn Place>, String>>,
     },
-    /// Artwork to put into the comp, a few commands at a time.
-    Paste(Box<Placement>),
+    /// Artwork to put there, a few commands at a time.
+    Paste(Box<dyn Work>),
     /// A command, after a paste.
     Run(Invocation),
+}
+
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Ask::Here(_) => "Here",
+            Ask::Target { .. } => "Target",
+            Ask::Paste(_) => "Paste",
+            Ask::Run(_) => "Run",
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -267,7 +276,7 @@ fn said(progress: &Progress) -> Json {
         "steps": steps,
         "longest_frame": longest,
         "missing_fonts": progress.missing_fonts,
-        "unlike": crate::unlike_illustrator::listed(progress),
+        "unlike": unlike::listed(progress),
     })
 }
 
@@ -450,40 +459,58 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     }
     job.step("wait");
     let source: &dyn Source = &System;
-    let copied = job.read(source);
+    let copied = bae_ui_artwork::read(&job, source);
     // While the layers are made; the panel does not wait for it.
     put_back_late(shared, false);
     let size = copied.as_ref().ok().and_then(|c| c.board_size());
-    let (reply, target) = channel();
+    let (reply, place) = channel();
     (shared.ask)(Ask::Target {
         size: size.unwrap_or([1920.0, 1080.0]),
+        placing,
         reply,
     });
-    let target = target.recv_timeout(Duration::from_secs(30)).ok().flatten();
+    let place = place.recv_timeout(Duration::from_secs(30));
+    let place = place.unwrap_or_else(|_| Err("BAE is busy".into()));
     let pictures = match asked.pictures.as_deref() {
         Some("one") => Some(Pictures::One),
         Some("objects") => Some(Pictures::Objects),
         Some("board") => Some(Pictures::Board),
         _ => None,
     };
-    let copied = match (copied, &target) {
-        (Ok(copied), Some(target)) => Ok(job.with_patterns(copied, target, &shared.draw)),
-        (copied, _) => copied,
-    };
-    let copied = match (copied, pictures, &target) {
-        (Ok(copied), Some(what), Some(target)) => {
-            let scale = asked.scale.unwrap_or(2.0).clamp(0.1, 8.0);
-            job.draw(&copied, what, scale, target, &shared.draw)
+    let (place, project) = match place {
+        Ok(place) => {
+            let project = place.project().map(Path::to_owned);
+            (Ok(place), project)
         }
-        (copied, ..) => copied,
+        Err(why) => (Err(why), None),
     };
-    let project = target.as_ref().and_then(Target::project);
-    let project = project.map(Path::to_owned);
-    match target {
-        Some(target) => job.place(copied, target, |placement| {
-            (shared.ask)(Ask::Paste(Box::new(placement)));
-        }),
-        None => job.finish(Err("there is no comp to paste into".into())),
+    let folder = artwork::folder(project.as_deref());
+    let copied = match (&place, copied) {
+        (Ok(_), Ok(copied)) => {
+            let copied = job.with_patterns(copied, &folder, &shared.draw);
+            match pictures {
+                Some(what) => {
+                    let scale = asked.scale.unwrap_or(2.0).clamp(0.1, 8.0);
+                    job.draw(&copied, what, scale, &folder, &shared.draw)
+                }
+                None => Ok(copied),
+            }
+        }
+        (_, copied) => copied,
+    };
+    match place {
+        Ok(place) => {
+            let group = place.undo_group();
+            match copied.and_then(|c| place.place(c, &job)) {
+                Ok(work) => (shared.ask)(Ask::Paste(work)),
+                Err(why) => {
+                    // What was made for it goes, too.
+                    (shared.ask)(Ask::Run(take_back(group)));
+                    job.finish(Err(why));
+                }
+            }
+        }
+        Err(why) => job.finish(Err(why)),
     }
     let progress = job.wait(Duration::from_secs(60));
     if progress.layers.is_some() {
@@ -512,56 +539,72 @@ fn connect(shared: &Arc<Shared>, job: Arc<Job>, project: Option<PathBuf>) {
     }
 }
 
+/// The document, for work that is not the shell's.
+struct Doc<'a>(&'a mut Document);
+
+impl Project for Doc<'_> {
+    fn stage(&self) -> &Stage {
+        self.0.stage()
+    }
+
+    fn run(&mut self, command: &Invocation) -> Result<Json, String> {
+        let (outcome, output) = self.0.run_with_output(command);
+        match outcome {
+            Outcome::Changed => Ok(output),
+            Outcome::ReadOnly => Err("the project is read-only".into()),
+            Outcome::Failed(error) => Err(error.to_string()),
+            Outcome::Unchanged | Outcome::Unknown => Err(artwork::NOTHING_CHANGED.into()),
+        }
+    }
+}
+
 impl Ask {
-    /// Answers on the document's thread. What is to be pasted is left to be worked on.
+    /// Answers on the document's thread. `takes`: of the craft in front. What is to be pasted is
+    /// left to be worked on.
     pub fn answer(
         self,
         document: &mut Document,
-        session: &SharedSession,
-    ) -> Option<Box<Placement>> {
+        takes: Option<&dyn TakesArtwork>,
+    ) -> Option<Box<dyn Work>> {
         match self {
+            Ask::Paste(work) => return Some(work),
             Ask::Here(reply) => {
-                let comp = (session.lock().active_comp.clone())
-                    .and_then(|c| query::comp_info(document.stage(), &c));
-                let comp =
-                    comp.map(|c| json!({"name": c.name, "width": c.width, "height": c.height}));
+                let here = takes.and_then(|t| t.here(document.stage()));
+                let here = here.map(|h| {
+                    let [width, height] = h.size;
+                    json!({"name": h.name, "width": width, "height": height})
+                });
                 let clipboard = match clipboard::access() {
                     Access::Free => "free",
                     Access::Asks => "asks",
                     Access::Denied => "denied",
                 };
                 let _ = reply.send(json!({
-                    "app": "BAE",
+                    "app": bae_platform::product().name,
                     "version": env!("CARGO_PKG_VERSION"),
                     "project": document.display_name(),
-                    "comp": comp,
+                    "comp": here,
                     "clipboard": clipboard,
                 }));
             }
-            Ask::Target { size, reply } => {
-                // At the playhead, as the panel does it in After Effects.
-                let mut target =
-                    Target::of(document.stage(), session).map(|t| t.at_playhead(session));
-                if target.is_none() {
-                    let group = UndoGroup::new();
-                    let [width, height] = size.map(|v| v.round().clamp(4.0, 30_000.0) as u32);
-                    let mut params =
-                        json!({"width": width, "height": height, "folder": artwork::COMPS});
-                    params[UNDO_GROUP] = json!(group);
-                    let new = Invocation::with_params("comp.create", params);
-                    let (_, made) = document.run_with_output(&new);
-                    if let Ok(comp) = serde_json::from_value::<PrimPath>(made["path"].clone()) {
-                        session.lock().open_comp(&comp);
-                        target =
-                            Target::of(document.stage(), session).map(|t| t.at_playhead(session));
-                        if let Some(target) = &mut target {
-                            target.undo_group = Some(group);
-                        }
-                    }
-                }
-                let _ = reply.send(target.map(|t| t.beside(document.location())));
+            Ask::Target {
+                size,
+                placing,
+                reply,
+            } => {
+                let project = document.location().map(Path::to_owned);
+                let how = How {
+                    placing,
+                    at: Where::Middle,
+                    size,
+                    project: project.as_deref(),
+                };
+                let place = match takes {
+                    Some(takes) => takes.goes(&mut Doc(document), &how),
+                    None => Err("artwork cannot be pasted here".into()),
+                };
+                let _ = reply.send(place);
             }
-            Ask::Paste(placement) => return Some(placement),
             Ask::Run(command) => {
                 document.run(&command);
             }
@@ -583,34 +626,25 @@ fn turn(frame: Duration, playing: bool) -> Duration {
     }
 }
 
-/// Works on `placement` for some milliseconds, before a frame that takes `frame` to draw. `true`:
-/// there is more to do.
-pub fn work(
-    placement: &mut Placement,
-    document: &mut Document,
-    session: &SharedSession,
-    frame: Duration,
-) -> bool {
-    let mut longest = turn(frame, session.lock().is_playing());
-    if placement.is_untouched() {
+/// Does some milliseconds of `work`, before a frame that takes `frame` to draw. `true`: there is
+/// more to do.
+pub fn work(work: &mut dyn Work, document: &mut Document, playing: bool, frame: Duration) -> bool {
+    let mut longest = turn(frame, playing);
+    if work.is_new() {
         // The frame after it is not like the last one: it has new layers to look at.
         longest = longest.min(Duration::from_millis(6));
     }
-    placement.work(longest, frame, session, &mut |command| {
-        let (outcome, output) = document.run_with_output(command);
-        match outcome {
-            Outcome::Changed => Ok(output),
-            Outcome::ReadOnly => Err("the project is read-only".into()),
-            Outcome::Failed(error) => Err(error.to_string()),
-            Outcome::Unchanged | Outcome::Unknown => Err(artwork::NOTHING_CHANGED.into()),
-        }
-    })
+    let mut document = Doc(document);
+    work.turn(longest, frame, &mut |command| document.run(command))
 }
 
 #[cfg(test)]
 mod tests {
     use std::io::Read as _;
     use std::net::{Ipv4Addr, TcpStream};
+
+    use bae_motion::query;
+    use bae_ui_motion::SharedSession;
 
     use super::*;
     use crate::agent_host::EndpointFile;
@@ -720,7 +754,7 @@ mod tests {
         let nothing: Draw = Box::new(|_, _| Err("no GPU".into()));
         let link = Link::start(dir.path(), nothing, |ask| {
             if let Ask::Target { reply, .. } = ask {
-                reply.send(None).unwrap();
+                reply.send(Err("nothing is open".into())).unwrap();
             }
         });
         let link = link.unwrap();
@@ -815,22 +849,31 @@ mod tests {
         let mut document = Document::new(None);
         document.add_module_commands(&builder.build());
         let session = SharedSession::default();
-        let (reply, here) = channel();
-        Ask::Here(reply).answer(&mut document, &session);
-        assert_eq!(here.recv().unwrap()["comp"], Json::Null);
-        let (reply, target) = channel();
-        let size = [640.0, 480.0];
-        Ask::Target { size, reply }.answer(&mut document, &session);
-        let target = target.recv().unwrap().unwrap();
-        let (reply, here) = channel();
-        Ask::Here(reply).answer(&mut document, &session);
-        assert_eq!(here.recv().unwrap()["comp"]["width"], 640);
+        let takes = session.takes_artwork();
+        let here = |document: &mut Document| {
+            let (reply, here) = channel();
+            Ask::Here(reply).answer(document, Some(&*takes));
+            here.recv().unwrap()
+        };
+        let goes = |document: &mut Document| {
+            let (reply, place) = channel();
+            let target = Ask::Target {
+                size: [640.0, 480.0],
+                placing: Placing::default(),
+                reply,
+            };
+            target.answer(document, Some(&*takes));
+            place.recv().unwrap().unwrap()
+        };
+        assert_eq!(here(&mut document)["comp"], Json::Null);
+        let place = goes(&mut document);
+        assert_eq!(here(&mut document)["comp"]["width"], 640);
 
         let art = "%!PS-Adobe-3.0\r%AI5_BeginLayer\r(Art) Ln\r0 0 0 0 1 0 0 Xa\r\
             0 0 m\r0 9 L\r9 9 L\rf\r20 0 m\r20 9 L\r29 9 L\rf\rLB\r%AI5_EndLayer--\r";
-        let copied = bae_interop_ai::read_native(art.as_bytes());
+        let copied = bae_interop_ai::read_native(art.as_bytes()).unwrap();
         let job = Job::new(Placing::default());
-        let comp = target.comp.clone();
+        let comp = session.lock().active_comp.clone().unwrap();
         let folder = |of: &PrimPath| {
             let folder = of.parent().unwrap();
             query::display_name_of(document.stage(), &folder)
@@ -838,9 +881,8 @@ mod tests {
         // Filed as in After Effects.
         assert_eq!(folder(&comp), "合成");
         assert_eq!(folder(&comp.parent().unwrap()), "Vector Bridge");
-        job.place(copied, target, |mut placement| {
-            while work(&mut placement, &mut document, &session, Duration::ZERO) {}
-        });
+        let mut paste = place.place(copied, &job).unwrap();
+        while work(&mut *paste, &mut document, false, Duration::ZERO) {}
         assert_eq!(said(&job.progress())["layers"], 2);
         assert_eq!(said(&job.progress())["unlike"], json!([]));
         let count = |stage: &Stage| query::comp_layers(stage, &comp).len();
@@ -854,21 +896,169 @@ mod tests {
             .replace("Xa\r", "Xa\ru\r")
             .replace("\r20 0 m", "\r0 0.5 0 0 0 Xy\r20 0 m")
             .replace("\rf\rLB", knockout);
-        let copied = bae_interop_ai::read_native(art.as_bytes());
-        let (reply, target) = channel();
-        Ask::Target { size, reply }.answer(&mut document, &session);
+        let copied = bae_interop_ai::read_native(art.as_bytes()).unwrap();
+        let place = goes(&mut document);
         let job = Job::new(Placing::default());
-        let mut left = crate::unlike_illustrator::UnlikeIllustrator::default();
-        job.place(copied, target.recv().unwrap().unwrap(), |mut placement| {
-            while work(&mut placement, &mut document, &session, Duration::ZERO) {}
-            assert!(left.collect(&placement.progress()));
-        });
-        assert!(left.notice().0.ends_with("Card"));
+        let mut paste = place.place(copied, &job).unwrap();
+        while work(&mut *paste, &mut document, false, Duration::ZERO) {}
+        let line = paste.said().unwrap();
+        assert!(line.text.ends_with("Card"), "{line:?}");
+        assert!(unlike::shown(&line.link.unwrap().invocation.params).is_some());
         let told = &said(&job.progress())["unlike"];
         assert_eq!(told[0]["object"], "Card");
         assert_eq!(
             told[0]["what"],
             bae_ui::tr("The knockout group is an ordinary group.")
         );
+    }
+    /// A drawing that takes many commands, on its way into a comp that was made for it.
+    struct Midway {
+        document: Document,
+        session: SharedSession,
+        paste: Box<dyn Work>,
+        job: Arc<Job>,
+        before: usize,
+    }
+
+    impl Midway {
+        fn new() -> Self {
+            use std::fmt::Write as _;
+            let mut builder = bae_app::AppBuilder::new();
+            builder.add_module(bae_motion::MotionModule);
+            let mut document = Document::new(None);
+            document.add_module_commands(&builder.build());
+            document.run(&Invocation::with_params(
+                "comp.create",
+                json!({"name": "Mine"}),
+            ));
+            let before = document.stage().traverse().len();
+            let session = SharedSession::default();
+            let takes = session.takes_artwork();
+            let mut art =
+                String::from("%!PS-Adobe-3.0\r%AI5_BeginLayer\r(L) Ln\r0 0 0 0 1 0 0 Xa\r");
+            for i in 0..12 {
+                let _ = write!(art, "{i} 0 m\r{i} 9 L\r{} 9 L\rf\r", i + 1);
+                art += "u\r";
+                for j in 0..120 {
+                    let _ = write!(art, "{j} {i} m\r{j} 9 L\r{} 9 L\rf\r", j + 1);
+                }
+                art += "U\r";
+            }
+            art += "LB\r%AI5_EndLayer--\r";
+            let copied = bae_interop_ai::read_native(art.as_bytes()).unwrap();
+            let how = How {
+                placing: Placing::default(),
+                at: Where::Middle,
+                size: [640.0, 480.0],
+                project: None,
+            };
+            let place = takes.goes(&mut Doc(&mut document), &how).unwrap();
+            let job = Job::new(how.placing);
+            let mut paste = place.place(copied, &job).unwrap();
+            for _ in 0..4 {
+                assert!(work(&mut *paste, &mut document, false, Duration::ZERO) || paste.is_new());
+            }
+            Midway {
+                document,
+                session,
+                paste,
+                job,
+                before,
+            }
+        }
+
+        fn comp(&self) -> PrimPath {
+            self.session.lock().active_comp.clone().unwrap()
+        }
+
+        fn finish(&mut self) {
+            while work(&mut *self.paste, &mut self.document, false, Duration::ZERO) {}
+        }
+
+        /// Nothing of it is there, nor a step to undo or redo it.
+        fn left_nothing(&mut self) {
+            let stage = self.document.stage();
+            assert_eq!(stage.traverse().len(), self.before);
+            let (undo, redo) = self.document.undo_state();
+            assert_eq!((undo.as_deref(), redo), (Some("New Composition"), None));
+        }
+    }
+
+    /// The comp it goes into is deleted by somebody: the paste ends, and says so.
+    #[test]
+    fn a_paste_ends_when_its_comp_is_deleted() {
+        let mut m = Midway::new();
+        let comp = m.comp();
+        let delete = json!({ "paths": [comp], bae_model::BY_ITSELF: true });
+        m.document
+            .run(&Invocation::with_params("item.delete", delete));
+        assert!(!m.document.stage().has_prim(&comp));
+        m.finish();
+        assert!(m.job.progress().failed.is_some());
+        m.left_nothing();
+    }
+
+    /// The user undoes what is there of it.
+    #[test]
+    fn a_paste_ends_when_it_is_undone() {
+        let mut m = Midway::new();
+        m.document.run(&Invocation::new("edit.undo"));
+        m.finish();
+        assert!(m.job.progress().failed.is_some());
+        m.left_nothing();
+    }
+
+    /// The user saves: what is there so far is in the file, and the rest is still to be saved.
+    #[test]
+    fn a_paste_goes_on_over_a_save() {
+        let mut m = Midway::new();
+        let dir = tempfile::tempdir().unwrap();
+        m.document.save_as(&dir.path().join("a.bae")).unwrap();
+        assert!(!m.document.is_dirty());
+        m.finish();
+        assert_eq!(m.job.progress().failed, None);
+        assert!(m.document.is_dirty());
+        let layers = query::comp_layers(m.document.stage(), &m.comp());
+        assert_eq!(layers.len(), m.job.progress().layers.unwrap());
+        // One step with the comp, also over the save.
+        m.document.run(&Invocation::new("edit.undo"));
+        assert_eq!(m.document.stage().traverse().len(), m.before);
+    }
+
+    /// Another project is opened: the panel does not wait for the rest.
+    #[test]
+    fn a_paste_is_given_up_with_its_project() {
+        let mut m = Midway::new();
+        m.paste.give_up();
+        assert!(m.job.progress().failed.is_some());
+    }
+
+    /// What was made for artwork that comes to nothing goes again.
+    #[test]
+    fn a_comp_made_for_nothing_is_taken_back() {
+        let mut m = Midway::new();
+        m.finish();
+        let there = m.document.stage().traverse().len();
+        m.session.lock().active_comp = None;
+        let how = How {
+            placing: Placing::default(),
+            at: Where::Middle,
+            size: [100.0, 100.0],
+            project: None,
+        };
+        let takes = m.session.takes_artwork();
+        let place = takes.goes(&mut Doc(&mut m.document), &how).unwrap();
+        assert!(m.document.stage().traverse().len() > there);
+        let group = place.undo_group();
+        let empty = bae_interop_ai::Copied::default();
+        assert!(place.place(empty, &Job::new(how.placing)).is_err());
+        Ask::Run(take_back(group)).answer(&mut m.document, None);
+        assert_eq!(m.document.stage().traverse().len(), there);
+        let front = How {
+            at: Where::InFront,
+            ..how
+        };
+        assert!(takes.goes(&mut Doc(&mut m.document), &front).is_err());
+        assert_eq!(m.document.stage().traverse().len(), there);
     }
 }

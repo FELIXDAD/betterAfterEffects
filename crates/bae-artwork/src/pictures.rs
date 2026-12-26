@@ -8,19 +8,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bae_actions::Invocation;
 use bae_interop_ai::{AiImage, Board, Copied, Fit, Pictures, Placing};
 use bae_model::{AuthorId, Command, CommandError, FrameRate, PrimPath, Stage, Time, Value};
 use bae_motion::ImportFile;
-use bae_ui::Invocation;
 use parking_lot::Mutex;
 use serde_json::Value as Json;
 
-use super::placement::{Placement, Target};
-use super::{CANCELLED, Job};
+use crate::comps::{Placement, Target};
+use crate::job::{CANCELLED, Job};
 
 /// Beside the project, where whoever works on it too has them, and where Illustrator's transfer
 /// panel puts them for After Effects; those of a project not saved yet are in BAE's data.
-pub(super) fn folder(project: Option<&Path>) -> PathBuf {
+pub fn folder(project: Option<&Path>) -> PathBuf {
     let place = project.and_then(|p| p.parent().zip(p.file_stem()));
     match place {
         Some((dir, name)) => dir
@@ -35,7 +35,7 @@ pub(super) fn folder(project: Option<&Path>) -> PathBuf {
 }
 
 /// The files of `images`; those without one are written to `folder`.
-pub(super) fn files(
+pub(crate) fn files(
     job: &Job,
     images: &[(String, AiImage)],
     folder: &Path,
@@ -80,7 +80,7 @@ pub(super) fn files(
 /// Images and the PNGs made of them, by where the pixels are in memory. The images are kept with
 /// them: as long as they are there, no other image has its pixels in the same place.
 #[derive(Debug, Default)]
-pub(super) struct Packed(HashMap<usize, (AiImage, Arc<[u8]>)>);
+pub struct Packed(HashMap<usize, (AiImage, Arc<[u8]>)>);
 
 impl Packed {
     /// Makes the PNGs of the images in `copied`, which is still to be pasted.
@@ -201,7 +201,7 @@ impl Job {
         copied: &Copied,
         what: Pictures,
         scale: f64,
-        target: &Target,
+        pictures: &Path,
         draw: Draw<'_>,
     ) -> Result<Copied, String> {
         let mut images = Vec::new();
@@ -219,7 +219,7 @@ impl Job {
                 rect: board,
                 id: String::new(),
             }];
-            let (stage, comp) = self.scratch(&alone, size, target)?;
+            let (stage, comp) = self.scratch(&alone, size, pictures)?;
             let drawn = draw(&stage, &comp)?;
             // The area leaves room for letters that may be wide.
             let whole = what == Pictures::Board;
@@ -251,10 +251,10 @@ impl Job {
     }
 
     /// Has the pattern fills in `copied` drawn; on any thread.
-    pub fn with_patterns(&self, mut copied: Copied, target: &Target, draw: Draw<'_>) -> Copied {
+    pub fn with_patterns(&self, mut copied: Copied, pictures: &Path, draw: Draw<'_>) -> Copied {
         if copied.has_patterns() {
             copied.fill_patterns(&mut |tile, size| {
-                let drawn = (self.scratch(tile, size.map(f64::from), target))
+                let drawn = (self.scratch(tile, size.map(f64::from), pictures))
                     .and_then(|(stage, comp)| draw(&stage, &comp));
                 match drawn {
                     Ok(drawn) => (drawn.size == size).then_some(drawn.pixels),
@@ -274,7 +274,7 @@ impl Job {
         &self,
         copied: &Copied,
         size: [f64; 2],
-        target: &Target,
+        pictures: &Path,
     ) -> Result<(Stage, PrimPath), String> {
         let mut stage = Stage::new();
         let author = AuthorId::system();
@@ -294,7 +294,7 @@ impl Job {
             frame_rate: FrameRate::from_fps(30.0),
             duration: Time::from_seconds(1.0),
             project: None,
-            pictures: target.pictures.clone(),
+            pictures: pictures.to_owned(),
             start: None,
             filed: false,
             undo_group: None,
@@ -336,7 +336,7 @@ fn run<C: Command>(
 
 /// Without the empty edges, and where that starts; `None` where nothing is drawn. `whole`: as
 /// it is.
-pub(super) fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
+pub fn trimmed(drawn: Drawn, whole: bool) -> Option<([u32; 2], Drawn)> {
     let [w, h] = drawn.size.map(|v| v as usize);
     if whole {
         return Some(([0, 0], drawn));

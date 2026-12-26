@@ -159,28 +159,33 @@ impl Job {
         let fonts = copied.as_ref().map(Copied::fonts).unwrap_or_default();
         match copied.and_then(|c| Placement::new(self, &c, target)) {
             Ok(placement) => {
-                let mut missing: Vec<String> = fonts.into_iter().collect();
-                if !missing.is_empty() {
-                    let still = |missing: &mut Vec<String>, step| {
-                        let system = bae_text::system_fonts();
-                        let mut system = system.lock();
-                        self.step(step);
-                        let system = system.get_or_insert_with(FontSystem::new);
-                        missing.retain(|f| system.resolve(f) == FontMatch::Missing);
-                        self.step("fonts");
-                    };
-                    still(&mut missing, "wait for fonts");
-                    // (Right after BAE was opened. This is not the window's thread.)
-                    if !missing.is_empty() && !bae_text::fonts_are_known() {
-                        bae_text::wait_for_fonts();
-                        still(&mut missing, "wait for all fonts");
-                    }
-                }
-                self.progress.lock().missing_fonts = missing;
+                self.look_for_fonts(fonts);
                 paste(placement);
             }
             Err(why) => self.finish(Err(why)),
         }
+    }
+
+    /// Notes which of `fonts` this computer does not have. Not on the window's thread: right
+    /// after the program was opened it waits for them.
+    pub fn look_for_fonts(&self, fonts: impl IntoIterator<Item = String>) {
+        let mut missing: Vec<String> = fonts.into_iter().collect();
+        if !missing.is_empty() {
+            let still = |missing: &mut Vec<String>, step| {
+                let system = bae_text::system_fonts();
+                let mut system = system.lock();
+                self.step(step);
+                let system = system.get_or_insert_with(FontSystem::new);
+                missing.retain(|f| system.resolve(f) == FontMatch::Missing);
+                self.step("fonts");
+            };
+            still(&mut missing, "wait for fonts");
+            if !missing.is_empty() && !bae_text::fonts_are_known() {
+                bae_text::wait_for_fonts();
+                still(&mut missing, "wait for all fonts");
+            }
+        }
+        self.progress.lock().missing_fonts = missing;
     }
 
     /// The frame that shows the layers is on the screen. `longest`: from one frame to the next
@@ -188,7 +193,10 @@ impl Job {
     pub fn seen(&self, longest: Option<Duration>) {
         self.progress.lock().longest_frame = longest.map(|d| d.as_secs_f64() * 1e3);
         self.step("frame");
-        let (ms, longest) = (self.age().as_millis(), longest.unwrap_or_default().as_millis());
+        let (ms, longest) = (
+            self.age().as_millis(),
+            longest.unwrap_or_default().as_millis(),
+        );
         tracing::info!(
             "the pasted artwork is on the screen, {ms} ms after it was asked for; \
              the longest frame took {longest} ms"

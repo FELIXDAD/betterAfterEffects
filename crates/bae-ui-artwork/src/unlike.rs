@@ -1,15 +1,14 @@
 //! What pasted artwork does not have as it is in Illustrator: one line in the corner that names a
 //! few of the objects, whose link opens a box with all of it.
 
+use bae_artwork::Progress;
 use bae_interop_ai::{Difference, Unlike};
 use bae_ui::dialog::{Alert, AlertKind};
+use bae_ui::work::{Link, Said};
 use bae_ui::{Invocation, tr};
-use bae_ui_motion::artwork::Progress;
 use serde_json::{Value as Json, json};
 
-use crate::ui::NoticeAction;
-
-/// The link of the notice.
+/// The link of the notice; `text`: what is in the box ([`shown`]).
 pub const SHOW: &str = "artwork.show_unlike_illustrator";
 
 pub const LINE: &str = "Not as in Illustrator: {objects}";
@@ -46,9 +45,9 @@ impl UnlikeIllustrator {
     }
 
     /// The line, and its link.
-    pub fn notice(&self) -> (String, NoticeAction) {
+    pub fn notice(&self) -> (String, Link) {
         let objects = names(self.unlike.iter(), IN_LINE);
-        let action = NoticeAction {
+        let action = Link {
             label: tr(SHOW_ALL).to_owned(),
             invocation: Invocation::new(SHOW),
         };
@@ -73,6 +72,26 @@ impl UnlikeIllustrator {
         }
         Some(Alert::ok(AlertKind::Warning, text))
     }
+}
+
+/// What to say of a paste that is done.
+pub fn said(progress: &Progress) -> Option<Said> {
+    let mut unlike = UnlikeIllustrator::default();
+    if !unlike.collect(progress) {
+        return None;
+    }
+    let (text, mut link) = unlike.notice();
+    link.invocation.params = json!({ "text": unlike.take_alert()?.message });
+    Some(Said {
+        text,
+        link: Some(link),
+    })
+}
+
+/// The box [`SHOW`] opens.
+pub fn shown(params: &Json) -> Option<Alert> {
+    let text = params["text"].as_str()?;
+    Some(Alert::ok(AlertKind::Warning, text.to_owned()))
 }
 
 /// The names of the objects, each once, the first `most` of them.

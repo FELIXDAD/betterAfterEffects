@@ -70,6 +70,8 @@ effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
 rust-motion-psd = { version = "1.1.0", default-features = false }
 # ---- internal crates (path deps; add one line per crate as it lands) ----
 bae-actions = { path = "crates/bae-actions" }
+bae-artwork = { path = "crates/bae-artwork" }
+bae-ui-artwork = { path = "crates/bae-ui-artwork" }
 bae-app = { path = "crates/bae-app" }
 bae-i18n = { path = "crates/bae-i18n" }
 bae-platform = { path = "crates/bae-platform" }

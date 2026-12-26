@@ -696,7 +696,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         emergency: None,
         agents: None,
         illustrator: None,
-        pasting: Default::default(),
+        works: Default::default(),
+        frame_shown: false,
         turned: None,
         covered: false,
         drawing: Duration::ZERO,
@@ -712,7 +713,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
-        unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -877,7 +877,6 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
-    unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -954,8 +953,11 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// Where Illustrator's transfer panel connects (not for smoke tests).
     illustrator: Option<crate::illustrator_link::Link>,
-    /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
-    pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
+    /// Long changes a few milliseconds of which are done before each frame, and which project
+    /// ([`Document::generation`]) they are of.
+    works: std::collections::VecDeque<(u64, Box<dyn bae_ui::work::Work>)>,
+    /// A frame reached the screen since the last of that.
+    frame_shown: bool,
     /// When that was last worked on, since it began.
     turned: Option<Instant>,
     /// No frame followed: the window is covered, and none is waited for.
@@ -1194,14 +1196,23 @@ impl Shell {
             });
             self.app.insert_resource(actions.clone());
             let proxy = std::sync::Mutex::new(self.proxy.clone());
-            let paster = bae_ui_motion::artwork::Paster::new(move |placement| {
-                let ask = crate::illustrator_link::Ask::Paste(Box::new(placement));
+            let works = bae_ui::work::Works::new(move |work| {
+                let ask = crate::illustrator_link::Ask::Paste(work);
                 let _ = proxy
                     .lock()
                     .unwrap()
                     .send_event(UserEvent::Illustrator(ask));
             });
-            self.app.insert_resource(paster);
+            self.app.insert_resource(works.clone());
+            if let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>() {
+                let session = session.downgrade();
+                self.app
+                    .insert_resource(bae_ui_motion::artwork::Paster::new(move |placement| {
+                        if let Some(session) = session.upgrade() {
+                            works.add(bae_ui_motion::artwork::work(placement, session));
+                        }
+                    }));
+            }
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -1338,9 +1349,9 @@ impl Shell {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
-            crate::unlike_illustrator::SHOW => {
+            bae_ui_artwork::unlike::SHOW => {
                 self.set_notice(String::new());
-                if let Some(alert) = self.unlike_illustrator.take_alert() {
+                if let Some(alert) = bae_ui_artwork::unlike::shown(&inv.params) {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
@@ -2318,39 +2329,33 @@ impl Shell {
 
     /// At once, not with the next frame: the window may be behind Illustrator's.
     fn answer_illustrator(&mut self, ask: crate::illustrator_link::Ask) {
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        let Some(session) = session.cloned() else {
-            return;
-        };
-        let paste = ask.answer(&mut self.document, &session);
+        let takes = self.app.get_registry::<dyn bae_ui_artwork::TakesArtwork>();
+        let takes = takes.and_then(|all| all.get(self.workspace.craft_id()));
+        let work = ask.answer(&mut self.document, takes.as_deref());
         let project = self.document.generation();
-        self.pasting.extend(paste.map(|p| (project, p)));
+        self.works.extend(work.map(|w| (project, w)));
         self.request_redraw();
     }
 
     /// With no frame for this long the window is taken for covered.
     const UNDRAWN: Duration = Duration::from_millis(50);
 
-    /// Goes on putting artwork into its comp, a few milliseconds before each frame.
-    fn work_on_pastes(&mut self) {
+    /// Goes on with what takes long, a few milliseconds before each frame.
+    fn go_on_with_works(&mut self) {
         let project = self.document.generation();
-        self.pasting.retain(|(of, placement)| {
+        self.works.retain_mut(|(of, work)| {
             if *of != project {
-                placement.give_up();
+                work.give_up();
             }
             *of == project
         });
-        if self.pasting.is_empty() {
+        let playing = self.workspace.playback().playing;
+        let Some((_, work)) = self.works.front_mut() else {
             (self.turned, self.covered) = (None, false);
-            return;
-        }
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        let (Some(session), Some((_, placement))) = (session.cloned(), self.pasting.front_mut())
-        else {
             return;
         };
         // One turn for each frame. A window that is covered draws none: then without them.
-        let drawn = session.lock().artwork.frame_since_turn();
+        let drawn = std::mem::take(&mut self.frame_shown);
         if let Some(turned) = self.turned {
             self.covered = !drawn && (self.covered || turned.elapsed() >= Self::UNDRAWN);
             if !drawn && !self.covered {
@@ -2359,14 +2364,13 @@ impl Shell {
         }
         self.turned = Some(Instant::now());
         let frame = self.drawing;
-        if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
-            let done = self.pasting.pop_front();
-            let progress = done.map(|(_, placement)| placement.progress());
-            if progress.is_some_and(|p| self.unlike_illustrator.collect(&p)) {
-                let (text, action) = self.unlike_illustrator.notice();
-                self.set_notice(text);
-                if let Some(view) = &mut self.view {
-                    view.status.notice_action = Some(action);
+        if !crate::illustrator_link::work(&mut **work, &mut self.document, playing, frame) {
+            let said = work.said();
+            self.works.pop_front();
+            if let Some(said) = said {
+                self.set_notice(said.text);
+                if let (Some(view), Some(link)) = (&mut self.view, said.link) {
+                    view.status.notice_action = Some(link);
                 }
             }
             self.turned = None;
@@ -3956,6 +3960,7 @@ impl Shell {
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
                 frame.present();
+                self.frame_shown = true;
                 if let Some(craft) = craft {
                     craft.frame_presented(Instant::now());
                 }
@@ -4708,9 +4713,9 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let WindowEvent::Focused(front) = event
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(all) = self.app.get_registry::<dyn bae_ui_artwork::TakesArtwork>()
         {
-            session.lock().artwork.window(front);
+            all.snapshot().iter().for_each(|t| t.item().window(front));
         }
         // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
         // arrive before about_to_wait. A frame for the previous size cannot
@@ -5042,7 +5047,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.run_aex_idle();
         }
         self.run_pending(event_loop);
-        self.work_on_pastes();
+        self.go_on_with_works();
         self.finish_read();
         self.sync_prefs();
         self.sync_menus();
@@ -5100,7 +5105,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
-        if !self.pasting.is_empty() {
+        if !self.works.is_empty() {
             let turned = self.turned.filter(|_| !self.covered);
             let at = turned.map_or(now, |t| t + Self::UNDRAWN);
             deadline = Some(deadline.map_or(at, |d| d.min(at)));

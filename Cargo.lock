@@ -675,6 +675,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-artwork"
+version = "0.2.5"
+dependencies = [
+ "bae-actions",
+ "bae-interop-ai",
+ "bae-media",
+ "bae-model",
+ "bae-motion",
+ "bae-platform",
+ "bae-text",
+ "bae-vector",
+ "kurbo",
+ "parking_lot",
+ "png",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "bae-cep"
 version = "0.2.5"
 dependencies = [
@@ -1155,6 +1174,7 @@ dependencies = [
  "bae-agent",
  "bae-anim",
  "bae-app",
+ "bae-artwork",
  "bae-cep",
  "bae-effects",
  "bae-gpu",
@@ -1173,6 +1193,7 @@ dependencies = [
  "bae-sync",
  "bae-text",
  "bae-ui",
+ "bae-ui-artwork",
  "bae-ui-collab",
  "bae-ui-motion",
  "bae-vector",
@@ -1269,6 +1290,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-ui-artwork"
+version = "0.2.5"
+dependencies = [
+ "bae-artwork",
+ "bae-interop-ai",
+ "bae-model",
+ "bae-platform",
+ "bae-ui",
+ "parking_lot",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "bae-ui-collab"
 version = "0.2.5"
 dependencies = [
@@ -1313,6 +1348,7 @@ dependencies = [
  "bae-aex",
  "bae-anim",
  "bae-app",
+ "bae-artwork",
  "bae-color",
  "bae-effects",
  "bae-gpu",
@@ -1330,6 +1366,7 @@ dependencies = [
  "bae-script",
  "bae-text",
  "bae-ui",
+ "bae-ui-artwork",
  "bae-vector",
  "bae-vision",
  "chrono",

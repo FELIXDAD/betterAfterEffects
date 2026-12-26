@@ -914,6 +914,10 @@ impl Stage {
     /// them stays, with its steps. `None`: nothing of the group is there.
     pub fn take_back(&mut self, author: &AuthorId, group: UndoGroup) -> Option<StageEvent> {
         self.end_preview();
+        // (What the user undid of it meanwhile is not to be redone.)
+        if let Some(undone) = self.redo.get_mut(author) {
+            undone.retain(|s| s.group != Some(group));
+        }
         let steps = self.undo.get_mut(author)?;
         let ours: Vec<UndoEntry> = steps.extract_if(.., |s| s.group == Some(group)).collect();
         let label = ours.first()?.label.clone();
@@ -966,7 +970,7 @@ impl Stage {
             changes,
             touched,
             origin,
-            None,
+            entry.group.map(|group| (group, true)),
             Vec::new(),
         ))
     }

@@ -154,6 +154,23 @@ pub struct Placing {
     pub outlines: bool,
 }
 
+/// Where pasted artwork goes, as Illustrator's Edit menu has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Where {
+    /// Paste: the middle of what is seen.
+    #[default]
+    Middle,
+    /// Paste in Place: where it was on its artboard.
+    InPlace,
+    /// Paste in Front: where it was, right above what is selected.
+    InFront,
+    /// Paste in Back: where it was, right below what is selected.
+    InBack,
+    /// Paste on All Artboards: where it was, once on each.
+    EveryArtboard,
+}
+
 /// What of the artboard there is in the comp.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]

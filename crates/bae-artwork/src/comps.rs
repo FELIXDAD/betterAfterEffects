@@ -8,66 +8,94 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bae_actions::work::{Run, Said, Work};
+use bae_actions::{Invocation, ids};
 use bae_interop_ai::follow::{self, Changes};
 use bae_interop_ai::{Artwork, Copied, LAYERS_OF_ARTWORK, artwork_layers};
 use bae_model::{
     AttrSpec, FrameRate, PrimPath, PrimTree, Stage, Time, UNDO_GROUP, UndoGroup, Value,
 };
 use bae_motion::{CopiedLayer, ImportFile, query};
-use bae_ui::Invocation;
 use serde_json::{Value as Json, json};
 
-use super::{CANCELLED, Job, Progress};
-use crate::common;
-use crate::session::SharedSession;
+use crate::job::{CANCELLED, Job, Progress};
+use crate::pictures;
+
+/// What has comps open: the interface of motion, which selects what was pasted. `()` for a
+/// program without one, where whoever asks says which comp ([`Target::in_comp`]).
+pub trait Comps {
+    /// The comp in front, and the layers selected in it.
+    fn front(&self) -> Option<(PrimPath, Vec<PrimPath>)>;
+
+    /// The playhead of `comp`.
+    fn time(&self, comp: &PrimPath) -> Time;
+
+    /// Work on a paste begins.
+    fn begins(&self, at: Instant) {
+        let _ = at;
+    }
+
+    /// The layers of `job` are in `comp`, which had `before`.
+    fn placed(&self, job: &Arc<Job>, comp: &PrimPath, before: &[PrimPath]) {
+        let _ = (job, comp, before);
+    }
+}
+
+impl Comps for () {
+    fn front(&self) -> Option<(PrimPath, Vec<PrimPath>)> {
+        None
+    }
+
+    fn time(&self, _: &PrimPath) -> Time {
+        Time::ZERO
+    }
+}
 
 /// Where a paste goes: the open comp, above the selected layer.
 #[derive(Clone, Debug)]
 pub struct Target {
     pub comp: PrimPath,
-    pub(super) size: [f64; 2],
-    pub(super) before: Vec<PrimPath>,
-    pub(super) above: Option<PrimPath>,
+    pub(crate) size: [f64; 2],
+    pub(crate) before: Vec<PrimPath>,
+    pub(crate) above: Option<PrimPath>,
     /// Of the comps its groups become.
-    pub(super) frame_rate: FrameRate,
-    pub(super) duration: Time,
+    pub(crate) frame_rate: FrameRate,
+    pub(crate) duration: Time,
     /// Where the artwork's pictures go.
-    pub(super) pictures: PathBuf,
+    pub(crate) pictures: PathBuf,
     /// The project's file.
-    pub(super) project: Option<PathBuf>,
+    pub(crate) project: Option<PathBuf>,
     /// Where in the comp its layers begin, if not at the start.
-    pub(super) start: Option<Time>,
+    pub(crate) start: Option<Time>,
     /// Its comps and pictures go into the folders where the panel has them in After Effects.
-    pub(super) filed: bool,
+    pub(crate) filed: bool,
     /// Pasting is one undo step with what made the comp.
     pub undo_group: Option<UndoGroup>,
 }
 
 impl Target {
-    pub fn of(stage: &Stage, session: &SharedSession) -> Option<Self> {
-        let info = common::active_comp(stage, session)?;
-        let before = query::comp_layers(stage, &info.path);
-        let above = {
-            let s = session.lock();
-            (before.iter().find(|l| s.selected_layers.contains(l))).cloned()
-        };
+    pub fn of(stage: &Stage, comps: &dyn Comps) -> Option<Self> {
+        let (comp, selected) = comps.front()?;
+        let mut target = Self::in_comp(stage, &comp)?;
+        target.above = (target.before.iter())
+            .find(|l| selected.contains(l))
+            .cloned();
+        Some(target)
+    }
+
+    /// The top of `comp`.
+    pub fn in_comp(stage: &Stage, comp: &PrimPath) -> Option<Self> {
+        let info = query::comp_info(stage, comp)?;
         Some(Target {
             size: [f64::from(info.width), f64::from(info.height)],
+            before: query::comp_layers(stage, &info.path),
             comp: info.path,
-            before,
-            above,
-            frame_rate: info.frame_rate,
-            duration: info.duration,
-            pictures: super::pictures::folder(None),
-            project: None,
-            start: None,
-            filed: false,
-            undo_group: None,
+            ..Self::nowhere(info.frame_rate, info.duration)
         })
     }
 
     /// For layers of any comp.
-    pub(super) fn nowhere(frame_rate: FrameRate, duration: Time) -> Self {
+    pub fn nowhere(frame_rate: FrameRate, duration: Time) -> Self {
         Target {
             comp: PrimPath::root(),
             size: [1920.0, 1080.0],
@@ -75,7 +103,7 @@ impl Target {
             above: None,
             frame_rate,
             duration,
-            pictures: super::pictures::folder(None),
+            pictures: pictures::folder(None),
             project: None,
             start: None,
             filed: false,
@@ -86,8 +114,8 @@ impl Target {
     /// As the panel has it in After Effects: its layers begin at the playhead and end with the
     /// comp, and what else is made for them is filed.
     #[must_use]
-    pub fn at_playhead(self, session: &SharedSession) -> Self {
-        let at = session.lock().time(&self.comp);
+    pub fn at_playhead(self, comps: &dyn Comps) -> Self {
+        let at = comps.time(&self.comp);
         let start = Some(at).filter(|at| (Time::ZERO..self.duration).contains(at));
         Target {
             start,
@@ -100,7 +128,7 @@ impl Target {
     #[must_use]
     pub fn beside(self, project: Option<&Path>) -> Self {
         Target {
-            pictures: super::pictures::folder(project),
+            pictures: pictures::folder(project),
             project: project.map(Path::to_owned),
             ..self
         }
@@ -163,8 +191,6 @@ pub struct Placement {
     sheets: Vec<Sheet>,
     /// The one being worked on.
     at: usize,
-    /// Something was changed.
-    begun: bool,
     /// How often it was worked on, and for how long; the longest time.
     turns: (u32, Duration, Duration),
     /// When it was made, and first worked on: between the two, the window is busy.
@@ -193,11 +219,8 @@ impl fmt::Debug for Placement {
     }
 }
 
-/// Runs a command on the document: what it returned, or why it did not run.
-pub type Run<'r> = &'r mut dyn FnMut(&Invocation) -> Result<Json, String>;
-
 impl Placement {
-    pub(super) fn new(job: &Arc<Job>, copied: &Copied, mut target: Target) -> Result<Self, String> {
+    pub fn new(job: &Arc<Job>, copied: &Copied, mut target: Target) -> Result<Self, String> {
         target.undo_group.get_or_insert_with(UndoGroup::new);
         let artwork = artwork_layers(copied, target.size, &job.placing);
         let mut artwork = artwork.map_err(|e| e.to_string())?;
@@ -250,7 +273,6 @@ impl Placement {
             target,
             sheets,
             at: 0,
-            begun: false,
             turns: Default::default(),
             made: Instant::now(),
             first: None,
@@ -262,7 +284,7 @@ impl Placement {
 
     /// What is to be done for layers to be as their file is (`changes`), as one undo step.
     /// `target`: of the new ones, but for the comp. `done` is told when it is, or why not.
-    pub(super) fn follow(
+    pub fn follow(
         job: &Arc<Job>,
         changes: Changes,
         target: &Target,
@@ -298,7 +320,7 @@ impl Placement {
         for (layer, picture) in changes.pictures {
             all.before.push_back(("item.replace_file", {
                 let files =
-                    super::pictures::files(job, &[(String::new(), picture)], &all.target.pictures)?;
+                    pictures::files(job, &[(String::new(), picture)], &all.target.pictures)?;
                 let file = files.into_iter().next().ok_or("no picture")?;
                 json!({"item": layer, "file": file})
             }));
@@ -323,7 +345,6 @@ impl Placement {
     fn run(&mut self, id: &str, mut params: Json, run: Run<'_>) -> Result<Json, String> {
         params[UNDO_GROUP] = json!(self.target.undo_group);
         let made = run(&Invocation::with_params(id, params))?;
-        self.begun = true;
         Ok(made)
     }
 
@@ -457,13 +478,13 @@ impl Placement {
         &mut self,
         longest: Duration,
         frame: Duration,
-        session: &SharedSession,
+        comps: &dyn Comps,
         run: Run<'_>,
     ) -> bool {
         let start = Instant::now();
         if self.first.is_none() {
             self.first = Some(start);
-            session.lock().artwork.frames = Some((start, Duration::ZERO));
+            comps.begins(start);
             self.job.step("wait for the window");
             if self.made.elapsed() >= SLOW {
                 tracing::info!(
@@ -493,12 +514,12 @@ impl Placement {
                     return false;
                 }
                 let count = self.sheets.last().map_or(0, |s| s.paths.len());
-                self.job.placed(session, &self.target, count);
+                (comps).placed(&self.job, &self.target.comp, &self.target.before);
+                self.job.finish(Ok(count));
             }
             Err(why) => {
-                if self.begun {
-                    let _ = run(&Invocation::new(bae_ui::action::ids::UNDO));
-                }
+                // Also what was made for it before, and not what the user did meanwhile.
+                let _ = run(&take_back(self.target.undo_group));
                 if let Some(done) = self.done.take() {
                     done(Err(why.clone()));
                 }
@@ -518,7 +539,7 @@ impl Placement {
     }
 
     /// All of it at once, on a stage of its own.
-    pub(super) fn all(mut self, run: Run<'_>) -> Result<(), String> {
+    pub(crate) fn all(mut self, run: Run<'_>) -> Result<(), String> {
         while self.next(run)? {}
         Ok(())
     }
@@ -557,7 +578,7 @@ fn sheet(
         tracing::info!(%warning, "pasting artwork");
     }
     job.differs(&artwork.unlike);
-    let mut files = super::pictures::files(job, &artwork.images, &target.pictures)?;
+    let mut files = pictures::files(job, &artwork.images, &target.pictures)?;
     if target.filed {
         for file in &mut files {
             file.folder = Some(PICTURES.into());
@@ -655,17 +676,33 @@ fn size(tree: &PrimTree) -> usize {
     1 + tree.children.iter().map(size).sum::<usize>()
 }
 
-/// Works on a [`Placement`] on the document's thread: a resource of the app while it has a
-/// window.
-#[derive(Clone)]
-pub struct Paster(Arc<dyn Fn(Placement) + Send + Sync>);
+/// The command that leaves nothing of what was done in `group`.
+pub fn take_back(group: Option<UndoGroup>) -> Invocation {
+    Invocation::with_params(ids::TAKE_BACK, json!({ UNDO_GROUP: group }))
+}
 
-impl Paster {
-    pub fn new(paste: impl Fn(Placement) + Send + Sync + 'static) -> Self {
-        Paster(Arc::new(paste))
+/// A placement with whoever has the comps open.
+pub struct InComps<C: Comps + Send> {
+    pub placement: Placement,
+    pub comps: C,
+    /// What to say of a paste that is done.
+    pub said: fn(&Progress) -> Option<Said>,
+}
+
+impl<C: Comps + Send> Work for InComps<C> {
+    fn turn(&mut self, longest: Duration, frame: Duration, run: Run<'_>) -> bool {
+        self.placement.work(longest, frame, &self.comps, run)
     }
 
-    pub(super) fn paste(&self, placement: Placement) {
-        (self.0)(placement);
+    fn is_new(&self) -> bool {
+        self.placement.is_untouched()
+    }
+
+    fn give_up(&mut self) {
+        self.placement.give_up();
+    }
+
+    fn said(&self) -> Option<Said> {
+        (self.said)(&self.placement.progress())
     }
 }

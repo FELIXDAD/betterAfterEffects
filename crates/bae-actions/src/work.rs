@@ -4,19 +4,34 @@
 
 use std::time::Duration;
 
+use bae_model::Stage;
 use serde_json::Value;
 
 use crate::Invocation;
 
+/// An open project whose commands can be run.
+pub trait Project {
+    fn stage(&self) -> &Stage;
+
+    /// What the command returned, or why it did not run.
+    fn run(&mut self, command: &Invocation) -> Result<Value, String>;
+}
+
 /// Runs a command on the project: what it returned, or why it did not run.
 pub type Run<'r> = &'r mut dyn FnMut(&Invocation) -> Result<Value, String>;
 
-/// What is to be said to the user, with something to click.
+/// Something to click beside what is said to the user.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub label: String,
+    pub invocation: Invocation,
+}
+
+/// What is to be said to the user.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
     pub text: String,
-    /// The label, and what a click runs.
-    pub link: Option<(String, Invocation)>,
+    pub link: Option<Link>,
 }
 
 /// Made on any thread, done on the project's.

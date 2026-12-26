@@ -20,7 +20,8 @@ use bae_ui::{Actions, Invocation, PanelContext, tr};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use super::STACK;
+use bae_artwork::{STACK, trimmed};
+
 use crate::common;
 use crate::preview_snapshot::PreviewSnapshot;
 use crate::script_services::Desktop;
@@ -95,7 +96,7 @@ impl Frame {
                 return None;
             }
         };
-        let (at, drawn) = super::pictures::trimmed(drawn, false)?;
+        let (at, drawn) = trimmed(drawn, false)?;
         Some(Picture {
             at: at.map(|v| v as i32),
             size: drawn.size,
@@ -108,9 +109,9 @@ impl Frame {
 /// soon as it is made. (What has no outlines at all, footage, stays BAE's alone.)
 pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
     let asked = Instant::now();
-    let (source, ahead, what) = {
+    let (offer, what) = {
         let s = session.lock();
-        let Some(source) = s.artwork.source.clone() else {
+        let Some(offer) = s.artwork.to_offer() else {
             return;
         };
         let what = if !s.content_clipboard.is_empty() {
@@ -120,7 +121,7 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
         } else {
             What::Layers(s.layer_clipboard.iter().map(|l| l.path.clone()).collect())
         };
-        (source, s.artwork.ahead.clone(), what)
+        (offer, what)
     };
     let first = match &what {
         What::Layers(l) => l.iter().find(|l| draws_outlines(cx.stage, l)),
@@ -130,12 +131,11 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
     let Some(frame) = comp.and_then(|c| Frame::of(cx, session, c)) else {
         return;
     };
-    let turn = ahead.turn_to_offer();
     // (All that the window's thread does for it.)
     let window = asked.elapsed();
     let work = move || {
         let began = Instant::now();
-        let over = || ahead.turn_to_offer() != turn;
+        let over = || offer.is_over();
         let made = frame.make(COPIED_PIXELS, &over, |comp, draw| match &what {
             What::Layers(layers) => copied_artwork(comp, &frame.name, layers, draw),
             What::Contents(all) => copied_contents(comp, &frame.name, all),
@@ -153,7 +153,7 @@ pub(crate) fn copied(cx: &PanelContext<'_>, session: &SharedSession) {
         }
         let data = [write_native(&made.doc), write_plain_pdf(&made.doc)];
         let ms = began.elapsed().as_millis();
-        let put = ahead.offer(turn, &*source, data);
+        let put = offer.put(data);
         let all = began.elapsed().as_millis();
         tracing::info!(
             "copied for Illustrator: {objects} objects, {window:.1?} of the window's time, made in \

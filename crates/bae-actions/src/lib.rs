@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub mod files;
+pub mod work;
 
 /// Runs invocations from any thread as if they came from the menu, one after the other: a
 /// resource of the app while it has a window. Work done in the background ends with one.

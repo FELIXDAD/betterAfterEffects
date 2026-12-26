@@ -1015,6 +1015,13 @@ fn a_group_is_taken_back_and_nothing_else() {
     assert_eq!(stage.undo_label(&a), Some("Opacity"));
     stage.undo(&a).unwrap();
     assert_eq!(stage.undo_label(&a).map(str::to_owned), label);
+    // What was undone of it while it went on does not come back either.
+    let group = UndoGroup::new();
+    let one = new(&mut stage, &a, Some(group), "one");
+    stage.undo(&a).unwrap();
+    assert!(stage.can_redo(&a));
+    stage.take_back(&a, group);
+    assert!(!stage.can_redo(&a) && !stage.has_prim(&one));
 }
 
 /// Transactions of one undo group are one step while nothing else happens in

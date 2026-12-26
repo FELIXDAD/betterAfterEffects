@@ -251,6 +251,10 @@ impl AppModule for MotionUiModule {
             .expect("motion session")
             .clone();
         let _ = app.register_arc::<dyn bae_ui::Craft>(bae_ui::workspace::MOTION, session.craft());
+        let _ = app.register_arc::<dyn bae_ui_artwork::TakesArtwork>(
+            bae_ui::workspace::MOTION,
+            session.takes_artwork(),
+        );
         // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
             session.downgrade(),
