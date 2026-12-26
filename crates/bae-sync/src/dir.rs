@@ -595,6 +595,8 @@ pub struct DirTransport {
     /// snapshot is asked for again. One that fits after all still rewrites
     /// the log. Never also in `behind` or `newer`.
     too_large: BTreeMap<DocKey, u64>,
+    /// Those `too_large` for an update of that size (not only a snapshot).
+    large_updates: BTreeSet<DocKey>,
     /// Documents whose snapshot to compact their log with (or to take over a
     /// departed client's log) is larger than a log record: this build cannot
     /// split one into several records. Their log is intact (a snapshot that
@@ -917,6 +919,7 @@ impl DirTransport {
             refused: BTreeSet::new(),
             same_files: BTreeMap::new(),
             too_large: BTreeMap::new(),
+            large_updates: BTreeSet::new(),
             unsplittable: BTreeSet::new(),
             unread: BTreeSet::new(),
             reread_at: None,
@@ -2036,6 +2039,7 @@ impl DirTransport {
         self.deferred.remove(doc);
         self.unsplittable.remove(doc);
         self.too_large.insert(doc.clone(), size as u64);
+        self.large_updates.insert(doc.clone());
         self.set_error(format!(
             "{}: an update of {size} bytes is larger than a log record ({} bytes), and so is \
              the snapshot that could rewrite the log: edits to this document are not written",
@@ -2091,7 +2095,9 @@ impl DirTransport {
             }
             self.behind.remove(doc);
             self.unsplittable.remove(doc);
-            self.too_large.insert(doc.clone(), size as u64);
+            if self.too_large.insert(doc.clone(), size as u64).is_none() {
+                self.large_updates.remove(doc);
+            }
             self.set_error(format!(
                 "{}: the log lacks edits, and the snapshot to rewrite it with ({size} bytes) is \
                  larger than a log record ({limit} bytes): edits to this document are not written",
@@ -3076,6 +3082,10 @@ impl Transport for DirTransport {
         LinkNotes {
             last_error: self.last_error.clone(),
             not_written: self.not_written(),
+            updates_too_large: (self.large_updates.iter())
+                .filter(|doc| self.too_large.contains_key(*doc))
+                .cloned()
+                .collect(),
             not_compacted: self.not_compacted(),
             unread: self.unread.iter().cloned().collect(),
             file: self

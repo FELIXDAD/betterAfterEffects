@@ -2,8 +2,9 @@
 //! session skips it and reports it once; the link and the other documents go
 //! on. While collaborators edit the document, the remote's version of it keeps
 //! changing, but not in a way that can make the update smaller, so it is not
-//! exported again. It is tried again once the remote got more of the missing
-//! ops (here: by another route), or after `reset`. Ported from #760. A
+//! exported again, also not after a reconnect (`reset`) to a link that takes no
+//! more. It is tried again once the remote got more of the missing ops (here:
+//! by another route), or on a link that takes more. Ported from #760. A
 //! presence that does not fit is skipped the same way.
 
 mod common;
@@ -18,24 +19,24 @@ use bae_sync::{
 };
 use common::*;
 
-/// Largest message either side may send.
+/// Largest message either side may send (of a [`Pair`], until a test raises it).
 const LIMIT: usize = 64 << 10;
 
 /// 100 ms of simulated time per round.
 const TICK: Duration = Duration::from_millis(100);
 
-/// A lossless link that refuses messages over [`LIMIT`], as `HubTransport`
+/// A lossless link that refuses messages over its limit, as `HubTransport`
 /// does.
-struct Limited(MemoryTransport);
+struct Limited(MemoryTransport, usize);
 
 impl Transport for Limited {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         let size = msg.encoded_len();
-        if size > LIMIT {
+        if size > self.1 {
             return Err(SyncError::MessageTooLarge {
                 doc: msg.doc().cloned(),
                 size,
-                max: LIMIT,
+                max: self.1,
             });
         }
         self.0.send(msg)
@@ -46,7 +47,7 @@ impl Transport for Limited {
     }
 
     fn max_message_size(&self) -> Option<usize> {
-        Some(LIMIT)
+        Some(self.1)
     }
 }
 
@@ -139,8 +140,8 @@ impl Pair {
             b,
             sa: SyncSession::new(config("a")),
             sb: SyncSession::new(config("b")),
-            ta: Limited(ta),
-            tb: Limited(tb),
+            ta: Limited(ta, LIMIT),
+            tb: Limited(tb, LIMIT),
             t0: Instant::now(),
             round: 0,
             too_large: 0,
@@ -154,7 +155,7 @@ impl Pair {
         let out = self.sa.pump_at(&mut self.a, &mut self.ta, now).unwrap();
         for e in out.errors {
             assert!(
-                matches!(&e, SyncError::MessageTooLarge { doc: Some(d), max: LIMIT, .. } if *d == big()),
+                matches!(&e, SyncError::MessageTooLarge { doc: Some(d), max, .. } if *d == big() && *max == self.ta.1),
                 "{e:?}"
             );
             self.too_large += 1;
@@ -254,14 +255,30 @@ fn an_oversized_update_is_not_exported_again_while_the_remote_edits() {
     assert_eq!(p.too_large, 1);
     assert_eq!(p.a.exports.get(), exports + 1);
 
-    // A reconnect forgets it: tried once more after `b`'s next hello, then
-    // not again.
+    // A link that keeps dropping does not make it try again: the new one
+    // takes no more (#1056; it used to be exported once per link). It is
+    // still listed, and the other document goes out.
+    for _ in 0..3 {
+        p.sa.reset();
+        p.a_edits(&small(), "s");
+        for _ in 0..10 {
+            p.b_edits(&big());
+            p.pump();
+        }
+        assert!(p.b_has_all_of(&small()));
+        assert_eq!(p.sa.too_large(&p.a), [big()]);
+        assert_eq!(p.sa.unsynced(&p.a), [big()]);
+    }
+    assert_eq!(p.too_large, 1, "tried again after reset");
+    assert_eq!(p.a.exports.get(), exports + 1);
+    // One that takes a little more: tried once, then not again.
     p.sa.reset();
+    p.ta.1 = LIMIT + 1;
     for _ in 0..20 {
         p.b_edits(&big());
         p.pump();
     }
-    assert_eq!(p.too_large, 2, "not tried exactly once after reset");
+    assert_eq!(p.too_large, 2, "not tried exactly once on a larger link");
     assert_eq!(p.a.exports.get(), exports + 2);
 
     // `b` gets part of what it lacks another way, but what is left still
@@ -301,7 +318,7 @@ fn an_oversized_update_is_not_exported_again_while_the_remote_edits() {
 /// A snapshot answer that does not fit: reported once, the link stays, and
 /// later requests for the document are not answered (a snapshot only grows),
 /// so a remote that keeps asking does not make `a` export the whole document
-/// on every request. Tried again after `reset`.
+/// on every request. Tried again only on a link that takes more.
 #[test]
 fn an_oversized_snapshot_is_not_exported_on_every_request() {
     let mut p = Pair::new();
@@ -333,14 +350,32 @@ fn an_oversized_snapshot_is_not_exported_on_every_request() {
     assert_eq!(arrived(&p), before + 1, "the answer did not arrive");
     assert_eq!(p.sa.pending_snapshot_requests(), 0);
 
+    // After a reconnect neither is tried again...
     p.sa.reset();
     p.tb.send(Message::SnapshotRequest { doc: big() }).unwrap();
     for _ in 0..10 {
         p.pump();
     }
-    // The update and the snapshot, once each.
+    assert_eq!(p.too_large, 2);
+    assert_eq!(p.a.exports.get(), exports + 1);
+    // ... unless the link takes more: the update and the snapshot, once each.
+    p.sa.reset();
+    p.ta.1 = LIMIT + 1;
+    p.tb.send(Message::SnapshotRequest { doc: big() }).unwrap();
+    for _ in 0..10 {
+        p.pump();
+    }
     assert_eq!(p.too_large, 4);
     assert_eq!(p.a.exports.get(), exports + 3);
+    // One that takes all of it gets it.
+    p.sa.reset();
+    p.ta.1 = 1 << 20;
+    for _ in 0..10 {
+        p.pump();
+    }
+    assert_eq!(p.too_large, 4);
+    assert!(p.b_has_all_of(&big()));
+    assert!(p.sa.too_large(&p.a).is_empty());
 }
 
 /// Clients of one relay, pumped on simulated time. The relay's end of a
@@ -373,7 +408,7 @@ impl Net {
     fn join(&mut self, name: &str, limited: bool) -> usize {
         let (mine, theirs) = MemoryTransport::pair();
         self.handles.push(if limited {
-            self.relay.connect(Box::new(Limited(theirs)))
+            self.relay.connect(Box::new(Limited(theirs, LIMIT)))
         } else {
             self.relay.connect(Box::new(theirs))
         });

@@ -1076,6 +1076,10 @@ impl Connection {
                 .filter(|(doc, _)| held.contains(doc))
                 .cloned()
                 .collect(),
+            updates_too_large: (self.raw_notes.updates_too_large.iter())
+                .filter(|doc| held.contains(*doc))
+                .cloned()
+                .collect(),
             not_compacted: (self.raw_notes.not_compacted.iter())
                 .filter(|doc| held.contains(*doc))
                 .cloned()
@@ -1234,6 +1238,9 @@ impl Connection {
         self.take_notes();
         let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
         self.show_notes(&held);
+        for doc in &self.link_notes.updates_too_large {
+            self.session.not_taken(docs, doc);
+        }
         if let Some(e) = failed {
             self.lost(e, now);
         }
@@ -4060,6 +4067,112 @@ mod tests {
         assert_eq!(*c.link_notes(), notes);
         c.pump(&mut without_b);
         assert_eq!(*c.link_notes(), only_error);
+    }
+
+    /// A shared folder whose link counts the updates of `a` it is handed: each
+    /// was exported on the thread that pumps.
+    struct CountedDir(DirTransport, Arc<AtomicUsize>);
+
+    impl Transport for CountedDir {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            if matches!(&msg, Message::Updates { doc, .. } if doc.as_str() == "a") {
+                self.1.fetch_add(1, Ordering::Relaxed);
+            }
+            self.0.send(msg)
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            self.0.recv()
+        }
+
+        fn notes(&self) -> LinkNotes {
+            self.0.notes()
+        }
+
+        fn notes_seq(&self) -> u64 {
+            self.0.notes_seq()
+        }
+    }
+
+    /// An update larger than a record of a shared folder's log is exported
+    /// once, not again on every new link (seconds at the real limit of 1 GiB,
+    /// on the thread that owns the stage, #1056). The document stays unsynced
+    /// and listed as too large, the others go out. Once somebody else's log
+    /// has what did not fit, its later edits are written again.
+    #[test]
+    fn an_update_too_large_for_a_folder_is_not_exported_on_every_link() {
+        const LIMIT: usize = 64 << 10;
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("project.json"), "{}").unwrap();
+        let (a, b) = (DocKey::parse("a").unwrap(), DocKey::parse("b").unwrap());
+        let open = |id: &str, record_limit: usize| {
+            let config = DirConfig {
+                record_limit,
+                poll_interval: Duration::from_millis(5),
+                watch: false,
+                ..DirConfig::default()
+            };
+            DirTransport::open(tmp.path(), ClientId::new(id).unwrap(), config).unwrap()
+        };
+        let exported = Arc::new(AtomicUsize::new(0));
+        let mut c = bare("alice", quiet());
+        c.session.config_mut().min_send_interval = Duration::ZERO;
+        let mut docs = MemDocs::new();
+        // Bytes that do not get smaller.
+        let mut n = 1_u64;
+        let large = (0..2 * LIMIT).map(|_| {
+            n = n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            char::from(b'0' + (n >> 58) as u8)
+        });
+        let large: String = large.collect();
+        let made = LoroDoc::new();
+        made.get_text("t").insert(0, &large).unwrap();
+        made.commit();
+        let all = made.export(ExportMode::Snapshot).unwrap();
+        docs.import(&a, &all).unwrap();
+        let link = |c: &mut Connection| {
+            c.phase = Phase::Closed;
+            let dir = CountedDir(open("alice", LIMIT), exported.clone());
+            linked(
+                c,
+                ThreadedTransport::spawn(dir, Duration::from_millis(1), || {}),
+            );
+        };
+        link(&mut c);
+        wait_for("too large", || {
+            c.pump(&mut docs);
+            matches!(&c.link_notes().not_written[..], [(doc, NotWritten::TooLarge { .. })] if *doc == a)
+        });
+        assert_eq!(c.link_notes().updates_too_large, [a.clone()]);
+        assert_eq!(exported.load(Ordering::Relaxed), 1);
+        for round in 0..3 {
+            link(&mut c);
+            edit(&mut docs, &b, round);
+            wait_for("the other document", || {
+                c.pump(&mut docs);
+                c.is_online() && c.unsynced_docs(&docs) == [a.clone()]
+            });
+            assert_eq!(c.session.too_large(&docs), [a.clone()]);
+        }
+        assert_eq!(exported.load(Ordering::Relaxed), 1, "exported again");
+
+        // Another client with the same edits, whose log takes them.
+        let mut bob = open("bob", 1 << 30);
+        bob.send(Message::Updates {
+            doc: a.clone(),
+            version: docs.version(&a).unwrap(),
+            data: all,
+        })
+        .unwrap();
+        let doc = docs.get(&a).unwrap();
+        doc.get_map("m").insert("later", 1).unwrap();
+        doc.commit();
+        wait_for("the later edit", || {
+            c.pump(&mut docs);
+            c.is_online() && c.unsynced_docs(&docs).is_empty()
+        });
+        assert_eq!(exported.load(Ordering::Relaxed), 2);
+        assert!(c.session.too_large(&docs).is_empty());
     }
 
     /// Closing tells the link which documents the `DocSet` holds before the
