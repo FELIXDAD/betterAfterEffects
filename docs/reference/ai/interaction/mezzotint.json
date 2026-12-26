@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "铜版雕刻",
+  "english": "Mezzotint",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "打开",
+      "screenshot": "mezzotint.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "NSimSun-18030"
+      ],
+      "size": [420.67, 365.33],
+      "colors": [
+        "#323232",
+        "#FF0000",
+        "#000000",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#262626"
+      ],
+      "edges": [
+        [38.0, "#262626"]
+      ],
+      "textHeights": [
+        12.0
+      ],
+      "editBoxes": [],
+      "visibleGroups": [
+        [16.67, 39.33, 270.0, 270.0],
+        [306.67, 42.67, 90.0, 59.33],
+        [24.0, 324.67, 23.33, 11.33],
+        [64.0, 324.0, 35.33, 11.33],
+        [247.33, 328.67, 6.67, 4.0]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "预览",
+      "rect": [16.67, 39.33, 256.0, 256.0],
+      "value": "100%"
+    },
+    {
+      "label": "竖滚条",
+      "rect": [272.67, 39.33, 16.0, 256.0],
+      "value": "靠预览右侧"
+    },
+    {
+      "label": "减号",
+      "rect": [21.33, 296.67, 12.0, 12.0],
+      "value": "缩小"
+    },
+    {
+      "label": "加号",
+      "rect": [38.67, 296.67, 12.0, 12.0],
+      "value": "放大"
+    },
+    {
+      "label": "预览比例",
+      "rect": [55.33, 296.0, 70.67, 15.33],
+      "value": "100%"
+    },
+    {
+      "label": "横滚条",
+      "rect": [126.67, 295.33, 146.0, 16.0],
+      "value": "紧接缩放比例"
+    },
+    {
+      "label": "类型",
+      "rect": [59.33, 320.0, 200.0, 20.0],
+      "value": "精细点，下拉"
+    },
+    {
+      "label": "确定",
+      "rect": [301.33, 42.0, 100.0, 26.0],
+      "value": "右侧"
+    },
+    {
+      "label": "取消",
+      "rect": [301.33, 76.0, 100.0, 26.0],
+      "value": "右侧"
+    },
+    {
+      "label": "标题栏关闭叉",
+      "rect": [392.0, 10.0, 10.0, 10.0],
+      "value": "右上"
+    }
+  ],
+  "layout": [
+    "标题区高 30，底色 #F3F3F3，主体 #323232。中文可见字高约 12。",
+    "只有一个类型选择器，没有数值框。 预览图有效区域 256 见方，底部和右边各留 16 放滚条。 确定和取消按原生控件范围量取，纵向间隙 8。"
+  ],
+  "hasResizeStyle": false,
+  "cases": [
+    {
+      "id": "AI-FXMEZZO-001",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Mztn",
+        "ai:effect/Live PSAdapter_plugin_Mztn"
+      ],
+      "before": "1200 × 720 pt RGB，画布 47.06%，选中红色矩形路径 A（160 × 100 pt）",
+      "action": "点效果 ▸ 像素化 ▸ 铜版雕刻",
+      "result": "铜版雕刻，外框 420.67 × 365.33。类型为精细点。预览图上为密集红、黑、白斑点。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-FXMEZZO-002",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Mztn",
+        "ai:effect/Live PSAdapter_plugin_Mztn"
+      ],
+      "before": "对话框打开",
+      "action": "按 Esc",
+      "result": "对话框关闭，回到同一文档。",
+      "status": "实测"
+    }
+  ]
+}
