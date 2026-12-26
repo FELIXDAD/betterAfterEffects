@@ -55,13 +55,14 @@ pub fn drawings(text: &'static str, out: &mut Drawings) -> Result<()> {
 fn drawing(line: &Line) -> Result<Drawing> {
     let mut line = line.clone();
     let on = line.take("on").map(icon).transpose()?;
+    let text = line.take("text").unwrap_or_default();
     line.done()?;
     let [drawn, filled] = match line.names[..] {
         [drawn] => [drawn, ""],
         [drawn, filled] => [drawn, filled],
         _ => return Err("a drawing has lines, and what is filled".into()),
     };
-    Drawing::read(drawn, filled, on)
+    Drawing::read(drawn, filled, on, text)
 }
 
 /// One of the interface's.
