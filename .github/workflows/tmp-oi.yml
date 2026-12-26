@@ -1,0 +1,30 @@
+name: tmp oi sync1
+on: { push: { branches: ['tmp/oi-*'] } }
+permissions: { contents: write, actions: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only, CARGO_PROFILE_TEST_DEBUG: line-tables-only, RUST_BACKTRACE: 1, BAE_GPU_VALIDATION: '0' }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { job: [{"i": 1, "c": "cargo test --locked -p bae-sync --lib"}, {"i": 2, "c": "cargo test --locked -p bae-sync --test too_large --test connection --test shared_dir --test hub"}, {"i": 3, "c": "cargo clippy --locked -p bae-sync --all-targets -- -D warnings"}] } }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - if: ${{ true }}
+        run: rustup toolchain install || rustup show
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers >/dev/null
+      - uses: Swatinem/rust-cache@v2.9.3
+        if: ${{ true }}
+        with: { shared-key: "tmp-oi-ubuntu-latest", save-if: true }
+      - name: Run
+        env: { C: "${{ matrix.job.c }}", GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p "$RUNNER_TEMP/o"; echo "$C" > "$RUNNER_TEMP/o/command"; export OUT="$RUNNER_TEMP/o"
+          set +e; bash -c "$C" > "$RUNNER_TEMP/o/full.txt" 2>&1; s=$?; set -e
+          tail -c 400000 "$RUNNER_TEMP/o/full.txt" > "$RUNNER_TEMP/o/out.txt"; rm "$RUNNER_TEMP/o/full.txt"
+          echo "$([ $s = 0 ] && echo ok || echo FAILED $s)" > "$RUNNER_TEMP/o/status"; tail -60 "$RUNNER_TEMP/o/out.txt"; exit $s
+      - if: always()
+        run: |
+          cd "$RUNNER_TEMP"; mkdir -p o; [ -f o/status ] || echo "NOT RUN" > o/status; cd o; git init -q -b out; git config user.name bot; git config user.email bot@users.noreply.github.com
+          git add -A; git commit -qm out; git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:refs/heads/tmp/out-oi-sync1--${{ matrix.job.i }}"
