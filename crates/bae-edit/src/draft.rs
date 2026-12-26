@@ -114,10 +114,6 @@ impl<'t> Draft<'t> {
         self.timeline
     }
 
-    pub(crate) fn stage(&self) -> &'t Stage {
-        self.stage
-    }
-
     pub(crate) fn track(&self, path: &PrimPath) -> Result<usize, Refused> {
         let found = self
             .timeline
@@ -258,7 +254,7 @@ impl<'t> Draft<'t> {
             .source
             .as_ref()
             .and_then(|s| query::source(self.stage, s));
-        let Some((long, rate)) = source.and_then(|s| Some((s.duration?, s.frame_rate?))) else {
+        let Some(long) = source.and_then(|s| s.duration) else {
             return (None, None);
         };
         // (What is remapped has no end that this says.)
@@ -266,10 +262,11 @@ impl<'t> Draft<'t> {
             return (None, None);
         }
         let place = &clip.place;
-        let back = if place.reverse {
-            rate.frame_duration()
-        } else {
-            Time::ZERO
+        // (Backwards the first moment it shows is a frame of the sequence before
+        // the last one there is.)
+        let back = match place.reverse {
+            true => self.timeline.sequence.frame_rate.frame_duration(),
+            false => Time::ZERO,
         };
         let [begin, end] = [Time::ZERO - back, long - back].map(|t| place.time_of(t));
         let (first, last) = (begin.min(end), begin.max(end));

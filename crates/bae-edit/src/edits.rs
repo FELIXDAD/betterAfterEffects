@@ -454,13 +454,7 @@ impl Draft<'_> {
         let mut groups: BTreeMap<(Option<&str>, usize), Vec<Change>> = BTreeMap::new();
         for (n, at) in chosen.into_iter().enumerate() {
             let clip = timeline.clip_at(at);
-            let source = clip.source.as_ref();
-            let source = source.and_then(|s| query::source(self.stage(), s));
-            let frame = source
-                .and_then(|s| s.frame_rate)
-                .unwrap_or(rate)
-                .frame_duration();
-            let new = clip.place.retimed(speed, reverse, frame, rate);
+            let new = clip.place.retimed(speed, reverse, rate);
             let link = clip.link.as_deref();
             let mut nth = if link.is_some() { 0 } else { n };
             while let Some(group) = groups.get(&(link, nth)) {

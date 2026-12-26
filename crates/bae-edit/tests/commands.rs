@@ -4,7 +4,7 @@
 mod common;
 
 use bae_edit::{Draft, Edge, Timeline, Trim, Way};
-use bae_model::{AuthorId, PrimType, Stage, Time, Value};
+use bae_model::{AuthorId, PrimType, Stage, Time, TimeRange, Value};
 use common::{
     SEQUENCE, clip, edit, names, p, picture, place, project, read, run, s, set, transition, try_run,
 };
@@ -441,6 +441,36 @@ fn linking() {
     let t = read(&stage);
     assert_eq!(t.linked(&p(&clip("a1/a1_1"))).len(), 2);
     assert_eq!(t.linked(&p(&clip("v1/v1_1"))).len(), 1);
+}
+
+/// Premiere 26.0.2: what is put over the end of a transition makes it shorter,
+/// and the one at the other end of the clip stays as it was.
+#[test]
+fn over_a_part_of_a_transition() {
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0), (8.0, 12.0)]);
+    edit(&mut stage, |tx| {
+        for clip in ["v1/v1_1", "v1/v1_2"] {
+            transition(tx, &format!("{clip}/transition_in"), 0.48, 0.52, false);
+        }
+    });
+    let over = json!({
+        "source": "/film", "video": clip("v1"), "audio": null,
+        "at": s(4.2), "source_in": s(1.0), "source_out": s(3.0),
+    });
+    run(&mut stage, "clip.place", over);
+    let t = read(&stage);
+    assert_eq!(
+        picture(&t)[0],
+        "v1: 0-4@1 4-4.2@1 4.2-6.2@1 6.2-8@3.2 8-12@1"
+    );
+    let mixes = t.changes_in(TimeRange::new(s(0.0), s(12.0)));
+    let mixes = mixes
+        .windows(2)
+        .filter(|w| t.frame_at(w[0]).video[0].mix.is_some());
+    let mixes: Vec<_> = mixes
+        .map(|w| [w[0].as_seconds(), w[1].as_seconds()])
+        .collect();
+    assert_eq!(mixes, [[3.52, 4.2], [7.52, 8.52]]);
 }
 
 #[test]
