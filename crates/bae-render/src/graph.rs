@@ -2109,6 +2109,8 @@ struct Builder<'a, 'f> {
     float_output: bool,
     nodes: Vec<Node>,
     dedup: FxHashMap<u64, NodeId>,
+    /// Sources' textures that several layers may draw with ([`LayerSource::shared_as`]).
+    shared: FxHashMap<u64, NodeId>,
     warnings: Vec<String>,
     /// While planning an adjustment layer's coverage: that layer's effects
     /// apply to the backdrop, not to its own pixels.
@@ -2267,6 +2269,7 @@ impl<'a, 'f> Builder<'a, 'f> {
                 || request.format == crate::WorkFormat::Rgba32Float,
             nodes: Vec::new(),
             dedup: FxHashMap::default(),
+            shared: FxHashMap::default(),
             warnings: Vec::new(),
             skip_effects_of: None,
             native_motion_blur: true,
@@ -4938,21 +4941,36 @@ impl Builder<'_, '_> {
             } else {
                 roi_px
             };
-        self.push(Node {
+        let request = SourceRequest {
+            roi: request,
+            scale: density,
+            time,
+        };
+        let shared = source.shared_as(&request);
+        let shared = shared.map(|of| hash_of(&(of, scale.to_bits(), self.native_motion_blur)));
+        if let Some(&id) = shared.and_then(|of| self.shared.get(&of)) {
+            // All of it from now on: what a layer needs of it would change with every
+            // other that moves, and with it the keys of what is drawn with it.
+            let node = &mut self.nodes[id.index()];
+            node.rect = units(&bounds.to_rect(), scale);
+            if let NodeKind::Source(s) = &mut node.kind {
+                s.request.roi = bounds;
+            }
+            return id;
+        }
+        let id = self.push(Node {
             kind: NodeKind::Source(SourceNode {
                 layer: layer.path.clone(),
                 source: source.clone(),
-                request: SourceRequest {
-                    roi: request,
-                    scale: density,
-                    time,
-                },
+                request,
             }),
             rect: roi,
             pixel_scale: scale,
             key: h.finish(),
             cacheable: false,
-        })
+        });
+        self.shared.extend(shared.map(|of| (of, id)));
+        id
     }
 
     /// The whole source at `time` as an effect input (`roi` in units of `scale`).

@@ -25,8 +25,9 @@ const MEDIA: &str = "ADBE Layer Source Alternate";
 /// group of those that are one of many.
 type Place = Vec<(Option<u32>, String)>;
 
-/// A published property found in its comp.
+/// A published property found in its comp: the publishing one, or one in it.
 struct Published<'a> {
+    comp: &'a PrimTree,
     /// Its layer.
     layer: &'a PrimTree,
     /// The prim it is on (the layer, an effect, a shape …).
@@ -45,14 +46,13 @@ pub(super) struct Controller<'a> {
     published: Published<'a>,
 }
 
-/// A pre-comp layer whose values are laid out, and the comp it shows.
+/// A pre-comp layer whose values are laid out, for the comp it shows.
 struct Overriding<'a> {
     values: &'a PrimTree,
     timing: Timing,
     layer: u32,
     /// The comp's path.
     path: &'a str,
-    comp: &'a PrimTree,
 }
 
 /// The entries of a comp's list, those in groups in their place.
@@ -71,31 +71,35 @@ fn entries(comp: &PrimTree) -> Vec<&PrimTree> {
     out
 }
 
-/// Whether some entry of `comp` (at `path`) is not a property AE has.
-pub(super) fn unknown_entry(comp: &PrimTree, path: &str, defs: &Definitions<'_>) -> bool {
-    let known = |t: &&PrimTree| find(comp, path, t, defs).is_some();
-    !entries(comp).iter().all(known)
+/// Whether some entry of `comp`, one of `comps`, is not a property AE has.
+pub(super) fn unknown_entry(comp: &PrimTree, comps: &[PrimTree], defs: &Definitions<'_>) -> bool {
+    known_entries(comp, comps, defs).len() < entries(comp).len()
 }
 
-/// The names of the entries of `comp` (at `path`) that are properties AE has.
-pub(super) fn known_entries(comp: &PrimTree, path: &str, defs: &Definitions<'_>) -> Vec<String> {
-    let known = |t: &&PrimTree| find(comp, path, t, defs).is_some();
+/// The names of the entries of `comp`, one of `comps`, that are properties AE
+/// has.
+pub(super) fn known_entries<'a>(
+    comp: &'a PrimTree,
+    comps: &'a [PrimTree],
+    defs: &Definitions<'_>,
+) -> Vec<String> {
+    let of = |name: &str| comps.iter().find(|c| c.name == name);
+    let known = |t: &&'a PrimTree| find(t, &of, defs).is_some();
     let entries = entries(comp).into_iter().filter(known);
     entries.map(|t| t.name.clone()).collect()
 }
 
+/// The property `entry` publishes; `comp_of`: the comp of a name.
 fn find<'a>(
-    comp: &'a PrimTree,
-    comp_path: &str,
     entry: &'a PrimTree,
+    comp_of: &dyn Fn(&str) -> Option<&'a PrimTree>,
     defs: &Definitions<'_>,
 ) -> Option<Published<'a>> {
     let attr = string(entry, "target_attr")?;
     let target = reference(entry, "target")?;
-    let mut names = target
-        .strip_prefix(comp_path)?
-        .strip_prefix("/layers/")?
-        .split('/');
+    let (comp, names) = target.strip_prefix("/comps/")?.split_once("/layers/")?;
+    let comp = comp_of(comp)?;
+    let mut names = names.split('/');
     let named = |list: &'a [PrimTree], name: &str| {
         let i = list.iter().position(|t| t.name == name)?;
         Some((Some(i as u32), &list[i]))
@@ -110,6 +114,7 @@ fn find<'a>(
             let (_, path) = layer_styles::place(attr)?;
             place.extend(path.into_iter().map(|m| (None, m)));
             return names.next().is_none().then_some(Published {
+                comp,
                 layer,
                 on,
                 place,
@@ -149,6 +154,7 @@ fn find<'a>(
         place.extend(path.into_iter().map(|s| (None, s.match_name)));
     }
     Some(Published {
+        comp,
         layer,
         on,
         place,
@@ -198,8 +204,9 @@ impl<'a> Index<'a> {
         let Some(comp) = self.trees.get(path).copied() else {
             return Ok(Vec::new());
         };
+        let of = |name: &str| self.trees.get(&format!("/comps/{name}")).copied();
         let list = entries(comp).into_iter().map(|entry| {
-            let published = find(comp, path, entry, self.defs).ok_or_else(|| {
+            let published = find(entry, &of, self.defs).ok_or_else(|| {
                 format_error(format!(
                     "{}: AE has no property for the Essential Graphics entry {}",
                     super::name(comp),
@@ -249,7 +256,7 @@ impl<'a> Index<'a> {
         // Flat: a group names its members, which follow it.
         let mut lines = Vec::new();
         let mut properties = list.iter();
-        self.lines(path, comp, entries, &mut properties, &mut lines)?;
+        self.lines(path, entries, &mut properties, &mut lines)?;
         out.number(b"CcCt", lines.len() as u32);
         for line in lines {
             out.list(b"CCtl", line);
@@ -262,7 +269,6 @@ impl<'a> Index<'a> {
     fn lines(
         &self,
         path: &str,
-        comp: &PrimTree,
         group: &[PrimTree],
         properties: &mut std::slice::Iter<'_, Controller<'_>>,
         out: &mut Vec<Chunks>,
@@ -279,7 +285,7 @@ impl<'a> Index<'a> {
                     let Some(c) = properties.next() else {
                         continue;
                     };
-                    out.push(self.controller(c, comp)?);
+                    out.push(self.controller(c)?);
                 }
                 Some("EssentialGroup") => {
                     formatting(super::name(t), 10);
@@ -293,7 +299,7 @@ impl<'a> Index<'a> {
                     line.leaf(b"CSGe", &[1]);
                     line.number(b"CprC", 0);
                     out.push(line);
-                    self.lines(path, comp, &t.children, properties, out)?;
+                    self.lines(path, &t.children, properties, out)?;
                 }
                 Some("EssentialComment") => {
                     formatting(COMMENT, 8);
@@ -309,11 +315,11 @@ impl<'a> Index<'a> {
         Ok(())
     }
 
-    fn controller(&self, c: &Controller<'_>, comp: &PrimTree) -> Result<Chunks> {
+    fn controller(&self, c: &Controller<'_>) -> Result<Chunks> {
         let mut out = Chunks::default();
         out.titles(c.name);
         out.text(&c.id);
-        self.controller_value(c, comp, &mut out)?;
+        self.controller_value(c, &mut out)?;
         out.number(b"CprC", 1);
         let place: serde_json::Map<_, _> = c
             .published
@@ -326,7 +332,7 @@ impl<'a> Index<'a> {
             })
             .collect();
         let mut property = Chunks::default();
-        let path = format!("/comps/{}", comp.name);
+        let path = format!("/comps/{}", c.published.comp.name);
         let id = |path: &str| {
             let id = self.ids.get(path).copied();
             id.ok_or_else(|| format_error(format!("unresolved {path}")))
@@ -341,14 +347,9 @@ impl<'a> Index<'a> {
 
     /// A controller's kind and its property's value in the comp (as it is,
     /// and as the value the list goes back to).
-    fn controller_value(
-        &self,
-        c: &Controller<'_>,
-        comp: &PrimTree,
-        out: &mut Chunks,
-    ) -> Result<()> {
+    fn controller_value(&self, c: &Controller<'_>, out: &mut Chunks) -> Result<()> {
         let p = &c.published;
-        let (kind, own) = self.kind(p, comp)?;
+        let (kind, own) = self.kind(p)?;
         let mn = p.place.last().map_or("", |(_, m)| m.as_str());
         let twice = |out: &mut Chunks, ty: u32, value: &[u8]| {
             out.number(b"CTyp", ty);
@@ -383,7 +384,7 @@ impl<'a> Index<'a> {
                 out.leaf(b"CTov", &[7, 0, 0, 0]);
             }
             (Kind::Media, _) => {
-                let [[w, h, _], _] = self.sizes(p.layer, comp)?;
+                let [[w, h, _], _] = self.sizes(p.layer, p.comp)?;
                 out.number(b"CTyp", 14);
                 for _ in 0..2 {
                     out.text("00000000-0000-0000-0000-000000000000");
@@ -391,7 +392,7 @@ impl<'a> Index<'a> {
                 out.number(b"CSMw", w as u32);
                 out.number(b"CSMh", h as u32);
                 const BASE: u32 = 24_576;
-                let seconds = time(comp, "duration", 0.);
+                let seconds = time(p.comp, "duration", 0.);
                 out.number(b"CSMs", 0);
                 out.number(b"CSMe", (seconds * f64::from(BASE)).round() as u32);
                 out.number(b"CSMt", BASE);
@@ -482,7 +483,7 @@ impl<'a> Index<'a> {
 
     /// How a property is laid out, and its value in the comp (its first key,
     /// or its default when the comp leaves it out).
-    fn kind(&self, p: &Published<'_>, comp: &PrimTree) -> Result<(Kind, Option<Value>)> {
+    fn kind(&self, p: &Published<'_>) -> Result<(Kind, Option<Value>)> {
         let held = p.on.spec.attrs.get(p.attr);
         let now = held.and_then(|a| {
             let first = || a.keyframes.values().next().map(|k| &k.value);
@@ -515,7 +516,7 @@ impl<'a> Index<'a> {
             .and_then(|all| all.into_iter().find(|p| p.id == id))
             .map(|p| (p.kind, p.def.cloned()))
             .ok_or_else(|| format_error(format!("effect {mn} has no parameter {id}")))?;
-        let [_, size] = self.sizes(p.layer, comp)?;
+        let [_, size] = self.sizes(p.layer, p.comp)?;
         let own = now.or_else(|| effects::default_value(def.as_ref(), kind, size));
         Ok((Kind::Param(kind, def.map(Box::new)), own))
     }
@@ -544,7 +545,6 @@ impl<'a> Index<'a> {
             timing,
             layer,
             path: comp,
-            comp: shown,
         };
         let mut ids = Vec::new();
         let mut group = Chunks::group("-_0_/-");
@@ -581,7 +581,7 @@ impl<'a> Index<'a> {
                     ids.push(c.id.clone());
                     let own = on.values.spec.attrs.get(&c.override_attr);
                     let start = out.0.len();
-                    self.stream(c, on.comp, own, on.timing, on.layer, out)?;
+                    self.stream(c, own, on.timing, on.layer, out)?;
                     out.relabel(start, c.name, own.is_some());
                 }
                 Some("EssentialGroup") => {
@@ -607,14 +607,13 @@ impl<'a> Index<'a> {
     fn stream(
         &self,
         c: &Controller<'_>,
-        comp: &PrimTree,
         own: Option<&AttrSpec>,
         timing: Timing,
         layer: u32,
         out: &mut Chunks,
     ) -> Result<()> {
         let p = &c.published;
-        let (kind, value) = self.kind(p, comp)?;
+        let (kind, value) = self.kind(p)?;
         let default = value.map(AttrSpec::with_value);
         let mn = p.place.last().map_or("", |(_, m)| m.as_str());
         if matches!(kind, Kind::Media) {
@@ -637,7 +636,7 @@ impl<'a> Index<'a> {
         });
         let none = AttrSpec::with_value(Value::Float(0.));
         let a = merged.as_ref().or(default.as_ref()).unwrap_or(&none);
-        let [source, size] = self.sizes(p.layer, comp)?;
+        let [source, size] = self.sizes(p.layer, p.comp)?;
         let given = a
             .value
             .as_ref()

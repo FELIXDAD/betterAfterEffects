@@ -91,6 +91,14 @@ const ZH: &[(&str, &str)] = &[
         "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.",
         "BAE 的显存已用完。已丢弃缓存的帧，以便继续工作。如果再次出现，请在“首选项 > 内存和 CPU”中调低“最大显存占用”，或退出其他使用显卡的应用程序。",
     ),
+    (
+        "Other programs have {others} of the graphics card's {total} of memory. BAE takes less for now and is slower.",
+        "显卡的 {total} 显存，别的程序占了 {others}。BAE 先少用一些，会慢一点。",
+    ),
+    (
+        "Other programs have {others} of the graphics card's {total} of memory, {program} the most ({most}). BAE takes less for now and is slower.",
+        "显卡的 {total} 显存，别的程序占了 {others}，最多的是 {program}（{most}）。BAE 先少用一些，会慢一点。",
+    ),
     ("Window", "窗口"),
     // Auto-save failures (`shell::run_autosave`).
     (
@@ -639,6 +647,22 @@ const ZH: &[(&str, &str)] = &[
         "仍然保存（这些内容不写进去）吗？关闭项目之前，它们还在打开的项目里。",
     ),
     ("Save Anyway", "仍然保存"),
+    (
+        "BAE did not read these from the AE project. They will not be in the saved project, only in the .aep file:",
+        "以下内容 BAE 没能从 AE 项目里读出来。存下来的项目里不会有，只在原来的 .aep 文件里：",
+    ),
+    (
+        "Saved. BAE did not read these from the AE project, they are only in the .aep file:",
+        "已保存。以下内容 BAE 没能从 AE 项目里读出来，只在原来的 .aep 文件里：",
+    ),
+    (
+        "“{what}”, which BAE did not read from the AE project it is from",
+        "“{what}”（从原来的 AE 项目里没能读出来）",
+    ),
+    (
+        crate::files::UNREAD_QUESTION,
+        "仍然保存（不包含这些内容）吗？",
+    ),
     ("comps", "合成"),
     ("layers", "图层"),
     ("effects", "效果"),

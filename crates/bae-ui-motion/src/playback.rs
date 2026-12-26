@@ -2222,6 +2222,8 @@ fn render_worker(
     use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
     /// No frame for this long: the renders stopped.
     const RENDERS_STOPPED: Duration = Duration::from_millis(250);
+    /// So often a frame the card has no memory for is tried, before that is said.
+    const NO_MEMORY_TRIES: u32 = 10;
     // One renderer for the whole playback (its pipelines, texture pool and
     // remembered vector images survive edits); sources and effects are
     // registered again when their registries changed.
@@ -2251,6 +2253,8 @@ fn render_worker(
     drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
     let mut last: Option<Drawn> = None;
+    // How often in a row the card had no memory for a frame.
+    let mut no_memory = 0;
     loop {
         let coming = match rx.try_recv() {
             Ok(job) => job,
@@ -2488,53 +2492,69 @@ fn render_worker(
         let drawing = crate::pace_log::Drawing::begin();
         let result = match &same {
             Some((slot, _)) => Ok(Some((slot.clone(), false))),
-            None => render()
-                .map_err(|e| e.to_string())
-                .and_then(|(target, source, temporal)| {
-                    let mut spares_now = spares.lock().unwrap();
-                    spares_now.follow(&target);
-                    // Not an interactive thread: it waits for the warm-up instead.
-                    let Some(source) = source else {
-                        spares_now.give(target);
-                        return Ok(None);
-                    };
-                    drop(spares_now);
-                    let rect = target.rect();
-                    let source = job.scene.key.scope_source.then_some(source);
-                    let texture = target.view().texture().clone();
-                    let channels = engine.channels.clone();
-                    let pick_bytes = channels
-                        .as_ref()
-                        .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
-                    let picture = Picture {
-                        channels,
-                        registry: registry.clone(),
-                        id: registry.create("playback frame"),
-                        rect,
-                        bytes: u64::from(texture.width())
-                            * u64::from(texture.height())
-                            * u64::from(
-                                bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4),
-                            )
-                            + pick_bytes
-                            + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
-                        source,
-                        texture,
-                        target: Some(target),
-                        spares: spares.clone(),
-                        content_key: engine.content_key.unwrap_or(0),
-                    };
-                    let slot = Arc::new(Slot {
-                        time: job.time,
-                        errors: job.errors,
-                        same_as: None,
-                        picture: Arc::new(picture),
-                    });
-                    registry
-                        .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
-                        .map_err(|e| e.to_string())?;
-                    Ok(Some((slot, temporal)))
-                }),
+            None => match render() {
+                // Another time, with less at once: others may be done with theirs by then.
+                Err(bae_render::RenderError::NoMemory(_)) if no_memory < NO_MEMORY_TRIES => {
+                    no_memory += 1;
+                    bae_render::draw_less_at_once(no_memory);
+                    std::thread::sleep(Duration::from_millis(100));
+                    Ok(None)
+                }
+                drawn => {
+                    if std::mem::take(&mut no_memory) > 0 {
+                        bae_render::draw_less_at_once(0);
+                    }
+                    drawn.map(Some).map_err(|e| e.to_string())
+                }
+            }
+            .and_then(|drawn| {
+                let Some((target, source, temporal)) = drawn else {
+                    return Ok(None);
+                };
+                let mut spares_now = spares.lock().unwrap();
+                spares_now.follow(&target);
+                // Not an interactive thread: it waits for the warm-up instead.
+                let Some(source) = source else {
+                    spares_now.give(target);
+                    return Ok(None);
+                };
+                drop(spares_now);
+                let rect = target.rect();
+                let source = job.scene.key.scope_source.then_some(source);
+                let texture = target.view().texture().clone();
+                let channels = engine.channels.clone();
+                let pick_bytes = channels
+                    .as_ref()
+                    .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
+                let picture = Picture {
+                    channels,
+                    registry: registry.clone(),
+                    id: registry.create("playback frame"),
+                    rect,
+                    bytes: u64::from(texture.width())
+                        * u64::from(texture.height())
+                        * u64::from(
+                            bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4),
+                        )
+                        + pick_bytes
+                        + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
+                    source,
+                    texture,
+                    target: Some(target),
+                    spares: spares.clone(),
+                    content_key: engine.content_key.unwrap_or(0),
+                };
+                let slot = Arc::new(Slot {
+                    time: job.time,
+                    errors: job.errors,
+                    same_as: None,
+                    picture: Arc::new(picture),
+                });
+                registry
+                    .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
+                    .map_err(|e| e.to_string())?;
+                Ok(Some((slot, temporal)))
+            }),
         };
         match result {
             Ok(None) => {

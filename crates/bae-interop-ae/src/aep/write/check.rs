@@ -63,6 +63,9 @@ pub enum Unwritable {
     /// Content under a layer of a kind this writer does not know (the
     /// group's name).
     LayerContent(String),
+    /// Something of a comp or a layer that was not read from the `.aep` it is
+    /// from (its name; [`unread`]).
+    NotRead(String),
 }
 
 impl std::fmt::Display for NotWritable {
@@ -82,6 +85,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
             Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
+            Unwritable::NotRead(p) => format!("{p}, not read from its AE project"),
         };
         write!(f, "{}: {what}", self.place)
     }
@@ -92,8 +96,31 @@ impl std::fmt::Display for NotWritable {
 pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> {
     let defs = Definitions::new(doc, defs);
     let mut out = Vec::new();
+    let comps = doc.root("comps").map_or(&[][..], |c| &c.children);
     for t in &doc.prims {
-        walk(t, "", &mut out, &defs);
+        walk(t, "", &mut out, comps, &defs);
+    }
+    out
+}
+
+/// What was not read of the `.aep` files the comps of `doc` are from
+/// ([`crate::aep::UNREAD`]): a project written anew does not have it.
+pub fn unread(doc: &Interchange) -> Vec<NotWritable> {
+    let comps = doc.root("comps").map_or(&[][..], |c| &c.children);
+    let mut out = Vec::new();
+    let mut add = |t: &PrimTree, place: String| {
+        for what in string(t, crate::aep::UNREAD).unwrap_or_default().lines() {
+            out.push(NotWritable {
+                place: place.clone(),
+                what: Unwritable::NotRead(what.to_owned()),
+            });
+        }
+    };
+    for comp in comps {
+        add(comp, name(comp).to_owned());
+        for layer in children(&comp.children, "layers") {
+            add(layer, format!("{} › {}", name(comp), name(layer)));
+        }
     }
     out
 }
@@ -237,7 +264,13 @@ fn ty(t: &PrimTree) -> &str {
     t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
 }
 
-fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definitions<'_>) {
+fn walk(
+    t: &PrimTree,
+    place: &str,
+    out: &mut Vec<NotWritable>,
+    comps: &[PrimTree],
+    defs: &Definitions<'_>,
+) {
     let mut push = |place: &str, what| {
         out.push(NotWritable {
             place: place.to_owned(),
@@ -250,7 +283,7 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
         _ => place.to_owned(),
     };
     match ty(t) {
-        "Comp" if super::essential::unknown_entry(t, &format!("/comps/{}", t.name), defs) => {
+        "Comp" if super::essential::unknown_entry(t, comps, defs) => {
             push(&here, Unwritable::EssentialGraphics);
         }
         _ => {}
@@ -336,6 +369,6 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
         _ => {}
     }
     for c in &t.children {
-        walk(c, &here, out, defs);
+        walk(c, &here, out, comps, defs);
     }
 }

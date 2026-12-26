@@ -10,8 +10,9 @@ use crate::{
 };
 use bae_interop_psd::import::{Document, Layer};
 use bae_model::{
-    Command, CommandError, LayerKind, PrimPath, PrimType, Time, Transaction, Value,
-    layer_styles as styles, psd::LayerImage,
+    AssetFile, Command, CommandError, LayerKind, PrimPath, PrimType, PrimView, Time, Transaction,
+    Value, layer_styles as styles,
+    psd::{LayerImage, LayerKey, NO_LAYER},
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -19,6 +20,9 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 pub use bae_model::psd::ImportKind;
+
+const LAYER_NAME: &str = "psd:layer_name";
+const IGNORE_STYLES: &str = "psd:ignore_styles";
 
 #[derive(Deserialize, JsonSchema)]
 pub struct Params {
@@ -83,7 +87,7 @@ impl Command for ImportPhotoshop {
                 return Err(fail("document has no saved composite"));
             }
             (
-                footage(tx, &p, &parent, layer, p.selection)?,
+                footage(tx, &p, &parent, layer, p.selection, false)?,
                 LayerKind::Footage,
             )
         } else {
@@ -120,6 +124,91 @@ impl Command for ImportPhotoshop {
         Ok(item)
     }
 }
+
+/// What the footage item `item` shows of its file, read again as `document`:
+/// one of the layers (known by Photoshop's id, else by its name and place), or
+/// `Some(None)`, the merged picture. `None`: the file does not have it now.
+pub fn shown(document: &Document, item: &PrimView<'_>) -> Option<Option<LayerImage>> {
+    let Some(was) = LayerImage::from_asset(item) else {
+        return document.merged.then_some(None);
+    };
+    let name = item.value(LAYER_NAME).and_then(Value::as_str);
+    let key = document.replacement(was.key, name)?;
+    Some(Some(LayerImage { key, ..was }))
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ReloadParams {
+    pub file: String,
+    /// The file as it is now, read once for all its items.
+    pub document: Document,
+    /// The footage items that are the file or one of its layers.
+    pub items: Vec<PrimPath>,
+}
+
+/// File ▸ Reload Footage of a Photoshop file, and what BAE does itself when the
+/// file changed.
+pub struct ReloadPhotoshop;
+impl Command for ReloadPhotoshop {
+    type Params = ReloadParams;
+    type Output = ();
+    const ID: &'static str = "item.reload_photoshop";
+    const TITLE: &'static str = "Reload Footage";
+    const DESCRIPTION: &'static str = "Read a Photoshop file's footage items again (AE File > Reload Footage; also run when the file changed while BAE was in the background): each finds its layer in the file as it is now and keeps its name and interpretation. An item whose layer is gone is missing until the file has it again. One undo step for all items.";
+    const FILESYSTEM: bool = true;
+    fn run(&self, tx: &mut Transaction<'_>, p: ReloadParams) -> Result<(), CommandError> {
+        let mut one = Params {
+            file: p.file,
+            document: p.document,
+            kind: ImportKind::Footage,
+            selection: None,
+            parent: None,
+            comp: None,
+            folder: None,
+            replace: None,
+            keep_name: true,
+            keep_interpretation: true,
+            editable: false,
+            ignore_styles: false,
+            fps: 0.0,
+            duration: None,
+            label: None,
+            folder_label: None,
+        };
+        let now = AssetFile::from_path(std::path::Path::new(&one.file), None, false)
+            .map_err(|e| fail(format!("cannot use {}: {e}", one.file)))?;
+        for item in p.items {
+            let view = tx.stage().require_prim(&item)?;
+            let Some(selection) = shown(&one.document, &view) else {
+                // Looked for again when the file changes again. Its place in the file
+                // is another layer's now.
+                let by_place = LayerImage::from_asset(&view)
+                    .is_some_and(|was| matches!(was.key, LayerKey::Index(_)));
+                let mut values = vec![("file:size", Value::Int(now.size as i64))];
+                values.extend(now.mtime_ms.map(|t| ("file:mtime", Value::Int(t))));
+                if by_place {
+                    values.push((LayerImage::KEY, Value::Int(!i64::from(NO_LAYER))));
+                }
+                let revision = Value::Int(tx.stage().revision() as i64 + 1);
+                values.push((bae_model::asset::FILE_REVISION, revision));
+                for (attr, value) in values {
+                    set(tx, &item, attr, value)?;
+                }
+                continue;
+            };
+            // BAE says of every layer it imported whether its styles count. One of an AE
+            // project has its styles and masks on the layers showing it, as AE left them.
+            let ignored = view.value(IGNORE_STYLES).and_then(Value::as_bool);
+            one.ignore_styles = ignored.unwrap_or(false);
+            one.duration = view.value("duration").and_then(Value::as_time);
+            one.replace = Some(item.clone());
+            let layer = selection.and_then(|s| one.document.find(s.key));
+            footage(tx, &one, &item, layer, selection, ignored.is_none())?;
+        }
+        Ok(())
+    }
+}
+
 fn comp(
     tx: &mut Transaction<'_>,
     p: &Params,
@@ -133,12 +222,15 @@ fn comp(
     .map_err(|e| fail(e.to_string()))?;
     Ok(CreateComp.run(tx, args)?.path)
 }
+/// A footage item of the file or of one `layer` of it, new or `p.replace`.
+/// `bare`: its picture alone, without the layer's styles and vector masks.
 fn footage(
     tx: &mut Transaction<'_>,
     p: &Params,
     parent: &PrimPath,
     layer: Option<&Layer>,
     selection: Option<LayerImage>,
+    bare: bool,
 ) -> Result<PrimPath, CommandError> {
     let [w, h] = if selection.is_some_and(|s| !s.canvas) {
         layer.map_or(p.document.size, |l| l.size)
@@ -159,7 +251,7 @@ fn footage(
         attrs.insert("duration".into(), Value::Time(duration));
     }
     if let Some(l) = layer {
-        attrs.insert("psd:layer_name".into(), Value::String(l.name.clone()));
+        attrs.insert(LAYER_NAME.into(), Value::String(l.name.clone()));
         // Type layers come in as their pixels, like AE; Layer ▸ Create ▸
         // Convert to Editable Text turns them into text from this.
         if let Some((doc, [x, y])) = &l.text {
@@ -216,6 +308,9 @@ fn footage(
             .items
             .remove(0)
     };
+    if bare {
+        return Ok(item);
+    }
     if let (Some(layer), Some(sel)) = (layer, selection) {
         let parent = child(&item, "masks")?;
         let origin = if sel.canvas { [0, 0] } else { layer.origin };
@@ -234,7 +329,7 @@ fn footage(
         }
     }
     if selection.is_some() {
-        set(tx, &item, "psd:ignore_styles", Value::Bool(p.ignore_styles))?;
+        set(tx, &item, IGNORE_STYLES, Value::Bool(p.ignore_styles))?;
     }
     if let Some(l) = layer
         && !p.ignore_styles
@@ -296,6 +391,7 @@ fn stack(
                     canvas,
                     mask: Default::default(),
                 }),
+                false,
             )?;
             (
                 source,
@@ -336,12 +432,8 @@ fn stack(
             )?;
             set(tx, &pixel, "psd:channel_mask", Value::Bool(true))?;
             if l.children.is_some() {
-                let file = bae_model::asset::AssetFile::from_path(
-                    std::path::Path::new(&p.file),
-                    None,
-                    false,
-                )
-                .map_err(|e| fail(e.to_string()))?;
+                let file = AssetFile::from_path(std::path::Path::new(&p.file), None, false)
+                    .map_err(|e| fail(e.to_string()))?;
                 for op in file.to_ops(&pixel) {
                     tx.apply(op)?;
                 }

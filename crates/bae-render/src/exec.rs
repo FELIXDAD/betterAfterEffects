@@ -50,6 +50,7 @@ mod pose;
 mod shadow;
 pub(crate) mod shadowmap;
 mod steps;
+pub(crate) use steps::squeeze;
 pub(crate) mod studio;
 pub(crate) mod submitter;
 use submitter::Submitter;
@@ -537,7 +538,7 @@ pub(crate) fn execute(
     let may_wait = paced || pool.is_output();
     let shared = steps::shared_memory(gpu);
     let spare = pool.spare(steps::gpu_limit(), may_wait, shared);
-    let budget = steps::budget(gpu, spare);
+    let budget = steps::budget(gpu, spare, pooled.bytes - pooled.bytes_in_use);
     let plan = steps::plan(
         graph,
         &needed,

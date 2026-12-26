@@ -36,6 +36,7 @@ fn copy_source(
     source: &PrimPath,
 ) -> Result<(), CommandError> {
     let tree = composed_tree(tx.stage(), source);
+    tx.ensure_spec(layer)?;
     tx.apply(Op::RestorePrim {
         path: path.clone(),
         tree,

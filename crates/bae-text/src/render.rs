@@ -347,7 +347,7 @@ pub struct TextSource {
     layout: Arc<TextLayout>,
     bounds: IRect,
     hash: u64,
-    memo: RenderMemo,
+    memo: Arc<RenderMemo>,
     placed: Mutex<Option<Arc<PlacedText>>>,
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
@@ -408,11 +408,8 @@ fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
                 items.reverse();
             }
             let opacity = style.map_or(1.0, |s| s.opacity);
-            (!items.is_empty() && opacity > 0.0).then_some(DrawItem::Layer(LayerDraw {
-                opacity,
-                blend,
-                items,
-            }))
+            (!items.is_empty() && opacity > 0.0)
+                .then(|| DrawItem::Layer(LayerDraw::new(opacity, blend, items)))
         };
         characters.iter().filter_map(draw).collect()
     };
@@ -420,11 +417,8 @@ fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
     let items = match *Pass::of(text.fill_and_stroke) {
         [lower, upper] => {
             let mut items = pass(lower, normal);
-            items.push(DrawItem::Layer(LayerDraw {
-                opacity: 1.0,
-                blend: normal,
-                items: pass(upper, text.blend),
-            }));
+            let above = LayerDraw::new(1.0, normal, pass(upper, text.blend));
+            items.push(DrawItem::Layer(above));
             items
         }
         _ => pass(Pass::Both, text.blend),
@@ -448,7 +442,7 @@ impl TextSource {
         Self {
             bounds: pixel_bounds(&layout),
             hash: layout.content_hash(),
-            memo: RenderMemo::default(),
+            memo: Arc::default(),
             placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
             fragment: Arc::default(),
@@ -834,6 +828,22 @@ impl LayerSource for TextSource {
         });
         *cached = Some(text.clone());
         Some(text)
+    }
+
+    /// As a shape in space ([`ShapeSource`]): drawn at the size it has from the camera,
+    /// with the frame's other vector rasters.
+    fn batch(&self, batches: &mut FrameBatches, request: &SourceRequest) {
+        if !self.layout.blurs().is_empty() {
+            return;
+        }
+        let gpu = batches.gpu().clone();
+        batches.get::<VectorBatch>().add(
+            &gpu,
+            self.layout.clone(),
+            &self.memo,
+            request.roi.intersect(&self.bounds),
+            request.scale,
+        );
     }
 
     fn render(
@@ -1446,6 +1456,7 @@ mod fragment_tests {
                 .map(|i| match i {
                     DrawItem::Fill(_) => "f".to_owned(),
                     DrawItem::Stroke(_) => "s".to_owned(),
+                    DrawItem::Image(_) => "i".to_owned(),
                     DrawItem::Layer(l) => format!("{:?}({})", l.blend, shape(&l.items)),
                 })
                 .collect()

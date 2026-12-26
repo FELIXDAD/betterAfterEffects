@@ -62,6 +62,21 @@ pub struct EvaluatedComp {
     /// Attribute evaluation problems (expression errors, type mismatches), shown on the
     /// offending property in the UI like AE's expression error bar.
     pub errors: Vec<AttrError>,
+    /// Around the pre-comp layer showing it: those that give a property of a comp
+    /// further in than theirs a value. Motion blur's samples have it too.
+    #[serde(skip)]
+    pub outer: Vec<OuterLayer>,
+}
+
+/// A pre-comp layer some comps further out, with values for properties its comp
+/// publishes of the comps in it (Essential Properties); the outermost's count.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OuterLayer {
+    pub layer: PrimPath,
+    /// The layer's time.
+    pub time: Time,
+    /// The comp it shows.
+    pub shows: PrimPath,
 }
 
 impl EvaluatedComp {
