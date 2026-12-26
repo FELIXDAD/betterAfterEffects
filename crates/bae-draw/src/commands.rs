@@ -1,6 +1,7 @@
 //! The commands of drawings (`docs/spec/draw-model.md` §12). None reads what is selected or which
 //! color is set: whoever calls one says so. A command is one step to undo.
 
+mod align;
 mod art;
 mod artboard;
 mod drawing;
@@ -18,6 +19,7 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::Serialize;
 
+pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask};
 pub use artboard::{ArtboardLayout, NewArtboard};
 pub use drawing::{ColorMode, DrawingOutput};
@@ -43,6 +45,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/transformreflect`, `ai:menu/transformscale`: the command only, no dialog
     // Covers in part: `ai:menu/transformshear`, `ai:menu/Transform3`: the command only, no dialog
     to.register(art::TransformArt)?;
+    to.register(align::AlignArt)?;
     to.register(look::SetLook)?;
     to.register(path::SetPath)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
