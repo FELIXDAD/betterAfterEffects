@@ -1,0 +1,26 @@
+//! Editing: sequences of clips on tracks (`docs/spec/pr/edit-model.md`).
+//!
+//! - [`place`]: when a clip is there, what of its source it shows, and which
+//!   frame that is. The one place that computes with these.
+//! - [`query`]: what the stage says of sequences, tracks, clips and sources.
+//! - [`Timeline`]: a sequence laid out, for what shows and sounds at a time.
+//! - [`Draft`]: an edit worked out without writing it, and [`Plan`], what has to
+//!   be written for it.
+//! - [`commands`]: what the interface, scripts and agents run; [`EditModule`]
+//!   gives them to a program.
+//!
+//! No interface, no GPU, no platform.
+
+pub mod commands;
+mod draft;
+mod edits;
+pub mod place;
+pub mod query;
+mod timeline;
+mod write;
+
+pub use commands::{EditModule, register_commands};
+pub use draft::{Draft, Edge, Plan, Refused, Step};
+pub use edits::{Put, Trim, Way, part_of};
+pub use place::{Place, nearest_frame, source_frame};
+pub use timeline::{Frame, Item, Mix, Timeline, Track};

@@ -1,0 +1,469 @@
+//! A sequence laid out for questions: what shows and what sounds at a time.
+//!
+//! [`Timeline::read`] goes through the whole sequence once;
+//! [`Timeline::refresh`] afterwards only through what changed. In between
+//! nothing is looked up on the stage: a question is a search in a sorted list.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use bae_model::{Change, PrimPath, Stage, Time, TimeRange};
+
+use crate::query::{self, Clip, SequenceInfo, TrackInfo, TrackKind, Transition};
+
+#[derive(Clone, Debug)]
+pub struct Timeline {
+    pub sequence: SequenceInfo,
+    pub tracks: Vec<Track>,
+    /// The stage's when it was read.
+    revision: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Track {
+    pub info: TrackInfo,
+    /// By where they begin.
+    clips: Vec<Clip>,
+    by_path: HashMap<PrimPath, usize>,
+    /// What shows, one after the other; gaps are not in it.
+    spans: Vec<Span>,
+}
+
+/// The same things in the same places, whenever they were read.
+impl PartialEq for Timeline {
+    fn eq(&self, other: &Self) -> bool {
+        let tracks = self.tracks.iter().zip(&other.tracks);
+        self.sequence == other.sequence && self.tracks.len() == other.tracks.len() && { tracks }
+            .all(|(a, b)| a.info == b.info && a.clips == b.clips && a.spans == b.spans)
+    }
+}
+
+/// A stretch of a track with the same clip, or the same two in a transition.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    from: Time,
+    to: Time,
+    show: Show,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Show {
+    Clip(usize),
+    /// A clip's own transition: `transition_in` when it `comes`.
+    Mix {
+        of: usize,
+        comes: bool,
+        from: Time,
+        to: Time,
+        other: Option<usize>,
+    },
+}
+
+/// A clip at a time: what a track shows then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Item<'t> {
+    /// Its track, an index of [`Timeline::tracks`].
+    pub track: usize,
+    pub clip: &'t Clip,
+    /// The clip's own time ([`crate::Place::clip_time`]).
+    pub clip_time: Time,
+    pub mix: Option<Mix<'t>>,
+}
+
+/// The transition a track is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mix<'t> {
+    pub transition: &'t Transition,
+    /// From 0 to 1.
+    pub progress: f64,
+    /// The item is the one that comes, not the one that goes.
+    pub comes: bool,
+    /// The clip on the other side, and its own time.
+    pub other: Option<(&'t Clip, Time)>,
+}
+
+/// What a sequence is made of at a time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Frame<'t> {
+    /// From below.
+    pub video: Vec<Item<'t>>,
+    pub audio: Vec<Item<'t>>,
+}
+
+impl Timeline {
+    pub fn read(stage: &Stage, sequence: &PrimPath) -> Option<Self> {
+        // (So that what changes from now on is written down.)
+        let _ = stage.changes_since(stage.revision());
+        let tracks = query::tracks(stage, sequence);
+        Some(Timeline {
+            sequence: query::sequence(stage, sequence)?,
+            tracks: tracks.into_iter().map(|t| Track::read(stage, t)).collect(),
+            revision: stage.revision(),
+        })
+    }
+
+    /// As the stage is now. `false`: the sequence is gone.
+    pub fn refresh(&mut self, stage: &Stage) -> bool {
+        if self.revision == stage.revision() {
+            return true;
+        }
+        let path = self.sequence.path.clone();
+        let Some(events) = stage.changes_since(self.revision) else {
+            let Some(new) = Timeline::read(stage, &path) else {
+                return false;
+            };
+            *self = new;
+            return true;
+        };
+        // What to look at again: clips by their track, whole tracks, or all.
+        let mut clips: HashMap<usize, BTreeSet<PrimPath>> = HashMap::new();
+        let mut tracks = BTreeSet::new();
+        let mut settings = false;
+        for change in events.flat_map(|e| &e.changes) {
+            let places = match change {
+                Change::PrimMoved { from, to } => [Some(from), Some(to)],
+                other => [Some(other.path()), None],
+            };
+            let goes = !matches!(change, Change::AttrChanged { .. });
+            for at in places.into_iter().flatten() {
+                let own = *at == path || self.tracks.iter().any(|t| t.info.path == *at);
+                if own && !goes {
+                    settings = true;
+                    continue;
+                }
+                if at.is_prefix_of(&path) {
+                    let Some(new) = Timeline::read(stage, &path) else {
+                        return false;
+                    };
+                    *self = new;
+                    return true;
+                }
+                if !path.is_prefix_of(at) {
+                    continue;
+                }
+                let track = self
+                    .tracks
+                    .iter()
+                    .position(|t| t.info.path.is_prefix_of(at));
+                let Some(track) = track else {
+                    // Another track, or the sequence's markers.
+                    if path.child(query::MARKERS).is_ok_and(|m| m.is_prefix_of(at)) {
+                        continue;
+                    }
+                    return self.reread(stage);
+                };
+                match at.child_of_holding(&self.tracks[track].info.path) {
+                    // (A clip that comes or goes moves the places of the others.)
+                    Some(clip) if !(goes && clip == *at) => {
+                        clips.entry(track).or_default().insert(clip);
+                    }
+                    Some(_) => {
+                        tracks.insert(track);
+                    }
+                    None => return self.reread(stage),
+                }
+            }
+        }
+        for track in &tracks {
+            let t = &mut self.tracks[*track];
+            *t = Track::read(stage, t.info.clone());
+        }
+        for (track, clips) in clips {
+            if !tracks.contains(&track) {
+                self.tracks[track].refresh(stage, &clips);
+            }
+        }
+        if settings {
+            let Some(sequence) = query::sequence(stage, &path) else {
+                return false;
+            };
+            self.sequence = sequence;
+            // (Those that are there and in what order did not change.)
+            for (own, info) in self.tracks.iter_mut().zip(query::tracks(stage, &path)) {
+                own.info = info;
+            }
+        }
+        self.revision = stage.revision();
+        true
+    }
+
+    fn reread(&mut self, stage: &Stage) -> bool {
+        let new = Timeline::read(stage, &self.sequence.path);
+        let there = new.is_some();
+        if let Some(new) = new {
+            *self = new;
+        }
+        there
+    }
+
+    /// Where its last clip ends.
+    pub fn duration(&self) -> Time {
+        let ends = self.clips().map(|(_, c)| c.place.end());
+        ends.max().unwrap_or_default().max(Time::ZERO)
+    }
+
+    /// Every clip, with its track's index.
+    pub fn clips(&self) -> impl Iterator<Item = (usize, &Clip)> {
+        let tracks = self.tracks.iter().enumerate();
+        tracks.flat_map(|(i, t)| t.clips.iter().map(move |c| (i, c)))
+    }
+
+    pub fn clip(&self, path: &PrimPath) -> Option<(usize, &Clip)> {
+        let mut tracks = self.tracks.iter().enumerate();
+        tracks.find_map(|(i, t)| Some((i, &t.clips[*t.by_path.get(path)?])))
+    }
+
+    /// Where a clip is: its track and its place there.
+    pub(crate) fn place_of(&self, path: &PrimPath) -> Option<(usize, usize)> {
+        let mut tracks = self.tracks.iter().enumerate();
+        tracks.find_map(|(i, t)| Some((i, *t.by_path.get(path)?)))
+    }
+
+    pub(crate) fn clip_at(&self, at: (usize, usize)) -> &Clip {
+        &self.tracks[at.0].clips[at.1]
+    }
+
+    /// The same with other clips on some of its tracks.
+    pub(crate) fn with_tracks(&self, tracks: BTreeMap<usize, Vec<Clip>>) -> Self {
+        let mut new = self.clone();
+        for (i, clips) in tracks {
+            new.tracks[i].clips = clips;
+            new.tracks[i].arrange();
+        }
+        new
+    }
+
+    /// The clip and those it is linked with, by their tracks.
+    pub fn linked(&self, path: &PrimPath) -> Vec<(usize, &Clip)> {
+        match self.clip(path) {
+            None => Vec::new(),
+            Some(own) => match &own.1.link {
+                None => vec![own],
+                link => self.clips().filter(|(_, c)| c.link == *link).collect(),
+            },
+        }
+    }
+
+    /// What shows and what sounds at `t`: without what is turned off.
+    pub fn frame_at(&self, t: Time) -> Frame<'_> {
+        let solo = |k: &Track| k.info.kind == TrackKind::Audio && k.info.solo;
+        let solo = self.tracks.iter().any(solo);
+        let mut out = Frame::default();
+        for (i, track) in self.tracks.iter().enumerate() {
+            let info = &track.info;
+            let (on, list) = match info.kind {
+                TrackKind::Video => (info.enabled, &mut out.video),
+                TrackKind::Audio => (!info.muted && (info.solo || !solo), &mut out.audio),
+                _ => continue,
+            };
+            if on && let Some(item) = track.at(i, t) {
+                list.push(item);
+            }
+        }
+        out
+    }
+
+    /// Every time in `range` at which it is made of something else, both ends
+    /// included.
+    pub fn changes_in(&self, range: TimeRange) -> Vec<Time> {
+        let mut out = vec![range.start, range.end];
+        for t in &self.tracks {
+            let first = t.spans.partition_point(|s| s.to <= range.start);
+            let spans = t.spans[first..].iter().take_while(|s| s.from < range.end);
+            out.extend(spans.flat_map(|s| [s.from, s.to]));
+        }
+        out.retain(|t| (range.start..=range.end).contains(t));
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+impl Track {
+    fn read(stage: &Stage, info: TrackInfo) -> Self {
+        let clips = query::clips(stage, &info.path);
+        let mut track = Track {
+            info,
+            clips,
+            by_path: HashMap::new(),
+            spans: Vec::new(),
+        };
+        track.lay_out();
+        track
+    }
+
+    pub fn clips(&self) -> &[Clip] {
+        &self.clips
+    }
+
+    /// The clip that ends where `clip` begins, and the one that begins where it
+    /// ends.
+    pub fn neighbors(&self, clip: &Clip) -> (Option<&Clip>, Option<&Clip>) {
+        let other = |c: &&Clip| c.path != clip.path;
+        let before = self.clips.iter().filter(other);
+        let after = self.clips.iter().filter(other);
+        (
+            before.rev().find(|c| c.place.end() == clip.place.start()),
+            { after }.find(|c| c.place.start() == clip.place.end()),
+        )
+    }
+
+    /// Only some of its clips changed.
+    fn refresh(&mut self, stage: &Stage, changed: &BTreeSet<PrimPath>) {
+        for path in changed {
+            let Some(i) = self.by_path.get(path) else {
+                *self = Track::read(stage, self.info.clone());
+                return;
+            };
+            match query::clip(stage, path, self.clips[*i].order) {
+                Some(new) => self.clips[*i] = new,
+                None => {
+                    *self = Track::read(stage, self.info.clone());
+                    return;
+                }
+            }
+        }
+        self.arrange();
+    }
+
+    fn arrange(&mut self) {
+        self.clips.sort_by_key(|c| (c.place.start(), c.order));
+        self.lay_out();
+    }
+
+    /// Works out `spans`: where clips overlap the later one of the track's
+    /// children shows, and transitions lie over both of their clips.
+    fn lay_out(&mut self) {
+        let paths = self.clips.iter().enumerate();
+        self.by_path = paths.map(|(i, c)| (c.path.clone(), i)).collect();
+        let mut pieces: Vec<(Time, Time, (bool, usize), Show)> = Vec::new();
+        for (i, c) in self.clips.iter().enumerate() {
+            let (start, end) = (c.place.start(), c.place.end());
+            pieces.push((start, end, (false, c.order), Show::Clip(i)));
+        }
+        let (starts, ends) = self.edges();
+        let enabled = self.clips.iter().enumerate().filter(|(_, c)| c.enabled);
+        for (i, c) in enabled {
+            let on = |j: &usize| *j != i && self.clips[*j].enabled;
+            if let Some(t) = &c.transition_in {
+                let cut = c.place.start();
+                let other = ends.get(&cut).copied().filter(on).filter(|_| t.both);
+                // Alone it cannot begin before its clip does.
+                let from = if other.is_some() { cut - t.before } else { cut };
+                let to = cut + t.after;
+                let show = Show::Mix {
+                    of: i,
+                    comes: true,
+                    from,
+                    to,
+                    other,
+                };
+                pieces.push((from, to, (true, c.order), show));
+            }
+            let next = starts.get(&c.place.end());
+            // (One that is of both clips takes its place.)
+            let taken = next.is_some_and(|j| {
+                let next = &self.clips[*j].transition_in;
+                self.clips[*j].enabled && next.as_ref().is_some_and(|t| t.both)
+            });
+            if let Some(t) = c.transition_out.as_ref().filter(|_| !taken) {
+                let to = c.place.end();
+                let from = to - t.before;
+                let show = Show::Mix {
+                    of: i,
+                    comes: false,
+                    from,
+                    to,
+                    other: None,
+                };
+                pieces.push((from, to, (true, c.order), show));
+            }
+        }
+        pieces.retain(|p| p.0 < p.1);
+        // (One that is turned off still covers what lies under it.)
+        let mut spans = topmost(&mut pieces);
+        spans.retain(|s| !matches!(s.show, Show::Clip(i) if !self.clips[i].enabled));
+        self.spans = spans;
+    }
+
+    /// The clips by where they begin and by where they end.
+    fn edges(&self) -> (HashMap<Time, usize>, HashMap<Time, usize>) {
+        let all = || self.clips.iter().enumerate();
+        (
+            all().map(|(i, c)| (c.place.start(), i)).collect(),
+            all().map(|(i, c)| (c.place.end(), i)).collect(),
+        )
+    }
+
+    fn at(&self, track: usize, t: Time) -> Option<Item<'_>> {
+        let i = self.spans.partition_point(|s| s.to <= t);
+        let span = self.spans.get(i).filter(|s| s.from <= t)?;
+        let own = |i: usize| (&self.clips[i], self.clips[i].place.clip_time(t));
+        let (i, mix) = match span.show {
+            Show::Clip(i) => (i, None),
+            Show::Mix {
+                of,
+                comes,
+                from,
+                to,
+                other,
+            } => {
+                let clip = &self.clips[of];
+                let transition = if comes {
+                    &clip.transition_in
+                } else {
+                    &clip.transition_out
+                };
+                let long = (to - from).0 as f64;
+                let mix = Mix {
+                    transition: transition.as_ref()?,
+                    progress: (t - from).0 as f64 / long,
+                    comes,
+                    other: other.map(own),
+                };
+                (of, Some(mix))
+            }
+        };
+        let (clip, clip_time) = own(i);
+        Some(Item {
+            track,
+            clip,
+            clip_time,
+            mix,
+        })
+    }
+}
+
+/// The pieces that show when the one with the highest rank covers the others.
+fn topmost(pieces: &mut [(Time, Time, (bool, usize), Show)]) -> Vec<Span> {
+    pieces.sort_by_key(|p| p.0);
+    let mut out: Vec<Span> = Vec::with_capacity(pieces.len());
+    // Those there at the moment, by rank; which of them ends when is looked at
+    // when it comes up.
+    let mut there: BTreeSet<((bool, usize), usize)> = BTreeSet::new();
+    let mut next = 0;
+    let mut at = Time::MIN;
+    loop {
+        while let Some(p) = pieces.get(next).filter(|p| p.0 <= at) {
+            there.insert((p.2, next));
+            next += 1;
+        }
+        while let Some(top) = there.last().copied().filter(|(_, i)| pieces[*i].1 <= at) {
+            there.remove(&top);
+        }
+        let begins = pieces.get(next).map(|p| p.0);
+        let Some((_, top)) = there.last() else {
+            match begins {
+                Some(t) => at = t,
+                None => return out,
+            }
+            continue;
+        };
+        let (_, end, _, show) = pieces[*top];
+        let to = begins.map_or(end, |b| b.min(end));
+        match out.last_mut() {
+            Some(last) if last.to == at && last.show == show => last.to = to,
+            _ => out.push(Span { from: at, to, show }),
+        }
+        at = to;
+    }
+}

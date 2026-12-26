@@ -1,0 +1,345 @@
+//! What the composed stage says of sequences, tracks, clips and their sources.
+//! Nothing here writes.
+
+use bae_model::schema::attr_def;
+use bae_model::{FrameRate, PrimPath, PrimType, PrimView, Stage, Time, Value};
+
+use crate::place::Place;
+
+/// The children of a sequence that are its markers.
+pub const MARKERS: &str = "markers";
+/// The children of a clip that are its transitions.
+pub const TRANSITION_IN: &str = "transition_in";
+pub const TRANSITION_OUT: &str = "transition_out";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TrackKind {
+    Video,
+    Audio,
+    Caption,
+    Submix,
+    Master,
+}
+
+impl TrackKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TrackKind::Video => "video",
+            TrackKind::Audio => "audio",
+            TrackKind::Caption => "caption",
+            TrackKind::Submix => "submix",
+            TrackKind::Master => "master",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        use TrackKind::*;
+        [Video, Audio, Caption, Submix, Master]
+            .into_iter()
+            .find(|k| k.as_str() == s)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SequenceInfo {
+    pub path: PrimPath,
+    pub name: String,
+    pub frame_rate: FrameRate,
+    pub size: [u32; 2],
+    pub pixel_aspect: f64,
+    pub start_timecode: Time,
+    pub mark_in: Option<Time>,
+    pub mark_out: Option<Time>,
+    pub work_in: Option<Time>,
+    pub work_out: Option<Time>,
+    pub audio_sample_rate: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrackInfo {
+    pub path: PrimPath,
+    pub kind: TrackKind,
+    /// Among those of its kind, from 1: V1, A2.
+    pub number: usize,
+    /// Empty: what its place says.
+    pub name: String,
+    pub enabled: bool,
+    pub muted: bool,
+    pub solo: bool,
+    pub locked: bool,
+    pub sync_lock: bool,
+}
+
+/// A clip as it is on its track.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Clip {
+    pub path: PrimPath,
+    /// Empty: its source's.
+    pub name: String,
+    pub source: Option<PrimPath>,
+    pub place: Place,
+    pub enabled: bool,
+    pub link: Option<String>,
+    pub group: Option<String>,
+    /// Time Remapping is on: the source's time is not the clip's.
+    pub remapped: bool,
+    pub transition_in: Option<Transition>,
+    pub transition_out: Option<Transition>,
+    /// Its place among the track's children: where two overlap the later one
+    /// shows. The same on every computer that has the same edits.
+    pub order: usize,
+}
+
+impl Clip {
+    /// One that was just put there.
+    pub fn new(path: PrimPath, source: PrimPath, place: Place) -> Self {
+        Clip {
+            path,
+            name: String::new(),
+            source: Some(source),
+            place,
+            enabled: true,
+            link: None,
+            group: None,
+            remapped: false,
+            transition_in: None,
+            transition_out: None,
+            order: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transition {
+    pub path: PrimPath,
+    pub match_name: String,
+    pub before: Time,
+    pub after: Time,
+    /// The clip on the other side of the cut is part of it.
+    pub both: bool,
+}
+
+/// What a clip can show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceKind {
+    Footage,
+    Comp,
+    Sequence,
+    Panel,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Source {
+    pub kind: SourceKind,
+    /// `None`: as long as one likes (stills, solids, drawings).
+    pub duration: Option<Time>,
+    /// `None`: it has no frames of its own.
+    pub frame_rate: Option<FrameRate>,
+    pub picture: bool,
+    pub sound: bool,
+}
+
+/// `attr` of a prim, or what the schema says it is without a value.
+fn of(view: &PrimView<'_>, attr: &str) -> Option<Value> {
+    view.value(attr).cloned().or_else(|| {
+        let def = attr_def(view.prim_type()?, attr)?;
+        def.default.to_value()
+    })
+}
+
+fn time(view: &PrimView<'_>, attr: &str) -> Option<Time> {
+    of(view, attr)?.as_time()
+}
+
+fn flag(view: &PrimView<'_>, attr: &str) -> bool {
+    of(view, attr).and_then(|v| v.as_bool()).unwrap_or(false)
+}
+
+fn number(view: &PrimView<'_>, attr: &str) -> f64 {
+    of(view, attr).and_then(|v| v.as_f64()).unwrap_or(0.0)
+}
+
+fn text(view: &PrimView<'_>, attr: &str) -> Option<String> {
+    let v = of(view, attr)?;
+    v.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+fn rate(view: &PrimView<'_>) -> FrameRate {
+    match of(view, "frame_rate") {
+        Some(Value::FrameRate(r)) if r.num > 0 && r.den > 0 => r,
+        _ => FrameRate::FPS_24,
+    }
+}
+
+pub fn is_sequence(stage: &Stage, path: &PrimPath) -> bool {
+    stage
+        .prim(path)
+        .is_some_and(|v| v.is_a(&PrimType::SEQUENCE))
+}
+
+/// The sequence a track, a clip or something of them belongs to.
+pub fn sequence_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
+    std::iter::once(path.clone())
+        .chain(path.ancestors())
+        .find(|p| !p.is_root() && is_sequence(stage, p))
+}
+
+pub fn sequence(stage: &Stage, path: &PrimPath) -> Option<SequenceInfo> {
+    let view = stage.prim(path)?;
+    if !view.is_a(&PrimType::SEQUENCE) {
+        return None;
+    }
+    let size = |attr| number(&view, attr).clamp(1.0, 30_000.0) as u32;
+    let own = |attr| view.value(attr).and_then(Value::as_time);
+    Some(SequenceInfo {
+        path: path.clone(),
+        name: text(&view, "name").unwrap_or_else(|| path.name().to_owned()),
+        frame_rate: rate(&view),
+        size: [size("width"), size("height")],
+        pixel_aspect: number(&view, "pixel_aspect"),
+        start_timecode: time(&view, "start_timecode").unwrap_or_default(),
+        mark_in: own("mark_in"),
+        mark_out: own("mark_out"),
+        work_in: own("work_in"),
+        work_out: own("work_out"),
+        audio_sample_rate: number(&view, "audio_sample_rate") as u32,
+    })
+}
+
+/// The tracks of a sequence as its children come: video from below, then audio.
+pub fn tracks(stage: &Stage, sequence: &PrimPath) -> Vec<TrackInfo> {
+    let mut out: Vec<TrackInfo> = Vec::new();
+    for path in stage.children(sequence) {
+        let Some(view) = stage.prim(&path).filter(|v| v.is_a(&PrimType::TRACK)) else {
+            continue;
+        };
+        let kind = text(&view, "track_kind").and_then(|k| TrackKind::parse(&k));
+        let kind = kind.unwrap_or(TrackKind::Video);
+        out.push(TrackInfo {
+            kind,
+            number: 1 + out.iter().filter(|t| t.kind == kind).count(),
+            name: text(&view, "name").unwrap_or_default(),
+            enabled: flag(&view, "enabled"),
+            muted: flag(&view, "muted"),
+            solo: flag(&view, "solo"),
+            locked: flag(&view, "locked"),
+            sync_lock: flag(&view, "sync_lock"),
+            path,
+        });
+    }
+    out
+}
+
+/// A clip by its path; `order`: its place among the track's children.
+pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
+    let view = stage.prim(path)?;
+    if !view.is_a(&PrimType::CLIP) {
+        return None;
+    }
+    let at = |attr| time(&view, attr).unwrap_or_default();
+    let speed = number(&view, "speed");
+    let transition = |name: &str| {
+        let path = path.child(name).ok()?;
+        let view = stage.prim(&path)?;
+        view.is_a(&PrimType::TRANSITION).then(|| Transition {
+            match_name: text(&view, "match_name").unwrap_or_default(),
+            before: time(&view, "before").unwrap_or_default().max(Time::ZERO),
+            after: time(&view, "after").unwrap_or_default().max(Time::ZERO),
+            both: text(&view, "sides").as_deref() != Some("own"),
+            path,
+        })
+    };
+    // (Most clips have no children at all.)
+    let plain = stage.child_at(path, 0).is_none();
+    Some(Clip {
+        name: text(&view, "name").unwrap_or_default(),
+        source: view.value("source").and_then(Value::as_prim_ref).cloned(),
+        place: Place {
+            anchor: at("anchor"),
+            anchor_source: at("anchor_source"),
+            head: at("head"),
+            tail: at("tail"),
+            speed: if speed > 0.0 { speed } else { 100.0 },
+            reverse: flag(&view, "reverse"),
+        },
+        enabled: flag(&view, "enabled"),
+        link: text(&view, "link"),
+        group: text(&view, "group"),
+        remapped: flag(&view, "time:remap_enabled"),
+        transition_in: (!plain).then(|| transition(TRANSITION_IN)).flatten(),
+        transition_out: (!plain).then(|| transition(TRANSITION_OUT)).flatten(),
+        order,
+        path: path.clone(),
+    })
+}
+
+/// The clips of a track by where they begin, those that begin together by
+/// their order.
+pub fn clips(stage: &Stage, track: &PrimPath) -> Vec<Clip> {
+    let children = stage.children(track).into_iter().enumerate();
+    let mut out: Vec<Clip> = children.filter_map(|(i, p)| clip(stage, &p, i)).collect();
+    out.sort_by_key(|c| (c.place.start(), c.order));
+    out
+}
+
+/// What `path` is as the source of a clip; `None`: it cannot be one.
+pub fn source(stage: &Stage, path: &PrimPath) -> Option<Source> {
+    let view = stage.prim(path)?;
+    let long = |attr| time(&view, attr).filter(|d| *d > Time::ZERO);
+    let is = |t: &PrimType| view.is_a(t);
+    if is(&PrimType::COMP) {
+        return Some(Source {
+            kind: SourceKind::Comp,
+            duration: long("duration"),
+            frame_rate: Some(rate(&view)),
+            picture: true,
+            sound: true,
+        });
+    }
+    if is(&PrimType::SEQUENCE) {
+        let clips = tracks(stage, path)
+            .into_iter()
+            .map(|t| (t.kind, clips(stage, &t.path)));
+        let clips: Vec<_> = clips.filter(|(_, c)| !c.is_empty()).collect();
+        let ends = clips
+            .iter()
+            .flat_map(|(_, c)| c.iter().map(|c| c.place.end()));
+        let has = |kind| clips.iter().any(|(k, _)| *k == kind);
+        return Some(Source {
+            kind: SourceKind::Sequence,
+            duration: Some(ends.max().unwrap_or_default()),
+            frame_rate: Some(rate(&view)),
+            picture: has(TrackKind::Video),
+            sound: has(TrackKind::Audio),
+        });
+    }
+    if is(&PrimType::PANEL) {
+        return Some(Source {
+            kind: SourceKind::Panel,
+            duration: None,
+            frame_rate: None,
+            picture: true,
+            sound: false,
+        });
+    }
+    if !is(&PrimType::ASSET) {
+        return None;
+    }
+    if text(&view, "kind").as_deref() == Some("subclip")
+        && let Some(whole) = view.value("subclip:of").and_then(Value::as_prim_ref)
+        // (One of one of itself ends here.)
+        && whole != path
+        && stage.prim(whole).and_then(|v| text(&v, "kind")).as_deref() != Some("subclip")
+    {
+        return source(stage, whole);
+    }
+    // A still has no length, and then no frames either.
+    let duration = long("duration");
+    Some(Source {
+        kind: SourceKind::Footage,
+        duration,
+        frame_rate: duration.map(|_| rate(&view)),
+        picture: flag(&view, "has_video"),
+        sound: flag(&view, "has_audio"),
+    })
+}
