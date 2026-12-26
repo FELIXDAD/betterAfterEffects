@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError};
-use glam::{DVec2, dvec2};
+use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderError, Store};
+use glam::{DVec2, IVec2, dvec2};
 
 use super::mix::ease;
+use crate::blur::{self, Edge, Shape};
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
 };
@@ -124,13 +125,28 @@ impl Wipe {
 }
 
 impl Push {
-    fn told(self, corner: DVec2, size: DVec2) -> Told {
-        let to = match self.to {
+    /// Towards where it goes.
+    fn way(self) -> DVec2 {
+        match self.to {
             0 => -DVec2::Y,
             1 => DVec2::Y,
             3 => DVec2::X,
             _ => -DVec2::X,
-        };
+        }
+    }
+
+    /// How wide its blur is, in pixels of a frame of `size`: as wide up and down as sideways.
+    fn width(self, size: DVec2) -> f64 {
+        size.x / 320.0 * self.blur.max(0.0) * self.speed
+    }
+
+    /// Whether the two follow each other without a gap, both on the move.
+    fn together(self) -> bool {
+        self.slides == 0 || self.rolls >= 1.0
+    }
+
+    fn told(self, corner: DVec2, size: DVec2) -> Told {
+        let to = self.way();
         let long = (size * to).length();
         let by = (long * self.at).round();
         let (goes, comes) = (to * by, to * (by - long));
@@ -139,8 +155,7 @@ impl Push {
             true => to * (long * (2.0 * rolls + 1.0) * self.at).round(),
             false => goes,
         };
-        // (As wide up and down as sideways.)
-        let width = size.x / 320.0 * self.blur.max(0.0) * self.speed;
+        let width = self.width(size);
         // (2.4 of its widths to either side; no more than 32 steps, no less than a pixel.)
         let far = 2.4 * width;
         let steps = if width < 0.3 {
@@ -214,6 +229,54 @@ pub(super) fn kernel(
 pub(super) fn draw(
     target: &mut dyn EffectTarget,
     params: &EffectParams<'_>,
+    pictures: [&GpuImage; 2],
+    frame: IRect,
+    what: Newer,
+    roi: IRect,
+) -> Result<GpuImage, RenderError> {
+    let [width, height] = frame.size().map(f64::from);
+    let size = dvec2(width, height);
+    match what {
+        // One picture as wide as two goes on: drawn where it is, then blurred as one.
+        Newer::Push(push) if push.together() && push.width(size) >= 0.3 => {
+            // (The part of a Gaussian to 2.25 of its widths is as wide as that to 2.4 of a
+            // slightly narrower one.)
+            let width = 1.02 * push.width(size);
+            let sigma = (push.way() * width).abs();
+            let reach = (sigma * 4.0).ceil().as_ivec2() + sigma.ceil().as_ivec2().min(IVec2::ONE);
+            let mut around = IRect {
+                x0: roi.x0 - reach.x,
+                y0: roi.y0 - reach.y,
+                x1: roi.x1 + reach.x,
+                y1: roi.y1 + reach.y,
+            };
+            if push.rolls < 1.0 {
+                // (Beyond both there is nothing.)
+                let by = (push.way() * (size * push.way()).length() * push.at).round();
+                let back = by - push.way() * size;
+                let (low, high) = (by.min(back).as_ivec2(), by.max(back).as_ivec2());
+                around = around.intersect(&IRect {
+                    x0: frame.x0 + low.x,
+                    y0: frame.y0 + low.y,
+                    x1: frame.x1 + high.x,
+                    y1: frame.y1 + high.y,
+                });
+            }
+            let sharp = Newer::Push(Push { blur: 0.0, ..push });
+            let one = drawn(target, Store::All, pictures, frame, sharp, around)?;
+            let sigma = sigma.to_array();
+            blur::plan_shape(Shape::ShortGaussian, one.rect, sigma, Edge::Repeat, roi)
+                .in_linear_light(2.4)
+                .stored(params.store())
+                .encode(target, &one)
+        }
+        what => drawn(target, params.store(), pictures, frame, what, roi),
+    }
+}
+
+fn drawn(
+    target: &mut dyn EffectTarget,
+    store: Store,
     [goes, comes]: [&GpuImage; 2],
     frame: IRect,
     what: Newer,
@@ -248,7 +311,7 @@ pub(super) fn draw(
         .u32(60, comes.origin[1])
         .u32(64, mode(goes))
         .u32(68, mode(comes))
-        .u32(72, params.store() as u32)
+        .u32(72, store as u32)
         .u32(76, told.kind)
         .f32s(80, &numbers);
     let offset = gpu::push_uniform(&rt, &w);
