@@ -745,7 +745,10 @@
       "label": "材质",
       "menu": "window-7788",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "materials"
+      ]
     },
     {
       "id": "dynamic.uxp/com.adobe.photoshop-material-filters/substanceFilterPanel",

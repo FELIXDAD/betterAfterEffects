@@ -3609,7 +3609,10 @@
       "kind": "filter",
       "label": "HSB/HSL",
       "en": "HSB/HSL",
-      "parameters": null
+      "parameters": null,
+      "observations": [
+        "hsb-hsl"
+      ]
     },
     {
       "id": "filter-d606",

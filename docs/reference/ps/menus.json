@@ -1776,6 +1776,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "dicom-files"
       ]
     },
     {
@@ -1878,6 +1881,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "import-notes"
       ]
     },
     {
@@ -6338,6 +6344,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "layer-export-as"
       ]
     },
     {
@@ -15604,6 +15613,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "hsb-hsl"
       ]
     },
     {
@@ -18392,6 +18404,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "workspace-keyboard"
       ]
     },
     {
@@ -18528,6 +18543,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "materials"
       ]
     },
     {
