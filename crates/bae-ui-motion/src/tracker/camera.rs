@@ -67,6 +67,8 @@ impl Covered {
     }
 }
 const LOST: &str = "Track points cannot be read; click Analyze.";
+/// The message of an analysis the user stopped.
+const STOPPED: &str = "Tracking stopped";
 const SOLVED: &str = "Camera solved";
 type Shared = Arc<Mutex<Analysis>>;
 struct Job {
@@ -156,6 +158,15 @@ pub(super) fn register(app: &mut AppBuilder) {
             camera_track::UNSTABLE,
             "无法确定一致的摄像机运动。请遮住移动物体，或分割镜头后重新分析。",
         ),
+        (camera_track::OFF, "跟踪点平均差 @0 像素"),
+        (
+            camera_track::LOST,
+            "到第 @0 帧，@2 个跟踪点里只有 @1 个对得上",
+        ),
+        (camera_track::NO_PARALLAX, "视差不足"),
+        (camera_track::NO_START, "分布够广的跟踪点太少"),
+        (camera_track::NO_LINKS, "跟踪点中断"),
+        (camera_track::NO_CAMERA, "解出的视角比摄像机能有的还宽"),
         ("Analysis interrupted", "分析意外中断，请重新分析。"),
         (LOST, "跟踪点无法读取，请点“分析”。"),
         (
@@ -498,7 +509,7 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
                                 .and_then(|c| query::comp_info(cx.stage, &c))
                                 .map_or(0, |c| c.width);
                             let widest = camera_track::widest_angle(width);
-                            tr(message).replace("@0", &widest.to_string())
+                            told(message).remove(0).replace("@0", &widest.to_string())
                         }
                         _ if solved && covered.lost() => tr(LOST).to_owned(),
                         (None, Some((text, current))) if solved => {
@@ -554,6 +565,23 @@ pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<
             vec![shown("Method Used", method), shown("Average Error", error)]
         }
     }
+}
+/// The lines of a failed solve's message: what is the matter, and then each method that was
+/// tried and why it gave nothing.
+fn told(message: &str) -> Vec<String> {
+    let line = |line: &str| {
+        let mut parts = line.split('\t');
+        let first = tr(parts.next().unwrap_or_default());
+        let Some(reason) = parts.next() else {
+            return first.to_owned();
+        };
+        let mut reason = tr(reason).to_owned();
+        for (i, number) in parts.enumerate() {
+            reason = reason.replace(&format!("@{i}"), number);
+        }
+        format!("{first}: {reason}")
+    };
+    message.split('\n').map(line).collect()
 }
 /// What the last analysis covers ("120 frames @ 0:00:00:00"), and whether
 /// that is still all of the layer.
@@ -673,11 +701,7 @@ impl bae_ui::DialogHost for Host {
                 Err(mpsc::TryRecvError::Empty) => return true,
                 Err(_) => Err("Analysis interrupted".into()),
             };
-            let result = if stopped {
-                Err("Tracking stopped".into())
-            } else {
-                result
-            };
+            let result = if stopped { Err(STOPPED.into()) } else { result };
             completed.push((p.clone(), j.settings, result));
             false
         });
@@ -696,38 +720,56 @@ impl bae_ui::DialogHost for Host {
         }
     }
 }
+/// The band over the picture: what the analysis does, or in red why it gave no camera,
+/// until something of it changes (AE; Hide Warning Banner hides both).
 pub(crate) fn banner(ui: &egui::Ui, cx: &PanelContext<'_>, area: egui::Rect) {
     let Some(shared) = cx.resources.get::<Shared>() else {
         return;
     };
     let s = shared.lock().unwrap();
-    let session = crate::common::session(cx.resources);
-    let session = session.lock();
-    let Some((p, j)) = s
-        .jobs
-        .iter()
-        .find(|(p, _)| query::owning_comp(cx.stage, p) == session.active_comp)
-    else {
-        return;
+    let comp = crate::common::session(cx.resources)
+        .lock()
+        .active_comp
+        .clone();
+    let here = |p: &PrimPath| cx.stage.has_prim(p) && query::owning_comp(cx.stage, p) == comp;
+    let running = s.jobs.iter().find(|(p, _)| here(p));
+    let failed = || {
+        s.finished.iter().find(|(p, (settings, message))| {
+            ![SOLVED, STOPPED].contains(&message.as_str())
+                && here(p)
+                && *settings == Settings::read(cx.stage, p)
+        })
     };
-    if cx
-        .stage
-        .prim(p)
-        .and_then(|v| query::static_value(&v, &bae_model::effect::param_attr(26)))
-        == Some(Value::Bool(true))
-    {
+    let (effect, lines, fill) = match running {
+        Some((p, job)) => {
+            let blue = egui::Color32::from_rgb(37, 74, 129);
+            (p, vec![tr(job.progress.label()).to_owned()], blue)
+        }
+        None => match failed() {
+            Some((p, (_, message))) => (p, told(message), egui::Color32::from_rgb(150, 28, 28)),
+            None => return,
+        },
+    };
+    let hide = cx.stage.prim(effect);
+    let hide = hide.and_then(|v| query::static_value(&v, &bae_model::effect::param_attr(26)));
+    if hide == Some(Value::Bool(true)) {
         return;
     }
-    let rect = egui::Rect::from_min_max(area.min, egui::pos2(area.right(), area.top() + 24.));
     let painter = ui.painter_at(area);
-    painter.rect_filled(rect, 0., egui::Color32::from_rgb(37, 74, 129));
-    painter.text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        tr(j.progress.label()),
-        egui::FontId::proportional(14.),
-        egui::Color32::WHITE,
-    );
+    let mut top = area.top() + 4.;
+    let height = 8. + 18. * lines.len() as f32 - 2.;
+    let band = egui::Rect::from_min_size(area.min, egui::vec2(area.width(), height));
+    painter.rect_filled(band, 0., fill);
+    for (i, line) in lines.into_iter().enumerate() {
+        painter.text(
+            egui::pos2(area.center().x, top),
+            egui::Align2::CENTER_TOP,
+            line,
+            egui::FontId::proportional(if i == 0 { 14. } else { 12. }),
+            egui::Color32::WHITE,
+        );
+        top += 18.;
+    }
 }
 
 /// [`measure`] of the layer `effect` is on.
@@ -883,5 +925,27 @@ mod tests {
             .finished
             .insert(effect.clone(), failed);
         assert_eq!(shown(&stage)[0], "Maximum angle: 176.42° [Analyze]");
+        // Several methods were tried: the first line in the panel, all of them in the band.
+        let message = format!(
+            "{}\nTypical\t{}\t57\t12\t140\nTripod Pan\t{}\t6.3",
+            camera_track::UNSTABLE,
+            camera_track::LOST,
+            camera_track::OFF
+        );
+        assert_eq!(
+            told(&message)[1..],
+            [
+                "Typical: at frame 57 only 12 of 140 track points fit",
+                "Tripod Pan: track points are 6.3 pixels off on average",
+            ]
+        );
+        let failed = (Settings::read(&stage, &effect), message);
+        state
+            .lock()
+            .unwrap()
+            .finished
+            .insert(effect.clone(), failed);
+        let line = format!("{} [Analyze]", camera_track::UNSTABLE);
+        assert_eq!(shown(&stage)[0], line);
     }
 }

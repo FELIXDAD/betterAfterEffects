@@ -1,7 +1,7 @@
 use bae_anim::glam::{DQuat, DVec3};
 use bae_model::Time;
 use bae_motion::camera_track::{
-    ANGLE, Measurements, Pose, Sample, Settings, UNSTABLE, WIDE, solve, widest_angle,
+    ANGLE, Measurements, NO_CAMERA, Pose, Sample, Settings, UNSTABLE, WIDE, solve, widest_angle,
 };
 #[test]
 fn reconstructs_perspective_and_zoom_from_image_measurements() {
@@ -111,7 +111,9 @@ fn a_solved_zoom_too_short_for_a_camera_is_a_failure() {
         ..camera(0., i * 0.01)
     };
     let solved = solve([1, 1], sequence(20, pan, scene), auto(), || false);
-    assert_eq!(solved.unwrap_err(), UNSTABLE);
+    let said = solved.unwrap_err();
+    assert!(said.starts_with(UNSTABLE), "{said}");
+    assert!(said.contains(NO_CAMERA), "{said}");
 }
 
 fn auto() -> Settings {

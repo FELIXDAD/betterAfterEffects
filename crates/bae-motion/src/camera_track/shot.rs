@@ -1,7 +1,7 @@
 //! From measured tracks to cameras: which frames to build on, where to start,
 //! and growing from there until every frame has its camera.
 use super::{
-    Landmark, Measurements, Method, Pose, Settings,
+    Landmark, Measurements, Method, Pose, Settings, Trouble,
     bundle::{self, Free, Track, Zoom},
     geometry::{self, Pair},
 };
@@ -40,7 +40,81 @@ pub(super) struct Solved {
     pub method: Method,
     anchor: usize,
 }
+/// The methods of one shot: what each has given so far.
+struct Ways<'a> {
+    shot: &'a Shot,
+    keys: &'a [usize],
+    cancelled: Check<'a>,
+    /// Where a moving camera could start.
+    starts: Option<Result<Vec<Start>, Trouble>>,
+    moving: Option<Result<Solved, Trouble>>,
+    pan: Option<Result<Solved, Trouble>>,
+}
+
+impl<'a> Ways<'a> {
+    fn new(shot: &'a Shot, keys: &'a [usize], cancelled: Check<'a>) -> Self {
+        Self {
+            shot,
+            keys,
+            cancelled,
+            starts: None,
+            moving: None,
+            pan: None,
+        }
+    }
+
+    /// Which to try first, second and third: Detect Automatically.
+    fn order(&mut self) -> [Method; 3] {
+        let (shot, keys, cancelled) = (self.shot, self.keys, self.cancelled);
+        let (pan, starts) = rayon::join(
+            || shot.tripod(keys, false, cancelled),
+            || shot.look(keys, false, cancelled),
+        );
+        let off = pan.as_ref().map(|p| shot.misfit(p, keys));
+        let turned = match (&pan, off) {
+            (Ok(pan), Ok(off)) => {
+                if off < 0.2 * shot.slack || starts.as_ref().is_ok_and(|s| shot.explains(pan, s)) {
+                    self.starts = Some(starts);
+                    true
+                } else {
+                    let moving = starts.and_then(|s| shot.moving(keys, s, cancelled));
+                    let turns = |m| shot.turns(off, shot.misfit(m, keys));
+                    let turned = moving.as_ref().map_or(true, turns);
+                    self.moving = Some(moving);
+                    turned
+                }
+            }
+            _ => {
+                self.starts = Some(starts);
+                false
+            }
+        };
+        self.pan = Some(pan);
+        match turned {
+            true => [Method::Tripod, Method::Typical, Method::Flat],
+            false => [Method::Typical, Method::Tripod, Method::Flat],
+        }
+    }
+
+    /// The shot by `method`; `auto`: nobody said that it is one.
+    fn solve(&mut self, method: Method, auto: bool) -> Result<Solved, Trouble> {
+        let (shot, keys, cancelled) = (self.shot, self.keys, self.cancelled);
+        let look = |flat| shot.look(keys, flat, cancelled);
+        match method {
+            Method::Tripod => {
+                (self.pan.take()).unwrap_or_else(|| shot.tripod(keys, !auto, cancelled))
+            }
+            Method::Typical => self.moving.take().unwrap_or_else(|| {
+                let starts = self.starts.take().unwrap_or_else(|| look(false));
+                shot.moving(keys, starts?, cancelled)
+            }),
+            Method::Flat => shot.moving(keys, look(true)?, cancelled),
+        }
+    }
+}
+
 /// A few frames reconstructed.
+#[derive(Clone)]
 struct Start {
     error: f64,
     solved: Solved,
@@ -99,16 +173,16 @@ impl Shot {
 
     /// Cameras relative to the first, and the points that fit, with how far
     /// off they are on average.
-    pub fn export(&self, solved: Solved) -> Result<Exported, String> {
+    pub fn export(&self, solved: Solved) -> Result<Exported, Trouble> {
         let mut cameras: Vec<Pose> = solved
             .cameras
             .into_iter()
             .collect::<Option<_>>()
-            .ok_or(super::LINKS)?;
+            .ok_or(Trouble::Links)?;
         let origin = cameras[0];
         // No camera layer can be made of it.
         if origin.zoom < crate::camera::MIN_ZOOM {
-            return Err(super::UNSTABLE.into());
+            return Err(Trouble::Wide);
         }
         let inverse = origin.quat().conjugate();
         for c in &mut cameras {
@@ -146,8 +220,13 @@ impl Shot {
                 },
             );
         }
-        if points.len() < 6 || found.iter().any(|n| *n < 6) {
-            return Err(super::UNSTABLE.into());
+        let worst = (0..found.len()).min_by_key(|f| found[*f]).unwrap_or(0);
+        if points.len() < 6 || found[worst] < 6 {
+            return Err(Trouble::Lost {
+                frame: worst,
+                near: found[worst],
+                seen: self.frames[worst].len(),
+            });
         }
         Ok((cameras, points, sum / count as f64))
     }
@@ -247,72 +326,56 @@ impl Shot {
         Some((thin, which))
     }
 
-    pub fn solve(&self, settings: Settings, cancelled: Check<'_>) -> Result<Solved, String> {
+    /// The cameras by the method `settings` names. Detect Automatically takes the method
+    /// that explains the shot best, and the others in turn while one gives nothing.
+    pub fn solve(
+        &self,
+        settings: Settings,
+        cancelled: Check<'_>,
+    ) -> Result<(Method, Exported), Vec<(Method, Trouble)>> {
+        let first = settings.first_method();
         let keys = self.keys();
         let flat = |&k: &usize| {
             let at: Vec<Pair> = self.frames[k].iter().map(|(_, xy)| (*xy, *xy)).collect();
             !geometry::spread(&at, self.long)
         };
         if keys.iter().filter(|k| flat(k)).count() * 2 > keys.len() {
-            return Err(super::FEATURES.into());
+            return Err(vec![(first, Trouble::Features)]);
         }
-        let mut solved = if let Some((thin, which)) = self.thin(&keys) {
-            let mut solved = thin.cameras(&keys, settings, cancelled)?;
-            let mut points = vec![None; self.tracks.len()];
-            for (point, t) in solved.points.iter().zip(which) {
-                points[t] = *point;
-            }
-            solved.points = points;
-            self.place(&mut solved, 0.3);
-            self.prune(&mut solved, &keys);
-            self.adjust(&mut solved, &keys, (5, self.enough), cancelled);
-            solved
-        } else {
-            self.cameras(&keys, settings, cancelled)?
-        };
-        if cancelled() {
-            return Err(super::STOPPED.into());
-        }
-        self.finish(&mut solved, &keys, cancelled)?;
-        Ok(solved)
-    }
-
-    /// Cameras for the frames `keys`.
-    fn cameras(
-        &self,
-        keys: &[usize],
-        settings: Settings,
-        cancelled: Check<'_>,
-    ) -> Result<Solved, String> {
-        let tripod = |sure: bool| self.tripod(keys, sure, cancelled);
-        let solved = match settings.method {
-            5 => tripod(true).ok_or(super::UNSTABLE)?,
-            method => {
-                let (pan, starts) = rayon::join(
-                    || if method == 1 { tripod(false) } else { None },
-                    || self.look(keys, method == 4, cancelled),
-                );
-                let pan = pan.map(|p| (self.misfit(&p, keys), p));
-                match (pan, starts) {
-                    (Some((error, pan)), _) if error < 0.2 * self.slack => pan,
-                    (Some((_, pan)), Ok(starts)) if self.explains(&pan, &starts) => pan,
-                    (pan, starts) => {
-                        let moving = starts.and_then(|s| self.moving(keys, s, cancelled));
-                        match (pan, moving) {
-                            (Some((error, pan)), Ok(moving))
-                                if self.turns(error, self.misfit(&moving, keys)) =>
-                            {
-                                pan
-                            }
-                            (_, Ok(moving)) => moving,
-                            (Some((_, pan)), Err(_)) => pan,
-                            (None, Err(e)) => return Err(e),
-                        }
-                    }
+        let thin = self.thin(&keys);
+        let few = thin.as_ref().map_or(self, |(few, _)| few);
+        let whole = |solved: Solved| -> Result<(Method, Exported), Trouble> {
+            let mut solved = solved;
+            if let Some((_, which)) = &thin {
+                let mut points = vec![None; self.tracks.len()];
+                for (point, &t) in solved.points.iter().zip(which) {
+                    points[t] = *point;
                 }
+                solved.points = points;
+                self.place(&mut solved, 0.3);
+                self.prune(&mut solved, &keys);
+                self.adjust(&mut solved, &keys, (5, self.enough), cancelled);
             }
+            if cancelled() {
+                return Err(Trouble::Stopped);
+            }
+            self.finish(&mut solved, &keys, cancelled)?;
+            Ok((solved.method, self.export(solved)?))
         };
-        Ok(solved)
+        let mut ways = Ways::new(few, &keys, cancelled);
+        let order = match settings.method {
+            1 => ways.order().to_vec(),
+            _ => vec![first],
+        };
+        let mut tried = Vec::new();
+        for method in order {
+            match ways.solve(method, settings.method == 1).and_then(&whole) {
+                Ok(solved) => return Ok(solved),
+                Err(Trouble::Stopped) => return Err(vec![(method, Trouble::Stopped)]),
+                Err(trouble) => tried.push((method, trouble)),
+            }
+        }
+        Err(tried)
     }
 
     /// Mean distance of the measurements from what `solved` says, no single
@@ -339,7 +402,8 @@ impl Shot {
 
     // ------------------------------------------------------------- tripods
 
-    fn tripod(&self, keys: &[usize], sure: bool, cancelled: Check<'_>) -> Option<Solved> {
+    /// Unless `sure`, only for a shot a turning camera could have made.
+    fn tripod(&self, keys: &[usize], sure: bool, cancelled: Check<'_>) -> Result<Solved, Trouble> {
         // Widely spaced frames tell the focal length.
         let mut pairs = Vec::new();
         for (i, &a) in keys.iter().enumerate() {
@@ -357,7 +421,7 @@ impl Shot {
         pairs.sort_by(|a, b| spread(b).total_cmp(&spread(a)));
         pairs.truncate(8);
         if pairs.is_empty() {
-            return None;
+            return Err(Trouble::Links);
         }
         let cost = |f: f64| {
             let sum: f64 = pairs
@@ -375,8 +439,9 @@ impl Shot {
                 .expect("focal lengths")
                 .1
         });
-        if !sure && cost(zoom) > 2.5 * self.slack {
-            return None;
+        let off = cost(zoom);
+        if !sure && off > 2.5 * self.slack {
+            return Err(Trouble::Off(off));
         }
         let middle = (0..keys.len())
             .max_by_key(|&i| (self.frames[keys[i]].len(), i.min(keys.len() - 1 - i)))
@@ -389,15 +454,20 @@ impl Shot {
         };
         solved.cameras[keys[middle]] = Some(Pose::new(zoom));
         self.place(&mut solved, 0.);
-        self.grow(&mut solved, keys, middle, true, cancelled).ok()?;
-        Some(solved)
+        self.grow(&mut solved, keys, middle, true, cancelled)?;
+        Ok(solved)
     }
 
     // ------------------------------------------------------- moving cameras
 
     /// Reconstructs a few frames here and there, in several ways each: the
     /// best fits first.
-    fn look(&self, keys: &[usize], flat: bool, cancelled: Check<'_>) -> Result<Vec<Start>, String> {
+    fn look(
+        &self,
+        keys: &[usize],
+        flat: bool,
+        cancelled: Check<'_>,
+    ) -> Result<Vec<Start>, Trouble> {
         // Start where many tracks show much depth.
         let mut starts = Vec::new();
         for i in 0..keys.len() {
@@ -416,7 +486,7 @@ impl Shot {
             }
         }
         if starts.is_empty() {
-            return Err(super::FEATURES.into());
+            return Err(Trouble::Features);
         }
         starts.sort_by(|a, b| b.0.total_cmp(&a.0));
         // One start per stretch of the shot.
@@ -458,7 +528,7 @@ impl Shot {
         keys: &[usize],
         mut starts: Vec<Start>,
         cancelled: Check<'_>,
-    ) -> Result<Solved, String> {
+    ) -> Result<Solved, Trouble> {
         // A few frames tell which could be right; more, which is.
         starts.truncate(HOPEFUL);
         let grown: Vec<_> = starts
@@ -472,12 +542,12 @@ impl Shot {
             })
             .collect();
         if cancelled() {
-            return Err(super::STOPPED.into());
+            return Err(Trouble::Stopped);
         }
         let best = grown.into_iter().min_by(|a, b| a.error.total_cmp(&b.error));
         let Start {
             mut solved, from, ..
-        } = best.ok_or(super::DEPTH)?;
+        } = best.ok_or(Trouble::Depth)?;
         self.grow(&mut solved, keys, from, true, cancelled)?;
         Ok(solved)
     }
@@ -576,7 +646,7 @@ impl Shot {
         from: usize,
         full: bool,
         cancelled: Check<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Trouble> {
         let mut known = keys
             .iter()
             .filter(|&&k| solved.cameras[k].is_some())
@@ -596,12 +666,12 @@ impl Shot {
             }
             for (&near, &k) in next.into_iter().flatten() {
                 if cancelled() {
-                    return Err(super::STOPPED.into());
+                    return Err(Trouble::Stopped);
                 }
                 if solved.cameras[k].is_some() {
                     continue;
                 }
-                let start = solved.cameras[near].ok_or(super::LINKS)?;
+                let start = solved.cameras[near].ok_or(Trouble::Links)?;
                 solved.cameras[k] = Some(self.resect(solved, k, start)?);
                 known += 1;
                 self.place(solved, 1.5);
@@ -625,13 +695,13 @@ impl Shot {
         Ok(())
     }
 
-    fn resect(&self, solved: &Solved, frame: usize, start: Pose) -> Result<Pose, String> {
+    fn resect(&self, solved: &Solved, frame: usize, start: Pose) -> Result<Pose, Trouble> {
         let seen: Vec<_> = self.frames[frame]
             .iter()
             .filter_map(|&(t, xy)| Some((solved.points[t as usize]?, xy)))
             .collect();
         if seen.len() < 6 {
-            return Err(super::LINKS.into());
+            return Err(Trouble::Links);
         }
         let free = Free {
             position: solved.method != Method::Tripod,
@@ -651,7 +721,8 @@ impl Shot {
             })
             .count();
         if near < 6 || near * 4 < seen.len() {
-            return Err(super::UNSTABLE.into());
+            let seen = seen.len();
+            return Err(Trouble::Lost { frame, near, seen });
         }
         Ok(pose)
     }
@@ -805,21 +876,21 @@ impl Shot {
         solved: &mut Solved,
         keys: &[usize],
         cancelled: Check<'_>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Trouble> {
         // The first and the last frame are keys.
         let gaps: Vec<_> = keys.windows(2).map(|k| k[0] + 1..k[1]).collect();
         for _ in 0..2 {
             let known = &*solved;
             let between = |gap: std::ops::Range<usize>| {
-                let mut last = known.cameras[gap.start - 1].ok_or(super::LINKS)?;
+                let mut last = known.cameras[gap.start - 1].ok_or(Trouble::Links)?;
                 gap.map(|f| {
                     if cancelled() {
-                        return Err(super::STOPPED.into());
+                        return Err(Trouble::Stopped);
                     }
                     last = self.resect(known, f, known.cameras[f].unwrap_or(last))?;
                     Ok((f, last))
                 })
-                .collect::<Result<Vec<_>, String>>()
+                .collect::<Result<Vec<_>, Trouble>>()
             };
             let found: Vec<_> = gaps
                 .par_iter()

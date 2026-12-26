@@ -44,6 +44,14 @@ impl Settings {
             detailed: get(36) == Some(Value::Bool(true)),
         }
     }
+    /// The method the user chose; Detect Automatically begins with this one.
+    fn first_method(self) -> Method {
+        match self.method {
+            4 => Method::Flat,
+            5 => Method::Tripod,
+            _ => Method::Typical,
+        }
+    }
     /// The zoom of the specified angle of view in a picture `width` pixels
     /// wide, or `None` when it is to be found.
     pub fn zoom(self, width: u32) -> Result<Option<f64>, &'static str> {
@@ -116,6 +124,74 @@ pub struct Measurements {
 
 const STOPPED: &str = "Tracking stopped";
 
+/// Why a method gave no cameras.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Trouble {
+    Features,
+    Links,
+    Depth,
+    /// Of a camera no layer can be made.
+    Wide,
+    Stopped,
+    /// The points are so many pixels off on average.
+    Off(f64),
+    /// In `frame` only `near` of the `seen` points are where the camera sees them.
+    Lost {
+        frame: usize,
+        near: usize,
+        seen: usize,
+    },
+}
+
+/// One line for each method tried, `Method\tReason\t@0\t@1…`, under [`UNSTABLE`].
+pub const OFF: &str = "track points are @0 pixels off on average";
+pub const LOST: &str = "at frame @0 only @1 of @2 track points fit";
+pub const NO_PARALLAX: &str = "not enough parallax";
+pub const NO_START: &str = "too few track points in several places";
+pub const NO_LINKS: &str = "track points were lost";
+pub const NO_CAMERA: &str = "the angle of view is wider than a camera's";
+
+impl Trouble {
+    /// The message where it is the only trouble, and its line among others.
+    fn told(self) -> (&'static str, &'static str, Vec<String>) {
+        match self {
+            Self::Features => (FEATURES, NO_START, vec![]),
+            Self::Links => (LINKS, NO_LINKS, vec![]),
+            Self::Depth => (DEPTH, NO_PARALLAX, vec![]),
+            Self::Wide => (UNSTABLE, NO_CAMERA, vec![]),
+            Self::Stopped => (STOPPED, STOPPED, vec![]),
+            Self::Off(by) => (UNSTABLE, OFF, vec![format!("{by:.1}")]),
+            Self::Lost { frame, near, seen } => {
+                let numbers = [frame + 1, near, seen];
+                (UNSTABLE, LOST, numbers.map(|n| n.to_string()).to_vec())
+            }
+        }
+    }
+}
+
+/// What the panel says of a shot no method solved: what is the matter, and where that
+/// differs, what with each method.
+fn failed(tried: &[(Method, Trouble)]) -> String {
+    let told: Vec<_> = tried.iter().map(|(m, t)| (*m, t.told())).collect();
+    let same = told.windows(2).all(|t| t[0].1.0 == t[1].1.0);
+    let head = match told.first() {
+        Some((_, (message, ..))) if same => *message,
+        _ => UNSTABLE,
+    };
+    if same && head != UNSTABLE {
+        return head.into();
+    }
+    let lines = told.iter().map(|(method, (_, reason, numbers))| {
+        let mut line = vec![method_name(*method), reason];
+        line.extend(numbers.iter().map(String::as_str));
+        line.join("\t")
+    });
+    std::iter::once(head.to_owned())
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Step 2: the cameras and points that explain the measurements.
 pub fn solve(
     size: [u32; 2],
@@ -141,9 +217,8 @@ pub fn solve(
     let threads = rayon::ThreadPoolBuilder::new()
         .build()
         .map_err(|e| e.to_string())?;
-    let solved = threads.install(|| shot.solve(settings, &cancelled))?;
-    let method = solved.method;
-    let (cameras, points, error) = shot.export(solved)?;
+    let solved = threads.install(|| shot.solve(settings, &cancelled));
+    let (method, (cameras, points, error)) = solved.map_err(|tried| failed(&tried))?;
     Ok(Solution {
         settings,
         method,
