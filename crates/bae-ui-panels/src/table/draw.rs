@@ -148,9 +148,9 @@ impl Draw<'_, '_> {
             Kind::Group => {
                 dialog::group(ui, part.name.get(), |ui| self.parts(ui, &part.parts, can));
             }
-            Kind::Fold => {
+            Kind::Fold(open) => {
                 let key = ui.id().with("open");
-                let was: bool = ui.data(|d| d.get_temp(key)).unwrap_or(true);
+                let was: bool = ui.data(|d| d.get_temp(key)).unwrap_or(open);
                 let mut open = was;
                 ui.horizontal(|ui| {
                     widgets::disclosure(ui, &mut open);
