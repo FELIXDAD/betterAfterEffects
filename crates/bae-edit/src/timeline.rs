@@ -75,6 +75,8 @@ pub struct Mix<'t> {
     pub transition: &'t Transition,
     /// From 0 to 1.
     pub progress: f64,
+    /// Of the whole transition.
+    pub duration: Time,
     /// The item is the one that comes, not the one that goes.
     pub comes: bool,
     /// The clip on the other side, and its own time.
@@ -419,6 +421,7 @@ impl Track {
                 let mix = Mix {
                     transition: transition.as_ref()?,
                     progress: (t - from).0 as f64 / long,
+                    duration: to - from,
                     comes,
                     other: other.map(own),
                 };

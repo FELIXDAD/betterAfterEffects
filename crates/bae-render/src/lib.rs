@@ -72,6 +72,7 @@ pub mod puppet;
 mod renderer;
 pub mod request;
 mod sample;
+mod sequence;
 pub mod source;
 mod source_sound;
 pub mod testing;
