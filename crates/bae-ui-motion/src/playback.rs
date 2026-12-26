@@ -533,6 +533,8 @@ struct Pace {
     /// graph, encoding it, the GPU's work). They work on different frames at
     /// once, so the slowest is how often one could be done.
     stages: [f64; 4],
+    /// Only the copy after the frame was drawn. It is never a draw stage.
+    readback: f64,
     /// Seconds from one finished frame to the next while drawing, and from
     /// asking for one to having it.
     every: f64,
@@ -589,10 +591,10 @@ impl Pace {
         Self::mix(&mut self.latency, latency);
     }
 
-    /// Independent pipeline stages overlap. Sum or end-to-end latency
-    /// would make a real-time preview pay for unnecessary readbacks.
+    /// Keep cheap frames too, unless the copy itself cannot keep up.
+    /// A slow draw always benefits from being saved for the next loop.
     fn needs_cache(&self, period: f64) -> bool {
-        self.stages.iter().any(|&cost| cost > period)
+        self.readback <= period || self.stages.iter().any(|&cost| cost > period)
     }
 
     /// The frames to draw when one is due every `period` seconds: how many
@@ -910,6 +912,11 @@ impl PlaybackPreview {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_readback_time(&self, cost: Duration) {
+        self.shared.state.lock().unwrap().pace.readback = cost.as_secs_f64();
+    }
+
     /// Tests: every frame takes `by` longer to draw.
     #[cfg(test)]
     pub(crate) fn slow_down(&self, by: Duration) {
@@ -1060,6 +1067,7 @@ impl PlaybackPreview {
     pub(super) fn stop(&mut self) {
         let mut state = self.shared.state.lock().unwrap();
         if state.demand.take().is_some() {
+            state.pace.readback = 0.0;
             state.epoch += 1;
             state.ready.clear();
             state.queued.clear();
@@ -2343,9 +2351,9 @@ fn render_worker(
                         report.record(resolution, took);
                     });
                 }
-                // Explicit cache passes and idle filling request storage even
-                // for cheap frames. Live playback only pays for slow frames
-                // while a new frame fits alongside the resident segment.
+                // Leave an existing segment intact if no more frames fit.
+                // Explicit fills and idle rendering always request storage.
+                let finished = Arc::new(std::sync::OnceLock::new());
                 let (eager, display_only) = {
                     let state = shared.state.lock().unwrap();
                     if state.shutdown || state.epoch != epoch {
@@ -2367,6 +2375,7 @@ fn render_worker(
                 };
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
+                    let finished = finished.clone();
                     let measure = shared.clone();
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (scene, deps, reads) = (scene.clone(), deps.clone(), reads.clone());
@@ -2405,6 +2414,7 @@ fn render_worker(
                         // Without GPU timestamps: from the later of the
                         // render's start and the previous completion.
                         let now = Instant::now();
+                        let _ = finished.set(now);
                         let mut last = last_done.lock().unwrap();
                         let took = now - started.max(*last);
                         *last = now;
@@ -2439,6 +2449,7 @@ fn render_worker(
                     ram::Pending::start(&gpu, &slot, buffers.try_recv().unwrap_or_default())
                 });
                 let pending = CacheWrite {
+                    finished,
                     readback,
                     epoch,
                     scene,
@@ -2461,6 +2472,7 @@ fn render_worker(
 /// Cache writes carry their time and scene generation independently of the
 /// order in which CPU copies finish. The GPU callback drives presentation.
 struct CacheWrite {
+    finished: Arc<std::sync::OnceLock<Instant>>,
     epoch: u64,
     scene: Arc<Scene>,
     slot: Arc<Slot>,
@@ -2493,8 +2505,18 @@ fn cache_worker(
             }
         }
         let ram = write.readback.and_then(|pending| {
+            let start = Instant::now();
             match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
                 Ok((frame, buffers)) => {
+                    // Exclude the wait for the render and time spent queued
+                    // behind another worker. Only measure our own readback.
+                    if let Some(&done) = write.finished.get() {
+                        let elapsed = done.max(start).elapsed().as_secs_f64();
+                        let mut state = shared.state.lock().unwrap();
+                        if state.epoch == write.epoch {
+                            Pace::mix(&mut state.pace.readback, elapsed);
+                        }
+                    }
                     let _ = recycle.try_send(buffers);
                     frame.map(Arc::new)
                 }
@@ -2972,14 +2994,19 @@ mod tests {
     }
 
     #[test]
-    fn preview_caches_only_frames_slower_than_the_playback_period() {
+    fn only_a_slow_copy_of_a_fast_frame_skips_the_ram_cache() {
         use super::*;
         let mut pace = paced(33, 60, 20, 20);
-        assert!(!pace.needs_cache(1.0 / 30.0));
-        assert!(pace.needs_cache(1.0 / 60.0));
+        let period = 1.0 / 30.0;
+        assert!(pace.needs_cache(period));
+        pace.readback = period;
+        assert!(pace.needs_cache(period));
+        pace.readback = 0.050;
+        assert!(!pace.needs_cache(period));
+        assert_eq!(pace.reach(period), (0, 1));
         pace.stage(DrawStage::Gpu, Duration::from_millis(40));
-        assert!(pace.needs_cache(1.0 / 30.0));
-        assert!(!pace.needs_cache(2.0 / 30.0));
+        assert!(pace.needs_cache(period));
+        assert!(pace.needs_cache(2.0 * period));
     }
 
     #[test]

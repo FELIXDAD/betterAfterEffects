@@ -6,6 +6,63 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[test]
+fn light_playback_keeps_the_entire_first_pass_for_the_second() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    worker.set_ram_budget(8 << 20);
+    let rate = FrameRate::FPS_30;
+
+    let play = |worker: &mut PlaybackPreview, first: i64, cache: bool| {
+        let range = TimeRange::new(rate.frame_to_time(first), rate.frame_to_time(first + 8));
+        let deadline = Instant::now() + Duration::from_secs(15);
+        for index in first..first + 8 {
+            let time = rate.frame_to_time(index);
+            loop {
+                for e in registry.snapshot() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+                let seen = worker
+                    .poll(
+                        &h.stage,
+                        &h.resources,
+                        &comp,
+                        time,
+                        rate,
+                        range,
+                        true,
+                        0,
+                        [4; 2],
+                        true,
+                        &h.ctx,
+                    )
+                    .is_some_and(|(_, actual, _)| actual == time);
+                if seen && (!cache || worker.saved_in_ram(time)) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "missing frame {index}");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    };
+    play(&mut worker, 0, true);
+    assert_eq!(worker.cached_in_ram(), 8);
+    let rendered = worker.frames_rendered();
+    worker.evict_display();
+    play(&mut worker, 0, true);
+    assert_eq!(worker.frames_rendered(), rendered);
+    // A copy slower than presentation must not hold up the next range.
+    worker.set_readback_time(Duration::from_secs(1));
+    play(&mut worker, 8, false);
+    assert_eq!(worker.cached_in_ram(), 8);
+    assert!(!worker.saved_in_ram(rate.frame_to_time(8)));
+}
+
+#[test]
 fn playhead_has_priority_after_preview_stops() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
@@ -75,18 +132,8 @@ fn playhead_has_priority_after_preview_stops() {
             .data
     };
     let original = read(&worker);
-    // Live playback may display a fast frame without a RAM copy. A
-    // subsequent explicit pass must still cache that very frame.
-    let mut pass = crate::session::CachePass {
-        first: 5,
-        next: 5,
-        step: 1,
-        base: 5,
-        frames: 1,
-    };
     let deadline = Instant::now() + Duration::from_secs(5);
     while !worker.saved_in_ram(rate.frame_to_time(5)) {
-        worker.fill_cache(&mut pass, rate, 640 * 360 * 4);
         assert!(Instant::now() < deadline, "frame 5 never reached RAM");
         std::thread::sleep(Duration::from_millis(1));
     }
