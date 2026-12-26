@@ -2135,6 +2135,10 @@ struct Builder<'a, 'f> {
     dedup: FxHashMap<u64, NodeId>,
     /// Sources' textures that several layers may draw with ([`LayerSource::shared_as`]).
     shared: FxHashMap<u64, NodeId>,
+    /// Footage with a layer whose first effect wants the colours under its transparent
+    /// pixels: every layer draws with the pictures that have them, or there would be two of
+    /// each.
+    hiding: FxHashSet<PrimPath>,
     warnings: Vec<String>,
     /// While planning an adjustment layer's coverage: that layer's effects
     /// apply to the backdrop, not to its own pixels.
@@ -2236,6 +2240,48 @@ fn plane(layer: &RenderLayer, part: &crate::source::ContentPlane) -> RenderLayer
     }
 }
 
+/// The footage in `comp` and the comps in it whose hidden colours an effect wants: the first
+/// of a layer, which gets its pictures as they are.
+fn hiding(comp: &RenderComp, effects: &EffectLibrary) -> FxHashSet<PrimPath> {
+    fn look(comp: &RenderComp, effects: &EffectLibrary, found: &mut FxHashSet<PrimPath>) {
+        for layer in &comp.layers {
+            match &layer.content {
+                LayerContent::Comp(nested) => look(nested, effects, found),
+                LayerContent::Footage(footage) => {
+                    let of = |e: &RenderEffect| effects.get(&e.effect);
+                    let mut all = layer.effects.iter().filter(|e| e.enabled).filter_map(of);
+                    let first = all.find(|effect| effect.renders_pixels());
+                    if first.is_some_and(|effect| effect.takes_hidden_colors()) {
+                        found.insert(footage.asset.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut found = FxHashSet::default();
+    look(comp, effects, &mut found);
+    found
+}
+
+/// `footage`, with its hidden colours where it is one of `hiding`.
+fn with_hidden<'a>(
+    footage: &'a crate::input::FootageRef,
+    hiding: &FxHashSet<PrimPath>,
+) -> std::borrow::Cow<'a, crate::input::FootageRef> {
+    if !hiding.contains(&footage.asset) {
+        return std::borrow::Cow::Borrowed(footage);
+    }
+    let color = crate::FootageColor {
+        hidden: true,
+        ..(*footage.color).clone()
+    };
+    std::borrow::Cow::Owned(crate::input::FootageRef {
+        color: Arc::new(color),
+        ..footage.clone()
+    })
+}
+
 /// Whether a layer's effect input includes its placement in the composition.
 /// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
@@ -2294,6 +2340,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             nodes: Vec::new(),
             dedup: FxHashMap::default(),
             shared: FxHashMap::default(),
+            hiding: hiding(comp, effects),
             warnings: Vec::new(),
             skip_effects_of: None,
             native_motion_blur: true,
@@ -4211,12 +4258,13 @@ impl Builder<'_, '_> {
             e.transparency(&p).colors == Colors::PerPixel
                 && e.draws_within(&p, part).is_none_or(|to| to == part)
         };
-        let masked_later = support.is_some()
+        let masked_later = masks.is_some()
             && vector_transform.is_none()
             && placed_masks.is_none()
             && layer.effect_masks.is_empty();
-        let masked_after =
-            around.filter(|&last| masked_later && effects[..=last].iter().all(same_alpha));
+        let masked_after = around.filter(|&last| {
+            support.is_some() && masked_later && effects[..=last].iter().all(same_alpha)
+        });
         // They go on right before a plug-in that takes the colours they hide, in the picture
         // it gets (AE 26.2.1 has them too after effects that change the colours alone).
         let hidden_for = (effects.iter())
@@ -6852,69 +6900,71 @@ impl Builder<'_, '_> {
                     }
                 })
             }
-            LayerContent::Footage(footage) => match match self.sources.footage(footage) {
-                // The bars' name waits for the fonts: drawn again when ready.
-                Err(error) if error.is_warming_up() => {
-                    self.incomplete = true;
-                    return Ok(None);
+            LayerContent::Footage(footage) => {
+                match match self.sources.footage(&with_hidden(footage, &self.hiding)) {
+                    // The bars' name waits for the fonts: drawn again when ready.
+                    Err(error) if error.is_warming_up() => {
+                        self.incomplete = true;
+                        return Ok(None);
+                    }
+                    result => result?,
                 }
-                result => result?,
-            }
-            .map(|source| {
-                // A proxy is drawn at the item's size.
-                match footage.size.filter(|_| footage.proxy_of.is_some()) {
-                    Some(size) => std::sync::Arc::new(crate::source::ScaledSource {
-                        inner: source,
-                        size,
-                    })
-                        as std::sync::Arc<dyn crate::source::LayerSource>,
-                    None => source,
-                }
-            }) {
-                Some(source) => Some(match (footage.blend, source.frame_rate()) {
-                    (Some(blend), Some(rate)) => {
-                        if blend.pixel_motion {
-                            if let Some(interpolator) = self.effects.frame_interpolator() {
-                                let time = footage.source_time;
-                                let source = frame_blend::pixel_motion(
-                                    source,
-                                    interpolator,
-                                    &layer.path,
-                                    time,
-                                    rate,
-                                );
-                                return Ok(Some(Content::Source(source, time)));
-                            }
-                            self.warn(format!(
+                .map(|source| {
+                    // A proxy is drawn at the item's size.
+                    match footage.size.filter(|_| footage.proxy_of.is_some()) {
+                        Some(size) => std::sync::Arc::new(crate::source::ScaledSource {
+                            inner: source,
+                            size,
+                        })
+                            as std::sync::Arc<dyn crate::source::LayerSource>,
+                        None => source,
+                    }
+                }) {
+                    Some(source) => Some(match (footage.blend, source.frame_rate()) {
+                        (Some(blend), Some(rate)) => {
+                            if blend.pixel_motion {
+                                if let Some(interpolator) = self.effects.frame_interpolator() {
+                                    let time = footage.source_time;
+                                    let source = frame_blend::pixel_motion(
+                                        source,
+                                        interpolator,
+                                        &layer.path,
+                                        time,
+                                        rate,
+                                    );
+                                    return Ok(Some(Content::Source(source, time)));
+                                }
+                                self.warn(format!(
                                 "{}: Pixel Motion frame blending is not available yet; Frame Mix is used",
                                 layer.path
                             ));
+                            }
+                            let frames = frame_blend::weights(
+                                footage.source_time,
+                                blend.span,
+                                rate,
+                                footage.pass,
+                            );
+                            match frames.as_slice() {
+                                [(time, _)] => Content::Source(source, *time),
+                                _ => Content::Mix(source, frames),
+                            }
                         }
-                        let frames = frame_blend::weights(
-                            footage.source_time,
-                            blend.span,
-                            rate,
-                            footage.pass,
-                        );
-                        match frames.as_slice() {
-                            [(time, _)] => Content::Source(source, *time),
-                            _ => Content::Mix(source, frames),
-                        }
+                        _ => Content::Source(source, footage.source_time),
+                    }),
+                    None => {
+                        self.warn(format!(
+                            "{}: footage {} is missing",
+                            layer.path,
+                            footage.file.as_deref().map_or_else(
+                                || footage.asset.to_string(),
+                                |p| p.display().to_string()
+                            )
+                        ));
+                        None
                     }
-                    _ => Content::Source(source, footage.source_time),
-                }),
-                None => {
-                    self.warn(format!(
-                        "{}: footage {} is missing",
-                        layer.path,
-                        footage
-                            .file
-                            .as_deref()
-                            .map_or_else(|| footage.asset.to_string(), |p| p.display().to_string())
-                    ));
-                    None
                 }
-            },
+            }
             LayerContent::Comp(nested) => {
                 if nested.width == 0 || nested.height == 0 {
                     return Ok(None);

@@ -10,11 +10,12 @@ use std::sync::Arc;
 use bae_anim::LayerQuality;
 use bae_media::export::{EncodeSettings, VideoCodec};
 use bae_media::{AlphaMode, ColorInfo, CpuFrame, PixelAspect, PixelFormat};
-use bae_model::{BezierPath, FrameRate, PrimPath, Time};
+use bae_model::{BezierPath, EffectDef, FrameRate, PrimPath, Time};
 use bae_render::testing::{read_pixels, with_pictures_kept_whole};
 use bae_render::{
-    BitDepth, BlendMode, FootageRef, LayerContent, MaskMode, RenderComp, RenderLayer, RenderMask,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution,
+    BitDepth, BlendMode, Effect, EffectParams, EncodeContext, FootageRef, GpuImage, IRect,
+    ImageAlpha, LayerContent, MaskMode, RenderComp, RenderEffect, RenderError, RenderLayer,
+    RenderMask, RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution,
 };
 use glam::{DAffine2, DMat4, DVec2, DVec3};
 
@@ -193,6 +194,48 @@ fn comp(file: &Path, working: &bae_color::WorkingSpace, change: Change) -> Rende
     comp
 }
 
+/// Like an AE plug-in that takes the colours under transparent pixels, and shows them all.
+struct Reveals(EffectDef);
+
+impl Effect for Reveals {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn takes_hidden_colors(&self) -> bool {
+        true
+    }
+
+    fn render(
+        &self,
+        _: &mut EncodeContext<'_>,
+        _: &EffectParams<'_>,
+        input: &GpuImage,
+        _: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        assert_eq!(input.alpha, ImageAlpha::Straight);
+        let mut out = input.clone();
+        out.alpha = ImageAlpha::Opaque;
+        Ok(out)
+    }
+}
+
+/// The picture of `comp` in a layer of its own, with that effect.
+fn revealed(comp: &RenderComp, visible: bool) -> RenderLayer {
+    let mut layer = RenderLayer::new(
+        p("/comps/main/layers/revealed"),
+        comp.layers[0].content.clone(),
+    );
+    layer.visible = visible;
+    layer.effects = vec![RenderEffect {
+        path: p("/comps/main/layers/revealed/effects/reveals"),
+        effect: "test.reveals".into(),
+        enabled: true,
+        params: Vec::new(),
+    }];
+    layer
+}
+
 /// One that keeps nothing it has drawn.
 fn renderer(gpu: &Arc<bae_gpu::GpuContext>) -> Renderer {
     let config = RendererConfig {
@@ -200,7 +243,18 @@ fn renderer(gpu: &Arc<bae_gpu::GpuContext>) -> Renderer {
         layer_cache: false,
         ..RendererConfig::default()
     };
-    Renderer::with_config(gpu.clone(), config)
+    let mut renderer = Renderer::with_config(gpu.clone(), config);
+    let def = EffectDef {
+        match_name: "test.reveals".into(),
+        name: "Reveals".into(),
+        category: String::new(),
+        plugin: None,
+        params: Vec::new(),
+        thread_safe: true,
+        gpu: true,
+    };
+    renderer.effects_mut().register(Arc::new(Reveals(def)));
+    renderer
 }
 
 /// As the render queue draws it: with the pipelines for the blend mode, which a preview
@@ -233,6 +287,12 @@ fn compared(a: &[[f32; 4]], b: &[[f32; 4]]) -> (f32, usize) {
 }
 
 fn looks_the_same(kind: Alpha, bits: u8) {
+    compare(kind, bits, false);
+}
+
+/// `beside`: with a layer of the same picture whose effect wants its hidden colours; all
+/// draw with a picture that has them then, not multiplied with alpha.
+fn compare(kind: Alpha, bits: u8, beside: bool) {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
@@ -251,8 +311,11 @@ fn looks_the_same(kind: Alpha, bits: u8) {
                         resolution,
                         ..last()
                     };
-                    let comp = comp(&file, working, change);
+                    let mut comp = comp(&file, working, change);
                     let before = with_pictures_kept_whole(|| pixels(&mut whole, &comp, &request));
+                    if beside {
+                        comp.layers.push(revealed(&comp, false));
+                    }
                     let now = pixels(&mut kept, &comp, &request);
                     let what =
                         format!("{kind:?} {bits} {name}, {space}, {resolution:?}, {depth:?}");
@@ -265,6 +328,9 @@ fn looks_the_same(kind: Alpha, bits: u8) {
                     // Between pixels a texture unit mixes them in steps of 1/256, and
                     // each make rounds in its own way. (The picture is a mottled one.)
                     let (most_off, codes_off) = match whole {
+                        // (Multiplied later, and rounded once more: less than a level, which
+                        // makes some the next one.)
+                        _ if beside => (1.0, before.len()),
                         true if exact => (0.0, 0),
                         true => (0.001, 0),
                         false => (1.5, before.len() / 50),
@@ -302,6 +368,45 @@ fn pictures_as_far_as_their_edges_look_the_same() {
 #[test]
 fn pictures_of_16_bits_look_the_same() {
     looks_the_same(Alpha::Soft, 16);
+}
+
+#[test]
+fn pictures_beside_one_with_its_hidden_colours_look_the_same() {
+    compare(Alpha::Soft, 8, true);
+    compare(Alpha::Hard, 8, true);
+}
+
+/// A plug-in that takes them gets the colours a picture has under its transparent pixels
+/// (AE 26.2.1), and other layers draw with the same picture: there are not two of it.
+#[test]
+fn what_a_picture_hides_reaches_an_effect_that_wants_it() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = write(dir.path(), Alpha::Soft, 8);
+    let mut renderer = renderer(&gpu);
+    let cache = Arc::new(bae_media::FrameCache::new(1 << 24));
+    renderer.set_media_library(Arc::new(bae_media::MediaLibrary::new(
+        bae_media::MediaFormats::builtin(),
+        cache.clone(),
+    )));
+    let mut comp = comp(&file, &bae_color::WorkingSpace::unmanaged(), |_| {});
+    let layer = revealed(&comp, true);
+    comp.layers.insert(0, layer);
+    let drawn = pixels(&mut renderer, &comp, &last());
+    for (x, y) in [(5, 5), (330, 170), (470, 260)] {
+        let [r, g, b, _] = colour(Alpha::Soft, x, y);
+        let got = drawn[(y * 480 + x) as usize];
+        for (got, want) in got.into_iter().zip([r, g, b, 1.0]) {
+            assert!(
+                (got - want).abs() < 1.5 / 255.0,
+                "{x},{y}: {got} for {want}"
+            );
+        }
+    }
+    let [w, h] = PICTURE.map(u64::from);
+    assert_eq!(cache.stats().bytes, w * h * 8);
 }
 
 /// A picture alone in a comp of its size: the comp hands it on as it is, to those that

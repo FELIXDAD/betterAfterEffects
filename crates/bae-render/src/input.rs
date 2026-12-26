@@ -990,6 +990,10 @@ pub struct FootageColor {
     /// Nothing is clipped in projects of 8 and 16 bits either: the picture of
     /// an environment light (AE 26.2.1).
     pub whole: bool,
+    /// The colours under its transparent pixels are wanted
+    /// ([`crate::Effect::takes_hidden_colors`]): its pictures are not multiplied with
+    /// their alpha.
+    pub hidden: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -1040,6 +1044,7 @@ impl FootageColor {
             invert_alpha,
             matte,
             whole: false,
+            hidden: false,
         })
     }
 
