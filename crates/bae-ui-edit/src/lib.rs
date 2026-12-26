@@ -83,7 +83,8 @@ impl AppModule for EditUiModule {
                     ))
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
-                // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
+                // Covers: `pr:PR-MON-009`
+                // Covers in part: `pr:PR-MON-010`: no window that asks what gives way
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
                 "edit_source" => PanelKind::new(*title, move |_| {

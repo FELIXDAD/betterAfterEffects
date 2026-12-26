@@ -27,6 +27,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "在项目面板里双击一个条目，就在这里看。",
     ),
     ("Not made yet", "还没做"),
+    (
+        "The source and the sequence are marked for different lengths. The Fit Clip window is not made yet: clear one of the four points.",
+        "源和序列标出的长度不一样。“适合剪辑”窗口还没做，请先清掉四个点中的一个。",
+    ),
     ("Drag Video Only", "仅拖动视频"),
     ("Drag Audio Only", "仅拖动音频"),
     ("Settings", "设置"),

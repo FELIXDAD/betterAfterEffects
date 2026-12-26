@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bae_model::{PrimPath, Stage, Time};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Piece, Refused, refuse};
 use crate::place::Place;
@@ -59,7 +59,9 @@ pub struct Put<'a> {
     pub at: Time,
     /// The source's part: from here, for so long.
     pub source_in: Time,
+    /// How long it is in the sequence, and how fast in percent.
     pub duration: Time,
+    pub speed: f64,
     /// Its picture and its sound; either may be left out.
     pub video: Option<&'a PrimPath>,
     pub audio: Option<&'a PrimPath>,
@@ -73,7 +75,9 @@ pub(crate) const STILL: Time = Time(5 * Time::FLICKS_PER_SECOND);
 pub struct Guest {
     pub source: PrimPath,
     pub source_in: Time,
+    /// How long it is in the sequence, and how fast in percent.
     pub duration: Time,
+    pub speed: f64,
     pub picture: bool,
     pub sound: bool,
 }
@@ -96,6 +100,7 @@ impl Guest {
             source: item.clone(),
             source_in,
             duration,
+            speed: 100.0,
             picture: source.picture,
             sound: source.sound,
         })
@@ -121,6 +126,7 @@ impl Draft<'_> {
                 at,
                 source_in: g.source_in,
                 duration: g.duration,
+                speed: g.speed,
                 video: video.filter(|_| g.picture),
                 audio: audio.filter(|_| g.sound),
             };
@@ -166,7 +172,10 @@ impl Draft<'_> {
         let link = (tracks.len() > 1).then(|| self.link());
         let mut out = Vec::new();
         for track in tracks {
-            let place = Place::new(start, put.source_in, end - start);
+            let place = Place {
+                speed: put.speed,
+                ..Place::new(start, put.source_in, end - start)
+            };
             let piece = self.new_clip(put.source, place, link.clone());
             out.push(self.path(track, &piece));
             self.put(track, piece);
@@ -719,22 +728,67 @@ pub fn part_of(
 }
 
 /// Where a source goes and which part of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Points {
     pub at: Time,
+    /// Where it ends in the sequence.
+    pub end: Time,
     pub source_in: Time,
     pub source_out: Time,
+    /// Percent.
+    pub speed: f64,
+}
+
+/// What gives way when the in and out points of a source and those of a sequence are not
+/// equally far apart (Fit Clip).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    /// The source plays faster or slower.
+    ChangeSpeed,
+    IgnoreSourceIn,
+    IgnoreSourceOut,
+    IgnoreSequenceIn,
+    IgnoreSequenceOut,
+}
+
+/// An in and an out point.
+type Ends = (Option<Time>, Option<Time>);
+
+/// Whether there are four points and they do not agree: somebody has to say how it is to fit.
+pub fn wants_fit(source: Ends, sequence: Ends) -> bool {
+    let long = |ends: Ends| Some(ends.1? - ends.0?);
+    matches!((long(source), long(sequence)), (Some(a), Some(b)) if a != b)
 }
 
 /// From the in and out points there are, of a source `long` and of a sequence (three-point
 /// editing): three say where the fourth is, and the playhead is the in point where the sequence
-/// has none. Of four the source's out point does not count.
+/// has none. Four that do not agree need `fit`. All of it as it was measured in Premiere
+/// (PR-SOURCE-MONITOR-301 to 311); putting four of them in between other clips was not.
 pub fn three_points(
-    source: (Option<Time>, Option<Time>),
+    source: Ends,
     long: Option<Time>,
-    sequence: (Option<Time>, Option<Time>),
+    sequence: Ends,
     playhead: Time,
+    fit: Option<Fit>,
 ) -> Result<Points, Refused> {
+    let (mut source, mut sequence) = (source, sequence);
+    let mut speed = None;
+    if wants_fit(source, sequence) {
+        match fit {
+            None => {
+                return refuse(
+                    "the source's in and out points and the sequence's are not equally far \
+                     apart: say what gives way (fit)",
+                );
+            }
+            Some(Fit::ChangeSpeed) => speed = Some(100.0),
+            Some(Fit::IgnoreSourceIn) => source.0 = None,
+            Some(Fit::IgnoreSourceOut) => source.1 = None,
+            Some(Fit::IgnoreSequenceIn) => sequence.0 = None,
+            Some(Fit::IgnoreSequenceOut) => sequence.1 = None,
+        }
+    }
     let (source_in, duration) = match (sequence, source) {
         ((Some(from), Some(to)), (own, end)) => {
             let duration = to - from;
@@ -755,10 +809,20 @@ pub fn three_points(
         (None, Some(to)) => to - duration,
         (None, None) => playhead,
     };
+    let at = at.max(Time::ZERO);
+    let mut source_out = source_in + duration;
+    if speed.is_some()
+        && let Some(out) = source.1
+    {
+        source_out = out;
+        speed = Some((out - source_in).0 as f64 / duration.0 as f64 * 100.0);
+    }
     Ok(Points {
-        at: at.max(Time::ZERO),
+        at,
+        end: at + duration,
         source_in,
-        source_out: source_in + duration,
+        source_out,
+        speed: speed.unwrap_or(100.0),
     })
 }
 

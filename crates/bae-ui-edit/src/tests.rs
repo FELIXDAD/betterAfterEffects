@@ -359,9 +359,36 @@ fn from_the_source_monitor() {
 
     in_source(&mut b, "edit.overwrite", Value::Null);
     assert_eq!(b.picture(), ["V1 0-1@6 1-4@5", "A1 0-1@6 1-4@5"]);
-    // The playhead went on to its end.
+    // The playhead went on to its end. The points of the sequence are used up, those of the
+    // source are not; its playhead stays, and nothing new is selected (measured).
+    b.action("edit.mark", json!({"what": "in"}));
     in_source(&mut b, "edit.insert", Value::Null);
     assert_eq!(b.picture()[0], "V1 0-1@6 1-2@6 2-5@5");
+    b.session.lock().sync(&b.stage);
+    assert_eq!(b.session.lock().marks(), (None, None));
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+    assert_eq!(source.lock().marks(), (Some(s(6.0)), Some(s(7.0))));
+    assert_eq!(source.lock().playhead(), s(6.96));
+    assert_eq!(b.selected(), 0);
+    // What was selected before still is, and nothing else (PR-SOURCE-MONITOR-312, 313).
+    b.click(at("V1", 0.5));
+    let before = b.session.lock().chosen();
+    assert_eq!(before.len(), 2);
+    b.session.lock().go_to(s(5.0));
+    for id in ["edit.insert", "edit.overwrite"] {
+        in_source(&mut b, id, Value::Null);
+        b.session.lock().sync(&b.stage);
+        assert_eq!(b.session.lock().chosen(), before);
+        assert!(b.stage.undo(&b.author).is_some());
+    }
+    // Four points that do not agree: that is not decided here.
+    let cut = b.timeline().sequence.path;
+    let marks = json!({"sequence": cut, "from": s(0.0), "to": s(3.0)});
+    b.run("sequence.mark", marks);
+    let before = b.picture();
+    in_source(&mut b, "edit.overwrite", Value::Null);
+    assert_eq!(b.picture(), before);
+    b.run("sequence.mark", json!({"sequence": cut}));
 
     egui::DragAndDrop::set_payload(
         &b.ctx,
@@ -586,5 +613,36 @@ fn both_languages() {
     for variant in own {
         let title = &variant.item().title;
         assert!(bae_ui::i18n::has_translation(title), "{title}");
+    }
+}
+
+/// Each half of what is cut has its own sound, with the razor and with the key
+/// (PR-TIMELINE-004).
+#[test]
+fn halves_go_with_their_own_sound() {
+    for razor in [true, false] {
+        let mut b = Bench::new();
+        b.film(0.0, 4.0);
+        b.plain();
+        if razor {
+            b.session.lock().tool = Tool::Razor;
+            b.click(at("V1", 2.0));
+            b.session.lock().tool = Tool::Selection;
+        } else {
+            b.session.lock().go_to(s(2.0));
+            b.action("edit.add_edit", Value::Null);
+        }
+        assert_eq!(b.picture(), ["V1 0-2@4 2-4@6", "A1 0-2@4 2-4@6"]);
+        for (place, start) in [(at("V1", 1.0), 0.0), (at("A1", 3.0), 2.0)] {
+            b.click(place);
+            let t = b.timeline();
+            let chosen = b.session.lock().chosen();
+            assert_eq!(chosen.len(), 2);
+            for clip in &chosen {
+                assert_eq!(t.clip(clip).unwrap().1.place.start(), s(start));
+            }
+        }
+        assert!(b.stage.undo(&b.author).is_some());
+        assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
     }
 }
