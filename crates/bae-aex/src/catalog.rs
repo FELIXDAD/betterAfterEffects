@@ -625,29 +625,62 @@ impl Scan {
 /// Opacity Map to draw, and BAE draws it ([`Effect::stand_in`]).
 const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
 
-/// Whether `effect` is one of the glows BAE draws itself, much faster: Plugin
-/// Everything's Deep Glow 2 and Deep Glow, in any version.
+/// Plug-ins' effects BAE draws itself where the plug-in is installed: alike to the eye, and
+/// much faster than a plug-in can be made (docs/spec/aex-compat.md §3.17 says when one may be
+/// here). The project keeps the plug-in's effect, with its parameters and its own data.
+pub const REPLACEMENTS: &[Replacement] = &[Replacement {
+    name: "Deep Glow",
+    is: is_deep_glow,
+    by: bae_render::effect::DEEP_GLOW_ID,
+    setting: "previews.deep_glow_by_bae",
+}];
+
+/// One of [`REPLACEMENTS`].
+pub struct Replacement {
+    /// The plug-in, for people.
+    pub name: &'static str,
+    /// Whether an effect is it, in any version.
+    is: fn(&bae_model::EffectDef) -> bool,
+    /// What draws it, in the registry of effects. It says itself which of its controls is
+    /// which of the plug-in's ([`bae_render::Effect::stand_in`]) and what it does not draw,
+    /// which the plug-in does then ([`bae_render::Effect::resolve_alias_by_keys`]).
+    by: &'static str,
+    /// The setting that leaves it to the plug-in when it is off.
+    pub setting: &'static str,
+}
+
+/// Plugin Everything's Deep Glow 2 and Deep Glow.
 fn is_deep_glow(effect: &bae_model::EffectDef) -> bool {
     // (The first one's match name is not known here for sure; its name is.)
     effect.match_name == "PEDG2"
         || (effect.category == "Plugin Everything" && effect.name.starts_with("Deep Glow"))
 }
 
-/// Whether it does so ([`draw_glows`]).
-static DRAWS_GLOWS: Mutex<bool> = Mutex::new(true);
+fn replacement(effect: &bae_model::EffectDef) -> Option<&'static Replacement> {
+    REPLACEMENTS.iter().find(|r| (r.is)(effect))
+}
 
-/// Whether BAE draws the glow of Deep Glow itself where that is installed (Preferences
-/// > Previews), or the plug-in does. Also while they are being used.
-pub fn draw_glows(on: bool) {
-    let mut now = DRAWS_GLOWS.lock();
-    if std::mem::replace(&mut *now, on) == on {
+/// The settings of [`REPLACEMENTS`] that are off.
+pub(crate) type Off = Vec<&'static str>;
+static OFF: Mutex<Off> = Mutex::new(Vec::new());
+
+/// Whether BAE draws what `replacement` is for, or the plug-in does (its setting). Also
+/// while they are being used.
+pub fn draw(replacement: &Replacement, on: bool) {
+    let mut off = OFF.lock();
+    if off.contains(&replacement.setting) != on {
         return;
     }
+    match on {
+        true => off.retain(|setting| *setting != replacement.setting),
+        false => off.push(replacement.setting),
+    }
     for effect in crate::effect::dialog::all() {
-        if is_deep_glow(&effect.def)
+        if (replacement.is)(&effect.def)
             && let Some(registries) = &effect.registries
         {
-            effect.again(drawn_by_bae(registries, &effect.def, on));
+            let marks = effect.plugin.marks_output();
+            effect.again(drawn_by_bae(registries, &effect.def, marks, &off));
         }
     }
 }
@@ -657,10 +690,12 @@ pub fn draw_glows(on: bool) {
 pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     // (Not when Preferences just changed that, nor once more for each frame of an export,
     // which goes on with the effects it began with.)
-    let draws = DRAWS_GLOWS.lock();
+    let off = OFF.lock();
     let now = crate::effect::dialog::find(&effect.def.match_name);
     let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
-    if (*draws || !is_deep_glow(&effect.def)) && !known {
+    let left = replacement(&effect.def)
+        .is_some_and(|r| off.contains(&r.setting) || effect.plugin.marks_output());
+    if !left && !known {
         effect.again(Some(Ours {
             plugin_too: true,
             ..ours.clone()
@@ -668,20 +703,43 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     }
 }
 
-/// What BAE draws in the place of `effect`, if it does.
+/// The plug-in of `effect` was asked whether it puts a watermark on its output (`marks`): if
+/// that is news, it is drawn by who draws it now.
+pub(crate) fn told_of_watermark(effect: &AexEffect, marks: bool) {
+    let off = OFF.lock();
+    if !effect.plugin.note_watermark(marks) {
+        return;
+    }
+    let now = crate::effect::dialog::find(&effect.def.match_name);
+    if let Some(now) = now
+        && let Some(registries) = &now.registries
+    {
+        now.again(drawn_by_bae(registries, &now.def, marks, &off));
+    }
+}
+
+/// What BAE draws in the place of `effect`, if it does: not where the plug-in `marks` its
+/// output with a watermark. Whoever has not paid for it gets what its maker shows them.
 pub(crate) fn drawn_by_bae(
     registries: &AppEffectRegistries,
     effect: &bae_model::EffectDef,
-    on: bool,
+    marks: bool,
+    off: &Off,
 ) -> Option<Ours> {
-    if !on || !is_deep_glow(effect) {
+    let replacement = replacement(effect)?;
+    if marks || off.contains(&replacement.setting) {
         return None;
     }
-    let glow = registries.effects.get(bae_render::effect::DEEP_GLOW_ID)?;
+    let ours = registries.effects.get(replacement.by)?;
     Some(Ours {
-        effect: glow.stand_in(effect)?,
+        effect: ours.stand_in(effect)?,
         plugin_too: false,
     })
+}
+
+/// Whether BAE draws `effect` itself, if its plug-in puts no watermark on it.
+pub(crate) fn may_be_replaced(effect: &bae_model::EffectDef) -> bool {
+    replacement(effect).is_some()
 }
 
 /// Registers one effect; `false` when BAE has its own.
@@ -716,6 +774,13 @@ fn register(
         name.to_owned(),
         learned.clone(),
     ));
+    // What it said when it was asked last. At its setup one that answers that at any time
+    // may only say that there could be one (Deep Glow 2 does, with a licence too).
+    if may_be_replaced(&def) {
+        let marks = learned.marks_output(name, stamp(&installed.path));
+        let at_setup = info.caps.output_is_watermarked;
+        plugin.set_watermark(marks.or((!info.caps.query_dynamic_flags).then_some(at_setup)));
+    }
     let in_its_place = own.as_ref().and_then(|own| {
         let effect = own.effect.item().stand_in(&def)?;
         Some(Ours {
@@ -728,8 +793,9 @@ fn register(
     effect.own = own;
     effect.registries = Some(registries.clone());
     // (Not changed until it is registered.)
-    let draws = DRAWS_GLOWS.lock();
-    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, *draws));
+    let off = OFF.lock();
+    let marks = effect.plugin.marks_output();
+    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, marks, &off));
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

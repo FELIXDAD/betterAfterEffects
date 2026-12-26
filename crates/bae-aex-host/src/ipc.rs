@@ -1091,6 +1091,8 @@ pub enum DialogAction {
     /// Nothing but its sequence setup: what the plug-in keeps of a new one is in
     /// [`DialogResult::kept`].
     New,
+    /// Whether it puts a watermark on its output now: [`DialogResult::watermarked`].
+    Watermark,
     /// PF_Cmd_EVENT on a control the plug-in draws itself.
     Event(UiEvent),
     /// PF_Cmd_DO_DIALOG.
@@ -1108,6 +1110,7 @@ impl DialogAction {
             DialogAction::Changed(_)
                 | DialogAction::Update
                 | DialogAction::New
+                | DialogAction::Watermark
                 | DialogAction::Event(_)
         )
     }
@@ -1117,7 +1120,7 @@ impl DialogAction {
     /// The user may do something in a window of the plug-in's until it answers.
     fn may_take_long(self) -> bool {
         match self {
-            DialogAction::Update | DialogAction::New => false,
+            DialogAction::Update | DialogAction::New | DialogAction::Watermark => false,
             DialogAction::Event(event) => event.kind == UiEventKind::Click,
             // (It may say something about the value.)
             DialogAction::Changed(_) => true,
@@ -1182,6 +1185,9 @@ pub struct DialogResult {
     /// What the plug-in keeps besides its parameters, if that changed.
     #[serde(default)]
     pub kept: Option<KeptData>,
+    /// After [`DialogAction::Watermark`].
+    #[serde(default)]
+    pub watermarked: bool,
 }
 
 /// Asks the user for a colour, with this title and starting from this one

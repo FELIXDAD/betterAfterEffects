@@ -288,6 +288,19 @@ impl Module {
                 ..Default::default()
             });
         }
+        if dialog.action == DialogAction::Watermark {
+            let marks = self
+                .interactive_call(&instance, when, size, &dialog, asks)
+                .and_then(|mut call| {
+                    let marks = self.marks_output(&mut call, when);
+                    self.end_frame(&mut call, marks)
+                });
+            self.forget(instance);
+            return Ok(DialogResult {
+                watermarked: marks?,
+                ..Default::default()
+            });
+        }
         // Which controls to show is no change.
         let watched = dialog.action != DialogAction::Update;
         let before = watched.then(|| self.flattened(&mut instance));
@@ -304,6 +317,33 @@ impl Module {
         }
         self.forget(instance);
         result
+    }
+
+    /// Whether there is a watermark on the output now: what it said at its setup, unless it
+    /// answers that at any time (QUERY_DYNAMIC_FLAGS).
+    fn marks_output(&self, call: &mut Call, when: When) -> Result<bool, Error> {
+        let caps = self.caps();
+        if !caps.query_dynamic_flags {
+            return Ok(caps.output_is_watermarked);
+        }
+        let mut data = self.frame_in_data(call, when);
+        let defs = &mut call.frame.as_mut().expect("of a frame").defs;
+        let end = std::ptr::null_mut();
+        let mut list: Vec<_> = defs.iter_mut().map(|d| d as *mut _).chain([end]).collect();
+        // SAFETY: all-zero is a valid PF_OutData.
+        let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        (out.out_flags, out.out_flags2) = (self.out_flags as _, self.out_flags2 as _);
+        let none = std::ptr::null_mut();
+        let out = self.run_with(
+            ae::PF_Cmd_QUERY_DYNAMIC_FLAGS as u32,
+            "QUERY_DYNAMIC_FLAGS",
+            &mut data,
+            list.as_mut_ptr(),
+            none,
+            none.cast(),
+            out,
+        )?;
+        Ok(out.out_flags2 as u32 & ae::PF_OutFlag2_OUTPUT_IS_WATERMARKED as u32 != 0)
     }
 
     /// When it happens, and the size of the effect's input.
@@ -405,7 +445,7 @@ impl Module {
             {
                 Some(changed(i))
             }
-            DialogAction::Update | DialogAction::New => None,
+            DialogAction::Update | DialogAction::New | DialogAction::Watermark => None,
             DialogAction::Options if self.caps().has_dialog => Some((
                 ae::PF_Cmd_DO_DIALOG,
                 "DO_DIALOG",

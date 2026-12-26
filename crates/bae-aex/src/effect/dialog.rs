@@ -405,6 +405,76 @@ impl AexEffect {
     }
 }
 
+impl AexEffect {
+    /// A question about a new one of the effect, with its own values, on a layer of its own.
+    fn of_a_new_one(&self, action: DialogAction) -> Dialog {
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::root(),
+            effect: self.def.match_name.clone(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let mut params = EffectParams::new(&instance);
+        params.layer_bounds = IRect::from_size(1920, 1080);
+        Dialog {
+            action,
+            instance: 0,
+            owner: 0,
+            at: Self::at(&params),
+            layer: Self::layer(&params),
+            values: self.values(&params, 1.0),
+            controls: ParamControls::new(),
+            comp: Vec::new(),
+            context: self.context(&params),
+        }
+    }
+
+    /// Asks the plug-in, once in a session, whether it puts a watermark on its output, if
+    /// BAE would draw the effect otherwise: a licence can be new, or over. Who draws it
+    /// changes with the answer. That comes in the background, but while it was never
+    /// asked all but the UI thread wait for it.
+    pub(super) fn ask_watermark(&self) {
+        let plugin = &self.plugin;
+        if plugin.marks_asked.is_completed() || !crate::catalog::may_be_replaced(&self.def) {
+            return;
+        }
+        if plugin.marks.lock().is_none() && !bae_render::is_interactive_thread() {
+            plugin.marks_asked.call_once(|| self.asked_watermark(false));
+            return;
+        }
+        let name = self.def.match_name.clone();
+        if !plugin.marks_asking.swap(true, Ordering::Relaxed) {
+            let _ = std::thread::Builder::new()
+                .name("bae-aex-licence".into())
+                .spawn(move || {
+                    if let Some(effect) = find(&name) {
+                        let plugin = effect.plugin.clone();
+                        plugin
+                            .marks_asked
+                            .call_once(|| effect.asked_watermark(true));
+                    }
+                });
+        }
+    }
+
+    fn asked_watermark(&self, background: bool) {
+        let plugin = &self.plugin;
+        let dialog = self.of_a_new_one(DialogAction::Watermark);
+        let asked = plugin.start_runner().and_then(|mut runner| {
+            if background {
+                runner.stay_in_background(bae_platform::process::lower_priority);
+            }
+            let (path, pick) = (plugin.path.clone(), &mut super::drawn::pick);
+            let script = &mut |source: &str| super::scripts::run(&plugin.name, source);
+            runner.dialog(path, plugin.effect, dialog, |_, _| None, pick, script)
+        });
+        match asked {
+            Ok(said) => crate::catalog::told_of_watermark(self, said.watermarked),
+            Err(e) => tracing::warn!("{}: not known if it has a licence: {e}", plugin.name),
+        }
+    }
+}
+
 /// What the AE plug-in of effect `name` keeps of a new one besides its
 /// parameters, packed up: an AE project has it from the start, and some plug-ins
 /// count on it when it is opened. `None` when it keeps nothing. Waits for the
@@ -414,25 +484,7 @@ pub fn new_state(name: &str) -> Option<Vec<u8>> {
     if let Some(state) = fx.new_state.get() {
         return state.clone();
     }
-    let instance = bae_render::RenderEffect {
-        path: PrimPath::root(),
-        effect: name.to_owned(),
-        enabled: true,
-        params: Vec::new(),
-    };
-    let mut params = EffectParams::new(&instance);
-    params.layer_bounds = IRect::from_size(1920, 1080);
-    let dialog = Dialog {
-        action: DialogAction::New,
-        instance: 0,
-        owner: 0,
-        at: AexEffect::at(&params),
-        layer: AexEffect::layer(&params),
-        values: fx.values(&params, 1.0),
-        controls: ParamControls::new(),
-        comp: Vec::new(),
-        context: fx.context(&params),
-    };
+    let dialog = fx.of_a_new_one(DialogAction::New);
     // Asked once: no runner stays for it.
     let (path, pick) = (fx.plugin.path.clone(), &mut super::drawn::pick);
     let script = &mut |source: &str| super::scripts::run(&fx.plugin.name, source);
