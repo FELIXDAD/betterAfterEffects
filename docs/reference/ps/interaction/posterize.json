@@ -1,0 +1,170 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-POSTERIZE-001",
+      "covers": [
+        "ps:menu/image-1704",
+        "ps:filter/image-1704"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 调整 → 色调分离",
+      "result": "窗口 600 × 260 物理像素，折算 400.0 × 173.33 px。色阶显示 4，数值已选中，预览开。",
+      "screenshot": "posterize.png"
+    },
+    {
+      "id": "PS-POSTERIZE-002",
+      "covers": [
+        "ps:menu/image-1704",
+        "ps:filter/image-1704"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        600,
+        260
+      ],
+      "size": [
+        400.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "色阶 4",
+          "rect": [
+            237.33,
+            55.33,
+            20.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#B7B7B7",
+        "#B6B6B6",
+        "#464646",
+        "#595959"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            279.33,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            279.33,
+            86.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "预览",
+          "rect": [
+            279.33,
+            128.0,
+            63.33,
+            13.33
+          ]
+        },
+        {
+          "label": "色阶标签",
+          "rect": [
+            28.0,
+            56.0,
+            41.33,
+            13.33
+          ]
+        },
+        {
+          "label": "色阶输入框",
+          "rect": [
+            227.33,
+            48.67,
+            41.33,
+            26.67
+          ]
+        },
+        {
+          "label": "色阶滑轨与手柄",
+          "rect": [
+            30.0,
+            79.33,
+            237.33,
+            13.33
+          ]
+        }
+      ],
+      "screenshot": "posterize.png",
+      "fields": [
+        {
+          "label": "色阶",
+          "display": "4"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 105781
+        },
+        {
+          "color": "#292929",
+          "pixels": 1530
+        },
+        {
+          "color": "#464646",
+          "pixels": 676
+        },
+        {
+          "color": "#595959",
+          "pixels": 658
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 385
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 367
+        },
+        {
+          "color": "#B3B3B3",
+          "pixels": 244
+        },
+        {
+          "color": "#B6B6B6",
+          "pixels": 221
+        }
+      ]
+    }
+  ]
+}
