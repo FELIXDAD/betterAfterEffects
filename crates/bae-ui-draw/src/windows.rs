@@ -15,12 +15,23 @@ use bae_ui_panels::table::{
 };
 use serde_json::{Map, Value as Json, json};
 
+use crate::selected::SelectedPanel;
 use crate::{WORKSPACE, state, tools};
 
 bae_ui_panels::tables!(tables);
 
 /// The panels with code of their own.
-const OWN: &[&str] = &[crate::PROPERTIES, crate::LAYERS];
+const OWN: &[&str] = &[crate::LAYERS, DOCUMENT];
+/// The panels about what is selected.
+const SELECTED: &[&str] = &[
+    crate::PROPERTIES,
+    "ai.transform",
+    "ai.align",
+    "ai.stroke",
+    "ai.transparency",
+];
+/// What the Properties panel is while nothing is selected: no panel of its own.
+const DOCUMENT: &str = "ai.properties.document";
 
 pub fn menus() -> Menus {
     Menus {
@@ -52,7 +63,7 @@ impl Side for NotYet {
 }
 
 /// Lengths are shown in what the drawing counts in.
-fn unit(cx: &PanelContext<'_>, name: &str) -> Unit {
+pub fn unit(cx: &PanelContext<'_>, name: &str) -> Unit {
     if name != "length" {
         return Unit::of(name);
     }
@@ -205,6 +216,10 @@ pub fn register(app: &mut AppBuilder) {
             tools::TOOLS => {
                 Box::new(TablePanel::new(window, tools::Tools::new(spawn))) as Box<dyn Panel>
             }
+            id if SELECTED.contains(&id) => {
+                let without = (id == crate::PROPERTIES).then(|| tables().get(DOCUMENT));
+                Box::new(SelectedPanel::new(spawn, window, without.flatten()))
+            }
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
@@ -238,7 +253,8 @@ mod tests {
             out
         };
         // Every panel can be opened from the menus.
-        for window in all.iter().filter(|w| w.place == Place::Panel) {
+        let panels = all.iter().filter(|w| w.place == Place::Panel);
+        for window in panels.filter(|w| w.id != DOCUMENT) {
             assert!(opened.contains(window.id), "{}", window.id);
         }
     }

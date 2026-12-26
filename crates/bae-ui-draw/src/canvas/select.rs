@@ -59,7 +59,7 @@ impl Frame {
     }
 
     /// Where a handle is: 0, 0.5, 1 from left to right and from the top down.
-    fn at(&self, [x, y]: [f64; 2]) -> Point {
+    pub fn at(&self, [x, y]: [f64; 2]) -> Point {
         let a = &self.area;
         self.to * Point::new(a.x0 + a.width() * x, a.y0 + a.height() * y)
     }

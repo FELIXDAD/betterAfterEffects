@@ -14,10 +14,13 @@ use crate::tools::Tool;
 /// An app resource.
 pub type SharedDraw = Arc<Mutex<DrawState>>;
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct DrawState {
     /// What the pointer does on the canvas.
     pub tool: Tool,
+    pub rulers: bool,
+    /// The point of what is selected that its place is about: 0 to 1 across and down.
+    pub reference: [f64; 2],
     drawing: Option<PrimPath>,
     /// Those whose tabs were closed.
     closed: Vec<PrimPath>,
@@ -30,6 +33,22 @@ pub struct DrawState {
     later: Option<(u64, Vec<String>)>,
     /// What menus and keys asked of the canvas, until it is drawn.
     asked: Vec<String>,
+}
+
+impl Default for DrawState {
+    fn default() -> Self {
+        DrawState {
+            tool: Tool::default(),
+            rulers: false,
+            reference: [0.5; 2],
+            drawing: None,
+            closed: Vec::new(),
+            layer: None,
+            selection: Vec::new(),
+            later: None,
+            asked: Vec::new(),
+        }
+    }
 }
 
 pub fn of(resources: &Resources) -> SharedDraw {

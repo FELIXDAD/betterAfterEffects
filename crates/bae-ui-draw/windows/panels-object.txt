@@ -569,10 +569,12 @@ panel ai.properties "Properties" "属性"
     row
       own fill "Fill" "填色" high=20 wide=26
       note "Fill" "填色"
+      button fill_none "No Fill" "不填色" icon=clear
     row
       own stroke "Stroke" "描边" high=20 wide=26
       note "Stroke" "描边"
       number stroke_weight "Stroke Weight" "描边粗细" 0..1000 in=length decimals=4 bare
+      button stroke_none "No Stroke" "不描边" icon=clear
     row
       number opacity "Opacity" "不透明度" 0..100 in=percent is=100
     row

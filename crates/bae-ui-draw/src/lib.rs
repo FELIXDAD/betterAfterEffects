@@ -10,7 +10,7 @@ mod layers;
 mod names;
 mod objects;
 mod open;
-mod properties;
+mod selected;
 mod state;
 mod tools;
 mod windows;
@@ -47,16 +47,9 @@ impl AppModule for DrawUiModule {
             debug_assert!(false, "actions: {error}");
         }
         let canvas = PanelKind::new("Canvas", |spawn| Box::new(canvas::Canvas::new(spawn)));
-        let properties = PanelKind::new("Properties", |spawn| {
-            Box::new(properties::Properties::new(spawn)) as _
-        });
         // Covers in part: `ai:panel/AdobeLayerPalette1`: no dragging, thumbnails, panel menu, layer options
         let layers = PanelKind::new("Layers", |spawn| Box::new(layers::Layers::new(spawn)) as _);
-        for (id, kind) in [
-            ("canvas", canvas),
-            (PROPERTIES, properties.edits_project()),
-            (LAYERS, layers.edits_project()),
-        ] {
+        for (id, kind) in [("canvas", canvas), (LAYERS, layers.edits_project())] {
             if let Err(error) = app.register(id, kind.hidden_from_window_menu()) {
                 debug_assert!(false, "panel {id}: {error}");
             }
@@ -215,6 +208,7 @@ const ZH: &[(&str, &str)] = &[
     ("Layer and Object Options", "图层和对象选项"),
     ("Delete Artwork", "删除图稿"),
     ("Transform Objects", "变换对象"),
+    ("Align Objects", "对齐对象"),
     ("Change Appearance", "更改外观"),
     ("Edit Outline", "编辑路径"),
     ("Arrange Objects", "排列对象"),

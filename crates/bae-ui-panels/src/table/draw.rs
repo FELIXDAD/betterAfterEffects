@@ -340,7 +340,7 @@ impl Draw<'_, '_> {
     }
 
     fn number(
-        &mut self,
+        &self,
         ui: &mut Ui,
         part: &Part,
         n: Number,

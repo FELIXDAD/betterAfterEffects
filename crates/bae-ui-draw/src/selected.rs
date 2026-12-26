@@ -197,13 +197,7 @@ impl Selected {
         }
     }
 
-    fn set_look(
-        &mut self,
-        cx: &mut PanelContext<'_>,
-        objects: &[PrimPath],
-        set: Json,
-        step: Step,
-    ) {
+    fn set_look(&mut self, cx: &mut PanelContext<'_>, objects: &[PrimPath], set: Json, step: Step) {
         let params = json!({"objects": objects, "set": set});
         self.run(cx, "art.set_look", params, step);
     }
@@ -246,11 +240,7 @@ impl Selected {
                     return;
                 }
                 let larger = now / was * 100.0;
-                let mut scale = if self.linked {
-                    [larger; 2]
-                } else {
-                    [100.0; 2]
-                };
+                let mut scale = if self.linked { [larger; 2] } else { [100.0; 2] };
                 scale[k] = larger;
                 json!({"scale": scale, "scale_axis": frame.turned})
             }
@@ -530,7 +520,10 @@ impl Side for Document {
         let drawing = self.0.lock().drawing(cx.stage);
         match (control.id, value, drawing) {
             ("units", Shown::Text(units), Some(drawing)) => {
-                cx.invoke_with("drawing.update", json!({"drawing": drawing, "units": units}));
+                cx.invoke_with(
+                    "drawing.update",
+                    json!({"drawing": drawing, "units": units}),
+                );
             }
             ("rulers", ..) => cx.invoke(crate::canvas::ids::RULERS),
             _ => {}

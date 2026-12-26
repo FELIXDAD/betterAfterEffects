@@ -13,7 +13,7 @@ const ALL: &[Words] = &[
     crate::layers::ZH,
     crate::names::ZH,
     crate::open::ZH,
-    crate::properties::ZH,
+    crate::selected::ZH,
 ];
 
 static OWN: LazyLock<HashMap<&str, &str>> =
