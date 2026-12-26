@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""How much of Illustrator and Premiere BAI and BPR have, counted from the code.
+"""How much of Illustrator, Premiere and Photoshop BAI, BPR and BPS have, counted from the code.
 
 The lists are docs/reference/ai/*.json (menus, tools, panels, effects, script objects),
-docs/spec/pr/*.md (features) and docs/reference/pr/*.json. Whoever does an entry says so
+docs/spec/pr/*.md (features), docs/reference/pr/*.json and docs/reference/ps/*.json. Whoever does an entry says so
 where the code registers it, in a comment with the entry's ID in backquotes:
 
     // Covers: `ai:menu/group`, `ai:menu/ungroup`
@@ -43,6 +43,10 @@ LISTS = [
     ("pr:menu", "Premiere 菜单命令"),
     ("pr:tool", "Premiere 工具"),
     ("pr:panel", "Premiere 面板"),
+    ("ps:menu", "Photoshop 菜单命令"),
+    ("ps:tool", "Photoshop 工具"),
+    ("ps:panel", "Photoshop 面板"),
+    ("ps:filter", "Photoshop 滤镜和调整"),
 ]
 NAMES = dict(LISTS)
 TAG = re.compile(r"^\s*(?://+!?|#+)\s*Covers( in part)?:\s*(.*)$")
@@ -95,12 +99,17 @@ def premiere(root):
     for file in sorted((root / "docs/spec/pr").glob("*.md")):
         for m in title.finditer(file.read_text(encoding="utf-8")):
             out[f"pr:feature/{m[1]}"] = m[2]
-    for file, kind in (("menus.json", "menu"), ("tools.json", "tool"), ("panels.json", "panel")):
-        path = root / "docs/reference/pr" / file
+    return {**out, **plain(root, "pr")}
+
+
+def plain(root, app):
+    """ID -> label of what docs/reference/<app> has: `menus.json` with an array `menus` …"""
+    out = {}
+    for kind in ("menu", "tool", "panel", "filter"):
+        path = root / "docs/reference" / app / f"{kind}s.json"
         if path.exists():
-            data = json.loads(path.read_text(encoding="utf-8"))
-            for item in data[f"{kind}s"]:
-                out[f"pr:{kind}/{item['id']}"] = item.get("label", "")
+            for item in json.loads(path.read_text(encoding="utf-8"))[f"{kind}s"]:
+                out[f"{app}:{kind}/{item['id']}"] = item.get("label", "")
     return out
 
 
@@ -183,7 +192,7 @@ def count(entries, found, out):
 
 def markdown(entries, table, parts, out):
     lines = [
-        "# BAI、BPR 做了多少",
+        "# BAI、BPR、BPS 做了多少",
         "",
         "> `python3 tools/packs/progress.py --write` 从代码里数出来的，不要手改。",
         "> 怎么在代码里标，见 [packs.md](packs.md) 第 8 节；每天并 `dev` 的时候更新一次。",
@@ -209,7 +218,7 @@ def markdown(entries, table, parts, out):
 
 
 def every_entry():
-    return {**illustrator(ROOT / "docs/reference/ai"), **premiere(ROOT)}
+    return {**illustrator(ROOT / "docs/reference/ai"), **premiere(ROOT), **plain(ROOT, "ps")}
 
 
 def everything():

@@ -22,10 +22,12 @@ impl Panel for ToolsPanel {
         ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
         ui.horizontal_wrapped(|ui| {
             let mut session = self.0.lock();
-            for tool in Tool::ALL {
+            let tools = session.habits.tools;
+            for (tool, title) in tools {
+                let tool = *tool;
                 let (rect, r) = ui.allocate_exact_size(vec2(CELL, CELL), Sense::click());
                 let on = session.tool == tool;
-                let title = tr(tool.title());
+                let title = tr(title);
                 r.widget_info(|| {
                     egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, title)
                 });

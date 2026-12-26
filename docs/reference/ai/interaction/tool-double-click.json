@@ -1,0 +1,2253 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "高级工具栏双击索引（Advanced Toolbar）",
+  "summary": "清单 91 项，在工具栏上实际双击了 89 项。按主表的起始选择，52 项开对话框，2 项显示面板，2 项改变视图，33 项没看到新窗口。另测 3 条无选区对照。剩余 2 项在这套界面中未见，双击结果未知。",
+  "setup": [
+    "单画板 RGB，1200 × 720 pt。矩形 A 是 160 × 100 pt 的普通闭合路径，无描边。未选择对象时，选择、直接选择、编组选择都没出现移动窗口。选中 A 后再试，三个都能打开移动。",
+    "使用左侧双列高级工具栏。先激活目标工具，再在已高亮的按钮上双击，两次单击间隔约 70 ms。点位为相对应用窗口左上角的 px，实测系统缩放 150%，下表已除以 1.5 折算至 100%。画布通常为 47.06%，画布缩放不改变工具栏坐标。",
+    "槽位和键位来自本机清单。槽号从 0 开始，小数点后是组内序号。不带小数的是该组首项。快捷键列仅供定位，不代表逐键实测。开窗结论来自实际双击。前九项也用脚本切换当前工具，最终双击均落在工具栏。对话框用 Esc 退出，没有确认更改。",
+    "没看到新窗口指观察期内未见新对话框或浮动面板。未排除工具状态、辅助图形或视图的变化。双击工具按钮和用工具点画布是两种操作，不能用本表推断后者。",
+    "按下工具栏下方省略号，所有工具抽屉的网格里可数到选择 6、绘制 44、文字 7、上色 5、修改 23、导航 4 个按钮。钢笔组只显示钢笔、添加锚点、删除锚点、锚点。吸管组只有吸管、度量。清单的快速钢笔和拾色器没显示在对应组中。度量在这台机器上是组内第二项。",
+    "入口名称按中文状态栏。维度工具在对话框标题里叫尺寸工具。清单的 Adobe Constraints Tool 对应路径上的对象。度量首次选用还出现了面积导览，导览和双击后的首选项分开记录。",
+    "清单没有独立的工具栏双击事件 ID。表中每项均关联高级工具栏菜单和相应工具。选项窗分表复用主表编号。此索引只判断入口和开窗结果，字段边界以分表的明确实测记录为准。"
+  ],
+  "catalogCounts": {
+    "dialog": 52,
+    "panel": 2,
+    "none": 33,
+    "missing": 2,
+    "view": 2
+  },
+  "cases": [
+    {
+      "id": "AI-DBL-001",
+      "covers": [
+        "ai:tool/Adobe Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "选择",
+      "slot": "0",
+      "before": "选中矩形 A",
+      "action": "切到选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": "V",
+      "button": [
+        25.33,
+        78.67
+      ],
+      "statusBar": "tool-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-002",
+      "covers": [
+        "ai:tool/Adobe Direct Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直接选择",
+      "slot": "1",
+      "before": "选中矩形 A",
+      "action": "切到直接选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": "A",
+      "button": [
+        55.33,
+        78.67
+      ],
+      "statusBar": "tool-direct-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-direct-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-003",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "编组选择",
+      "slot": "1.1",
+      "before": "选中矩形 A",
+      "action": "切到编组选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        78.67
+      ],
+      "statusBar": "tool-direct-object-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-direct-object-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-004",
+      "covers": [
+        "ai:tool/Adobe Magic Wand Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:panel/AI Magic Wand"
+      ],
+      "tool": "魔棒",
+      "slot": "2",
+      "before": "未选对象",
+      "action": "切到魔棒工具，再双击已高亮的工具栏按钮。",
+      "result": "显示魔棒浮面板。",
+      "status": "实测",
+      "shortcutFromCatalog": "Y",
+      "button": [
+        25.33,
+        102.67
+      ],
+      "statusBar": "tool-magic-wand-before.png",
+      "evidence": [
+        "tool-magic-wand-dock1.png"
+      ],
+      "details": "magic-wand.md",
+      "kind": "panel"
+    },
+    {
+      "id": "AI-DBL-005",
+      "covers": [
+        "ai:tool/Adobe Direct Lasso Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "套索",
+      "slot": "3",
+      "before": "未选对象",
+      "action": "切到套索工具，再双击已高亮的工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Q",
+      "button": [
+        55.33,
+        102.67
+      ],
+      "statusBar": "tool-direct-lasso-before.png",
+      "evidence": [
+        "tool-direct-lasso-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-006",
+      "covers": [
+        "ai:tool/Adobe Pen Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "钢笔",
+      "slot": "4",
+      "before": "未选对象",
+      "action": "切到钢笔工具，再双击已高亮的工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "P",
+      "button": [
+        25.33,
+        126.67
+      ],
+      "statusBar": "tool-pen-before.png",
+      "evidence": [
+        "tool-pen-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-007",
+      "covers": [
+        "ai:tool/Adobe Add Anchor Point Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "添加锚点",
+      "slot": "4.1",
+      "before": "未选对象",
+      "action": "切到添加锚点工具，再双击已高亮的工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "+",
+      "button": [
+        25.33,
+        126.67
+      ],
+      "statusBar": "tool-add-anchor-point-before.png",
+      "evidence": [
+        "tool-add-anchor-point-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-008",
+      "covers": [
+        "ai:tool/Adobe Delete Anchor Point Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "删除锚点",
+      "slot": "4.2",
+      "before": "未选对象",
+      "action": "切到删除锚点工具，再双击已高亮的工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "-",
+      "button": [
+        25.33,
+        126.67
+      ],
+      "statusBar": "tool-delete-anchor-point-before.png",
+      "evidence": [
+        "tool-delete-anchor-point-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-009",
+      "covers": [
+        "ai:tool/Adobe Anchor Point Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "锚点",
+      "slot": "4.3",
+      "before": "未选对象",
+      "action": "切到锚点工具，再双击已高亮的工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+C",
+      "button": [
+        25.33,
+        126.67
+      ],
+      "statusBar": "tool-anchor-point-before.png",
+      "evidence": [
+        "tool-anchor-point-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-010",
+      "covers": [
+        "ai:tool/Adobe Quick Pen Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "快速钢笔",
+      "slot": "4.4",
+      "before": "未选对象",
+      "action": "查看高级工具栏分组和所有工具抽屉。",
+      "result": "本机未见该项，未双击。",
+      "status": "入口未见",
+      "shortcutFromCatalog": "Shift+Q",
+      "button": null,
+      "statusBar": null,
+      "evidence": [
+        "slot-4.png",
+        "all-tools.png"
+      ],
+      "kind": "missing"
+    },
+    {
+      "id": "AI-DBL-011",
+      "covers": [
+        "ai:tool/Adobe Curvature Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "曲率",
+      "slot": "5",
+      "before": "未选对象",
+      "action": "在高级工具栏双击曲率工具 (55.33, 126.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+~",
+      "button": [
+        55.33,
+        126.67
+      ],
+      "statusBar": "tool-curvature-before.png",
+      "evidence": [
+        "tool-curvature-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-012",
+      "covers": [
+        "ai:tool/Adobe Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "文字",
+      "slot": "6",
+      "before": "未选对象",
+      "action": "按 T 切到文字，确认高亮后双击工具栏按钮。",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "T",
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-type-before.png",
+      "evidence": [
+        "tool-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-013",
+      "covers": [
+        "ai:tool/Adobe Area Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "区域文字",
+      "slot": "6.1",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 2 项。在高级工具栏双击区域文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-area-type-before.png",
+      "evidence": [
+        "tool-area-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-014",
+      "covers": [
+        "ai:tool/Adobe Path Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "路径文字",
+      "slot": "6.2",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 3 项。在高级工具栏双击路径文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-path-type-before.png",
+      "evidence": [
+        "tool-path-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-015",
+      "covers": [
+        "ai:tool/Adobe Vertical Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直排文字",
+      "slot": "6.3",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 4 项。在高级工具栏双击直排文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-vertical-type-before.png",
+      "evidence": [
+        "tool-vertical-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-016",
+      "covers": [
+        "ai:tool/Adobe Vertical Area Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直排区域文字",
+      "slot": "6.4",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 5 项。在高级工具栏双击直排区域文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-vertical-area-type-before.png",
+      "evidence": [
+        "tool-vertical-area-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-017",
+      "covers": [
+        "ai:tool/Adobe Vertical Path Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直排路径文字",
+      "slot": "6.5",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 6 项。在高级工具栏双击直排路径文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-vertical-path-type-before.png",
+      "evidence": [
+        "tool-vertical-path-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-018",
+      "covers": [
+        "ai:tool/Adobe Touch Type Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "修饰文字",
+      "slot": "6.6",
+      "before": "未选对象",
+      "action": "展开第 6 槽，点第 7 项。在高级工具栏双击修饰文字工具 (25.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+T",
+      "button": [
+        25.33,
+        150.67
+      ],
+      "statusBar": "tool-touch-type-before.png",
+      "evidence": [
+        "tool-touch-type-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-019",
+      "covers": [
+        "ai:tool/Adobe Line Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直线段",
+      "slot": "7",
+      "before": "未选对象",
+      "action": "在高级工具栏双击直线段工具 (55.33, 150.67)",
+      "result": "直线段工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "\\",
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-line-before.png",
+      "dialogTitle": "直线段工具选项",
+      "evidence": [
+        "tool-line.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-020",
+      "covers": [
+        "ai:tool/Adobe Arc Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "弧形",
+      "slot": "7.1",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 2 项。在高级工具栏双击弧形工具 (55.33, 150.67)",
+      "result": "弧线段工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-arc-before.png",
+      "dialogTitle": "弧线段工具选项",
+      "evidence": [
+        "tool-arc.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-021",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Spiral Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "螺旋线",
+      "slot": "7.2",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 3 项。在高级工具栏双击螺旋线工具 (55.33, 150.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-shape-construction-spiral-before.png",
+      "evidence": [
+        "tool-shape-construction-spiral-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-022",
+      "covers": [
+        "ai:tool/Adobe Rectangular Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "矩形网格",
+      "slot": "7.3",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 4 项。在高级工具栏双击矩形网格工具 (55.33, 150.67)",
+      "result": "矩形网格工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-rectangular-grid-before.png",
+      "dialogTitle": "矩形网格工具选项",
+      "evidence": [
+        "tool-rectangular-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-023",
+      "covers": [
+        "ai:tool/Adobe Polar Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "极坐标网格",
+      "slot": "7.4",
+      "before": "未选对象",
+      "action": "展开第 7 槽，点第 5 项。在高级工具栏双击极坐标网格工具 (55.33, 150.67)",
+      "result": "极坐标网格工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        150.67
+      ],
+      "statusBar": "tool-polar-grid-before.png",
+      "dialogTitle": "极坐标网格工具选项",
+      "evidence": [
+        "tool-polar-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-024",
+      "covers": [
+        "ai:tool/Adobe Rectangle Shape Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "矩形",
+      "slot": "8",
+      "before": "未选对象",
+      "action": "在高级工具栏双击矩形工具 (25.33, 174.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "M",
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-rectangle-shape-before.png",
+      "evidence": [
+        "tool-rectangle-shape-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-025",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "圆角矩形",
+      "slot": "8.1",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 2 项。在高级工具栏双击圆角矩形工具 (25.33, 174.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-rounded-rectangle-before.png",
+      "evidence": [
+        "tool-rounded-rectangle-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-026",
+      "covers": [
+        "ai:tool/Adobe Ellipse Shape Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "椭圆",
+      "slot": "8.2",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 3 项。在高级工具栏双击椭圆工具 (25.33, 174.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "L",
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-ellipse-shape-before.png",
+      "evidence": [
+        "tool-ellipse-shape-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-027",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "多边形",
+      "slot": "8.3",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 4 项。在高级工具栏双击多边形工具 (25.33, 174.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-shape-construction-regular-polygon-before.png",
+      "evidence": [
+        "tool-shape-construction-regular-polygon-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-028",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Star Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "星形",
+      "slot": "8.4",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 5 项。在高级工具栏双击星形工具 (25.33, 174.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-shape-construction-star-before.png",
+      "evidence": [
+        "tool-shape-construction-star-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-029",
+      "covers": [
+        "ai:tool/Adobe Flare Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "光晕",
+      "slot": "8.5",
+      "before": "未选对象",
+      "action": "展开第 8 槽，点第 6 项。在高级工具栏双击光晕工具 (25.33, 174.67)",
+      "result": "光晕工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        174.67
+      ],
+      "statusBar": "tool-flare-before.png",
+      "dialogTitle": "光晕工具选项",
+      "evidence": [
+        "tool-flare.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-030",
+      "covers": [
+        "ai:tool/Adobe Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "画笔",
+      "slot": "9",
+      "before": "未选对象",
+      "action": "在高级工具栏双击画笔工具 (55.33, 174.67)",
+      "result": "画笔工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "B",
+      "button": [
+        55.33,
+        174.67
+      ],
+      "statusBar": "tool-brush-before.png",
+      "dialogTitle": "画笔工具选项",
+      "evidence": [
+        "tool-brush.png"
+      ],
+      "details": "brush-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-031",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "斑点画笔",
+      "slot": "9.1",
+      "before": "未选对象",
+      "action": "展开第 9 槽，点第 2 项。在高级工具栏双击斑点画笔工具 (55.33, 174.67)",
+      "result": "斑点画笔工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+B",
+      "button": [
+        55.33,
+        174.67
+      ],
+      "statusBar": "tool-blob-brush-before.png",
+      "dialogTitle": "斑点画笔工具选项",
+      "evidence": [
+        "tool-blob-brush.png"
+      ],
+      "details": "brush-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-032",
+      "covers": [
+        "ai:tool/Adobe Shaper Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "Shaper",
+      "slot": "10",
+      "before": "未选对象",
+      "action": "在高级工具栏双击Shaper工具 (25.33, 198.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+N",
+      "button": [
+        25.33,
+        198.67
+      ],
+      "statusBar": "tool-shaper-before.png",
+      "evidence": [
+        "tool-shaper-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-033",
+      "covers": [
+        "ai:tool/Adobe Freehand Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "铅笔",
+      "slot": "10.1",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 2 项。在高级工具栏双击铅笔工具 (25.33, 198.67)",
+      "result": "铅笔工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "N",
+      "button": [
+        25.33,
+        198.67
+      ],
+      "statusBar": "tool-freehand-before.png",
+      "dialogTitle": "铅笔工具选项",
+      "evidence": [
+        "tool-freehand.png"
+      ],
+      "details": "brush-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-034",
+      "covers": [
+        "ai:tool/Adobe Freehand Smooth Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "平滑",
+      "slot": "10.2",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 3 项。在高级工具栏双击平滑工具 (25.33, 198.67)",
+      "result": "平滑工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        198.67
+      ],
+      "statusBar": "tool-freehand-smooth-before.png",
+      "dialogTitle": "平滑工具选项",
+      "evidence": [
+        "tool-freehand-smooth.png"
+      ],
+      "details": "brush-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-035",
+      "covers": [
+        "ai:tool/Adobe Freehand Erase Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "路径橡皮擦",
+      "slot": "10.3",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 4 项。在高级工具栏双击路径橡皮擦工具 (25.33, 198.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        198.67
+      ],
+      "statusBar": "tool-freehand-erase-before.png",
+      "evidence": [
+        "tool-freehand-erase-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-036",
+      "covers": [
+        "ai:tool/Adobe Corner Join Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "连接",
+      "slot": "10.4",
+      "before": "未选对象",
+      "action": "展开第 10 槽，点第 5 项。在高级工具栏双击连接工具 (25.33, 198.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        198.67
+      ],
+      "statusBar": "tool-corner-join-before.png",
+      "evidence": [
+        "tool-corner-join-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-037",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "橡皮擦",
+      "slot": "11",
+      "before": "未选对象",
+      "action": "在高级工具栏双击橡皮擦工具 (55.33, 198.67)",
+      "result": "橡皮擦工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+E",
+      "button": [
+        55.33,
+        198.67
+      ],
+      "statusBar": "tool-eraser-before.png",
+      "dialogTitle": "橡皮擦工具选项",
+      "evidence": [
+        "tool-eraser.png"
+      ],
+      "details": "brush-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-038",
+      "covers": [
+        "ai:tool/Adobe Scissors Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "剪刀",
+      "slot": "11.1",
+      "before": "未选对象",
+      "action": "展开第 11 槽，点第 2 项。在高级工具栏双击剪刀工具 (55.33, 198.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "C",
+      "button": [
+        55.33,
+        198.67
+      ],
+      "statusBar": "tool-scissors-before.png",
+      "evidence": [
+        "tool-scissors-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-039",
+      "covers": [
+        "ai:tool/Adobe Knife Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "美工刀",
+      "slot": "11.2",
+      "before": "未选对象",
+      "action": "展开第 11 槽，点第 3 项。在高级工具栏双击美工刀工具 (55.33, 198.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        198.67
+      ],
+      "statusBar": "tool-knife-before.png",
+      "evidence": [
+        "tool-knife-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-040",
+      "covers": [
+        "ai:tool/Adobe Rotate Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "旋转",
+      "slot": "12",
+      "before": "选中矩形 A",
+      "action": "在高级工具栏双击旋转工具 (25.33, 222.67)",
+      "result": "旋转。",
+      "status": "实测",
+      "shortcutFromCatalog": "R",
+      "button": [
+        25.33,
+        222.67
+      ],
+      "statusBar": "tool-rotate-before.png",
+      "dialogTitle": "旋转",
+      "evidence": [
+        "tool-rotate.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-041",
+      "covers": [
+        "ai:tool/Adobe Reflect Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "镜像",
+      "slot": "12.1",
+      "before": "选中矩形 A",
+      "action": "展开第 12 槽，点第 2 项。在高级工具栏双击镜像工具 (25.33, 222.67)",
+      "result": "镜像。",
+      "status": "实测",
+      "shortcutFromCatalog": "O",
+      "button": [
+        25.33,
+        222.67
+      ],
+      "statusBar": "tool-reflect-before.png",
+      "dialogTitle": "镜像",
+      "evidence": [
+        "tool-reflect.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-042",
+      "covers": [
+        "ai:tool/Adobe Scale Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "比例缩放",
+      "slot": "13",
+      "before": "选中矩形 A",
+      "action": "在高级工具栏双击比例缩放工具 (55.33, 222.67)",
+      "result": "比例缩放。",
+      "status": "实测",
+      "shortcutFromCatalog": "S",
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-scale-before.png",
+      "dialogTitle": "比例缩放",
+      "evidence": [
+        "tool-scale.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-043",
+      "covers": [
+        "ai:tool/Adobe Shear Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "倾斜",
+      "slot": "13.1",
+      "before": "选中矩形 A",
+      "action": "展开第 13 槽，点第 2 项。在高级工具栏双击倾斜工具 (55.33, 222.67)",
+      "result": "倾斜。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-shear-before.png",
+      "dialogTitle": "倾斜",
+      "evidence": [
+        "tool-shear.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-044",
+      "covers": [
+        "ai:tool/Adobe Reshape Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "整形",
+      "slot": "13.2",
+      "before": "选中矩形 A",
+      "action": "展开第 13 槽，点第 3 项。在高级工具栏双击整形工具 (55.33, 222.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-reshape-before.png",
+      "evidence": [
+        "tool-reshape-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-045",
+      "covers": [
+        "ai:tool/Adobe Width Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "宽度",
+      "slot": "14",
+      "before": "未选对象",
+      "action": "在高级工具栏双击宽度工具 (25.33, 246.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+W",
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-width-before.png",
+      "evidence": [
+        "tool-width-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-046",
+      "covers": [
+        "ai:tool/Adobe Warp Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "变形",
+      "slot": "14.1",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 2 项。在高级工具栏双击变形工具 (25.33, 246.67)",
+      "result": "变形工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+R",
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-warp-before.png",
+      "dialogTitle": "变形工具选项",
+      "evidence": [
+        "tool-warp.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-047",
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "旋转扭曲",
+      "slot": "14.2",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 3 项。在高级工具栏双击旋转扭曲工具 (25.33, 246.67)",
+      "result": "旋转扭曲工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-new-twirl-before.png",
+      "dialogTitle": "旋转扭曲工具选项",
+      "evidence": [
+        "tool-new-twirl.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-048",
+      "covers": [
+        "ai:tool/Adobe Pucker Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "收缩",
+      "slot": "14.3",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 4 项。在高级工具栏双击收缩工具 (25.33, 246.67)",
+      "result": "收缩工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-pucker-before.png",
+      "dialogTitle": "收缩工具选项",
+      "evidence": [
+        "tool-pucker.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-049",
+      "covers": [
+        "ai:tool/Adobe Bloat Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "膨胀",
+      "slot": "14.4",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 5 项。在高级工具栏双击膨胀工具 (25.33, 246.67)",
+      "result": "膨胀工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-bloat-before.png",
+      "dialogTitle": "膨胀工具选项",
+      "evidence": [
+        "tool-bloat.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-050",
+      "covers": [
+        "ai:tool/Adobe Scallop Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "扇贝",
+      "slot": "14.5",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 6 项。在高级工具栏双击扇贝工具 (25.33, 246.67)",
+      "result": "扇贝工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-scallop-before.png",
+      "dialogTitle": "扇贝工具选项",
+      "evidence": [
+        "tool-scallop.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-051",
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "晶格化",
+      "slot": "14.6",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 7 项。在高级工具栏双击晶格化工具 (25.33, 246.67)",
+      "result": "晶格化工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-cyrstallize-before.png",
+      "dialogTitle": "晶格化工具选项",
+      "evidence": [
+        "tool-cyrstallize.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-052",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "皱褶",
+      "slot": "14.7",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 8 项。在高级工具栏双击皱褶工具 (25.33, 246.67)",
+      "result": "皱褶工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-wrinkle-before.png",
+      "dialogTitle": "皱褶工具选项",
+      "evidence": [
+        "tool-wrinkle.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-053",
+      "covers": [
+        "ai:tool/Adobe Free Transform Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "自由变换",
+      "slot": "15",
+      "before": "未选对象",
+      "action": "在高级工具栏双击自由变换工具 (55.33, 246.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "E",
+      "button": [
+        55.33,
+        246.67
+      ],
+      "statusBar": "tool-free-transform-before.png",
+      "evidence": [
+        "tool-free-transform-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-054",
+      "covers": [
+        "ai:tool/Adobe Puppet Warp Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "操控变形",
+      "slot": "15.1",
+      "before": "未选对象",
+      "action": "展开第 15 槽，点第 2 项。在高级工具栏双击操控变形工具 (55.33, 246.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        246.67
+      ],
+      "statusBar": "tool-puppet-warp-before.png",
+      "evidence": [
+        "tool-puppet-warp-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-055",
+      "covers": [
+        "ai:tool/Adobe Shape Builder Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "形状生成器",
+      "slot": "16",
+      "before": "未选对象",
+      "action": "在高级工具栏双击形状生成器工具 (25.33, 270.67)",
+      "result": "形状生成器工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+M",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-shape-builder-before.png",
+      "dialogTitle": "形状生成器工具选项",
+      "evidence": [
+        "tool-shape-builder.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-056",
+      "covers": [
+        "ai:tool/Adobe Planar Paintbucket Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "实时上色",
+      "slot": "16.1",
+      "before": "未选对象",
+      "action": "展开第 16 槽，点第 2 项。在高级工具栏双击实时上色工具 (25.33, 270.67)",
+      "result": "实时上色工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "K",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-planar-paintbucket-before.png",
+      "dialogTitle": "实时上色工具选项",
+      "evidence": [
+        "tool-planar-paintbucket.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-057",
+      "covers": [
+        "ai:tool/Adobe Planar Face Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "实时上色选择",
+      "slot": "16.2",
+      "before": "未选对象",
+      "action": "展开第 16 槽，点第 3 项。在高级工具栏双击实时上色选择工具 (25.33, 270.67)",
+      "result": "实时上色选择选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+L",
+      "button": [
+        25.33,
+        270.67
+      ],
+      "statusBar": "tool-planar-face-select-before.png",
+      "dialogTitle": "实时上色选择选项",
+      "evidence": [
+        "tool-planar-face-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-058",
+      "covers": [
+        "ai:tool/Perspective Grid Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "透视网格",
+      "slot": "17",
+      "before": "未选对象",
+      "action": "在高级工具栏双击透视网格工具 (55.33, 270.67)",
+      "result": "透视网格选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+P",
+      "button": [
+        55.33,
+        270.67
+      ],
+      "statusBar": "tool-perspective-grid-before.png",
+      "dialogTitle": "透视网格选项",
+      "evidence": [
+        "tool-perspective-grid.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-059",
+      "covers": [
+        "ai:tool/Perspective Selection Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "透视选区",
+      "slot": "17.1",
+      "before": "未选对象",
+      "action": "展开第 17 槽，点第 2 项。在高级工具栏双击透视选区工具 (55.33, 270.67)",
+      "result": "透视网格选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+V",
+      "button": [
+        55.33,
+        270.67
+      ],
+      "statusBar": "tool-perspective-selection-before.png",
+      "dialogTitle": "透视网格选项",
+      "evidence": [
+        "tool-perspective-selection.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-060",
+      "covers": [
+        "ai:tool/Adobe Mesh Editing Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "网格",
+      "slot": "18",
+      "before": "未选对象",
+      "action": "在高级工具栏双击网格工具 (25.33, 294.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "U",
+      "button": [
+        25.33,
+        294.67
+      ],
+      "statusBar": "tool-mesh-editing-before.png",
+      "evidence": [
+        "tool-mesh-editing-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-061",
+      "covers": [
+        "ai:tool/Adobe Gradient Vector Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:panel/Adobe Gradient Palette"
+      ],
+      "tool": "渐变",
+      "slot": "19",
+      "before": "未选对象",
+      "action": "在高级工具栏双击渐变工具 (55.33, 294.67)",
+      "result": "显示渐变浮面板。",
+      "status": "实测",
+      "shortcutFromCatalog": "G",
+      "button": [
+        55.33,
+        294.67
+      ],
+      "statusBar": "tool-gradient-vector-before.png",
+      "evidence": [
+        "tool-gradient-vector-dock1.png"
+      ],
+      "details": "gradient.md",
+      "kind": "panel"
+    },
+    {
+      "id": "AI-DBL-062",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "维度",
+      "slot": "20",
+      "before": "未选对象",
+      "action": "在高级工具栏双击维度工具 (25.33, 318.67)",
+      "result": "尺寸工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        318.67
+      ],
+      "statusBar": "tool-dimension-before.png",
+      "dialogTitle": "尺寸工具选项",
+      "evidence": [
+        "tool-dimension.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-063",
+      "covers": [
+        "ai:tool/Adobe Eyedropper Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "吸管",
+      "slot": "21",
+      "before": "未选对象",
+      "action": "在高级工具栏双击吸管工具 (55.33, 318.67)",
+      "result": "吸管选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "I",
+      "button": [
+        55.33,
+        318.67
+      ],
+      "statusBar": "tool-eyedropper-before.png",
+      "dialogTitle": "吸管选项",
+      "evidence": [
+        "tool-eyedropper.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-064",
+      "covers": [
+        "ai:tool/Adobe Color Picker Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "拾色器",
+      "slot": "21.1",
+      "before": "未选对象",
+      "action": "查看高级工具栏分组和所有工具抽屉。",
+      "result": "本机未见该项，未双击。",
+      "status": "入口未见",
+      "shortcutFromCatalog": null,
+      "button": null,
+      "statusBar": null,
+      "evidence": [
+        "slot-21.png",
+        "all-tools.png"
+      ],
+      "kind": "missing"
+    },
+    {
+      "id": "AI-DBL-065",
+      "covers": [
+        "ai:tool/Adobe Measure Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "度量",
+      "slot": "21.2",
+      "before": "未选对象",
+      "action": "展开吸管组，点第 2 项。在高级工具栏双击度量工具 (55.33, 318.67)",
+      "result": "首选项直接定位到参考线和网格，网格线间隔被全选。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        318.67
+      ],
+      "statusBar": "tool-measure-before.png",
+      "dialogTitle": "首选项",
+      "evidence": [
+        "tool-measure.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-066",
+      "covers": [
+        "ai:tool/Adobe Blend Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "混合",
+      "slot": "22",
+      "before": "未选对象",
+      "action": "在高级工具栏双击混合工具 (25.33, 342.67)",
+      "result": "混合选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "W",
+      "button": [
+        25.33,
+        342.67
+      ],
+      "statusBar": "tool-blend-before.png",
+      "dialogTitle": "混合选项",
+      "evidence": [
+        "tool-blend.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-067",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号喷枪",
+      "slot": "23",
+      "before": "未选对象",
+      "action": "在高级工具栏双击符号喷枪工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+S",
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-sprayer-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-sprayer.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-068",
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号移位器",
+      "slot": "23.1",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 2 项。在高级工具栏双击符号移位器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-shifter-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-shifter.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-069",
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号紧缩器",
+      "slot": "23.2",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 3 项。在高级工具栏双击符号紧缩器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-scruncher-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-scruncher.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-070",
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号缩放器",
+      "slot": "23.3",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 4 项。在高级工具栏双击符号缩放器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-sizer-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-sizer.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-071",
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号旋转器",
+      "slot": "23.4",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 5 项。在高级工具栏双击符号旋转器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-spinner-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-spinner.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-072",
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号着色器",
+      "slot": "23.5",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 6 项。在高级工具栏双击符号着色器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-stainer-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-stainer.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-073",
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号滤色器",
+      "slot": "23.6",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 7 项。在高级工具栏双击符号滤色器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-screener-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-screener.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-074",
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "符号样式器",
+      "slot": "23.7",
+      "before": "未选对象",
+      "action": "展开第 23 槽，点第 8 项。在高级工具栏双击符号样式器工具 (55.33, 342.67)",
+      "result": "符号工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        342.67
+      ],
+      "statusBar": "tool-symbol-styler-before.png",
+      "dialogTitle": "符号工具选项",
+      "evidence": [
+        "tool-symbol-styler.png"
+      ],
+      "details": "symbol-tool-options.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-075",
+      "covers": [
+        "ai:tool/Adobe Column Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "柱形图",
+      "slot": "24",
+      "before": "未选对象",
+      "action": "在高级工具栏双击柱形图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": "J",
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-column-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-column-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-076",
+      "covers": [
+        "ai:tool/Adobe Stacked Column Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "堆积柱形图",
+      "slot": "24.1",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 2 项。在高级工具栏双击堆积柱形图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-stacked-column-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-stacked-column-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-077",
+      "covers": [
+        "ai:tool/Adobe Bar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "条形图",
+      "slot": "24.2",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 3 项。在高级工具栏双击条形图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-bar-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-bar-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-078",
+      "covers": [
+        "ai:tool/Adobe Stacked Bar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "堆积条形图",
+      "slot": "24.3",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 4 项。在高级工具栏双击堆积条形图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-stacked-bar-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-stacked-bar-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-079",
+      "covers": [
+        "ai:tool/Adobe Line Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "折线图",
+      "slot": "24.4",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 5 项。在高级工具栏双击折线图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-line-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-line-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-080",
+      "covers": [
+        "ai:tool/Adobe Area Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "面积图",
+      "slot": "24.5",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 6 项。在高级工具栏双击面积图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-area-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-area-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-081",
+      "covers": [
+        "ai:tool/Adobe Scatter Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "散点图",
+      "slot": "24.6",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 7 项。在高级工具栏双击散点图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-scatter-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-scatter-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-082",
+      "covers": [
+        "ai:tool/Adobe Pie Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "饼图",
+      "slot": "24.7",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 8 项。在高级工具栏双击饼图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-pie-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-pie-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-083",
+      "covers": [
+        "ai:tool/Adobe Radar Graph Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "雷达图",
+      "slot": "24.8",
+      "before": "未选对象",
+      "action": "展开第 24 槽，点第 9 项。在高级工具栏双击雷达图工具 (25.33, 366.67)",
+      "result": "图表类型。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        366.67
+      ],
+      "statusBar": "tool-radar-graph-before.png",
+      "dialogTitle": "图表类型",
+      "evidence": [
+        "tool-radar-graph.png"
+      ],
+      "details": "graph-type.md",
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-084",
+      "covers": [
+        "ai:tool/Adobe Crop Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "画板",
+      "slot": "25",
+      "before": "未选对象",
+      "action": "在高级工具栏双击画板工具 (55.33, 366.67)",
+      "result": "画板选项，画板名称被全选。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+O",
+      "button": [
+        55.33,
+        366.67
+      ],
+      "statusBar": "tool-crop-before.png",
+      "dialogTitle": "画板选项",
+      "evidence": [
+        "tool-crop.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-085",
+      "covers": [
+        "ai:tool/Adobe Slice Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "切片",
+      "slot": "26",
+      "before": "未选对象",
+      "action": "在高级工具栏双击切片工具 (25.33, 390.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+K",
+      "button": [
+        25.33,
+        390.67
+      ],
+      "statusBar": "tool-slice-before.png",
+      "evidence": [
+        "tool-slice-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-086",
+      "covers": [
+        "ai:tool/Adobe Slice Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "切片选择",
+      "slot": "26.1",
+      "before": "未选对象",
+      "action": "展开第 26 槽，点第 2 项。在高级工具栏双击切片选择工具 (25.33, 390.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        390.67
+      ],
+      "statusBar": "tool-slice-select-before.png",
+      "evidence": [
+        "tool-slice-select-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-087",
+      "covers": [
+        "ai:tool/Adobe Scroll Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "抓手",
+      "slot": "27",
+      "before": "未选对象",
+      "action": "在高级工具栏双击抓手工具 (55.33, 390.67)",
+      "result": "画板居中适合窗口。47.06% → 123.76%，脚本缩放值 1 → 2.63。",
+      "status": "实测",
+      "shortcutFromCatalog": "H",
+      "button": [
+        55.33,
+        390.67
+      ],
+      "statusBar": "tool-scroll-before.png",
+      "evidence": [
+        "tool-scroll-after.png"
+      ],
+      "kind": "view"
+    },
+    {
+      "id": "AI-DBL-088",
+      "covers": [
+        "ai:tool/Adobe Rotate Canvas Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "旋转视图",
+      "slot": "27.1",
+      "before": "未选对象",
+      "action": "展开第 27 槽，点第 2 项。在高级工具栏双击旋转视图工具 (55.33, 390.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+H",
+      "button": [
+        55.33,
+        390.67
+      ],
+      "statusBar": "tool-rotate-canvas-before.png",
+      "evidence": [
+        "tool-rotate-canvas-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-089",
+      "covers": [
+        "ai:tool/Adobe Page Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "打印拼贴",
+      "slot": "27.2",
+      "before": "未选对象",
+      "action": "展开第 27 槽，点第 3 项。在高级工具栏双击打印拼贴工具 (55.33, 390.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        390.67
+      ],
+      "statusBar": "tool-page-before.png",
+      "evidence": [
+        "tool-page-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-DBL-090",
+      "covers": [
+        "ai:tool/Adobe Constraints Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "路径上的对象",
+      "slot": "28",
+      "before": "未选对象",
+      "action": "在高级工具栏双击路径上的对象工具 (25.33, 414.67)",
+      "result": "路径上的对象工具选项，九点框居中、角度 0°。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        414.67
+      ],
+      "statusBar": "tool-constraints-before.png",
+      "dialogTitle": "路径上的对象工具选项",
+      "evidence": [
+        "tool-constraints.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-091",
+      "covers": [
+        "ai:tool/Adobe Zoom Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "缩放",
+      "slot": "29",
+      "before": "抓手双击后，画布 123.76%",
+      "action": "在高级工具栏双击缩放工具 (55.33, 414.67)",
+      "result": "回到实际大小。123.76% → 100%，脚本缩放值 2.63 → 2.125。",
+      "status": "实测",
+      "shortcutFromCatalog": "Z",
+      "button": [
+        55.33,
+        414.67
+      ],
+      "statusBar": "tool-zoom-before.png",
+      "evidence": [
+        "tool-zoom-after.png"
+      ],
+      "kind": "view"
+    },
+    {
+      "id": "AI-DBL-092",
+      "covers": [
+        "ai:tool/Adobe Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "slot": "0",
+      "button": [
+        25.33,
+        78.67
+      ],
+      "tool": "选择",
+      "action": "切到该工具，双击已高亮的工具栏按钮。",
+      "before": "未选对象",
+      "result": "没看到新窗口。",
+      "kind": "none",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-093",
+      "covers": [
+        "ai:tool/Adobe Direct Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "slot": "1",
+      "button": [
+        55.33,
+        78.67
+      ],
+      "tool": "直接选择",
+      "action": "切到该工具，双击已高亮的工具栏按钮。",
+      "before": "未选对象",
+      "result": "没看到新窗口。",
+      "kind": "none",
+      "status": "实测"
+    },
+    {
+      "id": "AI-DBL-094",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "slot": "1.1",
+      "button": [
+        55.33,
+        78.67
+      ],
+      "tool": "编组选择",
+      "action": "切到该工具，双击已高亮的工具栏按钮。",
+      "before": "未选对象",
+      "result": "没看到新窗口。",
+      "kind": "none",
+      "status": "实测"
+    }
+  ]
+}

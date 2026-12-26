@@ -1,4 +1,4 @@
-//! Times as Premiere writes them.
+//! Times as editors write them.
 
 use bae_model::{FrameRate, Time};
 use bae_ui::widgets::{TimeDisplay, TimeFormat, supports_drop_frame};

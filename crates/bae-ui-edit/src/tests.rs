@@ -265,12 +265,58 @@ fn a_clip_is_moved_with_its_sound() {
     // One step back is where it was.
     assert!(b.stage.undo(&b.author).is_some());
     assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
-    // Up a track, the sound down one.
+    // Up a track; the sound stays on its own.
     b.drag(at("V1", 3.0), at("V2", 3.0));
-    assert_eq!(
-        b.picture(),
-        ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4", "A2 2-4@4"]
+    assert_eq!(b.picture(), ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4 2-4@4"]);
+}
+
+/// Items of the project: covered is what is there, with Ctrl it makes room.
+#[test]
+fn items_come_from_the_project() {
+    let mut b = Bench::new();
+    bae_ui::drag::install(&b.ctx);
+    b.run(
+        "prim.create",
+        json!({"path": "/still", "prim_type": "Asset"}),
     );
+    let value = json!({"type": "enum", "value": "solid"});
+    b.run(
+        "attr.set",
+        json!({"path": "/still", "attr": "kind", "value": value}),
+    );
+    b.film(0.0, 4.0);
+    b.plain();
+    let items = |names: &[&str]| {
+        let paths = names.iter().map(|n| PrimPath::new(n).unwrap());
+        bae_ui::drag::ItemDrag(paths.collect())
+    };
+    let drop = |b: &mut Bench, what: &[&str], to: Pos2| {
+        egui::DragAndDrop::set_payload(&b.ctx, items(what));
+        b.frame(vec![Event::PointerMoved(to - egui::vec2(20.0, 0.0))]);
+        b.frame(vec![Event::PointerMoved(to)]);
+        assert!(bae_ui::drag::accepted(&b.ctx));
+        let release = b.button(to, false);
+        b.frame(vec![release]);
+        b.frame(Vec::new());
+        assert!(!egui::DragAndDrop::has_any_payload(&b.ctx));
+        b.said.clear();
+    };
+    // A picture and a film behind it, on the second tracks: one step.
+    drop(&mut b, &["/still", "/film"], at("V2", 1.0));
+    let after = ["V1 0-4@4", "V2 1-6@0 6-26@0", "A1 0-4@4", "A2 6-26@0"];
+    assert_eq!(b.picture(), after);
+    assert!(b.stage.undo(&b.author).is_some());
+    assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
+    // Over the sound: the same tracks of the other kind.
+    b.keys = Modifiers::COMMAND;
+    drop(&mut b, &["/film"], at("A1", 1.0));
+    assert_eq!(b.picture()[0], "V1 0-1@4 1-21@0 21-24@5");
+    b.keys = Modifiers::NONE;
+    // Itself it does not take.
+    let own = b.timeline().sequence.path.to_string();
+    egui::DragAndDrop::set_payload(&b.ctx, items(&[&own]));
+    b.frame(vec![Event::PointerMoved(at("V1", 2.0))]);
+    assert!(!bae_ui::drag::accepted(&b.ctx));
 }
 
 /// What was let go shows only until the command has had its turn.
@@ -358,6 +404,35 @@ fn ends_are_trimmed_as_the_tool_does_it() {
     assert_eq!(two(Tool::Slide, 3.0, 3.5), "V1 0-2.52@4 2.52-4.52@4");
 }
 
+/// Ctrl on a cut moves it for both; only pressed the ends are selected, with those of the sound.
+#[test]
+fn edit_points() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(2.0, 4.0);
+    b.plain();
+    b.click(at("V1", 3.0));
+    b.click(at("V1", 1.97));
+    let points = |b: &Bench| {
+        let session = b.session.lock();
+        session.points.as_ref().map(|p| (p.ends.len(), p.how))
+    };
+    assert_eq!(
+        (points(&b), b.selected()),
+        (Some((2, bae_edit::Trim::Regular)), 0)
+    );
+    b.keys = Modifiers::COMMAND;
+    b.click(at("V1", 2.03));
+    assert_eq!(points(&b), Some((4, bae_edit::Trim::Roll)));
+    b.drag(at("V1", 2.03), at("V1", 1.53));
+    assert_eq!(b.picture()[0], "V1 0-1.52@4 1.52-4@3.52");
+    assert_eq!(points(&b), None, "they do not stay after a drag");
+    b.keys = Modifiers::NONE;
+    b.click(at("V1", 1.5));
+    b.click(at("V2", 3.0));
+    assert_eq!(points(&b), None);
+}
+
 #[test]
 fn cut_and_selected() {
     let mut b = Bench::new();
@@ -430,11 +505,12 @@ fn both_languages() {
     let mut app = bae_app::AppBuilder::new();
     app.add_module(bae_ui::UiModule)
         .add_module(crate::EditUiModule);
+    let habits = &crate::habits::PREMIERE;
     for tool in Tool::ALL {
+        let title = habits.tool(tool);
         assert!(
-            bae_ui::i18n::has_translation(tool.title()),
-            "{}",
-            tool.title()
+            !title.is_empty() && bae_ui::i18n::has_translation(title),
+            "{title}"
         );
     }
     let actions = app.registry::<bae_ui::ActionInfo>().snapshot();
