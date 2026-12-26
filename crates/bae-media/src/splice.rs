@@ -65,7 +65,7 @@ fn plan(old: &[u8], new: &[u8], changed: &[usize]) -> Option<Plan> {
         (mp4::be_u32(stts, 4)? == 1).then(|| mp4::be_u32(stts, 12))?
     };
     let alone = |trak| of(trak, b"ctts").is_none() && of(trak, b"stss").is_none_or(all_of_them);
-    let same = of(a, b"stsd")? == of(b, b"stsd")?
+    let same = describes(of(a, b"stsd")?, of(b, b"stsd")?)
         && scale(a)? == scale(b)?
         && step(a)? == step(b)?
         && alone(a)
@@ -99,6 +99,25 @@ fn plan(old: &[u8], new: &[u8], changed: &[usize]) -> Option<Plan> {
         sizes,
         others,
     })
+}
+
+/// Whether the description of the kept frames is right for the new ones too.
+/// ProRes 4444 frames that are opaque everywhere come without the alpha
+/// channel, described as less deep: each frame says so itself.
+fn describes(kept: &[u8], fresh: &[u8]) -> bool {
+    // After the table's own eight bytes: the entry's codec, and its depth.
+    const CODEC: Range<usize> = 12..16;
+    const DEPTH: Range<usize> = 90..92;
+    if kept == fresh {
+        return true;
+    }
+    let rest = |b: &[u8]| Some([b.get(..DEPTH.start)?, b.get(DEPTH.end..)?].concat());
+    let own_alpha = matches!(kept.get(CODEC), Some(b"ap4h" | b"ap4x"));
+    let one = mp4::be_u32(kept, 4) == Some(1);
+    own_alpha
+        && one
+        && rest(kept).is_some_and(|r| Some(r) == rest(fresh))
+        && kept.get(DEPTH) > fresh.get(DEPTH)
 }
 
 /// Pieces that follow each other in a file are one read.
@@ -341,6 +360,25 @@ mod tests {
         movie(&at("third.mov"), &[7], (16, 8), false);
         assert!(splice(&at("out.mov"), &at("third.mov"), &[5], &at("last.mov")).unwrap());
         assert_eq!(reds(&at("last.mov")), [10, 222, 30, 40, 111, 7]);
+    }
+
+    #[test]
+    fn opaque_frames_fit_into_a_movie_with_alpha() {
+        let table = |codec: &[u8; 4], depth: u8, width: u8| {
+            let mut t = vec![0; 126];
+            (t[7], t[11], t[41], t[91]) = (1, 118, width, depth);
+            t[12..16].copy_from_slice(codec);
+            t
+        };
+        let clear = table(b"ap4h", 32, 128);
+        assert!(describes(&clear, &clear));
+        assert!(describes(&clear, &table(b"ap4h", 24, 128)));
+        // The other way round nothing says that there is alpha.
+        assert!(!describes(&table(b"ap4h", 24, 128), &clear));
+        assert!(!describes(&clear, &table(b"ap4h", 24, 64)));
+        // How deep they are says how to read these.
+        let animation = table(b"rle ", 32, 128);
+        assert!(!describes(&animation, &table(b"rle ", 24, 128)));
     }
 
     #[test]
