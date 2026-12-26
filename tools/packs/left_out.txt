@@ -1,0 +1,8 @@
+# What BAI and BPR will not do: only Adobe's servers can (docs/packs.md, section 1), or a
+# device nobody has. One a line: the ID, a tab, why. progress.py --all <list> has the IDs.
+ai:menu/GenAIConsolidatedGenerateVectors	生成式 AI，靠 Adobe 的服务器
+ai:menu/GenAIConsolidatedShapeFill	生成式 AI，靠 Adobe 的服务器
+ai:menu/GenAIConsolidatedBleed	生成式 AI，靠 Adobe 的服务器
+ai:menu/GenAIConsolidatedRecolor	生成式 AI，靠 Adobe 的服务器
+ai:menu/GenAIConsolidatedPatterns	生成式 AI，靠 Adobe 的服务器
+ai:menu/GenAIConsolidatedVariations	生成式 AI，靠 Adobe 的服务器

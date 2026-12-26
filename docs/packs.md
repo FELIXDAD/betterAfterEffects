@@ -97,3 +97,18 @@ BAE 有的，两个都有：多人同时编辑、历史和版本、撤销、MCP 
 
 - `AGENTS.md` 全部适用。尤其是：按文件夹分工；同一个测试最多三遍；原软件的结果量一次就存下来；不提交任何人的工程、路径和名字。
 - 做 BAE 时吃过亏的，从第一天就照新的来：界面线程不碰磁盘；大工程先量再做；没读懂的内容当场报；着色器先过 Windows；真的键、真的鼠标在真的窗口里试过才叫测过；协作和单机走同一条路。
+
+## 8. 清单怎么标
+
+做完一条，就在代码里登记它的地方（注册命令、菜单项、工具、面板的那一行上面）写一行注释：
+
+```rust
+// Covers: `ai:menu/group`, `ai:menu/ungroup`
+// Covers in part: `pr:PR-TL-005`: no smooth scrolling yet
+```
+
+- 反引号里是清单里的 ID。`Covers in part` 必须写还差什么。同一条在几个地方标，只要有一处是“一部分”，就算一部分。
+- ID 从 `python3 tools/packs/progress.py --all ai:menu` 查，还没人做的用 `--open ai:menu`。清单有 `ai:menu`、`ai:tool`、`ai:panel`、`ai:effect`、`ai:property`、`ai:method`、`pr:feature`；`pr:menu`、`pr:tool`、`pr:panel` 等 `docs/reference/pr/menus.json`、`tools.json`、`panels.json` 采好了自动出现，每个文件要有 `menus`（或 `tools`、`panels`）数组，每项有 `id` 和 `label`。
+- 不做的写进 `tools/packs/left_out.txt`，一行一条，写明原因。
+- 写错 ID、“一部分”没说差什么、不做的又标了做完，每个 PR 的快速检查都会报错。测试里的注释不算。
+- 数字在 [packs-progress.md](packs-progress.md)，每天并 `dev` 的时候更新；PR 里不用动它，免得大家改同一个文件。
