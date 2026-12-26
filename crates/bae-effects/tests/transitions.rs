@@ -49,6 +49,7 @@ fn between(
         layer_bounds: SIZE,
         transition: Some(TransitionAt {
             progress,
+            step: 0.04,
             sides: match (goes, comes) {
                 (Some(_), None) => TransitionSides::Goes,
                 (None, Some(_)) => TransitionSides::Comes,
@@ -106,6 +107,79 @@ fn a_dissolve_is_evenly_one_and_the_other() {
         };
         let want = mixed(&a.picture, &b.picture, t as f32);
         assert_close(&got, &want, SIZE, 1e-6, &format!("at {t}"));
+    }
+}
+
+/// Premiere 26.0.2's own frames 6, 12 and 18 of 25: grey `GOES` to grey `COMES`, the numbers of
+/// its pictures.
+const GOES: [u8; 4] = [51, 205, 128, 205];
+const COMES: [u8; 4] = [65, 65, 194, 215];
+#[rustfmt::skip]
+const PREMIERE: [(&str, [[u8; 4]; 3]); 11] = [
+    ("AE_Impact_Dissolve", [[53, 183, 138, 206], [58, 139, 159, 210], [62, 92, 181, 213]]),
+    ("ADBE Cross Dissolve New", [[54, 171, 144, 207], [58, 137, 160, 210], [61, 104, 175, 212]]),
+    ("ADBE Cross Dissolve", [[54, 171, 144, 207], [58, 137, 160, 210], [61, 104, 175, 212]]),
+    ("Impact_Film_Dissolve", [[54, 192, 141, 206], [58, 161, 164, 210], [62, 115, 183, 213]]),
+    ("ADBE Film Dissolve", [[55, 184, 148, 207], [58, 160, 164, 210], [61, 128, 179, 212]]),
+    ("Impact_Additive_Dissolve", [[67, 220, 177, 255], [92, 220, 255, 255], [81, 133, 235, 255]]),
+    ("ADBE Additive Dissolve", [[82, 236, 221, 255], [113, 255, 255, 255], [93, 179, 255, 255]]),
+    ("AE_Impact_Dip_To_Black", [[39, 157, 99, 157], [5, 19, 15, 21], [44, 44, 133, 148]]),
+    ("ADBE Dip To Black", [[27, 106, 67, 106], [2, 8, 5, 8], [28, 28, 85, 95]]),
+    ("AE_Impact_Dip_To_White", [[188, 230, 202, 230], [255; 4], [207, 207, 233, 240]]),
+    ("ADBE Dip To White", [[149, 229, 189, 229], [247, 253, 250, 253], [171, 171, 228, 237]]),
+];
+
+#[test]
+fn they_are_premieres_to_a_level() {
+    let grey = |of: [u8; 4]| {
+        Given::new(Pixels::new(SIZE, |x, _| {
+            let v = f32::from(of[(x / 12) as usize]) / 255.0;
+            [v, v, v, 1.0]
+        }))
+    };
+    let (a, b) = (grey(GOES), grey(COMES));
+    let every: Vec<_> = PREMIERE.iter().map(|(name, _)| *name).collect();
+    let all = transitions::all()
+        .iter()
+        .map(|t| t.info.match_name.as_str());
+    assert!(
+        all.clone().all(|name| every.contains(&name)),
+        "one is not here"
+    );
+    for (name, frames) in PREMIERE {
+        for (i, want) in frames.into_iter().enumerate() {
+            let k = 6 * (i + 1);
+            let Some(got) = between(name, [Some(&a), Some(&b)], k as f64 / 25.0, F16) else {
+                return;
+            };
+            for (at, want) in want.into_iter().enumerate() {
+                let [v, _, _, alpha] = got.get(12 * at as i32 + 6, 16);
+                let off = v * 255.0 - f32::from(want);
+                assert!(
+                    off.abs() < 1.5 && alpha == 1.0,
+                    "{name}, {k}: {off} from {want}"
+                );
+            }
+        }
+    }
+}
+
+/// Where neither picture is, there is no black either.
+#[test]
+fn a_dip_stays_where_the_pictures_are() {
+    let [_, b] = pictures();
+    let part = IRect::new(8, 4, 40, 20);
+    let a = Given::new(Pixels::new(part, |_, _| [0.4, 0.4, 0.4, 0.8]));
+    for name in ["ADBE Dip To White", "AE_Impact_Dip_To_White"] {
+        let Some(got) = between(name, [Some(&a), Some(&b)], 0.25, F32) else {
+            return;
+        };
+        assert_eq!(got.get(2, 2), [0.0; 4], "{name}");
+        let [v, _, _, alpha] = got.get(20, 10);
+        assert!(
+            (alpha - 0.8).abs() < 1e-5 && v > 0.4 && v < 0.8,
+            "{name}: {v}, {alpha}"
+        );
     }
 }
 

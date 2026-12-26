@@ -1137,7 +1137,7 @@ impl EffectFrame {
             self.sixteen_bpc,
             self.shutter.map(f64::to_bits),
             self.motion_blur,
-            self.transition.map(|t| (t.progress.to_bits(), t.sides)),
+            (self.transition).map(|t| (t.progress.to_bits(), t.step.to_bits(), t.sides)),
         )
             .hash(h);
     }
