@@ -1,0 +1,246 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-COLORHALFTONE-001",
+      "covers": [
+        "ps:menu/filter-d571",
+        "ps:filter/filter-d571"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 像素化 → 彩色半调",
+      "result": "窗口 583 × 371 物理像素，折算 388.67 × 247.33 px。最大半径 8 像素，通道 1 到 4 的网角依次为 108°、162°、90°、45°。",
+      "screenshot": "color-halftone.png"
+    },
+    {
+      "id": "PS-COLORHALFTONE-002",
+      "covers": [
+        "ps:menu/filter-d571",
+        "ps:filter/filter-d571"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        583,
+        371
+      ],
+      "size": [
+        388.67,
+        247.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "最大半径 8",
+          "rect": [
+            102.67,
+            41.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "通道1 108",
+          "rect": [
+            98.67,
+            99.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "通道2 162",
+          "rect": [
+            98.67,
+            135.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "通道3 90",
+          "rect": [
+            98.67,
+            171.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "通道4 45",
+          "rect": [
+            98.67,
+            207.33,
+            98.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            269.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            269.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#474747",
+        "#3C3C3C",
+        "#171717",
+        "#D9D9D9"
+      ],
+      "ink": [
+        {
+          "label": "最大半径标签",
+          "rect": [
+            16.0,
+            41.33,
+            70.0,
+            11.33
+          ]
+        },
+        {
+          "label": "通道标签列",
+          "rect": [
+            24.0,
+            99.33,
+            58.0,
+            119.33
+          ]
+        }
+      ],
+      "screenshot": "color-halftone.png",
+      "fields": [
+        {
+          "label": "最大半径",
+          "display": "8"
+        },
+        {
+          "label": "通道1",
+          "display": "108"
+        },
+        {
+          "label": "通道2",
+          "display": "162"
+        },
+        {
+          "label": "通道3",
+          "display": "90"
+        },
+        {
+          "label": "通道4",
+          "display": "45"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 142951
+        },
+        {
+          "color": "#292929",
+          "pixels": 19884
+        },
+        {
+          "color": "#474747",
+          "pixels": 1481
+        },
+        {
+          "color": "#616161",
+          "pixels": 398
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 393
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 368
+        },
+        {
+          "color": "#5E5E5E",
+          "pixels": 329
+        },
+        {
+          "color": "#48739A",
+          "pixels": 230
+        }
+      ]
+    }
+  ]
+}
