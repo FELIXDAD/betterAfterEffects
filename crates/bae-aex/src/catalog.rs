@@ -679,8 +679,7 @@ pub fn draw(replacement: &Replacement, on: bool) {
         if (replacement.is)(&effect.def)
             && let Some(registries) = &effect.registries
         {
-            let marks = effect.plugin.marks_output();
-            effect.again(drawn_by_bae(registries, &effect.def, marks, &off));
+            effect.again(drawn_by_bae(registries, &effect.def, &off));
         }
     }
 }
@@ -693,8 +692,7 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     let off = OFF.lock();
     let now = crate::effect::dialog::find(&effect.def.match_name);
     let known = now.is_some_and(|e| e.ours.as_ref().is_some_and(|ours| ours.plugin_too));
-    let left = replacement(&effect.def)
-        .is_some_and(|r| off.contains(&r.setting) || effect.plugin.marks_output());
+    let left = replacement(&effect.def).is_some_and(|r| off.contains(&r.setting));
     if !left && !known {
         effect.again(Some(Ours {
             plugin_too: true,
@@ -703,43 +701,18 @@ pub(crate) fn plugin_draws_too(effect: &AexEffect, ours: &Ours) {
     }
 }
 
-/// The plug-in of `effect` was asked whether it puts a watermark on its output (`marks`): if
-/// that is news, it is drawn by who draws it now.
-pub(crate) fn told_of_watermark(effect: &AexEffect, marks: bool) {
-    let off = OFF.lock();
-    if !effect.plugin.note_watermark(marks) {
-        return;
-    }
-    let now = crate::effect::dialog::find(&effect.def.match_name);
-    if let Some(now) = now
-        && let Some(registries) = &now.registries
-    {
-        now.again(drawn_by_bae(registries, &now.def, marks, &off));
-    }
-}
-
-/// What BAE draws in the place of `effect`, if it does: not where the plug-in `marks` its
-/// output with a watermark. Whoever has not paid for it gets what its maker shows them.
+/// What BAE draws in the place of `effect`, if it does.
 pub(crate) fn drawn_by_bae(
     registries: &AppEffectRegistries,
     effect: &bae_model::EffectDef,
-    marks: bool,
     off: &Off,
 ) -> Option<Ours> {
-    let replacement = replacement(effect)?;
-    if marks || off.contains(&replacement.setting) {
-        return None;
-    }
+    let replacement = replacement(effect).filter(|r| !off.contains(&r.setting))?;
     let ours = registries.effects.get(replacement.by)?;
     Some(Ours {
         effect: ours.stand_in(effect)?,
         plugin_too: false,
     })
-}
-
-/// Whether BAE draws `effect` itself, if its plug-in puts no watermark on it.
-pub(crate) fn may_be_replaced(effect: &bae_model::EffectDef) -> bool {
-    replacement(effect).is_some()
 }
 
 /// Registers one effect; `false` when BAE has its own.
@@ -774,13 +747,6 @@ fn register(
         name.to_owned(),
         learned.clone(),
     ));
-    // What it said when it was asked last. At its setup one that answers that at any time
-    // may only say that there could be one (Deep Glow 2 does, with a licence too).
-    if may_be_replaced(&def) {
-        let marks = learned.marks_output(name, stamp(&installed.path));
-        let at_setup = info.caps.output_is_watermarked;
-        plugin.set_watermark(marks.or((!info.caps.query_dynamic_flags).then_some(at_setup)));
-    }
     let in_its_place = own.as_ref().and_then(|own| {
         let effect = own.effect.item().stand_in(&def)?;
         Some(Ours {
@@ -794,8 +760,7 @@ fn register(
     effect.registries = Some(registries.clone());
     // (Not changed until it is registered.)
     let off = OFF.lock();
-    let marks = effect.plugin.marks_output();
-    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, marks, &off));
+    effect.ours = in_its_place.or_else(|| drawn_by_bae(registries, &def, &off));
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

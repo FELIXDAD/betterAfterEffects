@@ -21,16 +21,6 @@ struct Stored {
     asks_keys: BTreeSet<String>,
     #[serde(default)]
     several: BTreeMap<String, Several>,
-    #[serde(default)]
-    marks_output: BTreeMap<String, Marks>,
-}
-
-/// Whether a plug-in's output had a watermark when it was asked last.
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
-struct Marks {
-    /// The plug-in file's stamp then.
-    file: (u64, u64),
-    marks: bool,
 }
 
 /// In how many processes at once a plug-in's frames are soonest there.
@@ -106,23 +96,6 @@ impl Learned {
         }
     }
 
-    /// Whether effect `match_name` of the plug-in file with this stamp put a watermark on its
-    /// output when it was asked last.
-    pub(crate) fn marks_output(&self, match_name: &str, file: (u64, u64)) -> Option<bool> {
-        let stored = self.stored.lock();
-        let marks = stored.marks_output.get(match_name)?;
-        (marks.file == file).then_some(marks.marks)
-    }
-
-    /// Notes it.
-    pub(crate) fn learn_marks_output(&self, match_name: &str, file: (u64, u64), marks: bool) {
-        let mut stored = self.stored.lock();
-        let now = Marks { file, marks };
-        if stored.marks_output.insert(match_name.to_owned(), now) != Some(now) {
-            self.save(&stored);
-        }
-    }
-
     /// What was found out about several processes for effect `match_name`'s frames
     /// of `size`, `with` this plug-in file and graphics card.
     pub(crate) fn several(&self, match_name: &str, with: &str, size: u32) -> Option<Found> {
@@ -171,23 +144,6 @@ impl Learned {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Whether a plug-in has a licence is known in the next session, until its file is
-    /// another one.
-    #[test]
-    fn a_watermark_is_known_of_the_file_that_had_it() {
-        let dir = std::env::temp_dir().join(format!("bae-aex-marks-{}", std::process::id()));
-        let path = dir.join("aex-learned.json");
-        let learned = Learned::load(path.clone());
-        assert_eq!(learned.marks_output("Glow", (1, 2)), None);
-        learned.learn_marks_output("Glow", (1, 2), true);
-        let next = Learned::load(path);
-        assert_eq!(next.marks_output("Glow", (1, 2)), Some(true));
-        assert_eq!(next.marks_output("Glow", (1, 3)), None);
-        next.learn_marks_output("Glow", (1, 2), false);
-        assert_eq!(next.marks_output("Glow", (1, 2)), Some(false));
-        let _ = std::fs::remove_dir_all(dir);
-    }
 
     /// A plug-in learned to ask about layers is known in the next session.
     #[test]

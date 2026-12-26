@@ -105,11 +105,6 @@ pub struct Plugin {
     writes_input: std::sync::atomic::AtomicBool,
     /// What it took too much memory for: it does not draw that again.
     excess: excess::Known,
-    /// Whether it puts a watermark on its output, if that is known; and whether it was asked
-    /// in this session ([`AexEffect::ask_watermark`]). Only of what BAE would draw itself.
-    marks: Mutex<Option<bool>>,
-    marks_asked: std::sync::Once,
-    marks_asking: std::sync::atomic::AtomicBool,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -1065,27 +1060,7 @@ impl Plugin {
             dearer: Default::default(),
             writes_input: Default::default(),
             excess: Default::default(),
-            marks: Default::default(),
-            marks_asked: std::sync::Once::new(),
-            marks_asking: Default::default(),
         }
-    }
-
-    /// Whether it puts a watermark on its output, as far as is known.
-    pub(crate) fn marks_output(&self) -> bool {
-        *self.marks.lock() == Some(true)
-    }
-
-    pub(crate) fn set_watermark(&self, marks: Option<bool>) {
-        *self.marks.lock() = marks;
-    }
-
-    /// It said whether it does: kept for the next sessions. Whether that changes anything.
-    pub(crate) fn note_watermark(&self, marks: bool) -> bool {
-        let file = crate::catalog::stamp(&self.path);
-        self.learned
-            .learn_marks_output(&self.match_name, file, marks);
-        self.marks.lock().replace(marks).unwrap_or(false) != marks
     }
 
     /// Starts a runner for it.
@@ -1714,7 +1689,7 @@ impl Plugin {
 /// An AE effect in BAE's render graph.
 pub struct AexEffect {
     pub(crate) def: EffectDef,
-    pub(crate) plugin: std::sync::Arc<Plugin>,
+    plugin: std::sync::Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
@@ -1876,12 +1851,6 @@ impl AexEffect {
         if let Err(e) = registries.effects.replace(owner, id.as_ref(), effect) {
             tracing::warn!("{id}: {e}");
         }
-    }
-
-    /// What BAE draws in its place. (An export goes on with the effects it began with, and
-    /// the plug-in may have said since that it has no licence.)
-    fn drawn_by_bae(&self) -> Option<&Ours> {
-        self.ours.as_ref().filter(|_| !self.plugin.marks_output())
     }
 
     /// Whether an expression drives one of its parameters.
@@ -3831,8 +3800,7 @@ impl Effect for AexEffect {
         instance: &bae_render::RenderEffect,
         keys: &mut dyn FnMut(&[u32]) -> Vec<bae_render::effect::ParameterKeys>,
     ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
-        self.ask_watermark();
-        if let Some(ours) = self.drawn_by_bae() {
+        if let Some(ours) = &self.ours {
             let drawn = ours.effect.resolve_alias_by_keys(instance, keys);
             if drawn.is_some() {
                 return drawn;
@@ -3849,12 +3817,12 @@ impl Effect for AexEffect {
 
     /// The frames BAE draws are other ones.
     fn variant(&self) -> u64 {
-        u64::from(self.drawn_by_bae().is_some())
+        u64::from(self.ours.is_some())
     }
 
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
-        if self.drawn_by_bae().is_some_and(|ours| !ours.plugin_too) {
+        if self.ours.as_ref().is_some_and(|ours| !ours.plugin_too) {
             return;
         }
         self.plugin.prepare(|| default_warm_up(self.params.len()));
@@ -3862,7 +3830,7 @@ impl Effect for AexEffect {
 
     /// Its frames wait on its runner for as long as the plug-in works.
     fn may_wait(&self) -> bool {
-        self.drawn_by_bae().is_none_or(|ours| ours.plugin_too)
+        self.ours.as_ref().is_none_or(|ours| ours.plugin_too)
     }
 
     /// AE's rule: a picture is reused across times unless the plug-in says
@@ -4848,12 +4816,10 @@ mod tests {
         let plugin = unstartable("Deep Glow");
         let mut first = AexEffect::new(theirs.clone(), plugin, Vec::new(), EffectCaps::default());
         first.registries = Some(registries.clone());
-        let drawn = |def: &EffectDef, marks| {
-            crate::catalog::drawn_by_bae(&registries, def, marks, &Vec::new())
-        };
-        let ours = drawn(&theirs, false);
+        let drawn = |def| crate::catalog::drawn_by_bae(&registries, def, &Vec::new());
+        let ours = drawn(&theirs);
         assert!(ours.is_some());
-        assert!(drawn(&def("Other"), false).is_none());
+        assert!(drawn(&def("Other")).is_none());
         first.again(ours);
 
         let id = bae_render::effect::registry_id("TEST Deep Glow").into_owned();
@@ -4901,20 +4867,6 @@ mod tests {
         assert!(!draws(&plain) && now().may_wait() && now().variant() == 0);
         crate::catalog::draw(glow, true);
         assert!(draws(&plain) && now().variant() == 1);
-
-        // Without a licence the plug-in draws, with its watermark; with one BAE does again.
-        assert!(drawn(&theirs, true).is_none());
-        let one = crate::effect::dialog::find("TEST Deep Glow").unwrap();
-        crate::catalog::told_of_watermark(&one, true);
-        assert!(!draws(&plain) && now().variant() == 0);
-        crate::catalog::draw(glow, false);
-        crate::catalog::draw(glow, true);
-        assert!(!draws(&plain), "whatever the setting is");
-        crate::catalog::told_of_watermark(&one, false);
-        assert!(draws(&plain) && now().variant() == 1);
-        let before = now();
-        crate::catalog::told_of_watermark(&one, false);
-        assert!(Arc::ptr_eq(&before, &now()), "no news");
     }
 
     /// The time units of AE's projects (`cdta` of comps at these rates).
