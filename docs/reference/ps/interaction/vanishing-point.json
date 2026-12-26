@@ -1,0 +1,567 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "初次打开即接近满屏。加测最小尺寸和中间宽度，三档均为 100% 预览。没有调整滤镜参数。折叠内页、参数端点与焦点操作待测。",
+  "cases": [
+    {
+      "id": "PS-VANISHINGPOINT-001",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "RGB 8 位，1280 × 900，无选区，有蓝色笔迹",
+      "action": "滤镜 → 消失点",
+      "result": "窗口 [3834, 2082] 物理像素，折算 [2556.0, 1388.0] px。预览区 [49.33, 106.0, 2482.67, 1257.33]。创建平面工具高亮。网格大小 100，角度 0 灰显。顶栏有工具设置，下方为操作提示。未设平面，确定灰显。",
+      "screenshot": "vanishing-point.png"
+    },
+    {
+      "id": "PS-VANISHINGPOINT-002",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "重新打开同一个窗口",
+      "action": "拖右下角向左 3020、向上 1660 物理像素，缩到极限",
+      "result": "窗口 [1436, 944] 物理像素，折算 [957.33, 629.33] px。预览区 [49.33, 106.0, 884.0, 498.67]。",
+      "screenshot": "vanishing-point-min.png"
+    },
+    {
+      "id": "PS-VANISHINGPOINT-003",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "从最小状态开始",
+      "action": "右下角拖至屏幕坐标 (2439, 1569) 附近",
+      "result": "窗口 [2436, 1566] 物理像素，折算 [1624.0, 1044.0] px。预览区 [49.33, 106.0, 1550.67, 913.33]。",
+      "screenshot": "vanishing-point-mid.png"
+    },
+    {
+      "id": "PS-VANISHINGPOINT-004",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "中间宽度",
+      "action": "拖回原尺寸，再按 Esc",
+      "result": "关闭滤镜窗口，回到测试文档。未应用。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "网格大小 100",
+          "rect": [
+            173.33,
+            42.0,
+            87.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            354.67,
+            42.0,
+            86.67,
+            15.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2404.0,
+            35.33,
+            140.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2404.0,
+            69.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            281.33,
+            1363.33,
+            2250.67,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2532.0,
+            106.0,
+            16.0,
+            1257.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#3669AD",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "工具设置",
+          "rect": [
+            58.0,
+            44.67,
+            14.0,
+            8.0
+          ]
+        }
+      ],
+      "screenshot": "vanishing-point.png",
+      "fields": [
+        {
+          "label": "网格大小",
+          "display": "100"
+        },
+        {
+          "label": "角度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 5864916
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1034513
+        },
+        {
+          "color": "#323232",
+          "pixels": 509291
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 111994
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 64406
+        },
+        {
+          "color": "#262626",
+          "pixels": 12778
+        },
+        {
+          "color": "#292929",
+          "pixels": 7330
+        },
+        {
+          "color": "#000000",
+          "pixels": 4368
+        }
+      ],
+      "viewport": [
+        49.33,
+        106.0,
+        2482.67,
+        1257.33
+      ]
+    },
+    {
+      "sizePx": [
+        1436,
+        944
+      ],
+      "size": [
+        957.33,
+        629.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "网格大小 100",
+          "rect": [
+            173.33,
+            42.0,
+            87.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            354.67,
+            42.0,
+            86.67,
+            15.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            805.33,
+            35.33,
+            140.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            805.33,
+            69.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            281.33,
+            604.67,
+            652.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            933.33,
+            106.0,
+            16.0,
+            498.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#323232",
+        "#3669AD",
+        "#F3F3F3",
+        "#2B2B2B",
+        "#2C2C2C",
+        "#3E3E3E"
+      ],
+      "ink": [
+        {
+          "label": "工具设置",
+          "rect": [
+            58.0,
+            44.67,
+            14.0,
+            8.0
+          ]
+        }
+      ],
+      "screenshot": "vanishing-point-min.png",
+      "fields": [
+        {
+          "label": "网格大小",
+          "display": "100"
+        },
+        {
+          "label": "角度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#FFFFFF",
+          "pixels": 846279
+        },
+        {
+          "color": "#323232",
+          "pixels": 179399
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 63430
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 32165
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 21522
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 13235
+        },
+        {
+          "color": "#292929",
+          "pixels": 7330
+        },
+        {
+          "color": "#262626",
+          "pixels": 7289
+        }
+      ],
+      "viewport": [
+        49.33,
+        106.0,
+        884.0,
+        498.67
+      ]
+    },
+    {
+      "sizePx": [
+        2436,
+        1566
+      ],
+      "size": [
+        1624.0,
+        1044.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "网格大小 100",
+          "rect": [
+            173.33,
+            42.0,
+            87.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            354.67,
+            42.0,
+            86.67,
+            15.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            1472.0,
+            35.33,
+            140.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1472.0,
+            69.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            281.33,
+            1019.33,
+            1318.67,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            1600.0,
+            106.0,
+            16.0,
+            913.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#3669AD",
+        "#121212"
+      ],
+      "ink": [
+        {
+          "label": "工具设置",
+          "rect": [
+            58.0,
+            44.67,
+            14.0,
+            8.0
+          ]
+        }
+      ],
+      "screenshot": "vanishing-point-mid.png",
+      "fields": [
+        {
+          "label": "网格大小",
+          "display": "100"
+        },
+        {
+          "label": "角度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 2028072
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1034513
+        },
+        {
+          "color": "#323232",
+          "pixels": 325684
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 70918
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 64406
+        },
+        {
+          "color": "#262626",
+          "pixels": 8005
+        },
+        {
+          "color": "#292929",
+          "pixels": 7330
+        },
+        {
+          "color": "#000000",
+          "pixels": 5237
+        }
+      ],
+      "viewport": [
+        49.33,
+        106.0,
+        1550.67,
+        913.33
+      ]
+    }
+  ]
+}
