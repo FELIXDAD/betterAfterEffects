@@ -204,7 +204,7 @@ pub fn rgba8(bytes: &[u8]) -> Option<Result<Rgba8, MediaError>> {
     } else if WebpFormat.sniff(bytes) {
         input().and_then(|input| decode_webp(path, input))
     } else if TiffFormat.sniff(bytes) {
-        decode_tiff(path, input)
+        decode_tiff(path, input, false)
     } else {
         return None;
     };
