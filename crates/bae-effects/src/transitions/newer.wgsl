@@ -38,8 +38,9 @@ const ROUND: u32 = 2u;
 const PUSH: u32 = 3u;
 const VIDEO: f32 = 2.4;
 const TURN: f32 = 6.283185307;
-// The softest an edge without feather is, in pixels.
-const HARD: f32 = 3.0;
+// How soft an edge without feather is, in pixels: where one ends, where the next one begins.
+const HARD: vec2<f32> = vec2(1.8, 1.8);
+const HARD_CLOCK: vec2<f32> = vec2(2.2, 2.8);
 
 fn premultiplied(c: vec4<f32>, mode: u32) -> vec4<f32> {
     if mode == 2u { return vec4(c.rgb, 1.0); }
@@ -124,13 +125,13 @@ fn part(q: vec2<f32>) -> f32 {
         x = fract(x * u.along.w);
         pixel *= u.along.w;
     }
-    let soft = max(u.edge.w, HARD * pixel);
+    let least = select(HARD, HARD_CLOCK, u.modes.w == CLOCK) * pixel;
+    let soft = max(u.edge.w, least.x);
     let m = smooth_part((u.edge.z - x) / soft + 0.5);
     if !several && (u.modes.w != CLOCK || u.form.w > 0.0) { return m; }
     // Where one begins the one before it ends.
-    let hard = HARD * pixel;
-    let begun = smooth_part(x / hard + 0.5);
-    let next = smooth_part((x - 1.0) / hard + 0.5);
+    let begun = smooth_part(x / least.y + 0.5);
+    let next = smooth_part((x - 1.0) / least.y + 0.5);
     let before = smooth_part((u.edge.z - x - 1.0) / soft + 0.5);
     let after = smooth_part((u.edge.z - x + 1.0) / soft + 0.5);
     return mix(mix(before, m, begun), after, next);
@@ -168,6 +169,10 @@ fn taken(p: vec2<i32>) -> f32 {
 }
 
 fn pushed(p: vec2<i32>) -> vec4<f32> {
+    if u.blur.z <= 0.0 {
+        if taken(p) > 0.0 { return moving(p); }
+        return select(comes(p), goes(p), u.form.x <= 0.0);
+    }
     var c = vec4(0.0);
     var there = 0.0;
     var all_of = 0.0;
@@ -175,14 +180,14 @@ fn pushed(p: vec2<i32>) -> vec4<f32> {
     for (var i = -n; i <= n; i++) {
         let w = exp(-0.5 * f32(i * i) * u.blur.w);
         let q = p + vec2<i32>(round(u.blur.xy * f32(i)));
-        c += moving(q) * w;
+        c += light(moving(q)) * w;
         there += taken(q) * w;
         all_of += w;
     }
     // (Both move: at the edges of the frame there may be nothing beyond them.)
-    if u.form.x > 0.0 && u.form.y > 0.0 { return c / max(there, 1e-6); }
+    if u.form.x > 0.0 && u.form.y > 0.0 { return numbers(c / max(there, 1e-6)); }
     let still = select(comes(p), goes(p), u.form.x <= 0.0);
-    return c / all_of + still * (1.0 - there / all_of);
+    return numbers(c / all_of + light(still) * (1.0 - there / all_of));
 }
 
 @compute @workgroup_size(8, 8)

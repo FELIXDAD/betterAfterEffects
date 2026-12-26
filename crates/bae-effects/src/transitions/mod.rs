@@ -227,8 +227,8 @@ const PUSH_SLIDES: u32 = 43;
 const ROLL_EASE: [u32; 2] = [30, 31];
 const ROLLS: u32 = 7;
 /// How wide the blur of a push and of a roll is at 100 %, in a frame 320 wide.
-const PUSH_WIDTH: f64 = 9.4;
-const ROLL_WIDTH: f64 = 5.2;
+const PUSH_WIDTH: f64 = 8.85;
+const ROLL_WIDTH: f64 = 4.9;
 
 impl Listed {
     fn builtin(&self) -> Builtin {
@@ -548,7 +548,10 @@ impl Effect for Transition {
 
     /// All of it, for those that move it.
     fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
-        let moves = matches!(self.way, Way::Moves(_) | Way::From(..) | Way::Along(..));
+        let moves = matches!(
+            self.way,
+            Way::Moves(_) | Way::From(..) | Way::Along(..) | Way::Pushes | Way::Rolls
+        );
         match moves && !params.layer_bounds.is_empty() {
             true => image_grid::layer_rect(params),
             false => roi,

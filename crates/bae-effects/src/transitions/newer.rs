@@ -153,8 +153,6 @@ impl Push {
         } else {
             0.0
         };
-        let shift = to * (0.47 * width);
-        let (goes, comes) = ((goes + shift).round(), (comes + shift).round());
         Told {
             kind: 3,
             numbers: [
