@@ -1,0 +1,31 @@
+name: tmp draw
+on: { push: { branches: ['tmp/draw-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 'false', BAE_LANG: zh-CN, BAE_SMOKE_SIZE: 1500x900 }
+jobs:
+  ui:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: 'tmp-draw-ui' }
+      - run: cargo build --locked -p bai
+      - run: |
+          mkdir -p out
+          for s in tmp-samples/*.sh; do bash $s || true; done
+      - uses: actions/upload-artifact@v4
+        with: { name: pics, path: out, if-no-files-found: ignore }
+      - run: cargo test --locked --no-fail-fast -p bae-ui-draw 
+        if: always()
+  lint:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: 'tmp-draw-lint' }
+      - run: cargo clippy --locked --no-deps -p bae-ui-draw -p bae-draw -p bae-interop-ai --all-targets -- -D warnings
