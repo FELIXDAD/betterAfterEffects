@@ -103,7 +103,7 @@ struct Worker {
 }
 
 #[derive(Default)]
-pub(super) struct FocusReload {
+pub(crate) struct FocusReload {
     worker: OnceLock<Result<Worker, String>>,
     focused: AtomicBool,
     /// File ▸ Scan for Changed Footage was chosen: scan at the next frame.
@@ -170,7 +170,7 @@ fn read_photoshop(path: &Path) -> Result<(Arc<PsdFile>, Document), String> {
 }
 
 /// Where the files of a project are.
-pub(super) fn asset_files(project: Option<&Path>) -> bae_render::AssetFiles {
+pub(crate) fn asset_files(project: Option<&Path>) -> bae_render::AssetFiles {
     let Some(path) = project else {
         return bae_render::AssetFiles::new(None);
     };
@@ -179,7 +179,7 @@ pub(super) fn asset_files(project: Option<&Path>) -> bae_render::AssetFiles {
 }
 
 /// The file an item was imported from, not a copy of it in the project, if it is there.
-pub(super) fn located(assets: &bae_render::AssetFiles, file: &AssetFile) -> Option<PathBuf> {
+pub(crate) fn located(assets: &bae_render::AssetFiles, file: &AssetFile) -> Option<PathBuf> {
     let mut location = assets.locator().locate_source(file);
     if location.is_missing() {
         location = assets.locator().locate(file);

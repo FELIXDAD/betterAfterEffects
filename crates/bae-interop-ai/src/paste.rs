@@ -58,6 +58,8 @@ pub struct Copied {
     pub doc: AiDocument,
     /// Illustrator's artboards, where the page is among them.
     pub boards: Vec<Board>,
+    /// What the document is called in Illustrator.
+    pub title: String,
 }
 
 impl Copied {
@@ -73,6 +75,13 @@ impl Copied {
         boards.max_by(|a, b| on(a).total_cmp(&on(b)))
     }
 
+    /// Whether each object becomes a layer of its own.
+    pub(crate) fn is_apart(&self, placing: &Placing) -> bool {
+        let layers = self.doc.artboards.first().map_or(&[][..], |b| &b.layers);
+        let objects: usize = layers.iter().map(|l| l.items.len()).sum();
+        placing.flat || objects <= OWN_LAYERS
+    }
+
     /// The size of that artboard.
     pub fn board_size(&self) -> Option<[f64; 2]> {
         self.board().map(|b| [b.rect.width(), b.rect.height()])
@@ -86,7 +95,8 @@ pub fn read_native(native: &[u8]) -> Result<Copied, String> {
     let lacks = || native.lacks().unwrap_or("nothing to see").to_owned();
     let (mut doc, boards) = native.document().ok_or_else(lacks)?;
     doc.source = SourceFormat::Clipboard;
-    Ok(Copied { doc, boards })
+    let title = native.title.clone();
+    Ok(Copied { doc, boards, title })
 }
 
 /// Reads the PDF Illustrator (or another vector program) copied. `native`: Illustrator's own
@@ -106,10 +116,11 @@ pub fn read_clipboard(
     if let Some(native) = &native {
         doc.unlike = told(&doc.unlike, &native.unlike());
     }
+    let title = native.as_ref().map(|n| n.title.clone()).unwrap_or_default();
     let boards = native
         .and_then(|n| crate::native::arrange(&n, &mut doc))
         .unwrap_or_default();
-    Ok(Copied { doc, boards })
+    Ok(Copied { doc, boards, title })
 }
 
 /// What of the objects is not here as it is in Illustrator, after reading the PDF: `lost` says
@@ -129,7 +140,7 @@ fn told(lost: &[Unlike], seen: &[Unlike]) -> Vec<Unlike> {
 }
 
 /// How artwork goes into a comp.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Placing {
     pub fit: Fit,
     /// Groups are taken apart: every path is a layer.
@@ -144,7 +155,8 @@ pub struct Placing {
 }
 
 /// What of the artboard there is in the comp.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Fit {
     /// All of it, where both have the same shape; else the artwork alone goes to the middle.
     SameShape,
@@ -222,6 +234,7 @@ impl Copied {
                         ..self.doc.clone()
                     },
                     boards: vec![Board::unnamed(area + by)],
+                    title: String::new(),
                 },
             }
         };
@@ -262,6 +275,7 @@ impl Copied {
             let mut board = Artboard::new("", points);
             board.layers.push(layer);
             let alone = Copied {
+                title: String::new(),
                 doc: AiDocument {
                     source,
                     artboards: vec![board],
@@ -417,9 +431,43 @@ pub fn artwork_layers(
     size: [f64; 2],
     placing: &Placing,
 ) -> Result<Artwork, Error> {
+    let how = How::first(copied, size, placing);
     match copied.board().filter(|_| placing.board) {
-        Some(board) => board_layer(copied, board, size, placing),
-        None => layers_within(copied, size, placing, 0),
+        Some(board) => board_layer(copied, board, size, placing, how.apart),
+        None => layers_within(copied, size, placing, &how, 0),
+    }
+}
+
+/// [`artwork_layers`] of the whole file something was copied from, as it was done then:
+/// `apart`: every object is a layer; `around`: where the page's corner is in the comp.
+pub(crate) fn layers_again(
+    copied: &Copied,
+    size: [f64; 2],
+    placing: &Placing,
+    apart: bool,
+    around: [f64; 2],
+) -> Result<Artwork, Error> {
+    match copied.board().filter(|_| placing.board) {
+        Some(board) => board_layer(copied, board, size, placing, apart),
+        None => layers_within(copied, size, placing, &How { apart, around }, 0),
+    }
+}
+
+/// What follows from how much there is.
+struct How {
+    /// Every object is a layer of its own.
+    apart: bool,
+    /// Where the page's corner is in the comp, for what is on no artboard.
+    around: [f64; 2],
+}
+
+impl How {
+    fn first(copied: &Copied, size: [f64; 2], placing: &Placing) -> Self {
+        let page = copied.doc.artboards.first().map_or(size, |b| b.size);
+        How {
+            apart: copied.is_apart(placing),
+            around: [0, 1].map(|i| ((size[i] - page[i]) / 2.0).round()),
+        }
     }
 }
 
@@ -429,6 +477,7 @@ fn board_layer(
     board: &Board,
     size: [f64; 2],
     placing: &Placing,
+    apart: bool,
 ) -> Result<Artwork, Error> {
     let own = [board.rect.width(), board.rect.height()].map(|v| v.round().clamp(4.0, 30_000.0));
     let inside = Placing {
@@ -436,7 +485,11 @@ fn board_layer(
         board: false,
         ..*placing
     };
-    let artwork = layers_within(copied, own, &inside, 0)?;
+    let how = How {
+        apart,
+        ..How::first(copied, own, &inside)
+    };
+    let artwork = layers_within(copied, own, &inside, &how, 0)?;
     let (middle, scale) = match placing.fit {
         Fit::Corner => (own, 1.0),
         Fit::SameShape | Fit::Whole => (size, (size[0] / own[0]).min(size[1] / own[1])),
@@ -484,6 +537,7 @@ fn layers_within(
     copied: &Copied,
     size: [f64; 2],
     placing: &Placing,
+    how: &How,
     depth: usize,
 ) -> Result<Artwork, Error> {
     let doc = &copied.doc;
@@ -494,15 +548,14 @@ fn layers_within(
     };
     let stage = Stage::default();
     let mut plan = Planner::new(&stage, &options);
-    let objects: usize = board.layers.iter().map(|l| l.items.len()).sum();
     // In a group's comp shapes next to each other are one layer.
-    plan.own_layers = placing.flat || depth == 0 && objects <= OWN_LAYERS;
+    plan.own_layers = how.apart && (placing.flat || depth == 0);
     plan.in_comp = depth > 0;
     plan.recentre = placing.centered;
+    plan.follow = true;
     let nest = !placing.flat && depth < MAX_COMPS;
     plan.nest = nest;
     let folder = PrimPath::new(LAYERS_OF_ARTWORK).expect("valid path");
-    let around = [0, 1].map(|i| ((size[i] - board.size[i]) / 2.0).round());
     let fits = |b: &kurbo::Rect| {
         let (x, y) = (size[0] / b.width(), size[1] / b.height());
         x.is_finite()
@@ -512,7 +565,7 @@ fn layers_within(
             }
     };
     plan.place = Place {
-        around,
+        around: how.around,
         size,
         fit: placing.fit != Fit::Corner,
         boards: (copied.boards.iter())
@@ -546,6 +599,7 @@ fn layers_within(
         let mut board = Artboard::new("", [group.area.width(), group.area.height()]);
         board.layers = vec![inside];
         let alone = Copied {
+            title: String::new(),
             boards: vec![Board::unnamed(group.area + by)],
             doc: AiDocument {
                 artboards: vec![board],
@@ -557,7 +611,14 @@ fn layers_within(
             ..*placing
         };
         let comp = NestedComp {
-            artwork: layers_within(&alone, group.size.map(f64::from), &placing, depth + 1)?,
+            artwork: {
+                let size = group.size.map(f64::from);
+                let how = How {
+                    apart: placing.flat,
+                    ..How::first(&alone, size, &placing)
+                };
+                layers_within(&alone, size, &placing, &how, depth + 1)?
+            },
             name: group.name,
             size: group.size,
         };

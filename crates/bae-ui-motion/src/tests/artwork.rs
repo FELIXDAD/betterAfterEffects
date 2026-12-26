@@ -179,6 +179,7 @@ fn a_text_keeps_its_path() {
     let mut board = Artboard::new("", [100.0, 100.0]);
     board.layers.push(layer);
     let copied = Copied {
+        title: String::new(),
         doc: AiDocument {
             artboards: vec![board],
             ..AiDocument::default()
@@ -225,6 +226,7 @@ fn texts_become_shapes_where_that_is_asked_for() {
     let mut board = Artboard::new("", [100.0, 100.0]);
     board.layers.push(layer);
     let copied = Copied {
+        title: String::new(),
         doc: AiDocument {
             artboards: vec![board],
             ..AiDocument::default()

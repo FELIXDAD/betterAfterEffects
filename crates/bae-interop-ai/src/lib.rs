@@ -34,6 +34,7 @@ mod comp;
 mod doc;
 mod error;
 mod flat;
+pub mod follow;
 pub mod footage;
 mod import;
 mod inks;
@@ -116,6 +117,14 @@ pub fn read_document(path: &Path) -> Result<AiDocument, Error> {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
     read_bytes(&name, &bytes)
+}
+
+/// Reads an .ai file by Illustrator's own data in it: the same objects, in the same way, as if
+/// all of them were copied there. `Err`: why not.
+pub fn read_own_data(path: &Path) -> Result<Copied, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    let data = pdf::own_data(&bytes).ok_or("it has no data of Illustrator's")?;
+    read_native(&data)
 }
 
 /// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the

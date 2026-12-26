@@ -34,6 +34,8 @@ EvaluatedComp（一帧）──comp.rs──► AiDocument ──┬─► write
 | `ai.import`（`ImportAi`，`register_commands`） | 同一件事做成命令，菜单「文件 > 导入」和 Agent（MCP）直接调用，参数是 `file` 加 `ImportOptions` 的各项，返回 `ImportReport` |
 | `read_clipboard(pdf, text)` / `artwork_layers(&doc, 合成尺寸)` | 复制的内容 → 一组图层（`PrimTree`），交给 `layer.paste` 命令，撤销、协作、插入位置和粘贴 BAE 自己的图层一样 |
 | `frame_artwork(&comp, 名字, 转轮廓, 画图)` / `copied_artwork` / `copied_contents` | 一帧、选中的图层、选中的蒙版和形状 → `Exported`：文档，和哪些图层变了样（`Note`） |
+| `follow::tag` / `link` / `begin` / `changes` | 粘贴的图层跟着 `.ai` 变：粘贴时给每个值记指纹；存盘后按同样的办法再做一遍图层，和现在的比，算出要改什么（`Changes`）。只读 Stage，由 `layer.follow_artwork` 命令去改 |
+| `read_own_data(path)` | 读 `.ai` 里 Illustrator 自己的数据，结果和全选复制一样 |
 | `write_native(&doc)` / `write_pdf(&doc)` / `write_svg(&doc)` | 写成 Illustrator 的原生数据、PDF、SVG |
 | `ImportOptions` | 合成放在哪个文件夹（默认 `/comps`）、导入哪些画板、帧率、时长、是否同时建 `Artboard` Prim、文字怎么导、隐藏内容是否跳过 |
 | `ImportReport` | 新建的合成和画板 Prim、形状图层 / 文字图层 / 路径数量、警告（哪些东西做了近似或没导入） |
@@ -57,6 +59,7 @@ EvaluatedComp（一帧）──comp.rs──► AiDocument ──┬─► write
 - [x] .ai / PDF 读取
 - [x] Illustrator 导出脚本 `bridges/ai/` 与 JSON 读取（Illustrator 30.4 实测）
 - [x] 剪贴板粘贴（`paste.rs`；界面在 `bae-ui-motion` 的 `artwork.rs`，读系统剪贴板在 `bae-platform`）
+- [x] 粘贴的图层跟着 `.ai` 变（`follow.rs`；界面在 `bae-ui-motion` 的 `artwork/follow.rs`）
 - [x] 复制到 Illustrator，导出 PDF / SVG（`comp.rs`、`native/write.rs`、`pdf/write.rs`、`svg.rs`；界面在 `bae-ui-motion` 的 `artwork/out.rs`）
 
 ## .ai / PDF 读取（`src/pdf/`）
