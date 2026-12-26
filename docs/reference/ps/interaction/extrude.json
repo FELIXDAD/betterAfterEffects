@@ -1,0 +1,291 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-EXTRUDE-001",
+      "covers": [
+        "ps:menu/filter-d500",
+        "ps:filter/filter-d500"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 风格化 → 凸出",
+      "result": "窗口 673 × 263 物理像素，折算 448.67 × 175.33 px。类型选块，另有金字塔。大小 30 像素，深度 30，选随机。立方体正面和蒙版不完整块均关。",
+      "screenshot": "extrude.png"
+    },
+    {
+      "id": "PS-EXTRUDE-002",
+      "covers": [
+        "ps:menu/filter-d500",
+        "ps:filter/filter-d500"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        673,
+        263
+      ],
+      "size": [
+        448.67,
+        175.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "块",
+          "rect": [
+            61.33,
+            40.0,
+            57.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "金字塔",
+          "rect": [
+            126.67,
+            40.0,
+            80.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "大小 30",
+          "rect": [
+            74.67,
+            69.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "深度 30",
+          "rect": [
+            74.67,
+            100.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "随机",
+          "rect": [
+            139.33,
+            98.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "基于色阶",
+          "rect": [
+            220.67,
+            98.0,
+            92.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "立方体正面",
+          "rect": [
+            15.33,
+            128.0,
+            302.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "蒙版不完整块",
+          "rect": [
+            15.33,
+            144.0,
+            302.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            329.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            329.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#B9B9B9",
+        "#B6B6B6"
+      ],
+      "ink": [
+        {
+          "label": "类型标签",
+          "rect": [
+            16.0,
+            41.33,
+            28.0,
+            11.33
+          ]
+        },
+        {
+          "label": "大小标签",
+          "rect": [
+            16.0,
+            69.33,
+            46.0,
+            11.33
+          ]
+        },
+        {
+          "label": "深度标签",
+          "rect": [
+            16.0,
+            100.67,
+            46.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "extrude.png",
+      "fields": [
+        {
+          "label": "大小",
+          "display": "30"
+        },
+        {
+          "label": "深度",
+          "display": "30"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 116914
+        },
+        {
+          "color": "#292929",
+          "pixels": 3907
+        },
+        {
+          "color": "#727272",
+          "pixels": 428
+        },
+        {
+          "color": "#616161",
+          "pixels": 400
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 392
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 360
+        },
+        {
+          "color": "#5490C6",
+          "pixels": 276
+        },
+        {
+          "color": "#543232",
+          "pixels": 272
+        }
+      ]
+    }
+  ]
+}
