@@ -164,8 +164,12 @@ fn a_plugin_gets_the_suite_another_offers() {
         Some(NotLoaded::Lacks("BAE Doubling Suite 1 v1"))
     );
 
-    // Its maker's general plug-in is installed, too, somewhere else.
-    install(&plugins.join("General"), "offers_suite", true);
+    // Its maker's general plug-in is installed, too, somewhere else. It is not called as an
+    // effect, whoever asks what is in its file.
+    let general = install(&plugins.join("General"), "offers_suite", true);
+    let mut runner = Runner::start_for(Path::new(RUNNER), &general).unwrap();
+    let inside = runner.describe(&general).unwrap();
+    assert!(matches!(&inside[..], [Err(why)] if why.contains("no effect")));
     let falls = install(&plugins.join("Vendor"), "ends_at_start", true);
     let (registries, done) = start(&folder);
     assert_eq!(

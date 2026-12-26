@@ -50,7 +50,7 @@
   - `crates/bae-ipc`：把 19 的消息分帧和共享内存从 `bae-plugin` 搬出来，两边共用。
   - 测试：用 `after-effects` 仓库的 `simplest` 示例跑通（进程内、经辅助进程各一遍，8 位和 16 位都测了），用 `BAE_AEX_TEST_PLUGINS` 指定放示例插件的文件夹（`Simplest.plugin`、`SDKNoise.plugin`……）。
 - [x] P3b 第二批（2026-12-08）：AE 插件进入 BAE。
-  - `bae-aex-host::scan`：扫描两个平台的 MediaCore 目录和最新一版 AE 的 Plug-ins 目录，再加 `BAE_AEX_PLUGIN_PATH`。规则照 AE：括号命名的文件夹跳过；同一匹配名取版本最高的；没有本机架构代码的插件记下原因；AE 安装目录里 `ADBE` 开头的效果交给 BAE 自己的实现。
+  - `bae-aex-host::scan`：扫描两个平台的 MediaCore 目录和最新一版 AE 的 Plug-ins 目录，再加 `BAE_AEX_PLUGIN_PATH`（`BAE_AEX_ONLY_PLUGIN_PATH=1`：只看它，给测试用）。规则照 AE：括号命名的文件夹跳过；同一匹配名取版本最高的；没有本机架构代码的插件记下原因；AE 安装目录里 `ADBE` 开头的效果交给 BAE 自己的实现。
   - 新的 `crates/bae-aex`：启动时在后台扫描，用辅助进程读出每个插件的参数（按文件大小和修改时间缓存在 `aex-plugins.json`，读失败的也记下，不会每次启动都重试），再像 BAE 自己的效果一样注册进效果注册表（ID 经 `registry_id` 转义）。BAE 自己已实现的效果优先。命令行（`bae render`、`bae mcp`）会等注册完再开始。
   - `AexEffect`：渲染时 GPU 读回 → 转成 AE 的 8/16 位 ARGB（预乘）→ 经辅助进程渲染 → 转回工作格式并上传。传入下采样比例和点参数的换算；工程是 16/32 位时，支持深色彩的插件拿到 16 位。
   - 崩溃处理：辅助进程崩溃或超时，这一帧原样透出，状态栏提示（沿用 19 的 Notices），下一帧重启辅助进程；一分钟内崩溃三次就停用该效果；载入失败也提示并停用。

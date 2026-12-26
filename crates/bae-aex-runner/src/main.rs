@@ -177,6 +177,11 @@ fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
     let file = read_plugin(path).map_err(|e| e.to_string())?;
     Ok((0..file.effects.len())
         .map(|i| {
+            // A general plug-in in the same file is not called as an effect.
+            let what = &file.effects[i];
+            if what.kind != PluginKind::Effect {
+                return Err(format!("{} is no effect", what.name));
+            }
             let module =
                 std::mem::ManuallyDrop::new(Module::load(path, i).map_err(|e| e.to_string())?);
             Ok(info(&module))
