@@ -1,0 +1,273 @@
+//! How a timeline looks: clips by their label colours, transitions, the ruler, the
+//! playhead. Of thousands of clips only what is on the screen is drawn, and what comes to
+//! less than a point is one block with its neighbours.
+
+use std::collections::HashSet;
+
+use bae_edit::query::{Clip, TrackKind, Transition};
+use bae_edit::{Timeline, Track};
+use bae_model::{PrimPath, Stage, Time};
+use bae_ui::theme::{self, color as colors};
+use bae_ui::widgets::TimeFormat;
+use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use super::scale::{ROW, Scale, step};
+
+/// Premiere's own for picture and for sound, as numbers of the labels.
+const PICTURE: usize = 8;
+const SOUND: usize = 14;
+
+fn shade(kind: TrackKind, enabled: bool, selected: bool) -> Color32 {
+    let color = theme::label_color(plain(kind));
+    match (enabled, selected) {
+        (_, true) => theme::brighten(color, 60),
+        (false, _) => theme::lerp(color, colors::ROW, 0.7),
+        _ => theme::lerp(color, Color32::BLACK, 0.2),
+    }
+}
+
+pub(super) struct Look<'a> {
+    pub stage: &'a Stage,
+    pub selected: &'a HashSet<PrimPath>,
+    pub scale: Scale,
+    pub down: f32,
+}
+
+impl Look<'_> {
+    fn row(&self, y: f32) -> Rect {
+        let area = self.scale.area;
+        let top = area.top() + y - self.down;
+        Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), ROW - 1.0))
+    }
+
+    pub fn tracks(&self, p: &Painter, t: &Timeline, rows: &[(usize, f32)]) {
+        for (i, y) in rows {
+            let row = self.row(*y);
+            // (While something is held a track may be gone already.)
+            let Some(track) = t.tracks.get(*i).filter(|_| row.intersects(self.scale.area)) else {
+                continue;
+            };
+            p.rect_filled(row, 0.0, colors::ROW);
+            self.clips(p, track, row);
+            if track.info.locked {
+                hatch(p, row);
+            }
+        }
+        let end = self.scale.x(t.duration());
+        if self.scale.area.x_range().contains(end) {
+            let line = Stroke::new(1.0, colors::DIVIDER);
+            p.vline(end, self.scale.area.y_range(), line);
+        }
+    }
+
+    fn clips(&self, p: &Painter, track: &Track, row: Rect) {
+        let clips = track.clips();
+        let until = self.scale.until();
+        // (By where they begin; one that began before may still be there.)
+        let first = clips.partition_point(|c| c.place.start() <= self.scale.from);
+        let shown = clips[first.saturating_sub(1)..].iter();
+        let kind = track.info.kind;
+        // (Selected or not: a block is all of one.)
+        let mut thin: Option<(Rect, bool)> = None;
+        let block = |(rect, on): (Rect, bool)| {
+            p.rect_filled(rect, 0.0, shade(kind, true, on));
+        };
+        for clip in shown.take_while(|c| c.place.start() < until) {
+            let x = |t: Time| self.scale.x(t);
+            let (a, b) = (x(clip.place.start()), x(clip.place.end()));
+            let rect = Rect::from_x_y_ranges(a..=b.max(a + 1.0), row.y_range());
+            if b - a < 3.0 {
+                let on = self.selected.contains(&clip.path);
+                match &mut thin {
+                    Some((r, same)) if a - r.right() < 1.0 && *same == on => {
+                        r.set_right(rect.right().max(r.right()));
+                    }
+                    _ => {
+                        thin.replace((rect, on)).into_iter().for_each(block);
+                    }
+                }
+                continue;
+            }
+            self.clip(p, clip, track, rect);
+        }
+        thin.into_iter().for_each(block);
+    }
+
+    fn clip(&self, p: &Painter, clip: &Clip, track: &Track, rect: Rect) {
+        let kind = track.info.kind;
+        let selected = self.selected.contains(&clip.path);
+        let body = rect.shrink2(vec2(0.5, 1.0));
+        let color = shade(kind, clip.enabled, selected);
+        if body.width() < 8.0 {
+            // (No room for more than its colour.)
+            p.rect_filled(body, 0.0, color);
+            return;
+        }
+        p.rect_filled(body, 2.0, color);
+        let line = match selected {
+            true => Stroke::new(1.5, colors::TEXT_STRONG),
+            false => Stroke::new(1.0, colors::SEPARATOR),
+        };
+        p.rect_stroke(body, 2.0, line, StrokeKind::Inside);
+        for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
+            if let Some(t) = t {
+                self.transition(p, clip, t, comes, rect);
+            }
+        }
+        let seen = body.intersect(self.scale.area);
+        if seen.width() < 26.0 {
+            return;
+        }
+        let name = self.name(clip);
+        let place = &clip.place;
+        let name = match (place.speed != 100.0, place.reverse) {
+            (_, true) => format!("{name} [-{}%]", round(place.speed)),
+            (true, _) => format!("{name} [{}%]", round(place.speed)),
+            _ => name,
+        };
+        let at = pos2(seen.left() + 5.0, body.top() + 3.0);
+        let inside = p.with_clip_rect(seen.shrink2(vec2(3.0, 0.0)).intersect(p.clip_rect()));
+        let font = FontId::proportional(11.0);
+        inside.text(
+            at,
+            Align2::LEFT_TOP,
+            name,
+            font,
+            Color32::from_black_alpha(230),
+        );
+    }
+
+    /// The clip's own name, else its source's.
+    fn name(&self, clip: &Clip) -> String {
+        if !clip.name.is_empty() {
+            return clip.name.clone();
+        }
+        let Some(source) = &clip.source else {
+            return String::new();
+        };
+        let view = self.stage.prim(source);
+        let name = view.as_ref().and_then(|v| v.value("name")?.as_str());
+        name.unwrap_or(source.name()).to_owned()
+    }
+
+    fn transition(&self, p: &Painter, clip: &Clip, t: &Transition, comes: bool, row: Rect) {
+        let (from, to) = match comes {
+            true => (clip.place.start() - t.before, clip.place.start() + t.after),
+            false => (clip.place.end() - t.before, clip.place.end()),
+        };
+        let from = if t.both {
+            from
+        } else {
+            from.max(clip.place.start())
+        };
+        let to = to.min(clip.place.end());
+        let x = self.scale.x(from)..=self.scale.x(to);
+        let rect = Rect::from_x_y_ranges(x, row.top() + 15.0..=row.bottom() - 2.0);
+        if rect.width() < 2.0 {
+            return;
+        }
+        p.rect_filled(rect, 1.0, Color32::from_rgb(0xc6, 0xae, 0x8a));
+        let line = Stroke::new(1.0, Color32::from_black_alpha(140));
+        p.line_segment([rect.left_bottom(), rect.right_top()], line);
+        p.rect_stroke(rect, 1.0, line, StrokeKind::Inside);
+    }
+
+    pub fn ruler(&self, p: &Painter, ruler: Rect, t: &Timeline) {
+        p.rect_filled(ruler, 0.0, colors::PANEL);
+        let rate = t.sequence.frame_rate;
+        let format = TimeFormat::timecode(rate.as_f64());
+        let frame = rate.frame_duration().as_seconds() * self.scale.scale;
+        let (big, parts) = step(frame, rate.as_f64().round() as i64, 90.0);
+        let first = rate.time_to_frame(self.scale.from).div_euclid(big) * big;
+        let last = rate.time_to_frame(self.scale.until()) + 1;
+        let zero = rate.time_to_frame(t.sequence.start_timecode);
+        let line = Stroke::new(1.0, colors::TEXT_DIM);
+        for n in (first..=last).step_by(big.max(1) as usize) {
+            let x = self.scale.x(rate.frame_to_time(n));
+            p.vline(x, ruler.bottom() - 9.0..=ruler.bottom(), line);
+            let at = pos2(x + 4.0, ruler.top() + 3.0);
+            let text = format.format(n + zero);
+            p.text(
+                at,
+                Align2::LEFT_TOP,
+                text,
+                FontId::proportional(10.0),
+                colors::TEXT_DIM,
+            );
+            for part in 1..parts {
+                let x = self.scale.x(rate.frame_to_time(n + big * part / parts));
+                p.vline(x, ruler.bottom() - 4.0..=ruler.bottom(), line);
+            }
+        }
+        // From the in point to the out point.
+        let s = &t.sequence;
+        if s.mark_in.is_some() || s.mark_out.is_some() {
+            let from = self.scale.x(s.mark_in.unwrap_or(Time::ZERO));
+            let to = self.scale.x(s.mark_out.unwrap_or(t.duration()));
+            let marked = Rect::from_x_y_ranges(from..=to.max(from), ruler.y_range());
+            p.rect_filled(marked, 0.0, colors::ACCENT.gamma_multiply(0.25));
+        }
+    }
+
+    pub fn playhead(&self, ui: &Ui, ruler: Rect, tracks: Rect, at: Time) {
+        let x = self.scale.x(at);
+        if !(ruler.left() - 6.0..=ruler.right() + 6.0).contains(&x) {
+            return;
+        }
+        let p = ui.painter_at(ruler.union(tracks));
+        let line = Stroke::new(1.0, colors::PLAYHEAD);
+        p.vline(x, ruler.bottom()..=tracks.bottom(), line);
+        let (top, low) = (ruler.bottom() - 11.0, ruler.bottom());
+        let head = vec![
+            pos2(x - 5.5, top),
+            pos2(x + 5.5, top),
+            pos2(x + 5.5, low - 5.0),
+            pos2(x, low),
+            pos2(x - 5.5, low - 5.0),
+        ];
+        p.add(Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE));
+    }
+
+    /// Where something dragged sticks.
+    pub fn edge(&self, p: &Painter, at: Time) {
+        let line = Stroke::new(1.0, colors::TEXT_STRONG);
+        p.vline(self.scale.x(at), self.scale.area.y_range(), line);
+    }
+
+    /// The rectangle that selects.
+    pub fn frame(&self, p: &Painter, rect: Rect) {
+        p.rect_filled(rect, 0.0, colors::ACCENT.gamma_multiply(0.15));
+        p.rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, colors::ACCENT),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+fn plain(kind: TrackKind) -> usize {
+    if kind == TrackKind::Audio {
+        SOUND
+    } else {
+        PICTURE
+    }
+}
+
+fn round(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// A track that cannot be changed.
+fn hatch(p: &Painter, row: Rect) {
+    let p = p.with_clip_rect(row.intersect(p.clip_rect()));
+    let line = Stroke::new(1.0, Color32::from_white_alpha(24));
+    let mut x = row.left() - row.height();
+    while x < row.right() {
+        p.line_segment(
+            [pos2(x, row.bottom()), pos2(x + row.height(), row.top())],
+            line,
+        );
+        x += 8.0;
+    }
+}

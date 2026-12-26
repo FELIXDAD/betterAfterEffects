@@ -5,6 +5,7 @@
 //! nothing is looked up on the stage: a question is a search in a sorted list.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use bae_model::{Change, PrimPath, Stage, Time, TimeRange};
 
@@ -18,14 +19,16 @@ pub struct Timeline {
     revision: u64,
 }
 
+/// A copy has the same clips as long as none of them changes: it costs next to
+/// nothing, however many there are.
 #[derive(Clone, Debug)]
 pub struct Track {
     pub info: TrackInfo,
     /// By where they begin.
-    clips: Vec<Clip>,
-    by_path: HashMap<PrimPath, usize>,
+    clips: Arc<[Clip]>,
+    by_path: Arc<HashMap<PrimPath, usize>>,
     /// What shows, one after the other; gaps are not in it.
-    spans: Vec<Span>,
+    spans: Arc<[Span]>,
 }
 
 /// The same things in the same places, whenever they were read.
@@ -249,7 +252,7 @@ impl Timeline {
     pub(crate) fn with_tracks(&self, tracks: BTreeMap<usize, Vec<Clip>>) -> Self {
         let mut new = self.clone();
         for (i, clips) in tracks {
-            new.tracks[i].clips = clips;
+            new.tracks[i].clips = clips.into();
             new.tracks[i].arrange();
         }
         new
@@ -306,9 +309,9 @@ impl Track {
         let clips = query::clips(stage, &info.path);
         let mut track = Track {
             info,
-            clips,
-            by_path: HashMap::new(),
-            spans: Vec::new(),
+            clips: clips.into(),
+            by_path: Arc::default(),
+            spans: Arc::default(),
         };
         track.lay_out();
         track
@@ -375,7 +378,7 @@ impl Track {
                 return;
             };
             match query::clip(stage, path, self.clips[*i].order) {
-                Some(new) => self.clips[*i] = new,
+                Some(new) => Arc::make_mut(&mut self.clips)[*i] = new,
                 None => {
                     *self = Track::read(stage, self.info.clone());
                     return;
@@ -386,7 +389,8 @@ impl Track {
     }
 
     fn arrange(&mut self) {
-        self.clips.sort_by_key(|c| (c.place.start(), c.order));
+        let clips = Arc::make_mut(&mut self.clips);
+        clips.sort_by_key(|c| (c.place.start(), c.order));
         self.lay_out();
     }
 
@@ -394,7 +398,7 @@ impl Track {
     /// children shows, and transitions lie over both of their clips.
     fn lay_out(&mut self) {
         let paths = self.clips.iter().enumerate();
-        self.by_path = paths.map(|(i, c)| (c.path.clone(), i)).collect();
+        self.by_path = Arc::new(paths.map(|(i, c)| (c.path.clone(), i)).collect());
         let mut pieces: Vec<(Time, Time, (bool, usize), Show)> = Vec::new();
         for (i, c) in self.clips.iter().enumerate() {
             let (start, end) = (c.place.start(), c.place.end());
@@ -444,7 +448,7 @@ impl Track {
         // (One that is turned off still covers what lies under it.)
         let mut spans = topmost(&mut pieces);
         spans.retain(|s| !matches!(s.show, Show::Clip(i) if !self.clips[i].enabled));
-        self.spans = spans;
+        self.spans = spans.into();
     }
 
     /// The clips by where they begin and by where they end.
