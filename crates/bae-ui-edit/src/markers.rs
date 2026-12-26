@@ -2,7 +2,6 @@
 //! dragged, and the panel that lists them.
 
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use bae_edit::query::{self, Marker};
 use bae_edit::{Timeline, nearest_frame};
@@ -109,8 +108,6 @@ pub(crate) fn run(session: &mut EditSession, what: &str, cx: &mut PanelContext<'
 pub(crate) struct Placed {
     pub marker: Marker,
     pub at: Time,
-    /// The clip it is seen on; else it is the sequence's own.
-    pub clip: Option<PrimPath>,
 }
 
 /// Those of the sequence in front, or of its clips that show `whose`.
@@ -127,7 +124,6 @@ fn listed(
         let own = own.map(|m| Placed {
             at: m.time,
             marker: m.clone(),
-            clip: None,
         });
         return own.collect();
     }
@@ -149,7 +145,6 @@ pub(crate) fn on_clip(session: &EditSession, stage: &Stage, clip: &query::Clip) 
         clip.place.contains(at).then(|| Placed {
             at,
             marker: m.clone(),
-            clip: Some(clip.path.clone()),
         })
     });
     placed.collect()
@@ -277,7 +272,7 @@ pub(crate) fn on_ruler(
         d.markers.sort_unstable();
         let first = all.iter().filter(|m| d.markers.contains(&m.path));
         let first = first.map(|m| m.time).min().unwrap_or_default();
-        let by = d.by.max(-first);
+        let by = d.by.max(Time::ZERO - first);
         cx.invoke_with("marker.move", json!({"markers": d.markers, "delta": by}));
     }
 }
@@ -520,7 +515,7 @@ impl Panel for MarkersPanel {
         let Some(t) = session.timeline().cloned() else {
             return;
         };
-        let all: Arc<[Placed]> = self.all(&session, cx.stage).into();
+        let all = self.all(&session, cx.stage);
         let inner = egui::UiBuilder::new().max_rect(list);
         ui.scope_builder(inner, |ui| {
             if all.is_empty() {
