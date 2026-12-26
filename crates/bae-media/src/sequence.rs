@@ -549,7 +549,7 @@ impl MediaSource for ImageSequenceSource {
         let path = self.frame_path(request.index)?;
         match self.format.id() {
             "jpeg" => crate::still::decode_jpeg(&path),
-            "exr" => crate::still::decode_exr(&path),
+            "exr" => crate::still::decode_exr(&path, request.full_floats),
             _ => self.format.open(&path)?.decode_cpu(&FrameRequest {
                 index: 0,
                 ..*request

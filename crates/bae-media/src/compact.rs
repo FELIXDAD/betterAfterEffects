@@ -53,8 +53,14 @@ pub(crate) fn pixel_bytes(video: &VideoInfo, request: &FrameRequest) -> u64 {
     let small = video.sample_type == SampleType::UInt && video.bit_depth <= 8;
     match small && as_asked(request, alpha) {
         true => 4,
+        false if full_floats(video, request) => 16,
         false => 8,
     }
+}
+
+/// Whether `video` is delivered as 32-bit floats ([`FrameRequest::full_floats`]).
+pub(crate) fn full_floats(video: &VideoInfo, request: &FrameRequest) -> bool {
+    request.full_floats && video.sample_type == SampleType::Float && video.bit_depth == 32
 }
 
 impl Compact {

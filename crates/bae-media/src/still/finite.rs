@@ -47,10 +47,13 @@ pub(super) fn halves(row: &mut [[u8; 8]]) {
     }
 }
 
-/// A pixel of a TIFF or PSD of 32-bit floats, by the rule of EXR files. The
-/// GPU makes it half floats, so the colours stay within those.
-pub(crate) fn floats(px: [f32; 4]) -> [f32; 4] {
+/// A pixel of 32-bit floats, by the rule of EXR files. Unless it stays `full`
+/// floats the GPU makes it half floats, so the colours stay within those.
+pub(crate) fn floats(px: [f32; 4], full: bool) -> [f32; 4] {
     let shown = if px.iter().all(|v| v.is_finite()) {
+        if full {
+            return px;
+        }
         px
     } else {
         repaired(px.map(half)).map(f16::to_f32)
