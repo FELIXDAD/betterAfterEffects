@@ -13,6 +13,8 @@
     /* By comp: the movie Premiere was given last. */
     var given = {};
     var project = null, playhead = null, busy = false, again = false;
+    /* Old movies that were still in use when Premiere was closed the last time: looked at once. */
+    var left = true;
 
     function failed(error) { show({state: 'failed', why: String(error.message || error)}); }
 
@@ -91,6 +93,7 @@
           if (project !== null) { wanted = []; }
           project = now.id;
           given = {};
+          left = true;
         }
         return bae.ask('comps').then(function (reply) {
           if (!reply) { show({state: 'no-bae'}); return null; }
@@ -109,8 +112,14 @@
             return Promise.resolve(change(comp)).then(function (changed) { changes += changed ? 1 : 0; });
           }).then(function () {
             var files = comps.reduce(function (all, c) { return all.concat(c.old); }, []);
-            // BAE deletes the old ones that nothing here shows any more.
-            return changes && files.length ? host('used', {files: files}).then(function (used) { return bae.ask('shown', {files: used}); }) : null;
+            if (!files.length || !(changes || left)) { return null; }
+            // BAE deletes the old ones that nothing here shows any more. (Windows keeps those that
+            // Premiere has had open. A project that shows none of the movies says nothing of them.)
+            var now = comps.map(function (c) { return c.file; }).filter(Boolean);
+            return host('used', {files: files.concat(now)}).then(function (used) {
+              left = false;
+              return used.length ? bae.ask('shown', {files: used}) : null;
+            });
           }).then(function () {
             var at = comps.filter(function (c) { return c.state.rendering; })[0];
             if (at) { show({state: 'rendering', name: at.name, done: at.state.rendering.done, total: at.state.rendering.total}); }

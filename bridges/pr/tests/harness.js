@@ -100,9 +100,11 @@ async function panel() {
     same('playing', clips(), [[0, 9, 'Title 1.mov']]);
     await sync.look();
     same('changed', [clips(), said.filter((x) => x.what === 'changed').length], [[[0, 9, 'Title 2.mov']], 1]);
-    same('the old one can go', asked.filter((a) => a[0] === 'shown'), [['shown', { files: [] }]]);
+    // At its first look too: what was still in use when Premiere was closed.
+    const told = () => asked.filter((a) => a[0] === 'shown').map((a) => a[1].files.map((f) => path.basename(f)));
+    same('the old one can go', told(), [['Title 1.mov'], ['Title 2.mov']]);
     await sync.look();
-    same('once', asked.filter((a) => a[0] === 'shown').length, 1);
+    same('once', told().length, 2);
 
     // Not by itself: when the button is clicked. The first movie is still in the project: another clip.
     sync.auto = false;

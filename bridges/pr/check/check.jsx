@@ -311,6 +311,7 @@
         open_base: function () { return openOne("base"); },
         describe_base: function () { return sequence(show("Check")); },
         frames_base: function () { return frames(show("Check"), "base", CHECK); },
+        sound_base: function () { return render(show("Check"), "base", "sound"); },
         movie_base: function () { return render(show("Check"), "base", "movie"); },
 
         transitions: function () {
@@ -403,6 +404,7 @@
         },
         describe_xml: function () { return sequence(show("Main")); },
         frames_xml: function () { return frames(show("Main"), "xml", MAIN); },
+        sound_xml: function () { return render(show("Main"), "xml", "sound"); },
         movie_xml: function () { return render(show("Main"), "xml", "movie"); },
         import_otio: function () {
             fresh("otio");
@@ -437,12 +439,12 @@
         steps: function () {
             var minutes = {movie_base: 8, movie_check: 10, movie_comp: 8, movie_xml: 8, movie_otio: 8, frames_base: 6, frames_check: 6};
             var needs = {
-                describe_base: "open_base", frames_base: "open_base", movie_base: "open_base", transitions: "open_base", effects: "open_base",
+                describe_base: "open_base", frames_base: "open_base", sound_base: "open_base", movie_base: "open_base", transitions: "open_base", effects: "open_base",
                 describe_check: "open_base", save_check: "open_base", open_check: "save_check",
                 movie_check: "open_check", sound_check: "open_check", frames_check: "open_check",
                 describe_comp: "open_comp", frames_comp: "open_comp", movie_comp: "open_comp", save_comp: "open_comp", panel_place: "open_comp",
                 panel_swap: "panel_place", panel_describe: "panel_place", panel_take: "open_comp",
-                describe_xml: "import_xml", frames_xml: "import_xml", movie_xml: "import_xml",
+                describe_xml: "import_xml", frames_xml: "import_xml", sound_xml: "import_xml", movie_xml: "import_xml",
                 describe_otio: "import_otio", frames_otio: "import_otio", movie_otio: "import_otio",
                 describe_base_xml: "import_base_xml", frames_base_xml: "import_base_xml", describe_ae: "open_ae"
             };
