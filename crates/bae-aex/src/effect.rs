@@ -80,6 +80,12 @@ pub struct Plugin {
     asks_layers: std::sync::atomic::AtomicBool,
     walks_layers: std::sync::atomic::AtomicBool,
     asks_keys: std::sync::atomic::AtomicBool,
+    /// It asks for all of its layer, whatever masks leave of it ([`PreRendered::whole`]);
+    /// learned likewise.
+    asks_whole: std::sync::atomic::AtomicBool,
+    /// It said what it covers without something it asked for: where the frame has room for
+    /// it is not known, and it is planned again.
+    misplaced: std::sync::atomic::AtomicBool,
     match_name: String,
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
@@ -1080,6 +1086,8 @@ impl Plugin {
             asks_layers: learned.layers(&match_name, LayerDetail::Facts).into(),
             walks_layers: learned.layers(&match_name, LayerDetail::Trees).into(),
             asks_keys: learned.layers(&match_name, LayerDetail::Keys).into(),
+            asks_whole: learned.whole(&match_name).into(),
+            misplaced: Default::default(),
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
@@ -3743,9 +3751,15 @@ fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
         RunnerError::CudaCrashed,
         RunnerError::NeedsSounds(Vec::new()),
     ];
-    if e == ONCE_MORE || e == MORE_VALUES || again.iter().any(|a| e == a.to_string()) {
-        return true;
-    }
+    e == ONCE_MORE
+        || e == MORE_VALUES
+        || again.iter().any(|a| e == a.to_string())
+        || asked_for_layers(e, layers)
+}
+
+/// Whether a frame with `layers` failed with `e` for want of something about them that the
+/// next one comes with.
+fn asked_for_layers(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
     let asked = |what| e == RunnerError::NeedsLayers(what).to_string();
     // Layers of a document have an id.
     layers.iter().any(|l| l.ae_id.is_some())
@@ -3958,11 +3972,22 @@ impl Effect for AexEffect {
         if !self.says_size() || input.is_empty() {
             return input;
         }
+        use std::sync::atomic::Ordering::Relaxed;
         match self.pre_render(params, input, None) {
-            Ok(p) => IRect::new(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom),
-            // The render fails the same way and passes its input through.
+            Ok(p) => {
+                if p.whole && !self.plugin.asks_whole.swap(true, Relaxed) {
+                    self.plugin.learned.learn_whole(&self.plugin.match_name);
+                    self.plugin.misplaced.store(true, Relaxed);
+                }
+                IRect::new(p.bounds.left, p.bounds.top, p.bounds.right, p.bounds.bottom)
+            }
+            // The render fails the same way and passes its input through, or by then BAE
+            // knows what the plug-in asks for.
             Err(e) => {
                 tracing::warn!("{}: {e}", self.def.name);
+                if asked_for_layers(&e, params.comp_layers) {
+                    self.plugin.misplaced.store(true, Relaxed);
+                }
                 input
             }
         }
@@ -3972,6 +3997,13 @@ impl Effect for AexEffect {
     /// place on the comp are told beside it (AE 26.2.1).
     fn gets_only_ink(&self) -> bool {
         self.caps.smart_render
+    }
+
+    /// One that asks for the colours under transparent pixels gets all of a masked layer
+    /// (AE 26.2.1), the others where masks leave something.
+    fn draws_beyond_masks(&self) -> bool {
+        let asks = &self.plugin.asks_whole;
+        self.caps.smart_render && asks.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// AE 26.2.1 asks a plug-in for what the comp shows of the layer and a
@@ -4133,6 +4165,13 @@ impl Effect for AexEffect {
             && self.gave_up.load(std::sync::atomic::Ordering::Relaxed)
         {
             return own.effect.item().render(ctx, params, input, output_roi);
+        }
+        // (Drawn where it was thought to be, it would be cut off there.)
+        let misplaced = &self.plugin.misplaced;
+        if misplaced.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            bae_gpu::warm_up::request_redraw();
+            let why = format!("{}: it draws elsewhere than planned", self.def.name);
+            return Err(RenderError::Unfinished(why));
         }
         let excess = &self.plugin.excess;
         match excess.keep_from(params, input.rect, || {
