@@ -2420,6 +2420,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "stroke"
       ]
     },
     {
@@ -5875,6 +5878,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "group-from-layers"
       ]
     },
     {
@@ -5977,6 +5983,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "frame-from-layers"
       ]
     },
     {
@@ -6664,6 +6673,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "global-light"
       ]
     },
     {
@@ -9753,6 +9765,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "lock-layers"
       ]
     },
     {
@@ -11882,6 +11897,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "select-and-mask"
       ]
     },
     {
@@ -11906,6 +11924,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "border"
       ]
     },
     {
@@ -11930,6 +11951,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "smooth"
       ]
     },
     {
@@ -11954,6 +11978,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "expand"
       ]
     },
     {
@@ -11978,6 +12005,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "contract"
       ]
     },
     {
@@ -12004,6 +12034,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "feather"
       ]
     },
     {
@@ -12114,6 +12147,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "load-selection"
       ]
     },
     {
@@ -12136,6 +12172,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "save-selection"
       ]
     },
     {

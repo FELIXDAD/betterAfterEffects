@@ -5155,7 +5155,10 @@
       "id": "selectionLabLassoTool",
       "label": "套索工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "patchMatchLassoTool",
@@ -5179,13 +5182,19 @@
       "id": "selectionLabMagicLassoTool",
       "label": "对象选择工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "selectionLabSmartBrushTool",
       "label": "快速选择工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "eyedropper2Tool",
@@ -5203,7 +5212,10 @@
       "id": "selectionLabDumbBrushTool",
       "label": "画笔工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "patchMatchHandTool",
@@ -5337,7 +5349,10 @@
       "id": "selectionLabRefineTool",
       "label": "调整边缘画笔工具",
       "group": null,
-      "options": null
+      "options": null,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "patchMatchTool",

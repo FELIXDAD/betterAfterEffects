@@ -863,7 +863,10 @@
       "label": "属性",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "select-and-mask"
+      ]
     },
     {
       "id": "static.patchmatch",
