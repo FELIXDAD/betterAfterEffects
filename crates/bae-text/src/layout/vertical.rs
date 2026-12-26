@@ -140,8 +140,15 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             let ink_end = group
                 .iter()
                 .rposition(|c| layout.chars[c.chars.start].kind == CharKind::Glyph);
+            // As far down as it gets: with much Tsume a mark takes less than no
+            // room, and what follows it starts higher up (AE).
             let width = ink_end.map_or(0., |k| {
-                group[..=k].iter().map(|c| c.advance).sum::<f64>() - group[k].trailing
+                let (mut y, mut far) = (0., 0_f64);
+                for cell in &group[..k] {
+                    y += cell.advance;
+                    far = far.max(y);
+                }
+                far.max(y + group[k].advance - group[k].trailing)
             });
             let alignment = Justification::from_token(&paragraph.justification);
             let width = if end == cells.len() && alignment.simple() != Justification::Left {
