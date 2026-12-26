@@ -2,6 +2,8 @@
 //! tool, the playhead, the selection, how the timeline is looked at; and the commands on
 //! what is selected.
 
+use std::collections::BTreeSet;
+
 use bae_app::AppBuilder;
 use bae_edit::query::TrackKind;
 use bae_edit::three_points;
@@ -24,6 +26,9 @@ pub(crate) const MARK: &str = "edit.mark";
 const CLEAR_MARKS: &str = "edit.clear_marks";
 pub(crate) const INSERT: &str = "edit.insert";
 pub(crate) const OVERWRITE: &str = "edit.overwrite";
+const TARGET: &str = "edit.target";
+const PATCH: &str = "edit.patch";
+const HEIGHT: &str = "edit.track_height";
 const ZOOM_IN: &str = "edit.zoom_in";
 const ZOOM_OUT: &str = "edit.zoom_out";
 const ZOOM_FIT: &str = "edit.zoom_fit";
@@ -125,16 +130,17 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         }
         GO => {
             let end = session.timeline().map(|t| t.duration());
+            let every = params.get("all").and_then(Value::as_bool) == Some(true);
             let to = match word("to") {
                 Some("start") => Some(Time::ZERO),
                 Some("end") => end,
-                Some("previous") => session.next_edit(true),
+                Some("previous") => session.next_edit(true, every),
                 Some("in") => session.marked().map(|r| r.start),
                 // (On the last frame of it.)
                 Some("out") => session
                     .marked()
                     .map(|r| (r.end - frame.unwrap_or_default()).max(r.start)),
-                _ => session.next_edit(false),
+                _ => session.next_edit(false, every),
             };
             if let Some(to) = to {
                 session.go_to(to);
@@ -217,7 +223,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         }
         SELECT_HERE => {
             let now = session.playhead();
-            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            let all = session.aimed(false).into_iter().flatten();
             let here = all.filter(|(_, c)| c.place.contains(now));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
         }
@@ -228,6 +234,14 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             };
             place(&mut session, mode, cx);
         }
+        TARGET | PATCH | HEIGHT => {
+            let half = match word("of") {
+                Some("video") => Some(0),
+                Some("audio") => Some(1),
+                _ => None,
+            };
+            tracks(&mut session, &action.id, half, number("by"));
+        }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
             let ripple = action.id == RIPPLE_DELETE;
@@ -235,13 +249,18 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("clip.delete", params);
         }
         ADD_EDIT => {
-            // Of what is selected, else of all there is.
+            // Of what is selected, else on the tracks that are targeted.
             let at = session.playhead();
             let mut params = json!({"sequence": sequence, "at": at, "linked": linked});
             let every = action.params.get("all").and_then(Value::as_bool);
-            if every != Some(true) && !chosen.is_empty() {
-                let tracks: std::collections::BTreeSet<_> =
-                    chosen.iter().filter_map(|c| c.parent()).collect();
+            if every != Some(true) {
+                let tracks: BTreeSet<_> = match chosen.is_empty() {
+                    true => session.targets().into_iter().collect(),
+                    false => chosen.iter().filter_map(|c| c.parent()).collect(),
+                };
+                if tracks.is_empty() {
+                    return true;
+                }
                 params["tracks"] = json!(tracks);
             }
             cx.invoke_with("clip.razor", params);
@@ -268,6 +287,43 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// What the keys do to the tracks: whether they are targets, whether a source goes to them, and
+/// how high they are.
+fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
+    let kinds = [TrackKind::Video, TrackKind::Audio];
+    let kind = half.map(|half| kinds[half]);
+    let Some(t) = session.timeline().cloned() else {
+        return;
+    };
+    let Some(view) = session.view() else { return };
+    match what {
+        TARGET => {
+            // All of them; where all are, none.
+            let own = t.tracks.iter().map(|t| &t.info);
+            let own: Vec<_> = own.filter(|t| Some(t.kind) == kind).collect();
+            let on = own.iter().all(|t| view.targeted(t));
+            for track in own.iter().filter(|t| view.targeted(t) == on) {
+                view.turn(&track.path);
+            }
+        }
+        PATCH => {
+            if let Some(half) = half {
+                view.patch[half].off = !view.patch[half].off;
+            }
+        }
+        _ => {
+            for (i, zoom) in view.zoom.iter_mut().enumerate() {
+                *zoom = match half {
+                    Some(half) if half != i => *zoom,
+                    Some(_) => (*zoom * 1.25_f32.powi(by as i32)).clamp(0.4, 12.0),
+                    None if by > 0 => 2.5,
+                    None => 0.6,
+                };
+            }
+        }
+    }
 }
 
 /// Those that move through time and mark it: a source monitor has its own.
@@ -310,14 +366,14 @@ fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
         Ok(points) => points,
         Err(why) => return cx.notice(&why.0),
     };
-    let first = |kind: TrackKind| {
-        let track = t.tracks.iter().find(|t| t.info.kind == kind);
-        track.map(|t| t.info.path.clone())
-    };
+    let [video, audio] = session.patched();
+    if video.is_none() && audio.is_none() {
+        return cx.notice("No track is patched to the source.");
+    }
     let params = json!({
         "source": item, "source_in": points.source_in, "source_out": points.source_out,
         "at": points.at, "mode": mode,
-        "video": first(TrackKind::Video), "audio": first(TrackKind::Audio),
+        "video": video, "audio": audio,
     });
     cx.invoke_with("clip.place", params);
     // On to where it ends, for the next one.

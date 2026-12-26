@@ -36,9 +36,11 @@ pub(crate) enum Drag {
     /// Something from elsewhere, one behind the other.
     Guests(Vec<Guest>),
     Playhead,
+    /// The time, and the tracks of a half.
     Pan {
         from: Time,
         down: f32,
+        half: usize,
     },
 }
 

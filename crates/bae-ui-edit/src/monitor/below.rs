@@ -8,9 +8,11 @@ use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color as colors};
 use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, tr};
-use egui::{Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
 
-use crate::habits::{Button, Face, Mark};
+use crate::face;
+use crate::habits::{Button, Face};
+use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
 use crate::timecode::timecode;
 
@@ -38,16 +40,8 @@ const STEPS: [(u32, &str); 5] = [
 pub(super) struct Below {
     zoom: usize,
     step: usize,
-    /// The part of the time that the ruler shows, from 0 to 1, and which end of it is held.
-    seen: (f32, f32),
-    held: Option<Grab>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Grab {
-    From,
-    To,
-    Whole,
+    /// The part of the time that the ruler shows.
+    seen: Seen,
 }
 
 impl Default for Below {
@@ -56,7 +50,6 @@ impl Default for Below {
             zoom: 0,
             step: 0,
             seen: (0.0, 1.0),
-            held: None,
         }
     }
 }
@@ -97,7 +90,10 @@ impl Below {
         };
         if let Some(t) = t {
             self.ruler(ui, session, t, along(row(RULER, 18.0)));
-            self.bar(ui, along(row(BAR, 13.0)));
+            let id = ui.id().with("bar");
+            if let Some(seen) = rail(ui, id, along(row(BAR, 13.0)), self.seen, 0.02) {
+                self.seen = seen;
+            }
         }
         row_of_buttons(ui, session, along(row(BUTTONS, 26.0)))
     }
@@ -240,57 +236,6 @@ impl Below {
             p.add(head);
         }
     }
-
-    /// Under the ruler: which part of the time that shows. Its ends zoom, its middle moves it.
-    fn bar(&mut self, ui: &Ui, row: Rect) {
-        let r = ui.interact(
-            row.expand(1.0),
-            ui.id().with("bar"),
-            Sense::click_and_drag(),
-        );
-        let (from, to) = self.seen;
-        let ends = [from, to].map(|part| row.left() + row.width() * part);
-        if let Some(at) = r.interact_pointer_pos()
-            && r.is_pointer_button_down_on()
-        {
-            let grab = *self.held.get_or_insert_with(|| {
-                let far = ends.map(|end| (at.x - end).abs());
-                match far {
-                    [a, b] if a.min(b) > row.height() => Grab::Whole,
-                    [a, b] if a <= b => Grab::From,
-                    _ => Grab::To,
-                }
-            });
-            let by = ui.input(|i| i.pointer.delta().x) / row.width().max(1.0);
-            let least = 0.02;
-            self.seen = match grab {
-                Grab::From => ((from + by).clamp(0.0, to - least), to),
-                Grab::To => (from, (to + by).clamp(from + least, 1.0)),
-                Grab::Whole => {
-                    let by = by.clamp(-from, 1.0 - to);
-                    (from + by, to + by)
-                }
-            };
-        } else {
-            self.held = None;
-        }
-        if bae_ui::clicks::double_clicked(&r) {
-            self.seen = (0.0, 1.0);
-        }
-        if r.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-        }
-        let p = ui.painter();
-        let y = row.center().y;
-        let [a, b] = [self.seen.0, self.seen.1].map(|part| row.left() + row.width() * part);
-        let high = row.height() / 2.0;
-        let body = Rect::from_x_y_ranges(a..=b.max(a + 2.0 * high), y - 3.0..=y + 3.0);
-        p.rect_filled(body, 3.0, colors::BUTTON_ON);
-        for x in [body.left() + high, body.right() - high] {
-            p.circle_filled(pos2(x, y), high - 0.5, colors::PANEL);
-            p.circle_stroke(pos2(x, y), high - 1.5, Stroke::new(1.5, colors::TEXT_DIM));
-        }
-    }
 }
 
 /// Only the picture or only the sound of what the source monitor shows, to be dragged.
@@ -406,7 +351,7 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
             Face::Icon(Icon::Play) if session.plays().is_some() => Face::Icon(Icon::Stop),
             face => face,
         };
-        draw(p, cell, face, color);
+        face::draw(p, cell, face, color);
         if r.on_hover_text(hint(b)).clicked() {
             pressed = invocation(b);
         }
@@ -431,7 +376,7 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
         });
     }
     let plus = cell(31.0);
-    draw(
+    face::draw(
         ui.painter(),
         plus,
         Face::Icon(Icon::Add),
@@ -440,56 +385,6 @@ fn row_of_buttons(ui: &mut Ui, session: &EditSession, row: Rect) -> Option<Invoc
     ui.interact(plus, ui.id().with("editor"), Sense::hover())
         .on_hover_text(format!("{}: {}", tr("Button Editor"), tr("Not made yet")));
     pressed
-}
-
-fn draw(p: &Painter, cell: Rect, face: Face, color: Color32) {
-    let square = Rect::from_center_size(cell.center(), vec2(16.0, 16.0));
-    let c = square.center();
-    let line = Stroke::new(1.3, color);
-    match face {
-        Face::Icon(icon) => icons::paint(p, square, icon, color),
-        Face::Text(text) => {
-            p.text(c, Align2::CENTER_CENTER, text, theme::font(12.0), color);
-        }
-        Face::Brace { left, mark } => {
-            let text = if left { "{" } else { "}" };
-            // The arrow comes to the brace from inside of it.
-            let side = if left { 1.0 } else { -1.0 };
-            let off = if mark == Mark::Arrow { 4.0 * side } else { 0.0 };
-            let at = c - vec2(off, 1.0);
-            p.text(at, Align2::CENTER_CENTER, text, theme::font(17.0), color);
-            match mark {
-                Mark::Arrow => {
-                    p.line_segment([c, pos2(c.x + 7.0 * side, c.y)], line);
-                    for up in [-3.0, 3.0] {
-                        p.line_segment([c, pos2(c.x + 3.0 * side, c.y + up)], line);
-                    }
-                }
-                Mark::Off => {
-                    let ends = [square.left_bottom(), square.right_top()];
-                    p.line_segment(ends, line);
-                }
-                Mark::None => {}
-            }
-        }
-        Face::Film { out, closes } => {
-            // Two pieces of film: apart where a gap stays.
-            let apart = if closes { 1.0 } else { 4.0 };
-            for side in [-1.0, 1.0] {
-                let (from, to) = (c.x + side * apart, c.x + side * 9.5);
-                let y = c.y + 1.0..=c.y + 6.0;
-                let piece = Rect::from_x_y_ranges(from.min(to)..=from.max(to), y);
-                p.rect_stroke(piece, 0.0, line, egui::StrokeKind::Inside);
-            }
-            let (tip, tail) = if out { (-6.0, 0.0) } else { (0.0, -6.0) };
-            p.line_segment([pos2(c.x, c.y + tail), pos2(c.x, c.y + tip)], line);
-            let back = if out { 3.0 } else { -3.0 };
-            for side in [-3.0, 3.0] {
-                let end = pos2(c.x + side, c.y + tip + back);
-                p.line_segment([pos2(c.x, c.y + tip), end], line);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
