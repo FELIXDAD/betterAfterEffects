@@ -53,6 +53,18 @@ pub(crate) fn set(
     Ok(())
 }
 
+/// What the schema says again.
+pub(crate) fn clear(tx: &mut Transaction<'_>, path: &PrimPath, attr: &str) -> Done {
+    for id in layers_with(tx.stage(), path) {
+        let there = |s: &bae_model::Sublayer| s.attr(path, attr).is_some();
+        if tx.stage().sublayer(&id).is_some_and(there) {
+            let (path, attr, spec) = (path.clone(), attr.to_owned(), None);
+            tx.apply_to(&id, Op::SetAttr { path, attr, spec })?;
+        }
+    }
+    Ok(())
+}
+
 /// Where a prim is written.
 fn layers_with(stage: &Stage, path: &PrimPath) -> Vec<SublayerId> {
     let all = stage.layer_stack().iter();

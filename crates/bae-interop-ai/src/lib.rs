@@ -64,6 +64,7 @@ pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
+pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedSymbol};
 pub use native::{Board, write_native};
 pub use pdf::draw::{Lack, Page};
 pub use pdf::{write_pdf, write_plain_pdf};
@@ -125,6 +126,18 @@ pub fn read_own_data(path: &Path) -> Result<Copied, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let data = pdf::own_data(&bytes).ok_or("it has no data of Illustrator's")?;
     read_native(&data)
+}
+
+/// Reads an .ai file to be a drawing of BAI, by Illustrator's own data in it.
+pub fn open_drawing(bytes: &[u8]) -> Result<OpenedDrawing, Error> {
+    let packed = match sniff(bytes) {
+        FileKind::Pdf => pdf::own_data(bytes),
+        FileKind::LegacyAi => Some(bytes.to_vec()),
+        _ => None,
+    };
+    let packed =
+        packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
+    native::drawing::open(&packed).map_err(|why| Error::Unsupported(why.into()))
 }
 
 /// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the

@@ -4,8 +4,8 @@
 use bae_anim::Curve;
 use bae_model::{PrimView, Time, Value};
 
+use super::Track;
 use super::sinc::Sinc;
-use super::{Track, db_gain};
 use crate::MediaError;
 use crate::audio::sample_to_time;
 
@@ -164,13 +164,9 @@ impl Track {
                 let step = speed(n);
                 let kernel = remap.kernel(step.abs());
                 let fade = (step.abs() / SLOWEST).min(1.0) as f32;
-                let gain = |i: usize| match self
-                    .automation
-                    .as_ref()
-                    .map(|c| c.sample(self.timing.layer_time(time(i))))
-                {
-                    Some(Value::Vec2(db)) => db.map(db_gain),
-                    _ => self.levels.map(db_gain),
+                let gain = |i: usize| {
+                    let at = time(i);
+                    self.loudness.at(self.timing.layer_time(at), at)
                 };
                 let (from, till) = (gain(first), gain(end));
                 for (i, dst) in out[first..end].iter_mut().enumerate() {

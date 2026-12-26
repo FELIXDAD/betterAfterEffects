@@ -21,6 +21,7 @@ render = ["bae-vector/render", "dep:bae-render", "dep:parking_lot", "dep:rustc-h
 # Illustrator keeps its texts as After Effects does.
 bae-interop-ae.workspace = true
 bae-anim.workspace = true
+bae-draw.workspace = true
 bae-model.workspace = true
 # The outlines of letters, where Illustrator cannot have the letters.
 bae-text.workspace = true

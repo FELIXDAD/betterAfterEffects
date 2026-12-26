@@ -385,7 +385,13 @@ pub fn segments(stage: &Stage, seq: &PrimPath, range: TimeRange) -> Vec<Segment>
 pub fn used_source_ranges(stage: &Stage, seq: &PrimPath) -> Vec<(PrimPath, TimeRange)>; // 给 21 打包裁片
 ```
 
-`bae-render` 把 `VideoItem` 转成 `RenderComp` 的图层（来源、变换、不透明度、混合模式、效果），过渡变成有两个输入的节点；`bae-media` 按 `AudioItem` 混音。#66 的 `query` 已经有"某时刻要叠的视频片段和能听到的音频片段"，扩展成上面的结构即可。
+**画面怎么来的**（2026-12-26 写成）：
+
+1. `bae-anim`（`eval/sequence.rs`）按 `Timeline::frame_at` 把此刻看得见的片段各变成一个图层，最上面的轨道排第一，交给原来画合成的那条路。序列因此和合成一样能当来源：序列放进序列、合成放进序列、序列放进合成，预览、缓存、导出都不另写。只算屏幕上的片段，和一共有多少片段无关。
+2. 片段自己的规矩也在那里：关键帧用源时间；没写位置时在画面正中；蒙版在效果之后（合成的图层是之前）；调整图层盖住下面所有轨道。
+3. 过渡是有两个输入的效果（`bae-render::effect::TransitionAt`）：`bae-render/src/sequence.rs` 把两边各画成一张满画幅的图，混合模式用先走的那个片段的。BAE 没有的过渡先按交叉溶解画。
+
+声音同样由 `Timeline` 说哪段什么时候响，`bae-media/src/mix/clips.rs` 混。
 
 ## 11. 命令约定
 
@@ -451,6 +457,16 @@ pub fn used_source_ranges(stage: &Stage, seq: &PrimPath) -> Vec<(PrimPath, TimeR
 | 拖动时预演一次（不写），波纹推移全部 | 4 毫秒 | 2.1 毫秒 | 3.1 毫秒 | |
 | 拖动时预演一次，全选移动 | 4 毫秒 | 3.0 毫秒 | **7.3 毫秒，超** | |
 | 修一个片段 | | 0.06 毫秒 | 0.08–0.6 毫秒 | |
+
+时间轴面板自己花的时间（不算显卡），同样 5000 个片段、20 条轨道，全部在画面里，面板 1600 × 900：
+
+| 一帧 | 时间 | 最慢的一帧 |
+|---|---|---|
+| 什么都不动 | 2.2 毫秒 | 2.4 毫秒 |
+| 拖着选中的一半（2500 个，对齐打开） | 7.6 毫秒 | 10.3 毫秒 |
+| 框选，框到全部 | 2.8 毫秒 | 3.4 毫秒 |
+
+2026-12-26 在 GitHub 的 Linux 虚拟机上量的，比 M6 慢。程序：`cargo run --release -p bae-ui-edit --example timeline_frames`。拖着的那一帧大部分是算草稿；不动鼠标就不重算。
 
 超了的都是一次动 5000 个片段的极端情况，存法不改（领导 2026-12-26 定），但有一条必须做到，界面照这个写：
 

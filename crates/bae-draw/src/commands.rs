@@ -18,8 +18,9 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::Serialize;
 
-pub use art::{ArtChanges, NewArt, NewKind};
+pub use art::{ArtChanges, NewArt, NewKind, NewMask};
 pub use artboard::{ArtboardLayout, NewArtboard};
+pub use drawing::{ColorMode, DrawingOutput};
 pub use look::NewItem;
 pub use order::To;
 pub use path::AnchorChange;
@@ -51,6 +52,46 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(order::GroupArt)?;
     // Covers in part: `ai:menu/ungroup`, `ai:menu/releaseMask`: the command only, no menu item
     to.register(order::UngroupArt)
+}
+
+/// Artwork made by other code than a command, in one that is running: a file that is opened.
+pub mod build {
+    use super::*;
+
+    pub use super::drawing::CreateDrawingParams as NewDrawing;
+
+    pub fn drawing(
+        tx: &mut Transaction<'_>,
+        new: NewDrawing,
+    ) -> Result<DrawingOutput, CommandError> {
+        drawing::CreateDrawing.run(tx, new)
+    }
+
+    /// `objects` in `within`, a layer or the layers of a drawing: the topmost first, above what is
+    /// there.
+    pub fn artwork(
+        tx: &mut Transaction<'_>,
+        within: &PrimPath,
+        objects: Vec<NewArt>,
+    ) -> Result<Vec<PrimPath>, CommandError> {
+        let all = objects.into_iter().enumerate();
+        all.map(|(i, new)| art::add(tx, within, i, new)).collect()
+    }
+
+    pub fn symbol(
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        name: String,
+        objects: Vec<NewArt>,
+    ) -> Result<PrimPath, CommandError> {
+        let folder = child(drawing, crate::SYMBOLS)?;
+        ensure_folder(tx, &folder)?;
+        let path = child(&folder, &new_name("symbol"))?;
+        create(tx, &path, PrimType::SYMBOL, None)?;
+        set(tx, &path, "name", Value::String(name))?;
+        artwork(tx, &path, objects)?;
+        Ok(path)
+    }
 }
 
 /// Publishes the commands to the app.

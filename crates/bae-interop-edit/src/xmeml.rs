@@ -754,6 +754,8 @@ fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
         outgoing: false,
         incoming: false,
         ease: (0.0, 0.0),
+        percent: (0.0, 100.0),
+        reverse: false,
     };
     Some((transition, cut))
 }

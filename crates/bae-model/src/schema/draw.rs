@@ -41,6 +41,10 @@ const ART: &[AttrDef] = &[
     boolean("locked", false),
     boolean("clips", false).doc("Its outline is the clipping path of the group or layer it is in."),
     prim_ref("style").doc("The graphic style it was given; it has all of it itself."),
+    string("ai:of").doc(
+        "The object of an .ai file it is: `<fingerprint of the file's data>:<number>`. What is \
+         as it was there is written back as it is there.",
+    ),
     bytes("ai:raw").doc("An object of an .ai file that BAE does not know, as it is there."),
 ];
 

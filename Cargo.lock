@@ -642,6 +642,7 @@ dependencies = [
 name = "bae-anim"
 version = "0.2.4"
 dependencies = [
+ "bae-edit",
  "bae-model",
  "flate2",
  "glam",
@@ -846,6 +847,7 @@ version = "0.2.4"
 dependencies = [
  "bae-anim",
  "bae-color",
+ "bae-draw",
  "bae-gpu",
  "bae-interop-ae",
  "bae-interop-ai",
@@ -917,6 +919,7 @@ version = "0.2.4"
 dependencies = [
  "bae-anim",
  "bae-app",
+ "bae-edit",
  "bae-gpu",
  "bae-interop-psd",
  "bae-model",
@@ -1286,9 +1289,14 @@ version = "0.2.4"
 dependencies = [
  "bae-app",
  "bae-edit",
+ "bae-gpu",
+ "bae-media",
+ "bae-model",
+ "bae-render",
  "bae-ui",
  "egui",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

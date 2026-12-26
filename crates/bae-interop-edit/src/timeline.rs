@@ -598,6 +598,9 @@ pub struct Transition {
     pub incoming: bool,
     /// How slowly it starts and ends, 0–1 (0: evenly).
     pub ease: (f64, f64),
+    /// How far it is at its start and at its end, in percent.
+    pub percent: (f64, f64),
+    pub reverse: bool,
     pub params: Vec<EffectParam>,
     pub raw: Option<String>,
 }

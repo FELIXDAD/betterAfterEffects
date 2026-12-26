@@ -252,6 +252,45 @@ fn transitions() {
     assert!(m.said("Shown"));
 }
 
+/// A transition that is only a part of itself, and one that runs backwards. The older ones say
+/// so beside their name.
+#[test]
+fn parts_of_transitions() {
+    let made = project(|p| {
+        let a = p.media("a.mp4", 20.0);
+        let x = |name, from, to| Item::transition(name, "Shown", from, to, true, true);
+        p.video(&[
+            Item::clip(a, 0.0, 4.0, 2.0),
+            x("ADBE Band Wipe", 3.5, 4.5),
+            Item::clip(a, 4.0, 6.0, 5.0),
+            x("ADBE Cross Dissolve", 5.5, 6.5),
+            Item::clip(a, 6.0, 9.0, 8.0),
+        ]);
+    });
+    let name = "<MatchName>ADBE Band Wipe</MatchName>";
+    let part =
+        "<StartPercent>0.25</StartPercent><EndPercent>0.5</EndPercent><Reverse>true</Reverse>";
+    let made = made.replacen(name, &format!("{name}{part}"), 1);
+    assert!(made.contains(part));
+    let m = import(made.as_bytes());
+    let t = m.read("/Edit");
+    let all: Vec<_> = t.tracks[0]
+        .clips()
+        .iter()
+        .filter_map(|c| {
+            let x = m.stage.prim(&c.path.child("transition_in").ok()?)?;
+            // (What is usual is not written down.)
+            let of = |attr: &str| x.value(attr).and_then(Value::as_f64);
+            let back = x.value("reverse").and_then(Value::as_bool);
+            Some((of("start_percent"), of("end_percent"), back))
+        })
+        .collect();
+    assert_eq!(
+        all,
+        [(Some(25.0), Some(50.0), Some(true)), (None, None, None)]
+    );
+}
+
 #[test]
 fn sound_keeps_its_gain_and_its_keys() {
     let m = import(

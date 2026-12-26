@@ -26,20 +26,20 @@ pub(super) enum Ink {
 }
 
 #[derive(Debug)]
-struct Stop {
+pub(super) struct Stop {
     /// 0 to 1.
-    at: f64,
-    ink: Ink,
-    opacity: f64,
+    pub at: f64,
+    pub ink: Ink,
+    pub opacity: f64,
     /// Where between this stop and the next the colour is half of each.
-    middle: f64,
+    pub middle: f64,
 }
 
 /// A gradient of the document's list.
 #[derive(Debug, Default)]
-struct Ramp {
+pub(super) struct Ramp {
     radial: bool,
-    stops: Vec<Stop>,
+    pub stops: Vec<Stop>,
 }
 
 /// What the document says before its first layer: colours and gradients.
@@ -58,11 +58,11 @@ pub(super) struct Setup {
 #[derive(Clone, Debug)]
 pub(super) struct Look {
     /// `None`: a pattern.
-    fill: Option<Ink>,
+    pub(super) fill: Option<Ink>,
     /// The stroke's and the fill's.
     patterns: [Option<Named>; 2],
-    stroke: Option<Ink>,
-    style: StrokeStyle,
+    pub(super) stroke: Option<Ink>,
+    pub(super) style: StrokeStyle,
     pub(super) even_odd: bool,
     pub opacity: f64,
     pub blend: BlendMode,
@@ -175,7 +175,7 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
         }),
         "k" => list(args).map(Ink::Cmyk),
         "Xa" => list(args).map(|[_, _, _, _, r, g, b]: [f64; 7]| Ink::Rgb([r, g, b])),
-        // `… (name) tint` and, of the second, its kind (1: RGB).
+        // `… (name) tint` and, of the second, its kind (0: CMYK, 1: RGB, its CMYK first).
         "x" => {
             let (color, rest) = args.split_once('(')?;
             let tint = numbers(rest.rsplit_once(')')?.1).next()?;
@@ -193,8 +193,14 @@ fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
             let (color, rest) = args.split_once('(')?;
             let mut rest = numbers(rest.rsplit_once(')')?.1);
             let (tint, kind) = (rest.next()?, rest.next()?);
-            let [_, _, _, _, r, g, b] = list(color)?;
-            (kind == 1.0).then(|| spot(tint, Ink::Rgb([r, g, b])))
+            match kind as i64 {
+                0 => Some(spot(tint, Ink::Cmyk(list(color)?))),
+                1 => {
+                    let [_, _, _, _, r, g, b] = list(color)?;
+                    Some(spot(tint, Ink::Rgb([r, g, b])))
+                }
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -350,6 +356,18 @@ impl Look {
         }
     }
 
+    /// The gradient of the fill or the stroke: where it is, and its colours as the document has
+    /// them. `Some(None)`: one that is not read.
+    pub fn gradient<'s>(
+        &self,
+        stroke: bool,
+        setup: &'s Setup,
+    ) -> Option<Option<(Gradient, &'s Ramp)>> {
+        let placed = self.gradients[usize::from(stroke)].as_ref()?;
+        let ramp = setup.ramps.get(&placed.name).and_then(Option::as_ref);
+        Some(setup.gradient(placed).zip(ramp))
+    }
+
     /// Whether the stroke and the fill that `op` paints are patterns, and which.
     pub fn patterns(&self, op: &str) -> [Option<Option<&Named>>; 2] {
         let [fill, stroke] = &self.gradients;
@@ -489,8 +507,13 @@ impl Setup {
         self.profile = packed.and_then(profile);
     }
 
+    /// Whether the document is one of inks.
+    pub fn is_cmyk(&self) -> bool {
+        self.cmyk
+    }
+
     /// By the profile of the document, if it has one, else as prints usually look.
-    fn rgb(&self, ink: Ink) -> [f64; 3] {
+    pub fn rgb(&self, ink: Ink) -> [f64; 3] {
         let print = |inks| match &self.profile {
             Some(profile) => profile.to_rgb(inks),
             None => printed(inks),
