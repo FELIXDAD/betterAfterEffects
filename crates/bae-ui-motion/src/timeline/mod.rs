@@ -77,6 +77,8 @@ const ROW_H: f32 = 17.0;
 /// AE 26: a 31 pt header over a 1 pt line, 18 pt column titles over a line.
 const HEAD_H: f32 = 32.0;
 const COLS_H: f32 = 19.0;
+/// The line that goes along with a preview (AE 26.2.1: one pixel, below the ruler).
+const PREVIEW_LINE: Color32 = Color32::from_rgb(252, 0, 0);
 const FOOT_H: f32 = 19.0;
 /// The shortest the Timeline lays out: header, column titles, footer and
 /// three rows; a shorter panel scrolls.
@@ -785,7 +787,7 @@ impl TimelinePanel {
         let Some(info) = common::active_comp(stage, session) else {
             return;
         };
-        let now = session.lock().time(&info.path);
+        let now = session.lock().indicator(&info.path);
         match id {
             actions::ids::SELECT_VISIBLE_KEYS => self.select_visible_keys(stage, session),
             // ; — frames around the CTI, or back to the whole comp.
@@ -1643,7 +1645,12 @@ impl TimelinePanel {
             return;
         };
         session.lock().update_preview(cx, &info);
-        let now = session.lock().time(&info.path);
+        // While a preview runs the indicator stays, and `now` is the picture shown.
+        let (now, indicator, preview) = {
+            let s = session.lock();
+            let comp = &info.path;
+            (s.time(comp), s.indicator(comp), s.preview_time(comp))
+        };
         self.graph_mode = session.lock().graph_editor;
         let graph_left = full.left() + cols.viewport + 2.0;
         let graph_w = (full.right() - graph_left).max(40.0);
@@ -1760,9 +1767,11 @@ impl TimelinePanel {
 
         let (pointer_x, shift) =
             ui.input(|i| (i.pointer.interact_pos().map(|p| p.x), i.modifiers.shift));
-        self.marker_plan = self.plan_marker_drag(stage, &info, &axis, now, pointer_x, shift);
-        self.bar_plan = self.plan_bar_drag(stage, &info, &axis, now, pointer_x, shift);
-        self.header(ui, cx, &session, &info, head, colrow, cols, &axis, now);
+        self.marker_plan = self.plan_marker_drag(stage, &info, &axis, indicator, pointer_x, shift);
+        self.bar_plan = self.plan_bar_drag(stage, &info, &axis, indicator, pointer_x, shift);
+        self.header(
+            ui, cx, &session, &info, head, colrow, cols, &axis, indicator,
+        );
 
         // Share one parent menu across the visible rows.
         let layers = self.layer_list(stage, &info.path);
@@ -2225,7 +2234,7 @@ impl TimelinePanel {
                 self.fit_time(&info, a, b);
             }
             if out.zoom_by != 0.0 {
-                self.zoom_step(out.zoom_by, &info, now);
+                self.zoom_step(out.zoom_by, &info, indicator);
             }
             cti_body.max.y -= crate::graph::BAR_H;
         }
@@ -2240,8 +2249,13 @@ impl TimelinePanel {
                 p.vline(axis.x(*t), cti_body.y_range(), Stroke::new(1.0, c.color));
             }
         }
-        let x = axis.x(now);
-        p.vline(x, cti_body.y_range(), Stroke::new(1.0, color::PLAYHEAD));
+        let line = |t, color| {
+            p.vline(axis.x(t), cti_body.y_range(), Stroke::new(1.0, color));
+        };
+        line(indicator, color::PLAYHEAD);
+        if let Some(at) = preview {
+            line(at, PREVIEW_LINE);
+        }
 
         let switches_x = [Column::Switches, Column::Modes]
             .into_iter()
@@ -2253,7 +2267,7 @@ impl TimelinePanel {
             foot,
             &info,
             &axis,
-            now,
+            indicator,
             graph_left,
             switches_x,
             render_time,

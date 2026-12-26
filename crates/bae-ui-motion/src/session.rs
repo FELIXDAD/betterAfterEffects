@@ -137,8 +137,9 @@ pub struct Playback {
     revision: Option<u64>,
     /// Range played (Preview panel ▸ Range); playback loops or stops at its end.
     pub range: TimeRange,
-    /// The current time before playing (kept on stop when Move Time To
-    /// Preview Time is off).
+    /// The current time before playing: where the indicator stays
+    /// ([`Session::indicator`]), and where the time goes back to on stop when
+    /// Move Time To Preview Time is off.
     before: Time,
     /// When playback was asked for: the pre-roll waits a little at most.
     requested: Instant,
@@ -1468,6 +1469,19 @@ impl Session {
         self.times.get(comp).copied().unwrap_or(Time::ZERO)
     }
 
+    /// Where the current-time indicator of `comp` is: a preview leaves it where it was (AE), and
+    /// a line of its own goes along with the pictures ([`Self::preview_time`]).
+    pub fn indicator(&self, comp: &PrimPath) -> Time {
+        let playing = self.playback.as_ref().filter(|pb| pb.comp == *comp);
+        playing.map_or_else(|| self.time(comp), |pb| pb.before)
+    }
+
+    /// The time of the picture a preview of `comp` shows, while one runs.
+    pub fn preview_time(&self, comp: &PrimPath) -> Option<Time> {
+        let playing = self.playback.as_ref().is_some_and(|pb| pb.comp == *comp);
+        playing.then(|| self.time(comp))
+    }
+
     /// The layer opened in the Layer panel (from the Timeline), if any.
     pub fn opened_layer(&self) -> Option<&PrimPath> {
         self.layer_panel.as_ref()
@@ -1490,6 +1504,9 @@ impl Session {
             .map(|pb| pb.range);
         match playing {
             Some(range) if range.contains(at) => {
+                if let Some(pb) = &mut self.playback {
+                    pb.before = at;
+                }
                 self.restart_clock(at);
                 self.audio_clock = self.audio_clock && self.cue_sound(Duration::ZERO);
             }
@@ -1529,6 +1546,12 @@ impl Session {
                 ..Default::default()
             };
         }
+    }
+
+    /// Tests: a preview shows the picture at `t`.
+    #[cfg(test)]
+    pub(crate) fn show_at(&mut self, info: &CompInfo, t: Time) {
+        self.update_time(info, t);
     }
 
     fn update_time(&mut self, info: &CompInfo, t: Time) -> Time {
@@ -2680,14 +2703,27 @@ mod tests {
         s.set_time(&info, Time::from_seconds(0.7));
         s.play(&info);
         assert_eq!(s.time(&info.path), Time::from_seconds(0.5));
+        // The indicator stays where it was.
+        let was = info.frame_rate.snap(Time::from_seconds(0.7));
+        assert_eq!(s.indicator(&info.path), was);
+        assert_eq!(s.preview_time(&info.path), Some(Time::from_seconds(0.5)));
         // Move time to preview time off: Spacebar goes back to where it was.
         s.preview.profiles[0].move_time = false;
         s.stop_preview(&info);
         assert!(!s.is_playing());
-        assert_eq!(
-            s.time(&info.path),
-            info.frame_rate.snap(Time::from_seconds(0.7))
-        );
+        assert_eq!(s.time(&info.path), was);
+        assert_eq!(s.preview_time(&info.path), None);
+        // On: it goes to the picture shown last.
+        s.preview.profiles[0].move_time = true;
+        s.play(&info);
+        s.stop_preview(&info);
+        assert_eq!(s.time(&info.path), Time::from_seconds(0.5));
+        assert_eq!(s.indicator(&info.path), Time::from_seconds(0.5));
+        // Another time while it plays: the preview goes on from there, the indicator too.
+        s.play(&info);
+        s.set_time(&info, Time::from_seconds(0.8));
+        assert!(s.is_playing());
+        assert_eq!(s.indicator(&info.path), Time::from_seconds(0.8));
     }
 
     #[test]
