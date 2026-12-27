@@ -441,6 +441,7 @@ fn is_unit(stage: &Stage, art: &PrimPath) -> bool {
         || look::items(&view).len() > 1
         || scene::is_live_paint(&view)
         || query::mask(stage, art).is_some()
+        || !crate::effects::of(stage, art).is_empty()
         || query::artwork(stage, art).iter().any(|inside| {
             let view = stage.prim(inside);
             view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))

@@ -319,6 +319,7 @@ pub(super) fn new_path(path: &BezPath, within: Affine, look: Option<&Look>, plai
         name: None,
         set,
         mask: None,
+        effects: Vec::new(),
     }
 }
 
@@ -398,6 +399,7 @@ impl Command for Pathfinder {
                 name: None,
                 set: BTreeMap::new(),
                 mask: None,
+                effects: Vec::new(),
             },
         };
         let index = tx
