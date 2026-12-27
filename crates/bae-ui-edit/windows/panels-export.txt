@@ -2,7 +2,7 @@
 # settings, preview. The queue behind it is the one all programs share. Only what a format is called
 # was read, but for H.264 and Waveform Audio. English names of controls were not measured.
 
-panel pr.export "Export" "导出"
+panel pr.export "Export" "导出" wide=1500
   row
     column wide=304
       note "Destinations" "目标"

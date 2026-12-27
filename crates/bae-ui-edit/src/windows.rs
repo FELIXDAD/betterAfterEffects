@@ -261,6 +261,21 @@ mod tests {
         }
     }
 
+    /// Pictures of all of them, where somebody wants them (docs/spec/table-windows.md).
+    #[test]
+    fn pictures_of_the_windows() {
+        let Some(folder) = table::pictures::wanted() else {
+            return;
+        };
+        let sides = || {
+            let (program, _) = SharedEdit::both();
+            let dialogs = TableDialogs::new(tables(), Dialogs::new(program));
+            (dialogs, Box::new(NotYet(&PREMIERE)) as Box<dyn Side>)
+        };
+        let made = table::pictures::sheets(tables(), &sides, &[], &folder);
+        println!("{:#?}", made.unwrap());
+    }
+
     #[test]
     fn every_window_can_be_drawn() {
         let wrong = table::once::wrong(tables(), &mut NotYet(&PREMIERE));
