@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-NEWDOCUMENT-001",
@@ -73,7 +73,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Template Search"
         },
         {
           "kind": "ScrollBar",
@@ -84,7 +85,8 @@
             16.0,
             558.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -100,7 +102,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Name"
         },
         {
           "kind": "Edit",
@@ -116,7 +119,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -132,7 +138,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -148,7 +157,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Resolution",
+          "display": "72",
+          "unit": "ppi"
         }
       ],
       "frequentColors": [
@@ -168,7 +180,9 @@
             44.67,
             91.33,
             16.67
-          ]
+          ],
+          "en": "Recent",
+          "checked": true
         },
         {
           "label": "已保存",
@@ -177,7 +191,8 @@
             46.67,
             40.0,
             14.0
-          ]
+          ],
+          "en": "Saved"
         },
         {
           "label": "照片",
@@ -186,7 +201,8 @@
             47.33,
             26.67,
             12.67
-          ]
+          ],
+          "en": "Photo"
         },
         {
           "label": "打印",
@@ -195,7 +211,8 @@
             47.33,
             26.0,
             13.33
-          ]
+          ],
+          "en": "Print"
         },
         {
           "label": "图稿和插图",
@@ -204,7 +221,8 @@
             46.0,
             67.33,
             14.0
-          ]
+          ],
+          "en": "Art & Illustration"
         },
         {
           "label": "Web",
@@ -213,7 +231,8 @@
             48.0,
             26.0,
             10.67
-          ]
+          ],
+          "en": "Web"
         },
         {
           "label": "移动设备",
@@ -222,7 +241,8 @@
             46.67,
             54.67,
             13.33
-          ]
+          ],
+          "en": "Mobile"
         },
         {
           "label": "胶片和视频",
@@ -231,7 +251,8 @@
             46.0,
             68.67,
             14.0
-          ]
+          ],
+          "en": "Film & Video"
         },
         {
           "label": "预设详细信息",
@@ -240,7 +261,8 @@
             97.33,
             70.67,
             10.67
-          ]
+          ],
+          "en": "Preset Details"
         },
         {
           "label": "文档名称下划线",
@@ -249,7 +271,8 @@
             150.67,
             241.33,
             1.33
-          ]
+          ],
+          "en": "Document Name Underline"
         },
         {
           "label": "保存图标",
@@ -258,7 +281,8 @@
             123.33,
             21.33,
             20.67
-          ]
+          ],
+          "en": "Save Preset"
         },
         {
           "label": "宽度",
@@ -267,7 +291,8 @@
             182.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Width"
         },
         {
           "label": "单位",
@@ -276,7 +301,9 @@
             182.67,
             186.0,
             32.0
-          ]
+          ],
+          "en": "Units",
+          "display": "厘米"
         },
         {
           "label": "高度",
@@ -285,7 +312,8 @@
             245.33,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Height"
         },
         {
           "label": "纵向",
@@ -294,7 +322,9 @@
             248.0,
             23.33,
             27.33
-          ]
+          ],
+          "en": "Portrait",
+          "checked": true
         },
         {
           "label": "横向",
@@ -303,7 +333,9 @@
             250.67,
             27.33,
             22.0
-          ]
+          ],
+          "en": "Landscape",
+          "checked": false
         },
         {
           "label": "画板",
@@ -312,7 +344,9 @@
             253.33,
             14.67,
             14.67
-          ]
+          ],
+          "en": "Artboards",
+          "checked": false
         },
         {
           "label": "分辨率",
@@ -321,7 +355,8 @@
             306.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Resolution"
         },
         {
           "label": "分辨率单位",
@@ -330,7 +365,9 @@
             306.0,
             186.0,
             32.0
-          ]
+          ],
+          "en": "Resolution Units",
+          "display": "像素/英寸"
         },
         {
           "label": "颜色模式",
@@ -339,7 +376,9 @@
             368.67,
             168.0,
             32.0
-          ]
+          ],
+          "en": "Color Mode",
+          "display": "RGB 颜色"
         },
         {
           "label": "位深",
@@ -348,7 +387,9 @@
             368.67,
             90.0,
             32.0
-          ]
+          ],
+          "en": "Bit Depth",
+          "display": "16 bit"
         },
         {
           "label": "背景内容",
@@ -357,7 +398,9 @@
             430.0,
             226.0,
             32.0
-          ]
+          ],
+          "en": "Background Contents",
+          "display": "白色"
         },
         {
           "label": "背景色块",
@@ -366,7 +409,8 @@
             430.0,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Background Color Swatch"
         },
         {
           "label": "高级选项",
@@ -375,7 +419,9 @@
             474.0,
             61.33,
             10.67
-          ]
+          ],
+          "en": "Advanced Options",
+          "display": "展开"
         },
         {
           "label": "颜色配置文件",
@@ -384,7 +430,9 @@
             521.33,
             270.0,
             32.0
-          ]
+          ],
+          "en": "Color Profile",
+          "display": "sRGB IEC61966-2.1"
         },
         {
           "label": "像素长宽比",
@@ -393,7 +441,9 @@
             582.67,
             270.0,
             32.0
-          ]
+          ],
+          "en": "Pixel Aspect Ratio",
+          "display": "方形像素"
         },
         {
           "label": "创建",
@@ -402,7 +452,8 @@
             660.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Create"
         },
         {
           "label": "关闭",
@@ -411,30 +462,39 @@
             660.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Close"
         }
       ],
       "screenshot": "new-document.png",
       "fields": [
         {
           "label": "文档名称",
-          "display": null
+          "display": null,
+          "en": "Document Name"
         },
         {
           "label": "宽度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Width",
+          "unit": "cm"
         },
         {
           "label": "高度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Height",
+          "unit": "cm"
         },
         {
           "label": "分辨率",
-          "display": "72"
+          "display": "72",
+          "en": "Resolution",
+          "unit": "ppi"
         },
         {
           "label": "模板搜索",
-          "display": null
+          "display": null,
+          "en": "Template Search"
         }
       ],
       "styleResizable": true,
@@ -497,7 +557,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Template Search"
         },
         {
           "kind": "ScrollBar",
@@ -508,7 +569,8 @@
             16.0,
             704.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -524,7 +586,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Name"
         },
         {
           "kind": "Edit",
@@ -540,7 +603,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -556,7 +622,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -572,7 +641,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Resolution",
+          "display": "72",
+          "unit": "ppi"
         }
       ],
       "frequentColors": [
@@ -592,7 +664,9 @@
             44.67,
             91.33,
             16.67
-          ]
+          ],
+          "en": "Recent",
+          "checked": true
         },
         {
           "label": "已保存",
@@ -601,7 +675,8 @@
             46.67,
             40.0,
             14.0
-          ]
+          ],
+          "en": "Saved"
         },
         {
           "label": "照片",
@@ -610,7 +685,8 @@
             47.33,
             26.67,
             12.67
-          ]
+          ],
+          "en": "Photo"
         },
         {
           "label": "打印",
@@ -619,7 +695,8 @@
             47.33,
             26.0,
             13.33
-          ]
+          ],
+          "en": "Print"
         },
         {
           "label": "图稿和插图",
@@ -628,7 +705,8 @@
             46.0,
             67.33,
             14.0
-          ]
+          ],
+          "en": "Art & Illustration"
         },
         {
           "label": "Web",
@@ -637,7 +715,8 @@
             48.0,
             26.0,
             10.67
-          ]
+          ],
+          "en": "Web"
         },
         {
           "label": "移动设备",
@@ -646,7 +725,8 @@
             46.67,
             54.67,
             13.33
-          ]
+          ],
+          "en": "Mobile"
         },
         {
           "label": "胶片和视频",
@@ -655,7 +735,8 @@
             46.0,
             68.67,
             14.0
-          ]
+          ],
+          "en": "Film & Video"
         },
         {
           "label": "预设详细信息",
@@ -664,7 +745,8 @@
             97.33,
             70.67,
             10.67
-          ]
+          ],
+          "en": "Preset Details"
         },
         {
           "label": "文档名称下划线",
@@ -673,7 +755,8 @@
             150.67,
             241.33,
             1.33
-          ]
+          ],
+          "en": "Document Name Underline"
         },
         {
           "label": "保存图标",
@@ -682,7 +765,8 @@
             123.33,
             21.33,
             20.67
-          ]
+          ],
+          "en": "Save Preset"
         },
         {
           "label": "宽度",
@@ -691,7 +775,8 @@
             182.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Width"
         },
         {
           "label": "单位",
@@ -700,7 +785,9 @@
             182.67,
             186.0,
             32.0
-          ]
+          ],
+          "en": "Units",
+          "display": "厘米"
         },
         {
           "label": "高度",
@@ -709,7 +796,8 @@
             245.33,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Height"
         },
         {
           "label": "纵向",
@@ -718,7 +806,9 @@
             248.0,
             23.33,
             27.33
-          ]
+          ],
+          "en": "Portrait",
+          "checked": true
         },
         {
           "label": "横向",
@@ -727,7 +817,9 @@
             250.67,
             27.33,
             22.0
-          ]
+          ],
+          "en": "Landscape",
+          "checked": false
         },
         {
           "label": "画板",
@@ -736,7 +828,9 @@
             253.33,
             14.67,
             14.67
-          ]
+          ],
+          "en": "Artboards",
+          "checked": false
         },
         {
           "label": "分辨率",
@@ -745,7 +839,8 @@
             306.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Resolution"
         },
         {
           "label": "分辨率单位",
@@ -754,7 +849,9 @@
             306.0,
             186.0,
             32.0
-          ]
+          ],
+          "en": "Resolution Units",
+          "display": "像素/英寸"
         },
         {
           "label": "颜色模式",
@@ -763,7 +860,9 @@
             368.67,
             168.0,
             32.0
-          ]
+          ],
+          "en": "Color Mode",
+          "display": "RGB 颜色"
         },
         {
           "label": "位深",
@@ -772,7 +871,9 @@
             368.67,
             90.0,
             32.0
-          ]
+          ],
+          "en": "Bit Depth",
+          "display": "16 bit"
         },
         {
           "label": "背景内容",
@@ -781,7 +882,9 @@
             430.0,
             226.0,
             32.0
-          ]
+          ],
+          "en": "Background Contents",
+          "display": "白色"
         },
         {
           "label": "背景色块",
@@ -790,7 +893,8 @@
             430.0,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Background Color Swatch"
         },
         {
           "label": "高级选项",
@@ -799,7 +903,9 @@
             474.0,
             60.67,
             10.67
-          ]
+          ],
+          "en": "Advanced Options",
+          "display": "展开"
         },
         {
           "label": "颜色配置文件",
@@ -808,7 +914,9 @@
             521.33,
             270.0,
             32.0
-          ]
+          ],
+          "en": "Color Profile",
+          "display": "sRGB IEC61966-2.1"
         },
         {
           "label": "像素长宽比",
@@ -817,7 +925,9 @@
             582.67,
             270.0,
             32.0
-          ]
+          ],
+          "en": "Pixel Aspect Ratio",
+          "display": "方形像素"
         },
         {
           "label": "创建",
@@ -826,7 +936,8 @@
             806.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Create"
         },
         {
           "label": "关闭",
@@ -835,30 +946,39 @@
             806.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Close"
         }
       ],
       "screenshot": "new-document-wide.png",
       "fields": [
         {
           "label": "文档名称",
-          "display": null
+          "display": null,
+          "en": "Document Name"
         },
         {
           "label": "宽度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Width",
+          "unit": "cm"
         },
         {
           "label": "高度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Height",
+          "unit": "cm"
         },
         {
           "label": "分辨率",
-          "display": "72"
+          "display": "72",
+          "en": "Resolution",
+          "unit": "ppi"
         },
         {
           "label": "模板搜索",
-          "display": null
+          "display": null,
+          "en": "Template Search"
         }
       ],
       "styleResizable": true,
@@ -921,7 +1041,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Name"
         },
         {
           "kind": "Edit",
@@ -937,7 +1058,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -953,7 +1077,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height",
+          "display": "37.57",
+          "unit": "cm"
         },
         {
           "kind": "Edit",
@@ -969,7 +1096,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Resolution",
+          "display": "72",
+          "unit": "ppi"
         },
         {
           "kind": "ScrollBar",
@@ -980,7 +1110,8 @@
             16.0,
             330.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -991,7 +1122,8 @@
             16.0,
             368.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -1007,7 +1139,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Template Search"
         }
       ],
       "frequentColors": [
@@ -1027,7 +1160,9 @@
             44.67,
             91.33,
             16.67
-          ]
+          ],
+          "en": "Recent",
+          "checked": true
         },
         {
           "label": "已保存",
@@ -1036,7 +1171,8 @@
             46.67,
             40.0,
             14.0
-          ]
+          ],
+          "en": "Saved"
         },
         {
           "label": "照片",
@@ -1045,7 +1181,8 @@
             47.33,
             26.67,
             12.67
-          ]
+          ],
+          "en": "Photo"
         },
         {
           "label": "打印",
@@ -1054,7 +1191,8 @@
             47.33,
             26.0,
             13.33
-          ]
+          ],
+          "en": "Print"
         },
         {
           "label": "图稿和插图",
@@ -1063,7 +1201,8 @@
             46.0,
             67.33,
             14.0
-          ]
+          ],
+          "en": "Art & Illustration"
         },
         {
           "label": "Web",
@@ -1072,7 +1211,8 @@
             48.0,
             26.0,
             10.67
-          ]
+          ],
+          "en": "Web"
         },
         {
           "label": "移动设备",
@@ -1081,7 +1221,8 @@
             46.67,
             54.67,
             13.33
-          ]
+          ],
+          "en": "Mobile"
         },
         {
           "label": "胶片和视频",
@@ -1090,7 +1231,8 @@
             46.0,
             68.67,
             14.0
-          ]
+          ],
+          "en": "Film & Video"
         },
         {
           "label": "预设详细信息",
@@ -1099,7 +1241,8 @@
             97.33,
             70.67,
             10.67
-          ]
+          ],
+          "en": "Preset Details"
         },
         {
           "label": "文档名称下划线",
@@ -1108,7 +1251,8 @@
             150.67,
             241.33,
             1.33
-          ]
+          ],
+          "en": "Document Name Underline"
         },
         {
           "label": "保存图标",
@@ -1117,7 +1261,8 @@
             123.33,
             30.0,
             30.0
-          ]
+          ],
+          "en": "Save Preset"
         },
         {
           "label": "宽度",
@@ -1126,7 +1271,8 @@
             182.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Width"
         },
         {
           "label": "单位",
@@ -1135,7 +1281,9 @@
             182.67,
             186.0,
             32.0
-          ]
+          ],
+          "en": "Units",
+          "display": "厘米"
         },
         {
           "label": "高度",
@@ -1144,7 +1292,8 @@
             245.33,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Height"
         },
         {
           "label": "纵向",
@@ -1153,7 +1302,9 @@
             248.0,
             23.33,
             27.33
-          ]
+          ],
+          "en": "Portrait",
+          "checked": true
         },
         {
           "label": "横向",
@@ -1162,7 +1313,9 @@
             250.67,
             27.33,
             22.0
-          ]
+          ],
+          "en": "Landscape",
+          "checked": false
         },
         {
           "label": "画板",
@@ -1171,7 +1324,9 @@
             253.33,
             14.67,
             14.67
-          ]
+          ],
+          "en": "Artboards",
+          "checked": false
         },
         {
           "label": "分辨率",
@@ -1180,7 +1335,8 @@
             306.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Resolution"
         },
         {
           "label": "分辨率单位",
@@ -1189,7 +1345,9 @@
             302.67,
             193.33,
             35.33
-          ]
+          ],
+          "en": "Resolution Units",
+          "display": "像素/英寸"
         },
         {
           "label": "颜色模式",
@@ -1198,7 +1356,9 @@
             368.67,
             168.0,
             32.0
-          ]
+          ],
+          "en": "Color Mode",
+          "display": "RGB 颜色"
         },
         {
           "label": "位深",
@@ -1207,7 +1367,9 @@
             368.67,
             90.0,
             32.0
-          ]
+          ],
+          "en": "Bit Depth",
+          "display": "16 bit"
         },
         {
           "label": "创建",
@@ -1216,7 +1378,8 @@
             470.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Create"
         },
         {
           "label": "关闭",
@@ -1225,30 +1388,39 @@
             470.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Close"
         }
       ],
       "screenshot": "new-document-min.png",
       "fields": [
         {
           "label": "文档名称",
-          "display": null
+          "display": null,
+          "en": "Document Name"
         },
         {
           "label": "宽度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Width",
+          "unit": "cm"
         },
         {
           "label": "高度",
-          "display": "37.57"
+          "display": "37.57",
+          "en": "Height",
+          "unit": "cm"
         },
         {
           "label": "分辨率",
-          "display": "72"
+          "display": "72",
+          "en": "Resolution",
+          "unit": "ppi"
         },
         {
           "label": "模板搜索",
-          "display": null
+          "display": null,
+          "en": "Template Search"
         }
       ],
       "styleResizable": true,
