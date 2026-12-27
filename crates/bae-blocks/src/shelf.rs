@@ -74,6 +74,18 @@ impl Shelf {
         there.files.len() - 1
     }
 
+    /// What is in other files, too. Whether there is any.
+    pub fn take(&mut self, more: There) -> bool {
+        let some = !more.places.is_empty();
+        let there = Arc::make_mut(&mut self.there);
+        let first = there.files.len();
+        there.files.extend(more.files);
+        for (name, (file, place)) in more.places {
+            there.places.entry(name).or_insert((first + file, place));
+        }
+        some
+    }
+
     /// These are in `file`. One that is known elsewhere stays there.
     pub fn found(&mut self, file: usize, blocks: &[(BlockName, Place)]) {
         let there = Arc::make_mut(&mut self.there);

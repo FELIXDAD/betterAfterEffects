@@ -71,6 +71,7 @@ impl AppModule for PhotoModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
+        app.insert_resource(self.blocks.clone());
         let owner = app.current_owner();
         let registry = app.registry::<dyn DynCommand>();
         let mut own = CommandRegistry::new();
