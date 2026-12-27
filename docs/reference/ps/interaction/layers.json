@@ -1756,6 +1756,399 @@
       ]
     },
     {
+      "screenshot": "layers-menu.png",
+      "case": "PS-LAYERS-004",
+      "sizePx": [
+        311,
+        537
+      ],
+      "size": [
+        207.33,
+        358.0
+      ],
+      "controls": [],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "背景图层",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Layer from Background",
+          "ellipsis": true,
+          "accessKey": "B"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "新建图层",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Layer",
+          "keyHint": "Shift+Ctrl+N",
+          "ellipsis": true,
+          "shortcutRef": "panels-288"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "新建组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Group",
+          "accessKey": "G",
+          "ellipsis": true,
+          "shortcutRef": "panels-300"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "复制图层",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Duplicate Layer",
+          "accessKey": "D",
+          "ellipsis": true
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "快速导出为 PNG",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Quick Export as PNG",
+          "keyHint": "Shift+Ctrl+'",
+          "shortcutRef": "panels-298"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "导出为",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Export As",
+          "keyHint": "Alt+Shift+Ctrl+'",
+          "ellipsis": true,
+          "shortcutRef": "panels-299"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "新建画板",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Artboard",
+          "ellipsis": true,
+          "shortcutRef": "panels-303"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "来自图层的画板",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Artboard from Layers",
+          "ellipsis": true,
+          "shortcutRef": "panels-305"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "转换为智能对象",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Convert to Smart Object",
+          "accessKey": "S",
+          "shortcutRef": "panels-310"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "遮住所有对象",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Mask All Objects",
+          "shortcutRef": "panels-308"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "筛选选项",
+          "enabled": true,
+          "checked": false,
+          "submenu": true,
+          "en": "Filter Options"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "动画选项",
+          "enabled": true,
+          "checked": false,
+          "submenu": true,
+          "en": "Animation Options"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "面板选项",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Panel Options",
+          "ellipsis": true,
+          "shortcutRef": "panels-328"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close",
+          "shortcutRef": "panels-329"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close Tab Group",
+          "shortcutRef": "panels-330"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            69.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            203.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            34.0,
+            170.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            55.33,
+            59.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            71.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            203.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            169.33,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            169.33,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            203.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 9,
+          "rect": [
+            18.67,
+            152.0,
+            55.33,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            90.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            192.0,
+            203.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            200.67,
+            97.33,
+            12.67
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            221.33,
+            72.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            241.33,
+            203.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            249.33,
+            180.67,
+            14.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            270.67,
+            180.67,
+            12.67
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            291.33,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            310.0,
+            203.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            319.33,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            340.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "frame": "#A0A0A0",
+      "background": "#F0F0F0"
+    },
+    {
       "sizePx": [
         311,
         964
@@ -2904,7 +3297,7 @@
     ],
     [
       {
-        "label": "快速导出为PNG",
+        "label": "快速导出为 PNG",
         "enabled": true,
         "checked": false,
         "submenu": false
