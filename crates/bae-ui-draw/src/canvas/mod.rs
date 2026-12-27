@@ -90,6 +90,8 @@ pub struct Canvas {
     gradients: gradients::Gradients,
     letters: Letters,
     placing: placing::Placing,
+    /// The menu a right click opened.
+    context: &'static str,
     /// The tool of the last frame.
     used: Tool,
     /// The pen changes what is selected, until its button is up.
@@ -123,6 +125,7 @@ impl Canvas {
             gradients: gradients::Gradients::default(),
             letters: Letters::default(),
             placing: placing::Placing::default(),
+            context: "context.nothing",
             used: Tool::default(),
             edits: false,
             area: Rect::NOTHING,
@@ -636,6 +639,22 @@ impl Panel for Canvas {
             placing::drop_at(cx, &mut self.state.lock(), at, dropped);
         }
         self.work(ui, cx, &response, screen, &units, !taken);
+        // (While a text is typed the right button is not for objects.)
+        if response.secondary_clicked() && !self.letters.is_open() {
+            let mut state = self.state.lock();
+            let at = response.interact_pointer_pos();
+            let hit = at.and_then(|at| {
+                let reach = select::REACH / screen.zoom;
+                pick::at(&units, cx.stage, screen.point_at(at), reach)
+            });
+            crate::context::choose(cx.stage, &mut state, hit);
+            let selection = state.selection(cx.stage);
+            self.context = crate::context::of(cx.stage, &selection);
+        }
+        if !self.letters.is_open() {
+            egui::Popup::context_menu(&response)
+                .show(|ui| crate::context::menu(ui, cx, self.context));
+        }
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {

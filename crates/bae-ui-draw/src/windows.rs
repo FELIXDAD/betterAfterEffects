@@ -291,7 +291,8 @@ pub fn register(app: &mut AppBuilder) {
         });
     debug_assert!(registered.is_ok(), "{registered:?}");
     for window in tables().all() {
-        if window.place != Place::Panel || OWN.contains(&window.id) {
+        let menu = window.id.starts_with(crate::context::PREFIX);
+        if window.place != Place::Panel || OWN.contains(&window.id) || menu {
             continue;
         }
         if !i18n::has_translation(window.title.en) {
@@ -391,6 +392,7 @@ mod tests {
         };
         // Every panel can be opened from the menus.
         let panels = all.iter().filter(|w| w.place == Place::Panel);
+        let panels = panels.filter(|w| !w.id.starts_with(crate::context::PREFIX));
         for window in panels.filter(|w| w.id != DOCUMENT) {
             assert!(opened.contains(window.id), "{}", window.id);
         }

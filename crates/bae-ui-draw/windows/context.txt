@@ -1,0 +1,222 @@
+# What a right click on the canvas opens. What a line does is what the line of the menu bar with the
+# same id does. Illustrator's own are not measured yet; Cut, Copy, Paste and Clear are not in them.
+
+panel context.nothing "Canvas" "画布"
+  menu "Canvas" "画布"
+    item undo "Undo" "还原" runs=edit.undo
+    item redo "Redo" "重做" runs=edit.redo
+    line
+    item paste "Paste" "粘贴" runs=edit.paste
+    item paste_in_place "Paste in Place" "就地粘贴"
+    line
+    item zoom_in "Zoom In" "放大"
+    item zoom_out "Zoom Out" "缩小"
+    item fit_artboard "Fit Artboard in Window" "画板适合窗口大小"
+    line
+    item rulers "Show Rulers" "显示标尺"
+    item guides_show "Hide Guides" "隐藏参考线"
+    item guides_lock "Lock Guides" "锁定参考线"
+    line
+    item select_all "Select All" "全部选择"
+    item outline "Outline" "轮廓"
+
+panel context.path "Path" "路径"
+  menu "Path" "路径"
+    item undo "Undo" "还原" runs=edit.undo
+    item redo "Redo" "重做" runs=edit.redo
+    line
+    item cut "Cut" "剪切" runs=edit.cut
+    item copy "Copy" "复制" runs=edit.copy
+    item paste "Paste" "粘贴" runs=edit.paste
+    item clear "Clear" "清除"
+    line
+    item pixel_perfect "Make Pixel Perfect" "设为像素级优化"
+    menu "Perspective" "透视"
+      item perspective_attach "Attach to Active Plane" "附加到现用平面"
+      item perspective_release "Release with Perspective" "通过透视释放"
+      item perspective_plane "Move Plane to Match Object" "移动平面以匹配对象"
+    line
+    item join "Join" "连接"
+    item average "Average..." "平均..." opens=ai.average
+    item simplify "Simplify..." "简化..." opens=ai.simplify
+    item compound_release "Release Compound Path" "释放复合路径"
+    item guides_make "Make Guides" "建立参考线"
+    line
+    menu "Transform" "变换"
+      item transform_again "Transform Again" "再次变换"
+      line
+      item move "Move..." "移动..." opens=ai.move
+      item rotate "Rotate..." "旋转..." opens=ai.rotate
+      item reflect "Reflect..." "镜像..." opens=ai.reflect
+      item scale "Scale..." "缩放..." opens=ai.scale
+      item shear "Shear..." "倾斜..." opens=ai.shear
+      line
+      item transform_each "Transform Each..." "分别变换..." opens=ai.transform_each
+      line
+      item reset_box "Reset Bounding Box" "重置定界框"
+    menu "Arrange" "排列"
+      item to_front "Bring to Front" "置于顶层"
+      item forward "Bring Forward" "前移一层"
+      item backward "Send Backward" "后移一层"
+      item to_back "Send to Back" "置于底层"
+      line
+      item to_layer "Send to Current Layer" "发送至当前图层"
+    menu "Select" "选择"
+      item next_above "Next Object Above" "上方的下一个对象"
+      item next_below "Next Object Below" "下方的下一个对象"
+      line
+      item select_layer "All on Same Layers" "同一图层上的所有对象"
+    line
+    item export_selection "Export Selection..." "导出所选项目..."
+
+panel context.several "Objects" "对象"
+  menu "Objects" "对象"
+    item undo "Undo" "还原" runs=edit.undo
+    item redo "Redo" "重做" runs=edit.redo
+    line
+    item cut "Cut" "剪切" runs=edit.cut
+    item copy "Copy" "复制" runs=edit.copy
+    item paste "Paste" "粘贴" runs=edit.paste
+    item clear "Clear" "清除"
+    line
+    item pixel_perfect "Make Pixel Perfect" "设为像素级优化"
+    menu "Perspective" "透视"
+      item perspective_attach "Attach to Active Plane" "附加到现用平面"
+      item perspective_release "Release with Perspective" "通过透视释放"
+      item perspective_plane "Move Plane to Match Object" "移动平面以匹配对象"
+    line
+    item group "Group" "编组"
+    item join "Join" "连接"
+    item average "Average..." "平均..." opens=ai.average
+    item make_mask "Make Clipping Mask" "建立剪切蒙版"
+    item compound_make "Make Compound Path" "建立复合路径"
+    item guides_make "Make Guides" "建立参考线"
+    line
+    menu "Transform" "变换"
+      item transform_again "Transform Again" "再次变换"
+      line
+      item move "Move..." "移动..." opens=ai.move
+      item rotate "Rotate..." "旋转..." opens=ai.rotate
+      item reflect "Reflect..." "镜像..." opens=ai.reflect
+      item scale "Scale..." "缩放..." opens=ai.scale
+      item shear "Shear..." "倾斜..." opens=ai.shear
+      line
+      item transform_each "Transform Each..." "分别变换..." opens=ai.transform_each
+      line
+      item reset_box "Reset Bounding Box" "重置定界框"
+    menu "Arrange" "排列"
+      item to_front "Bring to Front" "置于顶层"
+      item forward "Bring Forward" "前移一层"
+      item backward "Send Backward" "后移一层"
+      item to_back "Send to Back" "置于底层"
+      line
+      item to_layer "Send to Current Layer" "发送至当前图层"
+    menu "Select" "选择"
+      item next_above "Next Object Above" "上方的下一个对象"
+      item next_below "Next Object Below" "下方的下一个对象"
+      line
+      item select_layer "All on Same Layers" "同一图层上的所有对象"
+    line
+    item export_selection "Export Selection..." "导出所选项目..."
+
+panel context.group "Group" "编组"
+  menu "Group" "编组"
+    item undo "Undo" "还原" runs=edit.undo
+    item redo "Redo" "重做" runs=edit.redo
+    line
+    item cut "Cut" "剪切" runs=edit.cut
+    item copy "Copy" "复制" runs=edit.copy
+    item paste "Paste" "粘贴" runs=edit.paste
+    item clear "Clear" "清除"
+    line
+    item pixel_perfect "Make Pixel Perfect" "设为像素级优化"
+    menu "Perspective" "透视"
+      item perspective_attach "Attach to Active Plane" "附加到现用平面"
+      item perspective_release "Release with Perspective" "通过透视释放"
+      item perspective_plane "Move Plane to Match Object" "移动平面以匹配对象"
+    line
+    item isolate "Isolate Selected Group" "隔离选中的组"
+    item ungroup "Ungroup" "取消编组"
+    item release_mask "Release Clipping Mask" "释放剪切蒙版"
+    line
+    menu "Transform" "变换"
+      item transform_again "Transform Again" "再次变换"
+      line
+      item move "Move..." "移动..." opens=ai.move
+      item rotate "Rotate..." "旋转..." opens=ai.rotate
+      item reflect "Reflect..." "镜像..." opens=ai.reflect
+      item scale "Scale..." "缩放..." opens=ai.scale
+      item shear "Shear..." "倾斜..." opens=ai.shear
+      line
+      item transform_each "Transform Each..." "分别变换..." opens=ai.transform_each
+      line
+      item reset_box "Reset Bounding Box" "重置定界框"
+    menu "Arrange" "排列"
+      item to_front "Bring to Front" "置于顶层"
+      item forward "Bring Forward" "前移一层"
+      item backward "Send Backward" "后移一层"
+      item to_back "Send to Back" "置于底层"
+      line
+      item to_layer "Send to Current Layer" "发送至当前图层"
+    menu "Select" "选择"
+      item next_above "Next Object Above" "上方的下一个对象"
+      item next_below "Next Object Below" "下方的下一个对象"
+      line
+      item select_layer "All on Same Layers" "同一图层上的所有对象"
+    line
+    item export_selection "Export Selection..." "导出所选项目..."
+
+panel context.text "Text" "文字"
+  menu "Text" "文字"
+    item undo "Undo" "还原" runs=edit.undo
+    item redo "Redo" "重做" runs=edit.redo
+    line
+    item cut "Cut" "剪切" runs=edit.cut
+    item copy "Copy" "复制" runs=edit.copy
+    item paste "Paste" "粘贴" runs=edit.paste
+    item clear "Clear" "清除"
+    line
+    menu "Size" "大小"
+      item size_6 "6 pt"
+      item size_7 "7 pt"
+      item size_8 "8 pt"
+      item size_9 "9 pt"
+      item size_10 "10 pt"
+      item size_11 "11 pt"
+      item size_12 "12 pt"
+      item size_14 "14 pt"
+      item size_18 "18 pt"
+      item size_21 "21 pt"
+      item size_24 "24 pt"
+      item size_36 "36 pt"
+      item size_48 "48 pt"
+      item size_60 "60 pt"
+      item size_72 "72 pt"
+    item create_outlines "Create Outlines" "创建轮廓"
+    line
+    menu "Transform" "变换"
+      item transform_again "Transform Again" "再次变换"
+      line
+      item move "Move..." "移动..." opens=ai.move
+      item rotate "Rotate..." "旋转..." opens=ai.rotate
+      item reflect "Reflect..." "镜像..." opens=ai.reflect
+      item scale "Scale..." "缩放..." opens=ai.scale
+      item shear "Shear..." "倾斜..." opens=ai.shear
+      line
+      item transform_each "Transform Each..." "分别变换..." opens=ai.transform_each
+      line
+      item reset_box "Reset Bounding Box" "重置定界框"
+    menu "Arrange" "排列"
+      item to_front "Bring to Front" "置于顶层"
+      item forward "Bring Forward" "前移一层"
+      item backward "Send Backward" "后移一层"
+      item to_back "Send to Back" "置于底层"
+      line
+      item to_layer "Send to Current Layer" "发送至当前图层"
+    menu "Select" "选择"
+      item next_above "Next Object Above" "上方的下一个对象"
+      item next_below "Next Object Below" "下方的下一个对象"
+      line
+      item select_layer "All on Same Layers" "同一图层上的所有对象"
+    line
+    item export_selection "Export Selection..." "导出所选项目..."

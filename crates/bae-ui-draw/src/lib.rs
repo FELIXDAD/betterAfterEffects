@@ -9,6 +9,7 @@ mod artboards;
 mod canvas;
 mod clip;
 mod colors;
+mod context;
 mod craft;
 mod documents;
 mod edits;
