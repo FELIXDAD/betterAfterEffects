@@ -76,8 +76,22 @@ const MAX_DEPTH: usize = 200;
 /// `None`: something in it is not as it should be. Nothing may be changed in such data.
 pub(crate) fn cut(data: &[u8]) -> Option<Parts> {
     let mut lines = Lines::new(data, 0);
-    while lines.peek()?.text != b"%AI5_BeginLayer" {
-        lines.next();
+    // (Libraries of brushes, swatches and symbols have no layer at all.)
+    let mut trailer = None;
+    loop {
+        match lines.peek() {
+            Some(line) if line.text == b"%AI5_BeginLayer" => break,
+            Some(line) => {
+                if line.text == b"%%PageTrailer" {
+                    trailer = trailer.or(Some(lines.at));
+                }
+                lines.next();
+            }
+            None => {
+                lines.at = trailer?;
+                break;
+            }
+        }
     }
     let head = 0..lines.at;
     let mut layers = Vec::new();
@@ -232,6 +246,8 @@ impl<'d> Lines<'d> {
             while let Some(line) = on.next() {
                 match operator(line.text) {
                     b"Xy" | b"Xd" => {}
+                    // (What holds then is said among them, too.)
+                    b"XR" | b"D" | b"O" | b"R" | b"J" | b"j" | b"w" | b"M" | b"d" => {}
                     b"XW" => {
                         self.at = on.at;
                         break;

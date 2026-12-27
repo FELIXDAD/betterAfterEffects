@@ -619,6 +619,8 @@ fn read_story<'a>(
         _ if let Some(path) = &on_path => [path.curves[0][0], path.curves[0][1]],
         _ => match numbers(&["0", "0"])[..] {
             [x, y] => [x, y],
+            // (The origin is not said.)
+            [] => [0.0; 2],
             _ => return Err("a text"),
         },
     };

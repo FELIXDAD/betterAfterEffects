@@ -188,7 +188,8 @@ impl OpenedDrawing {
             units: self.units.take(),
             bleed: self.bleed,
             resolution: self.resolution,
-            without_layer: true,
+            // (Then it gets an empty one.)
+            without_layer: !self.layers.is_empty(),
             ..Default::default()
         };
         let made = build::drawing(tx, new)?;
