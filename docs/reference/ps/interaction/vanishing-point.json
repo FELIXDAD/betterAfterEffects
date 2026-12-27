@@ -77,7 +77,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-027",
+          "en": "Grid Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -93,7 +96,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-029",
+          "en": "Angle",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -109,7 +115,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -125,29 +132,32 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             281.33,
             1363.33,
             2250.67,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2532.0,
             106.0,
             16.0,
             1257.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -167,18 +177,141 @@
             44.67,
             14.0,
             8.0
-          ]
+          ],
+          "en": "Tool Options"
+        },
+        {
+          "label": "编辑平面",
+          "en": "Edit Plane",
+          "rect": [
+            23.33,
+            38.0,
+            10.67,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "创建平面",
+          "en": "Create Plane",
+          "rect": [
+            13.33,
+            59.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "选框",
+          "en": "Marquee",
+          "rect": [
+            20.0,
+            98.0,
+            16.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "图章",
+          "en": "Stamp",
+          "rect": [
+            21.33,
+            127.33,
+            13.33,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "画笔",
+          "en": "Brush",
+          "rect": [
+            20.67,
+            153.33,
+            15.33,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "变换",
+          "en": "Transform",
+          "rect": [
+            19.33,
+            187.33,
+            16.0,
+            12.67
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "吸管",
+          "en": "Eyedropper",
+          "rect": [
+            20.0,
+            216.67,
+            16.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "度量",
+          "en": "Measure",
+          "rect": [
+            18.67,
+            246.0,
+            18.67,
+            7.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            20.67,
+            274.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            19.33,
+            299.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
         }
       ],
       "screenshot": "vanishing-point.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "100"
+          "display": "100",
+          "en": "Grid Size"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         }
       ],
       "styleResizable": true,
@@ -247,7 +380,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-027",
+          "en": "Grid Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -263,7 +399,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-029",
+          "en": "Angle",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -279,7 +418,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -295,29 +435,32 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             281.33,
             604.67,
             652.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             933.33,
             106.0,
             16.0,
             498.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -337,18 +480,152 @@
             44.67,
             14.0,
             8.0
-          ]
+          ],
+          "en": "Tool Options"
+        },
+        {
+          "label": "垂直滚动条滑块",
+          "en": "Vertical Scroll Bar Thumb",
+          "rect": [
+            934.0,
+            122.67,
+            15.33,
+            388.0
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "编辑平面",
+          "en": "Edit Plane",
+          "rect": [
+            23.33,
+            38.0,
+            10.67,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "创建平面",
+          "en": "Create Plane",
+          "rect": [
+            13.33,
+            59.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "选框",
+          "en": "Marquee",
+          "rect": [
+            20.0,
+            98.0,
+            16.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "图章",
+          "en": "Stamp",
+          "rect": [
+            21.33,
+            127.33,
+            13.33,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "画笔",
+          "en": "Brush",
+          "rect": [
+            20.67,
+            153.33,
+            15.33,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "变换",
+          "en": "Transform",
+          "rect": [
+            19.33,
+            187.33,
+            16.0,
+            12.67
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "吸管",
+          "en": "Eyedropper",
+          "rect": [
+            20.0,
+            216.67,
+            16.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "度量",
+          "en": "Measure",
+          "rect": [
+            18.67,
+            246.0,
+            18.67,
+            7.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            20.67,
+            274.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            19.33,
+            299.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
         }
       ],
       "screenshot": "vanishing-point-min.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "100"
+          "display": "100",
+          "en": "Grid Size"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         }
       ],
       "styleResizable": true,
@@ -417,7 +694,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-027",
+          "en": "Grid Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -433,7 +713,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-029",
+          "en": "Angle",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -449,7 +732,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -465,29 +749,32 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             281.33,
             1019.33,
             1318.67,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             1600.0,
             106.0,
             16.0,
             913.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -507,18 +794,141 @@
             44.67,
             14.0,
             8.0
-          ]
+          ],
+          "en": "Tool Options"
+        },
+        {
+          "label": "编辑平面",
+          "en": "Edit Plane",
+          "rect": [
+            23.33,
+            38.0,
+            10.67,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "创建平面",
+          "en": "Create Plane",
+          "rect": [
+            13.33,
+            59.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "选框",
+          "en": "Marquee",
+          "rect": [
+            20.0,
+            98.0,
+            16.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "图章",
+          "en": "Stamp",
+          "rect": [
+            21.33,
+            127.33,
+            13.33,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "画笔",
+          "en": "Brush",
+          "rect": [
+            20.67,
+            153.33,
+            15.33,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "变换",
+          "en": "Transform",
+          "rect": [
+            19.33,
+            187.33,
+            16.0,
+            12.67
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "吸管",
+          "en": "Eyedropper",
+          "rect": [
+            20.0,
+            216.67,
+            16.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "度量",
+          "en": "Measure",
+          "rect": [
+            18.67,
+            246.0,
+            18.67,
+            7.33
+          ],
+          "selected": false,
+          "lightestGray": "#747474"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            20.67,
+            274.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            19.33,
+            299.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
         }
       ],
       "screenshot": "vanishing-point-mid.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "100"
+          "display": "100",
+          "en": "Grid Size"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         }
       ],
       "styleResizable": true,
