@@ -1,6 +1,6 @@
 # 智能锐化 · Smart Sharpen
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 4 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 14 条。
 
 已量打开、拉宽和最小状态。另测移去、展开与再次打开，新增字段的范围见末表。初值来自本次打开窗口时的状态。[数值输入实测](noise-ranges.md) 另列越界后的显示和范围。[下拉选项](filter-lists.md) 另列行序、当前项和位置。
 
@@ -55,9 +55,9 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 
 | 从上到下的滑轨 | 连续灰色区域外框 | 色值 |
 | --- | --- | --- |
-| 1 | 410.67, 116.0, 154.67, 3.33 | #575757 |
-| 2 | 410.67, 147.33, 154.67, 3.33 | #575757 |
-| 3 | 410.67, 178.0, 154.67, 3.33 | #575757 |
+| 1 | 410.67, 116.0, 144.0, 3.33 | #575757 |
+| 2 | 410.67, 147.33, 144.0, 3.33 | #575757 |
+| 3 | 410.67, 178.0, 144.0, 3.33 | #575757 |
 
 ### 拉宽 · smart-sharpen-wide.png
 
@@ -95,9 +95,9 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 
 | 从上到下的滑轨 | 连续灰色区域外框 | 色值 |
 | --- | --- | --- |
-| 1 | 664.0, 116.0, 154.67, 3.33 | #575757 |
-| 2 | 664.0, 147.33, 154.67, 3.33 | #575757 |
-| 3 | 664.0, 178.0, 154.67, 3.33 | #575757 |
+| 1 | 664.0, 116.0, 144.0, 3.33 | #575757 |
+| 2 | 664.0, 147.33, 144.0, 3.33 | #575757 |
+| 3 | 664.0, 178.0, 144.0, 3.33 | #575757 |
 
 ### 最小 · smart-sharpen-min.png
 
@@ -135,9 +135,9 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 
 | 从上到下的滑轨 | 连续灰色区域外框 | 色值 |
 | --- | --- | --- |
-| 1 | 410.67, 116.0, 154.67, 3.33 | #575757 |
-| 2 | 410.67, 147.33, 154.67, 3.33 | #575757 |
-| 3 | 410.67, 178.0, 154.67, 3.33 | #575757 |
+| 1 | 410.67, 116.0, 144.0, 3.33 | #575757 |
+| 2 | 410.67, 147.33, 144.0, 3.33 | #575757 |
+| 3 | 410.67, 178.0, 144.0, 3.33 | #575757 |
 
 ## 移去和阴影/高光
 
@@ -207,3 +207,42 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | Static | 像素 | 608.67, 478.67, 32.0, 14.0 | 是 | 12.0 |
 | Button | 确定 | 656.0, 40.0, 52.67, 26.0 | 是 | 12.0 |
 | Button | 取消 | 656.0, 74.0, 52.67, 26.0 | 是 | 12.0 |
+
+## 滑轨和指针位置
+
+根据灰度重新分离滑轨与右侧输入框。原先前三条误计了一列 #474747 的输入框边线和中间空隙。六个窗口状态的 18 条读数已修正。展开后九条滑轨的 #575757 内段都宽 144 px。上面三条高 3.33 px，阴影、高光各三条高 2.67 px。
+
+矩形从各窗口左上角起算，按左、上、宽、高记录 100% px。指针以滑轨下方灰度超过 150 的可见像素量。各参数的越界测试编号见最后一列。英文为对照译名。
+
+| 样本 | 字段 | 英文对照 | 滑轨 | 指针 | 范围用例 |
+| --- | --- | --- | --- | --- | --- |
+| smart-sharpen.png | 数量 | Amount | 410.67, 116.0, 144.0, 3.33 | 463.33, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen.png | 半径 | Radius | 410.67, 147.33, 144.0, 3.33 | 429.33, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen.png | 减少杂色 | Reduce Noise | 410.67, 178.0, 144.0, 3.33 | 420.0, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-wide.png | 数量 | Amount | 664.0, 116.0, 144.0, 3.33 | 716.67, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen-wide.png | 半径 | Radius | 664.0, 147.33, 144.0, 3.33 | 682.67, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen-wide.png | 减少杂色 | Reduce Noise | 664.0, 178.0, 144.0, 3.33 | 673.33, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-min.png | 数量 | Amount | 410.67, 116.0, 144.0, 3.33 | 463.33, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen-min.png | 半径 | Radius | 410.67, 147.33, 144.0, 3.33 | 429.33, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen-min.png | 减少杂色 | Reduce Noise | 410.67, 178.0, 144.0, 3.33 | 420.0, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-motion.png | 数量 | Amount | 410.67, 116.0, 144.0, 3.33 | 463.33, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen-motion.png | 半径 | Radius | 410.67, 147.33, 144.0, 3.33 | 429.33, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen-motion.png | 减少杂色 | Reduce Noise | 410.67, 178.0, 144.0, 3.33 | 420.0, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-expanded.png | 数量 | Amount | 410.67, 116.0, 144.0, 3.33 | 463.33, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen-expanded.png | 半径 | Radius | 410.67, 147.33, 144.0, 3.33 | 429.33, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen-expanded.png | 减少杂色 | Reduce Noise | 410.67, 178.0, 144.0, 3.33 | 420.0, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-expanded.png | 阴影渐隐量 | Shadow Fade Amount | 410.67, 296.0, 144.0, 2.67 | 405.33, 300.67, 9.33, 9.33 | PS-SMARTSHARPEN-009 |
+| smart-sharpen-expanded.png | 阴影色调宽度 | Shadow Tonal Width | 410.67, 326.67, 144.0, 2.67 | 478.0, 331.33, 10.0, 9.33 | PS-SMARTSHARPEN-010 |
+| smart-sharpen-expanded.png | 阴影半径 | Shadow Radius | 410.67, 358.0, 144.0, 2.67 | 405.33, 362.67, 9.33, 9.33 | PS-SMARTSHARPEN-011 |
+| smart-sharpen-expanded.png | 高光渐隐量 | Highlight Fade Amount | 410.67, 421.33, 144.0, 2.67 | 405.33, 426.0, 9.33, 9.33 | PS-SMARTSHARPEN-012 |
+| smart-sharpen-expanded.png | 高光色调宽度 | Highlight Tonal Width | 410.67, 452.0, 144.0, 2.67 | 478.0, 456.67, 10.0, 9.33 | PS-SMARTSHARPEN-013 |
+| smart-sharpen-expanded.png | 高光半径 | Highlight Radius | 410.67, 483.33, 144.0, 2.67 | 405.33, 488.0, 9.33, 9.33 | PS-SMARTSHARPEN-014 |
+| smart-sharpen-shadows.png | 数量 | Amount | 410.67, 116.0, 144.0, 3.33 | 463.33, 121.33, 9.33, 9.33 | PS-NOISERANGE-004 |
+| smart-sharpen-shadows.png | 半径 | Radius | 410.67, 147.33, 144.0, 3.33 | 429.33, 152.67, 9.33, 9.33 | PS-NOISERANGE-005 |
+| smart-sharpen-shadows.png | 减少杂色 | Reduce Noise | 410.67, 178.0, 144.0, 3.33 | 420.0, 183.33, 10.0, 9.33 | PS-NOISERANGE-006 |
+| smart-sharpen-shadows.png | 阴影渐隐量 | Shadow Fade Amount | 410.67, 296.0, 144.0, 2.67 | 405.33, 300.67, 9.33, 9.33 | PS-SMARTSHARPEN-009 |
+| smart-sharpen-shadows.png | 阴影色调宽度 | Shadow Tonal Width | 410.67, 326.67, 144.0, 2.67 | 478.0, 331.33, 10.0, 9.33 | PS-SMARTSHARPEN-010 |
+| smart-sharpen-shadows.png | 阴影半径 | Shadow Radius | 410.67, 358.0, 144.0, 2.67 | 405.33, 362.67, 9.33, 9.33 | PS-SMARTSHARPEN-011 |
+| smart-sharpen-shadows.png | 高光渐隐量 | Highlight Fade Amount | 410.67, 421.33, 144.0, 2.67 | 405.33, 426.0, 9.33, 9.33 | PS-SMARTSHARPEN-012 |
+| smart-sharpen-shadows.png | 高光色调宽度 | Highlight Tonal Width | 410.67, 452.0, 144.0, 2.67 | 478.0, 456.67, 10.0, 9.33 | PS-SMARTSHARPEN-013 |
+| smart-sharpen-shadows.png | 高光半径 | Highlight Radius | 410.67, 483.33, 144.0, 2.67 | 405.33, 488.0, 9.33, 9.33 | PS-SMARTSHARPEN-014 |

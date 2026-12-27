@@ -1,6 +1,7 @@
 """Check measured geometry. Screenshots, when available, stay outside the repository."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 
@@ -81,6 +82,9 @@ def verify(root, shots):
     for path in records:
         doc = json.loads(path.read_text(encoding="utf-8"))
         text = path.with_suffix(".md").read_text(encoding="utf-8")
+        recorded = re.search(r"实测 (\d+) 条", text.partition("\n\n")[2].partition("\n\n")[0])
+        if recorded and int(recorded[1]) != len(doc["cases"]):
+            raise ValueError(f"{path.name}: case count differs from Markdown")
         count += 1
         for case in doc["cases"]:
             case_ids.add(case["id"])

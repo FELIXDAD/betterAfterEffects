@@ -131,8 +131,12 @@ def slider_tracks(image: Image, dpi):
         if len(band) != round(5 * dpi / 144):
             continue
         xs = np.flatnonzero(mask[band].all(axis=0))
-        # A triangular thumb can cover the middle of a track.
-        for line in np.split(xs, np.flatnonzero(np.diff(xs) > 18) + 1):
+        # A thumb may hide part of the rail. Only bridge matching columns:
+        # a nearby input border is also gray, but has a different row pattern.
+        profiles = pixels[band[:, None], xs, 0]
+        changed = np.any(profiles[:, 1:] != profiles[:, :-1], axis=0)
+        breaks = (np.diff(xs) > 18) | changed
+        for line in np.split(xs, np.flatnonzero(breaks) + 1):
             if len(line) <= 110:
                 continue
             box = [int(line[0]), int(band[0]), int(line[-1]-line[0]+1), len(band)]

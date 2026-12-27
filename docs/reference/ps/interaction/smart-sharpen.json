@@ -247,7 +247,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -263,7 +264,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -279,7 +282,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -290,7 +294,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -306,7 +312,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -322,7 +329,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -338,7 +350,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -354,7 +367,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -370,7 +384,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -386,7 +405,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -402,7 +422,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -418,7 +439,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -434,7 +460,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -450,7 +477,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -461,7 +489,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Lens Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -477,7 +507,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -493,7 +528,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -509,7 +545,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -525,7 +562,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -545,7 +583,8 @@
             40.0,
             274.0,
             253.33
-          ]
+          ],
+          "en": "Preview"
         },
         {
           "label": "缩放区",
@@ -554,7 +593,8 @@
             301.33,
             122.67,
             14.67
-          ]
+          ],
+          "en": "Zoom Controls"
         },
         {
           "label": "预设菜单",
@@ -563,7 +603,8 @@
             48.67,
             16.0,
             14.67
-          ]
+          ],
+          "en": "Preset Menu"
         },
         {
           "label": "方向盘",
@@ -572,7 +613,8 @@
             201.33,
             36.0,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         },
         {
           "label": "阴影和高光分隔与标题",
@@ -581,31 +623,37 @@
             256.0,
             333.33,
             16.0
-          ]
+          ],
+          "en": "Shadows and Highlights Divider and Title"
         }
       ],
       "screenshot": "smart-sharpen.png",
       "fields": [
         {
           "label": "数量",
-          "display": "200"
+          "display": "200",
+          "en": "Amount"
         },
         {
           "label": "半径",
-          "display": "1.0"
+          "display": "1.0",
+          "en": "Radius"
         },
         {
           "label": "减少杂色",
-          "display": "10"
+          "display": "10",
+          "en": "Reduce Noise"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         },
         {
           "label": "移去",
           "kind": "dropdown",
-          "display": "镜头模糊"
+          "display": "镜头模糊",
+          "en": "Remove"
         }
       ],
       "styleResizable": true,
@@ -648,33 +696,57 @@
           "rect": [
             410.67,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            463.33,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            429.33,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            420.0,
+            183.33,
+            10.0,
+            9.33
           ]
         }
       ]
@@ -703,7 +775,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -719,7 +792,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -735,7 +810,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -746,7 +822,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -762,7 +840,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -778,7 +857,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -794,7 +878,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -810,7 +895,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -826,7 +912,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -842,7 +933,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -858,7 +950,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -874,7 +967,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -890,7 +988,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -906,7 +1005,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -917,7 +1017,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Lens Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -933,7 +1035,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -949,7 +1056,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -965,7 +1073,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -981,7 +1090,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -1001,7 +1111,8 @@
             40.0,
             527.33,
             400.0
-          ]
+          ],
+          "en": "Preview"
         },
         {
           "label": "缩放区",
@@ -1010,7 +1121,8 @@
             448.0,
             122.67,
             14.67
-          ]
+          ],
+          "en": "Zoom Controls"
         },
         {
           "label": "预设菜单",
@@ -1019,7 +1131,8 @@
             48.67,
             16.0,
             14.67
-          ]
+          ],
+          "en": "Preset Menu"
         },
         {
           "label": "方向盘",
@@ -1028,7 +1141,8 @@
             201.33,
             36.0,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         },
         {
           "label": "阴影和高光分隔与标题",
@@ -1037,26 +1151,31 @@
             256.0,
             333.33,
             16.0
-          ]
+          ],
+          "en": "Shadows and Highlights Divider and Title"
         }
       ],
       "screenshot": "smart-sharpen-wide.png",
       "fields": [
         {
           "label": "数量",
-          "display": "200"
+          "display": "200",
+          "en": "Amount"
         },
         {
           "label": "半径",
-          "display": "1.0"
+          "display": "1.0",
+          "en": "Radius"
         },
         {
           "label": "减少杂色",
-          "display": "10"
+          "display": "10",
+          "en": "Reduce Noise"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         }
       ],
       "styleResizable": true,
@@ -1099,33 +1218,57 @@
           "rect": [
             664.0,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            716.67,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             664.0,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            682.67,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             664.0,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            673.33,
+            183.33,
+            10.0,
+            9.33
           ]
         }
       ]
@@ -1154,7 +1297,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -1170,7 +1314,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -1186,7 +1332,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -1197,7 +1344,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -1213,7 +1362,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -1229,7 +1379,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -1245,7 +1400,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -1261,7 +1417,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -1277,7 +1434,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -1293,7 +1455,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -1309,7 +1472,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -1325,7 +1489,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -1341,7 +1510,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -1357,7 +1527,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -1368,7 +1539,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Lens Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -1384,7 +1557,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -1400,7 +1578,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -1416,7 +1595,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1432,7 +1612,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -1452,7 +1633,8 @@
             40.0,
             274.0,
             252.67
-          ]
+          ],
+          "en": "Preview"
         },
         {
           "label": "缩放区",
@@ -1461,7 +1643,8 @@
             300.67,
             122.67,
             14.67
-          ]
+          ],
+          "en": "Zoom Controls"
         },
         {
           "label": "预设菜单",
@@ -1470,7 +1653,8 @@
             48.67,
             16.0,
             14.67
-          ]
+          ],
+          "en": "Preset Menu"
         },
         {
           "label": "方向盘",
@@ -1479,7 +1663,8 @@
             201.33,
             36.0,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         },
         {
           "label": "阴影和高光分隔与标题",
@@ -1488,26 +1673,31 @@
             256.0,
             333.33,
             16.0
-          ]
+          ],
+          "en": "Shadows and Highlights Divider and Title"
         }
       ],
       "screenshot": "smart-sharpen-min.png",
       "fields": [
         {
           "label": "数量",
-          "display": "200"
+          "display": "200",
+          "en": "Amount"
         },
         {
           "label": "半径",
-          "display": "1.0"
+          "display": "1.0",
+          "en": "Radius"
         },
         {
           "label": "减少杂色",
-          "display": "10"
+          "display": "10",
+          "en": "Reduce Noise"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle"
         }
       ],
       "styleResizable": true,
@@ -1550,33 +1740,57 @@
           "rect": [
             410.67,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            463.33,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            429.33,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            420.0,
+            183.33,
+            10.0,
+            9.33
           ]
         }
       ]
@@ -1600,7 +1814,8 @@
             4.0,
             46.67,
             11.33
-          ]
+          ],
+          "en": "Gaussian Blur"
         },
         {
           "label": "镜头模糊（选中）",
@@ -1609,7 +1824,8 @@
             18.0,
             81.33,
             16.0
-          ]
+          ],
+          "en": "Lens Blur"
         },
         {
           "label": "动感模糊",
@@ -1618,7 +1834,8 @@
             38.0,
             47.33,
             11.33
-          ]
+          ],
+          "en": "Motion Blur"
         }
       ]
     },
@@ -1646,7 +1863,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -1662,7 +1880,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -1678,7 +1898,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -1689,7 +1910,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Custom",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -1705,7 +1928,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -1721,7 +1945,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -1737,7 +1966,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -1753,7 +1983,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -1769,7 +2000,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -1785,7 +2021,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -1801,7 +2038,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -1817,7 +2055,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -1833,7 +2076,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -1849,7 +2093,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -1860,7 +2105,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Motion Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -1876,7 +2123,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -1892,7 +2144,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -1908,7 +2161,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1924,7 +2178,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -1942,33 +2197,57 @@
           "rect": [
             410.67,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            463.33,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            429.33,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            420.0,
+            183.33,
+            10.0,
+            9.33
           ]
         }
       ],
@@ -1980,7 +2259,8 @@
             201.33,
             48.67,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         }
       ]
     },
@@ -2008,7 +2288,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -2024,7 +2305,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -2040,7 +2323,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -2051,7 +2335,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Custom",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -2067,7 +2353,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -2083,7 +2370,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2099,7 +2391,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2115,7 +2408,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -2131,7 +2425,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -2147,7 +2446,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -2163,7 +2463,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -2179,7 +2480,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2195,7 +2501,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2211,7 +2518,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -2222,7 +2530,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Motion Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -2238,7 +2548,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -2254,7 +2569,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Static",
@@ -2270,7 +2586,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Fade Amount"
         },
         {
           "kind": "Edit",
@@ -2286,7 +2603,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Fade Amount",
+          "field": "阴影渐隐量",
+          "display": "0",
+          "rangeCase": "PS-SMARTSHARPEN-009",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2302,7 +2624,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2318,7 +2641,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tonal Width"
         },
         {
           "kind": "Edit",
@@ -2334,7 +2658,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Tonal Width",
+          "field": "阴影色调宽度",
+          "display": "50",
+          "rangeCase": "PS-SMARTSHARPEN-010",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2350,7 +2679,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2366,7 +2696,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -2382,7 +2713,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Radius",
+          "field": "阴影半径",
+          "display": "1",
+          "rangeCase": "PS-SMARTSHARPEN-011",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -2398,7 +2734,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -2414,7 +2751,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlights"
         },
         {
           "kind": "Static",
@@ -2430,7 +2768,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Fade Amount"
         },
         {
           "kind": "Edit",
@@ -2446,7 +2785,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Fade Amount",
+          "field": "高光渐隐量",
+          "display": "0",
+          "rangeCase": "PS-SMARTSHARPEN-012",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2462,7 +2806,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2478,7 +2823,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tonal Width"
         },
         {
           "kind": "Edit",
@@ -2494,7 +2840,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Tonal Width",
+          "field": "高光色调宽度",
+          "display": "50",
+          "rangeCase": "PS-SMARTSHARPEN-013",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2510,7 +2861,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2526,7 +2878,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -2542,7 +2895,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Radius",
+          "field": "高光半径",
+          "display": "1",
+          "rangeCase": "PS-SMARTSHARPEN-014",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -2558,7 +2916,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Button",
@@ -2574,7 +2933,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -2590,7 +2950,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -2608,33 +2969,57 @@
           "rect": [
             410.67,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            463.33,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            429.33,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            420.0,
+            183.33,
+            10.0,
+            9.33
           ]
         },
         {
@@ -2646,6 +3031,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影渐隐量",
+          "en": "Shadow Fade Amount",
+          "thumb": [
+            405.33,
+            300.67,
+            9.33,
+            9.33
           ]
         },
         {
@@ -2657,6 +3050,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影色调宽度",
+          "en": "Shadow Tonal Width",
+          "thumb": [
+            478.0,
+            331.33,
+            10.0,
+            9.33
           ]
         },
         {
@@ -2668,6 +3069,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影半径",
+          "en": "Shadow Radius",
+          "thumb": [
+            405.33,
+            362.67,
+            9.33,
+            9.33
           ]
         },
         {
@@ -2679,6 +3088,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光渐隐量",
+          "en": "Highlight Fade Amount",
+          "thumb": [
+            405.33,
+            426.0,
+            9.33,
+            9.33
           ]
         },
         {
@@ -2690,6 +3107,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光色调宽度",
+          "en": "Highlight Tonal Width",
+          "thumb": [
+            478.0,
+            456.67,
+            10.0,
+            9.33
           ]
         },
         {
@@ -2701,6 +3126,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光半径",
+          "en": "Highlight Radius",
+          "thumb": [
+            405.33,
+            488.0,
+            9.33,
+            9.33
           ]
         }
       ],
@@ -2712,7 +3145,8 @@
             201.33,
             48.67,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         },
         {
           "label": "阴影",
@@ -2721,7 +3155,8 @@
             256.0,
             330.67,
             15.33
-          ]
+          ],
+          "en": "Shadows"
         },
         {
           "label": "高光",
@@ -2730,7 +3165,8 @@
             380.67,
             321.33,
             22.0
-          ]
+          ],
+          "en": "Highlights"
         }
       ],
       "extraFields": [
@@ -2796,7 +3232,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Zoom Level"
         },
         {
           "kind": "Button",
@@ -2812,7 +3249,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -2828,7 +3267,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -2839,7 +3279,9 @@
             198.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "field": "预设"
         },
         {
           "kind": "Static",
@@ -2855,7 +3297,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount"
         },
         {
           "kind": "Edit",
@@ -2871,7 +3314,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Amount",
+          "field": "数量",
+          "display": "200",
+          "rangeCase": "PS-NOISERANGE-004",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2887,7 +3335,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2903,7 +3352,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -2919,7 +3369,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius",
+          "field": "半径",
+          "display": "1.0",
+          "rangeCase": "PS-NOISERANGE-005",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -2935,7 +3390,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -2951,7 +3407,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise"
         },
         {
           "kind": "Edit",
@@ -2967,7 +3424,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reduce Noise",
+          "field": "减少杂色",
+          "display": "10",
+          "rangeCase": "PS-NOISERANGE-006",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -2983,7 +3445,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -2999,7 +3462,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Remove"
         },
         {
           "kind": "ComboBox",
@@ -3010,7 +3474,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Lens Blur",
+          "field": "移去"
         },
         {
           "kind": "Edit",
@@ -3026,7 +3492,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Angle",
+          "field": "角度",
+          "display": "0",
+          "rangeCase": "PS-NOISERANGE-007",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -3042,7 +3513,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Static",
@@ -3058,7 +3530,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Fade Amount"
         },
         {
           "kind": "Edit",
@@ -3074,7 +3547,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Fade Amount",
+          "field": "阴影渐隐量",
+          "display": "0",
+          "rangeCase": "PS-SMARTSHARPEN-009",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -3090,7 +3568,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -3106,7 +3585,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tonal Width"
         },
         {
           "kind": "Edit",
@@ -3122,7 +3602,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Tonal Width",
+          "field": "阴影色调宽度",
+          "display": "50",
+          "rangeCase": "PS-SMARTSHARPEN-010",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -3138,7 +3623,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -3154,7 +3640,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -3170,7 +3657,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shadow Radius",
+          "field": "阴影半径",
+          "display": "1",
+          "rangeCase": "PS-SMARTSHARPEN-011",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -3186,7 +3678,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -3202,7 +3695,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlights"
         },
         {
           "kind": "Static",
@@ -3218,7 +3712,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Fade Amount"
         },
         {
           "kind": "Edit",
@@ -3234,7 +3729,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Fade Amount",
+          "field": "高光渐隐量",
+          "display": "0",
+          "rangeCase": "PS-SMARTSHARPEN-012",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -3250,7 +3750,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -3266,7 +3767,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tonal Width"
         },
         {
           "kind": "Edit",
@@ -3282,7 +3784,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Tonal Width",
+          "field": "高光色调宽度",
+          "display": "50",
+          "rangeCase": "PS-SMARTSHARPEN-013",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -3298,7 +3805,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percent"
         },
         {
           "kind": "Static",
@@ -3314,7 +3822,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -3330,7 +3839,12 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Highlight Radius",
+          "field": "高光半径",
+          "display": "1",
+          "rangeCase": "PS-SMARTSHARPEN-014",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -3346,7 +3860,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Button",
@@ -3362,7 +3877,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -3378,7 +3894,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -3396,33 +3913,57 @@
           "rect": [
             410.67,
             116.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "数量",
+          "en": "Amount",
+          "thumb": [
+            463.33,
+            121.33,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             147.33,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "半径",
+          "en": "Radius",
+          "thumb": [
+            429.33,
+            152.67,
+            9.33,
+            9.33
           ]
         },
         {
           "rect": [
             410.67,
             178.0,
-            154.67,
+            144.0,
             3.33
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "减少杂色",
+          "en": "Reduce Noise",
+          "thumb": [
+            420.0,
+            183.33,
+            10.0,
+            9.33
           ]
         },
         {
@@ -3434,6 +3975,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影渐隐量",
+          "en": "Shadow Fade Amount",
+          "thumb": [
+            405.33,
+            300.67,
+            9.33,
+            9.33
           ]
         },
         {
@@ -3445,6 +3994,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影色调宽度",
+          "en": "Shadow Tonal Width",
+          "thumb": [
+            478.0,
+            331.33,
+            10.0,
+            9.33
           ]
         },
         {
@@ -3456,6 +4013,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "阴影半径",
+          "en": "Shadow Radius",
+          "thumb": [
+            405.33,
+            362.67,
+            9.33,
+            9.33
           ]
         },
         {
@@ -3467,6 +4032,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光渐隐量",
+          "en": "Highlight Fade Amount",
+          "thumb": [
+            405.33,
+            426.0,
+            9.33,
+            9.33
           ]
         },
         {
@@ -3478,6 +4051,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光色调宽度",
+          "en": "Highlight Tonal Width",
+          "thumb": [
+            478.0,
+            456.67,
+            10.0,
+            9.33
           ]
         },
         {
@@ -3489,6 +4070,14 @@
           ],
           "colors": [
             "#575757"
+          ],
+          "label": "高光半径",
+          "en": "Highlight Radius",
+          "thumb": [
+            405.33,
+            488.0,
+            9.33,
+            9.33
           ]
         }
       ],
@@ -3500,7 +4089,8 @@
             201.33,
             48.67,
             36.0
-          ]
+          ],
+          "en": "Angle Dial"
         },
         {
           "label": "阴影",
@@ -3509,7 +4099,8 @@
             256.0,
             330.67,
             15.33
-          ]
+          ],
+          "en": "Shadows"
         },
         {
           "label": "高光",
@@ -3518,7 +4109,8 @@
             380.67,
             321.33,
             22.0
-          ]
+          ],
+          "en": "Highlights"
         }
       ]
     },
@@ -3541,7 +4133,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3557,7 +4150,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3573,7 +4167,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -3607,7 +4202,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3623,7 +4219,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3639,7 +4236,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -3673,7 +4271,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3689,7 +4288,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3705,7 +4305,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -3739,7 +4340,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3755,7 +4357,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3771,7 +4374,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -3805,7 +4409,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3821,7 +4426,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3837,7 +4443,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -3871,7 +4478,8 @@
             32.0,
             32.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Warning Icon"
         },
         {
           "kind": "Static",
@@ -3887,7 +4495,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Range Message"
         },
         {
           "kind": "Button",
@@ -3903,7 +4512,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
