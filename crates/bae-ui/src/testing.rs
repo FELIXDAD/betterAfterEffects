@@ -38,6 +38,27 @@ pub fn first_pass_installs_fonts(ctx: &egui::Context) -> bool {
     true
 }
 
+/// What egui says in a picture about controls that have the same ID (in red, in debug builds
+/// only): a click would go to the wrong one. Nothing, where all is right. Of a second pass or a
+/// later one: a first one may only find out how large things are.
+pub fn clashes(output: &egui::FullOutput) -> Vec<String> {
+    fn see(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(all) => all.iter().for_each(|s| see(s, out)),
+            egui::Shape::Text(text) if text.galley.text().contains(" use of ") => {
+                let at = text.pos;
+                out.push(format!("{} at {at:?}", text.galley.text()));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for shape in &output.shapes {
+        see(&shape.shape, &mut out);
+    }
+    out
+}
+
 /// The lines `draw` puts in a menu, as screen readers get them: each
 /// button, checkbox or radio line's title (a submenu's arrow left out),
 /// whether it can be chosen and its check mark, top to bottom. Separators

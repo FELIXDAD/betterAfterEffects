@@ -4,6 +4,7 @@
 //! has, and what a change of it does. Where things are was measured
 //! (`docs/reference/pr/interaction/effect-controls.md`).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -255,6 +256,10 @@ struct Side<'a> {
 }
 
 impl Side<'_> {
+    fn is_clip(&self, prim: &PrimPath) -> bool {
+        self.timeline.clip(prim).is_some()
+    }
+
     fn laid(&self, prim: &PrimPath) -> Option<bae_edit::Place> {
         clip_of(&self.timeline, prim).map(|c| c.place)
     }
@@ -402,7 +407,14 @@ impl ControlsSide for Side<'_> {
                     Some(json!({"path": of.prim, "attr": attr, "time": own, "value": value}))
                 });
                 let edits: Vec<_> = edits.collect();
-                return cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                return cx.invoke_with("attr.reset_many", json!({ "edits": edits }));
+            }
+            // What is the clip's own goes back to not being said, one value too.
+            Do::ResetValue { at, ref to } if self.is_clip(at.prim) => {
+                let own = self.key_time(cx.stage, at.prim, at.now);
+                let value = self.meant(at.attr, to.clone());
+                let edit = json!({"path": at.prim, "attr": at.attr, "time": own, "value": value});
+                return cx.invoke_with("attr.reset_many", json!({ "edits": [edit] }));
             }
             _ => {}
         }
@@ -602,10 +614,16 @@ impl Panel for ControlsPanel {
         if r.dragged() {
             self.split = ((at + r.drag_delta().x) / whole.width()).clamp(0.2, 0.95);
         }
+        let all = clips.iter().flatten();
         let span = Span {
             whole: TimeRange {
-                start: first.place.start(),
-                end: first.place.end(),
+                // (A sound may begin before its picture, and end after it.)
+                start: all
+                    .clone()
+                    .map(|c| c.place.start())
+                    .min()
+                    .unwrap_or_default(),
+                end: all.map(|c| c.place.end()).max().unwrap_or_default(),
             },
             now: session.playhead(),
             rate: t.sequence.frame_rate,
@@ -674,10 +692,21 @@ impl Panel for ControlsPanel {
         match self.lanes.finish(ui, beside, bar, &span) {
             Some(Did::Went(to)) => session.go_to(to),
             Some(Did::Moved(keys, by)) => {
-                // (On the ruler it is the sequence's time, the keyframes are in the clip's.)
-                let place = first.place;
-                let delta = place.clip_time(place.start() + by) - place.clip_time(place.start());
-                cx.invoke_with("key.move", json!({"keys": keys, "delta": delta}));
+                // (On the ruler it is the sequence's time, the keyframes are in their clip's, and
+                // the picture may be faster than its sound.)
+                let mut moved: BTreeMap<Time, Vec<_>> = BTreeMap::new();
+                for key in keys {
+                    let Some(clip) = clip_of(&t, &key.path) else {
+                        continue;
+                    };
+                    let own = |t| clip.place.clip_time(t);
+                    let start = clip.place.start();
+                    let delta = own(start + by) - own(start);
+                    moved.entry(delta).or_default().push(key);
+                }
+                for (delta, keys) in moved {
+                    cx.invoke_with("key.move", json!({"keys": keys, "delta": delta}));
+                }
             }
             None => {}
         }
@@ -901,6 +930,89 @@ mod tests {
         is(1, BLEND, Value::Enum("multiply".into()));
         is(2, "transform:position", Value::Vec2([960.0, 540.0]));
         assert_eq!(said[2].1["auto_key"], true);
+    }
+
+    /// Drawn with all of it open: every control has an ID of its own, or a click goes to the
+    /// wrong one.
+    #[test]
+    fn no_control_is_there_twice() {
+        let (stage, session, clip) = cut();
+        let (shared, _) = SharedEdit::both();
+        {
+            let mut own = shared.lock();
+            own.sync(&stage);
+            own.selected = session.selected.clone();
+            assert!(own.selected.contains(&clip));
+        }
+        let mut app = bae_app::AppBuilder::new();
+        app.add_module(crate::EditUiModule);
+        let lists = Lists {
+            effects: app.registry(),
+            transitions: app.registry(),
+        };
+        let mut panel = ControlsPanel::new(shared, lists);
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let resources = bae_app::Resources::default();
+        let author = AuthorId::new("user:test").unwrap();
+        let id = PanelId::from("edit_effect_controls");
+        for wide in [900.0, 420.0] {
+            for pass in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(wide, 1200.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut requests = PanelRequests::default();
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let mut cx =
+                        PanelContext::new(&id, "", &stage, &author, &resources, &mut requests);
+                    panel.ui(ui, &mut cx);
+                });
+                out.textures_delta.clear();
+                if pass > 0 {
+                    assert_eq!(bae_ui::testing::clashes(&out), Vec::<String>::new());
+                }
+            }
+        }
+    }
+
+    /// What is reset is not said any more: the clip is in the middle of whatever size the sequence
+    /// has. With keyframes the usual value is one of them.
+    #[test]
+    fn what_is_reset_follows_the_sequence() {
+        let (mut stage, _, clip) = cut();
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut commands);
+        let author = AuthorId::new("user:test").unwrap();
+        let position = "transform:position";
+        let middle = Value::Vec2([960.0, 540.0]);
+        let edit =
+            |value: &Value| json!({"path": clip, "attr": position, "time": s(2.0), "value": value});
+        let mut run = |stage: &mut Stage, id: &str, params: Json| {
+            commands.execute(stage, &author, id, params).unwrap();
+        };
+        let away = json!({"edits": [edit(&Value::Vec2([10.0, 20.0]))]});
+        run(&mut stage, "attr.set_many", away.clone());
+        run(
+            &mut stage,
+            "attr.reset_many",
+            json!({"edits": [edit(&middle)]}),
+        );
+        assert!(stage.prim(&clip).unwrap().attr(position).is_none());
+        let keyed = json!({"path": clip, "attr": position, "animated": true, "time": s(1.0)});
+        run(&mut stage, "attr.set_many", away);
+        run(&mut stage, "attr.set_animated", keyed);
+        run(
+            &mut stage,
+            "attr.reset_many",
+            json!({"edits": [edit(&middle)]}),
+        );
+        let view = stage.prim(&clip).unwrap();
+        let keys = &view.attr(position).unwrap().keyframes;
+        assert_eq!(keys.get(&s(2.0)).map(|k| &k.value), Some(&middle));
+        assert_eq!(keys.len(), 2);
     }
 
     /// One picture and one sound are shown together, two of a kind are not.
