@@ -14,6 +14,7 @@ use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_ui_panels::values::Scrub;
 
 use crate::habits::{Habits, PREMIERE};
+use crate::monitor::Pair;
 use crate::play::Transport;
 
 /// The session, as a resource of the app.
@@ -304,6 +305,12 @@ pub struct EditSession {
     /// A line on a clip that is bent in the timeline, as it is then; and since when it is written.
     pub(crate) bent: Option<AttrOverride>,
     pub(crate) bent_sent: Option<(u64, Instant)>,
+    /// The two pictures the program monitor shows while something is dragged.
+    pub(crate) pair: Option<Pair>,
+    /// The selected cut is trimmed in the monitor: where it was when that began; and whether the
+    /// playhead goes along with it as soon as it is somewhere else.
+    pub(crate) trims: Option<Time>,
+    pub(crate) follows_cut: bool,
     /// The keyframe on such a line that is selected: its clip, attribute and time there.
     pub(crate) key: Option<(PrimPath, &'static str, Time)>,
     /// Clips that were cut or copied.
@@ -356,6 +363,9 @@ impl Default for EditSession {
             effects: Vec::new(),
             scrub: None,
             bent: None,
+            pair: None,
+            trims: None,
+            follows_cut: false,
             bent_sent: None,
             key: None,
             copied: Vec::new(),
@@ -440,6 +450,14 @@ impl EditSession {
                 self.marked.retain(|m| stage.prim(m).is_some());
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
                 self.points = self.points.take().filter(there);
+                self.trims = self.trims.filter(|_| self.points.is_some());
+                if std::mem::take(&mut self.follows_cut) {
+                    let points = self.points.as_ref();
+                    let cut = points.and_then(|p| crate::monitor::cut_of(t, p));
+                    if let (Some(cut), Some(view)) = (cut, self.views.get_mut(&active)) {
+                        view.playhead = cut;
+                    }
+                }
                 self.fade = self.fade.take().filter(|p| stage.prim(p).is_some());
                 self.key = self.key.take().filter(|(clip, attr, at)| {
                     let view = stage.prim(clip);

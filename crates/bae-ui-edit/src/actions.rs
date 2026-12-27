@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
 use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{Fit, three_points, wants_fit};
+use bae_edit::{Edge, Fit, Trim, three_points, wants_fit};
 use bae_model::{Stage, Time};
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use crate::effects;
 use crate::habits::Habits;
 use crate::markers;
 use crate::project;
-use crate::session::{Deck, EditSession, SharedEdit, Tool};
+use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -55,6 +55,8 @@ const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
 const GROUP: &str = "edit.group";
+const TRIM: &str = "edit.trim";
+const TRIM_BY: &str = "edit.trim_by";
 const LINKED: &str = "edit.linked";
 const SELECT_LABEL: &str = "edit.select_label_group";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
@@ -519,6 +521,56 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 params[bae_model::UNDO_GROUP] = json!(group);
                 cx.invoke_with("clip.move", params);
             }
+        }
+        TRIM if session.trims.is_some() => session.trims = None,
+        TRIM => {
+            // The cut nearest to the playhead, with the playhead on it (PR-PROGRAM-MONITOR-601).
+            let now = session.playhead();
+            let far = |t: Time| Time((t - now).0.abs());
+            let all = session.aimed(false).into_iter().flatten().map(|(_, c)| c);
+            let ends = all.flat_map(|c| {
+                let one = |edge| (c.path.clone(), edge);
+                let own = [one(Edge::In), one(Edge::Out)];
+                [c.place.start(), c.place.end()].into_iter().zip(own)
+            });
+            let ends: Vec<_> = ends.collect();
+            let Some(cut) = ends.iter().map(|e| e.0).min_by_key(|t| far(*t)) else {
+                return true;
+            };
+            let own: Vec<_> = ends.into_iter().filter(|e| e.0 == cut).collect();
+            let sides = |edge| own.iter().any(|(_, e)| e.1 == edge);
+            let how = match sides(Edge::In) && sides(Edge::Out) {
+                true => Trim::Roll,
+                false => Trim::Regular,
+            };
+            session.pick_fade(None);
+            let ends = own.into_iter().map(|e| e.1).collect();
+            session.points = Some(Points { ends, how });
+            session.trims = Some(cut);
+            session.go_to(cut);
+            cx.open_panel("edit_program");
+        }
+        TRIM_BY => {
+            let Some(points) = session.points.clone() else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            // (Of the two sides that roll one says it all.)
+            let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
+            let ends = points.ends.iter().filter(|e| !rolls || e.1 == Edge::Out);
+            let ends = ends.map(|(clip, edge)| {
+                json!({"clip": clip, "edge": if *edge == Edge::In { "in" } else { "out" }})
+            });
+            let by = Time(frame.map_or(0, |f| f.0) * number("by"));
+            let mode = match points.how {
+                Trim::Ripple => "ripple",
+                Trim::Roll => "roll",
+                _ => "regular",
+            };
+            let ends: Vec<_> = ends.collect();
+            let params = json!({"ends": ends, "by": by, "mode": mode, "linked": false});
+            cx.invoke_with("clip.trim", params);
+            session.follows_cut = session.trims.is_some();
         }
         GROUP if chosen.is_empty() => cx.notice("No clip is selected."),
         GROUP => {

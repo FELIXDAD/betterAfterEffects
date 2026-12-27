@@ -11,6 +11,7 @@ use egui::Pos2;
 use serde_json::{Value, json};
 
 use super::lines::Bending;
+use crate::monitor::Pair;
 
 /// Something held.
 #[derive(Clone, Debug)]
@@ -267,6 +268,21 @@ impl Grip {
             }
             _ => return None,
         })
+    }
+
+    /// The pictures at the ends of what is trimmed, slipped or slid, as it is now.
+    pub fn pair(&self, t: &Timeline) -> Option<Pair> {
+        let shown = self.last.as_ref()?.2.as_deref().unwrap_or(t);
+        match &self.drag {
+            // (Of what is stretched the monitor shows nothing: PR-TOOLS-152.)
+            Drag::Trim { ends, how } if *how != Trim::Stretch => {
+                let (clip, edge) = ends.first()?;
+                Pair::at(shown, clip, *edge)
+            }
+            Drag::Slip { clip } => Pair::slipped(shown, clip),
+            Drag::Slide { clip } => Pair::slid(shown, clip),
+            _ => None,
+        }
     }
 
     /// What writes down what was shown last, and that.

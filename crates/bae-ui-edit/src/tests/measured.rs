@@ -587,3 +587,29 @@ fn lines_are_bent() {
     b.drag(on(3.0, opaque + 25.0), on(3.0 + 6.0, opaque + 25.0));
     assert_eq!(b.picture()[0], "V1 0-2@4 4-6@4 6-8@4 8-10@4");
 }
+
+/// PR-PROGRAM-MONITOR-601, 606, 607 and 609 to 611: the nearest cut is trimmed by frames, the
+/// playhead stays on it, each time is one step back, and a click in the timeline is the end of it.
+#[test]
+fn a_cut_is_trimmed_by_frames() {
+    let mut b = four();
+    b.look_at(3.88);
+    b.action("edit.trim", Value::Null);
+    b.frame(Vec::new());
+    assert_eq!(b.now(), 4.0);
+    let points = b.session.lock().points.clone().unwrap();
+    assert_eq!((points.ends.len(), points.how), (4, bae_edit::Trim::Roll));
+    for (by, there) in [(1, "2-4.04@4 4.04-6@4.04"), (-5, "2-3.84@4 3.84-6@3.84")] {
+        b.action("edit.trim_by", json!({ "by": by }));
+        b.frame(Vec::new());
+        let is = format!("V1 0-2@4 {there} 6-8@4");
+        assert_eq!(b.picture(), [is.clone(), is.replace('V', "A")]);
+    }
+    assert_eq!((b.now(), b.session.lock().trims), (3.84, Some(s(4.0))));
+    b.click(at("V2", 1.0));
+    assert_eq!(b.session.lock().trims, None);
+    b.undo();
+    b.undo();
+    assert_eq!(b.picture(), four().picture());
+    assert_eq!(b.now(), 3.84);
+}

@@ -334,6 +334,8 @@ impl TimelinePanel {
                 self.grip = Some(grip);
             }
         }
+        // (The monitor shows both sides of what is trimmed.)
+        session.pair = self.grip.as_ref().and_then(|grip| grip.pair(&t));
         let mut comes = None;
         if self.grip.is_none() {
             (comes, sticks_at) = self.visit(ui, cx, session, &t, &scale, &rows);
@@ -812,6 +814,8 @@ impl TimelinePanel {
         if !(pressed && on_tracks.is_pointer_button_down_on()) {
             return;
         }
+        // (A press in the timeline is the end of trimming in the monitor.)
+        session.trims = None;
         // With or without what is linked: that is decided now.
         let linked = session.linked != own.alone.on(keys);
         if fade.is_some() {

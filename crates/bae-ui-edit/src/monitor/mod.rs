@@ -4,6 +4,7 @@
 
 mod below;
 mod buttons;
+mod pair;
 mod screen;
 
 use std::sync::Arc;
@@ -23,6 +24,7 @@ use crate::session::{Deck, EditSession, SharedEdit};
 use crate::windows::{self, State};
 use below::Below;
 pub(crate) use below::PartDrag;
+pub(crate) use pair::{Pair, cut_of};
 pub(crate) use screen::Kit;
 use screen::{Screen, Wanted};
 
@@ -35,6 +37,7 @@ pub(crate) struct MonitorPanel {
     program: SharedEdit,
     kit: Kit,
     screen: Option<Screen>,
+    beside: pair::Beside,
     below: Below,
 }
 
@@ -48,6 +51,7 @@ impl MonitorPanel {
             program,
             kit,
             screen: None,
+            beside: pair::Beside::default(),
             below,
         }
     }
@@ -82,7 +86,15 @@ impl Panel for MonitorPanel {
         // (Beside the picture too: PR-PROGRAM-MONITOR-502.)
         let back = ui.interact(picture, ui.id().with("menu"), Sense::click());
         self.menu(cx, &session, &back);
+        // (It is not trimmed any more once no cut is selected.)
+        session.trims = session.trims.filter(|_| session.points.is_some());
+        let pair = session.pair.is_some() || session.trims.is_some();
+        let mut trimmed = None;
         match &shown {
+            Some(t) if pair && session.deck == Deck::Program => {
+                let room = picture.shrink2(vec2(0.0, 6.0));
+                trimmed = self.beside.ui(ui, cx, &self.kit, &session, (t, room));
+            }
             Some(t) => self.picture(ui, cx, &session, t, picture),
             // (Its pictures and their memory go with what was shown last.)
             None => self.screen = None,
@@ -97,7 +109,7 @@ impl Panel for MonitorPanel {
             .below
             .ui(ui, cx, &mut session, shown.as_deref(), (below, late));
         drop(session);
-        if let Some(action) = pressed {
+        if let Some(action) = pressed.or(trimmed) {
             self.run(&action, cx);
         }
     }
