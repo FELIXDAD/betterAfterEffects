@@ -5989,6 +5989,7 @@
       "group": null,
       "options": null,
       "observations": [
+        "blurgallery-ranges",
         "field-blur",
         "iris-blur",
         "path-blur",

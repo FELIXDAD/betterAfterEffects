@@ -1,0 +1,4452 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "39 个输入框，39 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，矩形选区从 (120, 120) 到 (700, 460)。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。单击画廊顶栏的取消，返回文档。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n选区出血在矩形选区中测试。场景、光圈、移轴三个模式的模糊上限均为 500 像素。倾斜偏移的扭曲度为 −100% 至 100%。路径模糊速度最高 500%，锥度最高 100%。旋转模糊角度为 0° 至 360°。\n\n光照范围上下限有联动。初始 191 至 255 时，下限框提示 0 至 254，上限框提示 192 至 255。场景模糊另用两组数核对。上限改为 230，下限最多 229。下限改为 64，上限至少 65。表中的两个端点只针对当时另一框的值。终点速度在[路径模糊](path-blur.md)中先单击右侧端点。场景、路径、旋转的聚焦框在这组测试中为空且灰显。\n\n没看清或未量到的有场景模糊的聚焦、路径模糊的聚焦、旋转模糊的聚焦。",
+  "cases": [
+    {
+      "id": "PS-BLURGALLERYRANGE-001",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，选区出血为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "切换焦点前读到 9。提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "选区出血",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-field-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-1.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "选区出血",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-001"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-002",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，模糊为 15 像素",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 500 px，Enter 确认后显示 500 像素。",
+      "field": "模糊",
+      "before": "15 像素",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500 像素",
+      "restored": "15 像素",
+      "screenshot": "range-field-blur-3-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-3.png",
+        "rangeText": [
+          "0",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "模糊",
+        "minimum": 0,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-003",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，光源散景为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "光源散景",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-field-blur-4-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-4.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "光源散景",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-003"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-004",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，散景颜色为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "散景颜色",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-field-blur-5-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-5.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "散景颜色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-005",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，光照范围上限 255，范围下限为 191",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 254 levels，Enter 确认后显示 254。",
+      "field": "范围下限",
+      "before": "191",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "254",
+      "restored": "191",
+      "screenshot": "range-field-blur-6-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-6.png",
+        "rangeText": [
+          "0",
+          "254"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "范围下限",
+        "minimum": 0,
+        "maximum": 254,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-005"
+        ],
+        "when": "光照范围上限 255"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-006",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，光照范围下限 191，范围上限为 255",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 192 至 255 levels，Enter 确认后显示 255。",
+      "field": "范围上限",
+      "before": "255",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "255",
+      "screenshot": "range-field-blur-7-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-7.png",
+        "rangeText": [
+          "192",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "范围上限",
+        "minimum": 192,
+        "maximum": 255,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-006"
+        ],
+        "when": "光照范围下限 191"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-007",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，杂色页，类型为颗粒，数量为 0.00%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.00 至 100.00 %，Enter 确认后显示 100.00%。",
+      "field": "数量",
+      "before": "0.00%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100.00%",
+      "restored": "0.00%",
+      "screenshot": "range-field-blur-noise-4-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-noise-4.png",
+        "rangeText": [
+          "0.00",
+          "100.00"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "数量",
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-007"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-008",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，杂色页，类型为颗粒，大小为 25%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "大小",
+      "before": "25%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "25%",
+      "screenshot": "range-field-blur-noise-5-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-noise-5.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "大小",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-008"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-009",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，杂色页，类型为颗粒，粗糙度为 50%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "粗糙度",
+      "before": "50%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "50%",
+      "screenshot": "range-field-blur-noise-6-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-noise-6.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "粗糙度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-009"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-010",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，杂色页，类型为颗粒，颜色为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "颜色",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-field-blur-noise-7-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-noise-7.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "颜色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-010"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-011",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，杂色页，类型为颗粒，高光为 100%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "高光",
+      "before": "100%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "100%",
+      "screenshot": "range-field-blur-noise-8-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-noise-8.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2225",
+        "label": "高光",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-011"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-012",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，选区出血为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "选区出血",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-iris-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-1.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "选区出血",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-012"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-013",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，聚焦为 100%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "聚焦",
+      "before": "100%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "100%",
+      "screenshot": "range-iris-blur-2-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-2.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "聚焦",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-013"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-014",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，模糊为 15 像素",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 500 px，Enter 确认后显示 500 像素。",
+      "field": "模糊",
+      "before": "15 像素",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500 像素",
+      "restored": "15 像素",
+      "screenshot": "range-iris-blur-3-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-3.png",
+        "rangeText": [
+          "0",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "模糊",
+        "minimum": 0,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-014"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-015",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，光源散景为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "光源散景",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-iris-blur-4-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-4.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "光源散景",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-015"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-016",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，散景颜色为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "散景颜色",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-iris-blur-5-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-5.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "散景颜色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-016"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-017",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，光照范围上限 255，范围下限为 191",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 254 levels，Enter 确认后显示 254。",
+      "field": "范围下限",
+      "before": "191",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "254",
+      "restored": "191",
+      "screenshot": "range-iris-blur-6-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-6.png",
+        "rangeText": [
+          "0",
+          "254"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "范围下限",
+        "minimum": 0,
+        "maximum": 254,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-017"
+        ],
+        "when": "光照范围上限 255"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-018",
+      "covers": [
+        "ps:filter/filter-2224",
+        "ps:menu/filter-2224",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "光圈模糊，光照范围下限 191，范围上限为 255",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 192 至 255 levels，Enter 确认后显示 255。",
+      "field": "范围上限",
+      "before": "255",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "255",
+      "screenshot": "range-iris-blur-7-post.png",
+      "prompt": {
+        "screenshot": "range-iris-blur-7.png",
+        "rangeText": [
+          "192",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2224",
+        "label": "范围上限",
+        "minimum": 192,
+        "maximum": 255,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-018"
+        ],
+        "when": "光照范围下限 191"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-019",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，选区出血为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "选区出血",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-tilt-shift-1-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-1.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "选区出血",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-019"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-020",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，聚焦为 100%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "聚焦",
+      "before": "100%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "100%",
+      "screenshot": "range-tilt-shift-2-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-2.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "聚焦",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-020"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-021",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，模糊为 15 像素",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 500 px，Enter 确认后显示 500 像素。",
+      "field": "模糊",
+      "before": "15 像素",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500 像素",
+      "restored": "15 像素",
+      "screenshot": "range-tilt-shift-3-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-3.png",
+        "rangeText": [
+          "0",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "模糊",
+        "minimum": 0,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-021"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-022",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，扭曲度为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 100%。",
+      "field": "扭曲度",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-tilt-shift-4-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-4.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "扭曲度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-022"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-023",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，光源散景为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "光源散景",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-tilt-shift-5-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-5.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "光源散景",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-023"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-024",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，散景颜色为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "散景颜色",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-tilt-shift-6-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-6.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "散景颜色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-024"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-025",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，光照范围上限 255，范围下限为 191",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 254 levels，Enter 确认后显示 254。",
+      "field": "范围下限",
+      "before": "191",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "254",
+      "restored": "191",
+      "screenshot": "range-tilt-shift-7-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-7.png",
+        "rangeText": [
+          "0",
+          "254"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "范围下限",
+        "minimum": 0,
+        "maximum": 254,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-025"
+        ],
+        "when": "光照范围上限 255"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-026",
+      "covers": [
+        "ps:filter/filter-2226",
+        "ps:menu/filter-2226",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "移轴模糊，光照范围下限 191，范围上限为 255",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 192 至 255 levels，Enter 确认后显示 255。",
+      "field": "范围上限",
+      "before": "255",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "255",
+      "screenshot": "range-tilt-shift-8-post.png",
+      "prompt": {
+        "screenshot": "range-tilt-shift-8.png",
+        "rangeText": [
+          "192",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2226",
+        "label": "范围上限",
+        "minimum": 192,
+        "maximum": 255,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-026"
+        ],
+        "when": "光照范围下限 191"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-027",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，选区出血为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "选区出血",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-path-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-1.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "选区出血",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-027"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-028",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，速度为 50%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 500 %，Enter 确认后显示 500%。",
+      "field": "速度",
+      "before": "50%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500%",
+      "restored": "50%",
+      "screenshot": "range-path-blur-3-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-3.png",
+        "rangeText": [
+          "0",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "速度",
+        "minimum": 0,
+        "maximum": 500,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-028"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-029",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，锥度为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "锥度",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-path-blur-4-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-4.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "锥度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-029"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-030",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，右侧路径端点选中，终点速度为 51 像素",
+      "action": "框内全选，键入 99999，按 Tab",
+      "result": "提示 0 至 2000 px，Enter 确认后显示 2000 像素。",
+      "field": "终点速度",
+      "before": "51 像素",
+      "keys": "99999",
+      "echo": "99999",
+      "after": "2000 像素",
+      "restored": "51 像素",
+      "screenshot": "range-path-blur-5-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-5.png",
+        "rangeText": [
+          "0",
+          "2000"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "终点速度",
+        "minimum": 0,
+        "maximum": 2000,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-030"
+        ],
+        "when": "右侧路径端点选中"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-031",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，动感效果页，闪光灯强度为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "闪光灯强度",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-path-blur-motion-6-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-motion-6.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "闪光灯强度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-031"
+        ],
+        "when": "动感效果页"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-032",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，动感效果页，闪光灯闪光为 4",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 100，Enter 确认后显示 100。",
+      "field": "闪光灯闪光",
+      "before": "4",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "4",
+      "screenshot": "range-path-blur-motion-7-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-motion-7.png",
+        "rangeText": [
+          "1",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "闪光灯闪光",
+        "minimum": 1,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-032"
+        ],
+        "when": "动感效果页"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-033",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，杂色页，类型为颗粒，数量为 0.00%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.00 至 100.00 %，Enter 确认后显示 100.00%。",
+      "field": "数量",
+      "before": "0.00%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100.00%",
+      "restored": "0.00%",
+      "screenshot": "range-path-blur-noise-6-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-noise-6.png",
+        "rangeText": [
+          "0.00",
+          "100.00"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "数量",
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-033"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-034",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，杂色页，类型为颗粒，大小为 25%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "大小",
+      "before": "25%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "25%",
+      "screenshot": "range-path-blur-noise-7-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-noise-7.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "大小",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-034"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-035",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，杂色页，类型为颗粒，粗糙度为 50%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "粗糙度",
+      "before": "50%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "50%",
+      "screenshot": "range-path-blur-noise-8-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-noise-8.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "粗糙度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-035"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-036",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，杂色页，类型为颗粒，颜色为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "颜色",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-path-blur-noise-9-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-noise-9.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "颜色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-036"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-037",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，杂色页，类型为颗粒，高光为 100%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "高光",
+      "before": "100%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "100%",
+      "screenshot": "range-path-blur-noise-10-post.png",
+      "prompt": {
+        "screenshot": "range-path-blur-noise-10.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "高光",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-037"
+        ],
+        "when": "杂色页，类型为颗粒"
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-038",
+      "covers": [
+        "ps:filter/filter-2229",
+        "ps:menu/filter-2229",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "旋转模糊，选区出血为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100%。",
+      "field": "选区出血",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-spin-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-spin-blur-1.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2229",
+        "label": "选区出血",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-038"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-039",
+      "covers": [
+        "ps:filter/filter-2229",
+        "ps:menu/filter-2229",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "旋转模糊，模糊角度为 30°",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 360 °，Enter 确认后显示 360°。",
+      "field": "模糊角度",
+      "before": "30°",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "360°",
+      "restored": "30°",
+      "screenshot": "range-spin-blur-3-post.png",
+      "prompt": {
+        "screenshot": "range-spin-blur-3.png",
+        "rangeText": [
+          "0",
+          "360"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-2229",
+        "label": "模糊角度",
+        "minimum": 0,
+        "maximum": 360,
+        "unit": "°",
+        "method": "提示",
+        "tests": [
+          "PS-BLURGALLERYRANGE-039"
+        ]
+      }
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-040",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，范围上限设为 230",
+      "action": "在范围下限输入 9999，按 Tab",
+      "result": "提示 0 至 229。回车后为 229。两框恢复到 191 和 255。",
+      "screenshot": "range-field-blur-linked-6-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-linked-6.png"
+      },
+      "other": "230",
+      "minimum": 0,
+      "maximum": 229
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-041",
+      "covers": [
+        "ps:filter/filter-2225",
+        "ps:menu/filter-2225",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "场景模糊，范围下限设为 64",
+      "action": "在范围上限输入 9999，按 Tab",
+      "result": "提示 65 至 255。回车后为 255。两框恢复到 191 和 255。",
+      "screenshot": "range-field-blur-linked-7-post.png",
+      "prompt": {
+        "screenshot": "range-field-blur-linked-7.png"
+      },
+      "other": "64",
+      "minimum": 65,
+      "maximum": 255
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-042",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，效果页当前不适用，光照范围不可见",
+      "action": "切至动感效果，尝试进入强度框",
+      "result": "重新切回窗口时，已出现要求整数 192 至 255 的提示。提示没有标控件名，来源没看清。未把它计作闪光灯的输入范围。",
+      "screenshot": "_blur-stop-0.png"
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-043",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，效果页当前不适用，光照范围不可见",
+      "action": "在动感效果测完两个框并恢复原值，点击效果，再尝试取消",
+      "result": "重新切回窗口时，已出现要求整数 192 至 255 的提示。提示没有标控件名，来源没看清。未把它计作闪光灯的输入范围。",
+      "screenshot": "_blur-stop-same.png"
+    },
+    {
+      "id": "PS-BLURGALLERYRANGE-044",
+      "covers": [
+        "ps:filter/filter-2227",
+        "ps:menu/filter-2227",
+        "ps:tool/BlurGalleryTool"
+      ],
+      "start": "路径模糊，效果页当前不适用，光照范围不可见",
+      "action": "切至杂色标签，准备展开模糊类型",
+      "result": "重新切回窗口时，已出现要求整数 192 至 255 的提示。提示没有标控件名，来源没看清。未把它计作闪光灯的输入范围。",
+      "screenshot": "_blur-stop-noise.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#EBEBEB",
+        "#3B3B3B",
+        "#3C3C3C",
+        "#B6B6B6"
+      ],
+      "case": "PS-BLURGALLERYRANGE-001",
+      "screenshot": "range-field-blur-1.png"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-002",
+      "screenshot": "range-field-blur-3.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-003",
+      "screenshot": "range-field-blur-4.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-004",
+      "screenshot": "range-field-blur-5.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-005",
+      "screenshot": "range-field-blur-6.png"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E2E2E2",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#E5E5E5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-006",
+      "screenshot": "range-field-blur-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#000000"
+      ],
+      "case": "PS-BLURGALLERYRANGE-007",
+      "screenshot": "range-field-blur-noise-4.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-008",
+      "screenshot": "range-field-blur-noise-5.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-009",
+      "screenshot": "range-field-blur-noise-6.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-010",
+      "screenshot": "range-field-blur-noise-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-011",
+      "screenshot": "range-field-blur-noise-8.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-012",
+      "screenshot": "range-iris-blur-1.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-013",
+      "screenshot": "range-iris-blur-2.png"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-014",
+      "screenshot": "range-iris-blur-3.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-015",
+      "screenshot": "range-iris-blur-4.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#EBEBEB",
+        "#3B3B3B",
+        "#F2F2F2",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-016",
+      "screenshot": "range-iris-blur-5.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-017",
+      "screenshot": "range-iris-blur-6.png"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-018",
+      "screenshot": "range-iris-blur-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D6D6D6",
+        "#363636",
+        "#3C3C3C",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-019",
+      "screenshot": "range-tilt-shift-1.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#F0F0F0",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-020",
+      "screenshot": "range-tilt-shift-2.png"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E8E8E8",
+        "#3A3A3A",
+        "#3C3C3C",
+        "#B8B8B8"
+      ],
+      "case": "PS-BLURGALLERYRANGE-021",
+      "screenshot": "range-tilt-shift-3.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B6B6B6",
+        "#3D3D3D"
+      ],
+      "case": "PS-BLURGALLERYRANGE-022",
+      "screenshot": "range-tilt-shift-4.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#F2F2F2",
+        "#ECECEC",
+        "#3B3B3B",
+        "#3C3C3C"
+      ],
+      "case": "PS-BLURGALLERYRANGE-023",
+      "screenshot": "range-tilt-shift-5.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#C3C3C3",
+        "#323232",
+        "#B5B5B5",
+        "#B2B2B2"
+      ],
+      "case": "PS-BLURGALLERYRANGE-024",
+      "screenshot": "range-tilt-shift-6.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#F0F0F0"
+      ],
+      "case": "PS-BLURGALLERYRANGE-025",
+      "screenshot": "range-tilt-shift-7.png"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#F0F0F0"
+      ],
+      "case": "PS-BLURGALLERYRANGE-026",
+      "screenshot": "range-tilt-shift-8.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-027",
+      "screenshot": "range-path-blur-1.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-028",
+      "screenshot": "range-path-blur-3.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-029",
+      "screenshot": "range-path-blur-4.png"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-030",
+      "screenshot": "range-path-blur-5.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-031",
+      "screenshot": "range-path-blur-motion-6.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D5D5D5",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "case": "PS-BLURGALLERYRANGE-032",
+      "screenshot": "range-path-blur-motion-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#BABABA",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#BBBBBB"
+      ],
+      "case": "PS-BLURGALLERYRANGE-033",
+      "screenshot": "range-path-blur-noise-6.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#292929",
+        "#9B9B9B",
+        "#B9B9B9",
+        "#BABABA"
+      ],
+      "case": "PS-BLURGALLERYRANGE-034",
+      "screenshot": "range-path-blur-noise-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E9E9E9",
+        "#3A3A3A",
+        "#EFEFEF",
+        "#3C3C3C"
+      ],
+      "case": "PS-BLURGALLERYRANGE-035",
+      "screenshot": "range-path-blur-noise-8.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-036",
+      "screenshot": "range-path-blur-noise-9.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F2F2F2",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-037",
+      "screenshot": "range-path-blur-noise-10.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#222222",
+        "#787878",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-038",
+      "screenshot": "range-spin-blur-1.png"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#BEBEBE",
+        "#FEFEFE",
+        "#BCBCBC"
+      ],
+      "case": "PS-BLURGALLERYRANGE-039",
+      "screenshot": "range-spin-blur-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-BLURGALLERYRANGE-040",
+      "screenshot": "range-field-blur-linked-6.png"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-041",
+      "screenshot": "range-field-blur-linked-7.png"
+    },
+    {
+      "sizePx": [
+        515,
+        191
+      ],
+      "size": [
+        343.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            133.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-042",
+      "screenshot": "_blur-stop-0.png"
+    },
+    {
+      "sizePx": [
+        515,
+        191
+      ],
+      "size": [
+        343.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            133.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-043",
+      "screenshot": "_blur-stop-same.png"
+    },
+    {
+      "sizePx": [
+        515,
+        191
+      ],
+      "size": [
+        343.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            133.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "case": "PS-BLURGALLERYRANGE-044",
+      "screenshot": "_blur-stop-noise.png"
+    }
+  ]
+}

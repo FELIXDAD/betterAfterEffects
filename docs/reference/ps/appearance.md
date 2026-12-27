@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 327 对记录、2026 条用例。318 对包含 layout 数组，共 1285 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 328 对记录、2071 条用例。319 对包含 layout 数组，共 1330 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -87,6 +87,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [位图](interaction/bitmap.md) | 2 | 1 | 0 | 0 | — |
 | [黑白](interaction/black-white.md) | 2 | 1 | 0 | 0 | — |
 | [边缘、模糊与像素化输入边界](interaction/blur-ranges.md) | 14 | 14 | 0 | 0 | — |
+| [模糊画廊输入边界](interaction/blurgallery-ranges.md) | 44 | 44 | 0 | 0 | — |
 | [BMP 选项](interaction/bmp-options.md) | 2 | 1 | 0 | 0 | — |
 | [边界选区](interaction/border.md) | 2 | 1 | 0 | 0 | — |
 | [方框模糊](interaction/box-blur.md) | 2 | 1 | 0 | 0 | — |
@@ -275,7 +276,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [段落样式](interaction/paragraph-styles.md) | 4 | 3 | 1 | 1 | 12 |
 | [段落](interaction/paragraph.md) | 2 | 1 | 0 | 0 | 17 |
 | [参数属性](interaction/parametric-properties.md) | 5 | 3 | 1 | 1 | — |
-| [路径模糊](interaction/path-blur.md) | 7 | 6 | 1 | 1 | — |
+| [路径模糊](interaction/path-blur.md) | 8 | 7 | 1 | 1 | — |
 | [路径到 Illustrator](interaction/paths-to-illustrator.md) | 2 | 1 | 0 | 0 | — |
 | [路径](interaction/paths.md) | 4 | 3 | 1 | 1 | 13 |
 | [图案](interaction/patterns.md) | 4 | 3 | 1 | 1 | 17 |

@@ -15216,6 +15216,7 @@
         "off"
       ],
       "observations": [
+        "blurgallery-ranges",
         "field-blur"
       ]
     },
@@ -15243,6 +15244,7 @@
         "off"
       ],
       "observations": [
+        "blurgallery-ranges",
         "iris-blur"
       ]
     },
@@ -15270,6 +15272,7 @@
         "off"
       ],
       "observations": [
+        "blurgallery-ranges",
         "tilt-shift"
       ]
     },
@@ -15297,6 +15300,7 @@
         "off"
       ],
       "observations": [
+        "blurgallery-ranges",
         "path-blur"
       ]
     },
@@ -15324,6 +15328,7 @@
         "off"
       ],
       "observations": [
+        "blurgallery-ranges",
         "spin-blur"
       ]
     },

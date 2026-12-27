@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 7 条。
 
-模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。参数极值、折叠各分组、别针和键盘操作待测。
+模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。折叠各分组、别针和其他键盘操作待测。[数值输入实测](blurgallery-ranges.md) 另列越界后的显示和范围。
 
 [field-blur.json](field-blur.json) 与下表同序。
 

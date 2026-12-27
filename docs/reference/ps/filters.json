@@ -1895,8 +1895,9 @@
           "label": "选区出血",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-001"
         },
         {
           "label": "聚焦",
@@ -1909,39 +1910,92 @@
           "label": "模糊",
           "initialText": "15 像素",
           "unit": "px",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 500,
+          "rangeCase": "PS-BLURGALLERYRANGE-002"
         },
         {
           "label": "光源散景",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-003"
         },
         {
           "label": "散景颜色",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-004"
         },
         {
           "label": "范围下限",
           "initialText": "191",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 254,
+          "rangeCase": "PS-BLURGALLERYRANGE-005",
+          "when": "光照范围上限 255"
         },
         {
           "label": "范围上限",
           "initialText": "255",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 192,
+          "maximum": 255,
+          "rangeCase": "PS-BLURGALLERYRANGE-006",
+          "when": "光照范围下限 191"
+        },
+        {
+          "label": "数量",
+          "initialText": "0.00%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "rangeCase": "PS-BLURGALLERYRANGE-007"
+        },
+        {
+          "label": "大小",
+          "initialText": "25%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-008"
+        },
+        {
+          "label": "粗糙度",
+          "initialText": "50%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-009"
+        },
+        {
+          "label": "颜色",
+          "initialText": "0%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-010"
+        },
+        {
+          "label": "高光",
+          "initialText": "100%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-011"
         }
       ],
       "observations": [
+        "blurgallery-ranges",
         "field-blur"
       ]
     },
@@ -1955,53 +2009,63 @@
           "label": "选区出血",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-012"
         },
         {
           "label": "聚焦",
           "initialText": "100%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-013"
         },
         {
           "label": "模糊",
           "initialText": "15 像素",
           "unit": "px",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 500,
+          "rangeCase": "PS-BLURGALLERYRANGE-014"
         },
         {
           "label": "光源散景",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-015"
         },
         {
           "label": "散景颜色",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-016"
         },
         {
           "label": "范围下限",
           "initialText": "191",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 254,
+          "rangeCase": "PS-BLURGALLERYRANGE-017",
+          "when": "光照范围上限 255"
         },
         {
           "label": "范围上限",
           "initialText": "255",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 192,
+          "maximum": 255,
+          "rangeCase": "PS-BLURGALLERYRANGE-018",
+          "when": "光照范围下限 191"
         }
       ],
       "observations": [
+        "blurgallery-ranges",
         "iris-blur"
       ]
     },
@@ -2015,60 +2079,71 @@
           "label": "选区出血",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-019"
         },
         {
           "label": "聚焦",
           "initialText": "100%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-020"
         },
         {
           "label": "模糊",
           "initialText": "15 像素",
           "unit": "px",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 500,
+          "rangeCase": "PS-BLURGALLERYRANGE-021"
         },
         {
           "label": "扭曲度",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": -100,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-022"
         },
         {
           "label": "光源散景",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-023"
         },
         {
           "label": "散景颜色",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-024"
         },
         {
           "label": "范围下限",
           "initialText": "191",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 254,
+          "rangeCase": "PS-BLURGALLERYRANGE-025",
+          "when": "光照范围上限 255"
         },
         {
           "label": "范围上限",
           "initialText": "255",
           "unit": "levels",
-          "minimum": null,
-          "maximum": null
+          "minimum": 192,
+          "maximum": 255,
+          "rangeCase": "PS-BLURGALLERYRANGE-026",
+          "when": "光照范围下限 191"
         }
       ],
       "observations": [
+        "blurgallery-ranges",
         "tilt-shift"
       ]
     },
@@ -2082,8 +2157,9 @@
           "label": "选区出血",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-027"
         },
         {
           "label": "聚焦",
@@ -2096,25 +2172,93 @@
           "label": "速度",
           "initialText": "50%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 500,
+          "rangeCase": "PS-BLURGALLERYRANGE-028"
         },
         {
           "label": "锥度",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-029"
         },
         {
           "label": "终点速度",
           "initialText": null,
+          "unit": "px",
+          "minimum": 0,
+          "maximum": 2000,
+          "rangeCase": "PS-BLURGALLERYRANGE-030",
+          "when": "右侧路径端点选中"
+        },
+        {
+          "label": "闪光灯强度",
+          "initialText": "0%",
+          "unit": "%",
+          "when": "动感效果页",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-031"
+        },
+        {
+          "label": "闪光灯闪光",
+          "initialText": "4",
           "unit": null,
-          "minimum": null,
-          "maximum": null
+          "when": "动感效果页",
+          "minimum": 1,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-032"
+        },
+        {
+          "label": "数量",
+          "initialText": "0.00%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0.0,
+          "maximum": 100.0,
+          "rangeCase": "PS-BLURGALLERYRANGE-033"
+        },
+        {
+          "label": "大小",
+          "initialText": "25%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-034"
+        },
+        {
+          "label": "粗糙度",
+          "initialText": "50%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-035"
+        },
+        {
+          "label": "颜色",
+          "initialText": "0%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-036"
+        },
+        {
+          "label": "高光",
+          "initialText": "100%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒",
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-037"
         }
       ],
       "observations": [
+        "blurgallery-ranges",
         "path-blur"
       ]
     },
@@ -2128,8 +2272,9 @@
           "label": "选区出血",
           "initialText": "0%",
           "unit": "%",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 100,
+          "rangeCase": "PS-BLURGALLERYRANGE-038"
         },
         {
           "label": "聚焦",
@@ -2142,11 +2287,13 @@
           "label": "模糊角度",
           "initialText": "30°",
           "unit": "°",
-          "minimum": null,
-          "maximum": null
+          "minimum": 0,
+          "maximum": 360,
+          "rangeCase": "PS-BLURGALLERYRANGE-039"
         }
       ],
       "observations": [
+        "blurgallery-ranges",
         "spin-blur"
       ]
     },

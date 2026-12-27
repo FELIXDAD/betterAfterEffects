@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。参数极值、折叠各分组、别针和键盘操作待测。",
+  "summary": "模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。折叠各分组、别针和其他键盘操作待测。[数值输入实测](blurgallery-ranges.md) 另列越界后的显示和范围。",
   "cases": [
     {
       "id": "PS-TILTSHIFT-001",

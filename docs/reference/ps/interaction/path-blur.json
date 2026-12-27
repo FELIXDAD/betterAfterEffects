@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。参数极值、折叠各分组、别针和键盘操作待测。",
+  "summary": "模糊画廊 / Blur Gallery。实测普通、拉宽、最小和退出。右侧上下两组同宽。折叠各分组、别针和其他键盘操作待测。[数值输入实测](blurgallery-ranges.md) 另列越界后的显示和范围。",
   "cases": [
     {
       "id": "PS-PATHBLUR-001",
@@ -90,6 +90,18 @@
       "start": "查看参数后，未确认处理",
       "action": "按 Esc",
       "result": "关闭专用工作区，回到文档窗口。"
+    },
+    {
+      "id": "PS-PATHBLUR-008",
+      "covers": [
+        "ps:tool/BlurGalleryTool",
+        "ps:menu/filter-2227",
+        "ps:filter/filter-2227"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，像素层 A，选区从 (120, 120) 到 (700, 460)，基本模糊",
+      "action": "单击初始水平路径右端的圆心，屏幕物理坐标 (1819, 1101)",
+      "result": "箭头端的圆心变为 #558EF0。终点速度框原地启用并显示 51 像素，全局速度仍为 50%，锥度为 0%。",
+      "screenshot": "path-blur-end.png"
     }
   ],
   "dpi": 144,
@@ -2614,6 +2626,20 @@
             "#575757"
           ]
         }
+      ],
+      "extraFields": [
+        {
+          "label": "闪光灯强度",
+          "display": "0%",
+          "unit": "%",
+          "when": "动感效果页"
+        },
+        {
+          "label": "闪光灯闪光",
+          "display": "4",
+          "unit": null,
+          "when": "动感效果页"
+        }
       ]
     },
     {
@@ -3455,6 +3481,38 @@
             "#575757"
           ]
         }
+      ],
+      "extraFields": [
+        {
+          "label": "数量",
+          "display": "0.00%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒"
+        },
+        {
+          "label": "大小",
+          "display": "25%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒"
+        },
+        {
+          "label": "粗糙度",
+          "display": "50%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒"
+        },
+        {
+          "label": "颜色",
+          "display": "0%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒"
+        },
+        {
+          "label": "高光",
+          "display": "100%",
+          "unit": "%",
+          "when": "杂色页，类型为颗粒"
+        }
       ]
     },
     {
@@ -4067,6 +4125,52 @@
           ]
         }
       ]
+    },
+    {
+      "screenshot": "path-blur-end.png",
+      "case": "PS-PATHBLUR-008",
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "终点速度 51 像素",
+          "rect": [
+            2486.0,
+            352.67,
+            49.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "ink": [
+        {
+          "label": "终点速度滑轨与手柄",
+          "rect": [
+            2340.67,
+            374.67,
+            190.0,
+            10.0
+          ]
+        }
+      ],
+      "centerPx": [
+        1819,
+        1101
+      ],
+      "centerColor": "#558EF0"
     }
   ]
 }
