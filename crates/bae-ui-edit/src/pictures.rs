@@ -13,7 +13,10 @@ use egui::{Context, TextureHandle};
 
 /// The files of a project, opened on the thread that reads when the first is looked for.
 #[derive(Clone, Default)]
-pub(crate) struct Files(Arc<Mutex<Option<(Option<PathBuf>, AssetFiles)>>>);
+pub(crate) struct Files(Arc<Mutex<Option<OfProject>>>);
+
+/// Where the project is, and where its files are.
+type OfProject = (Option<PathBuf>, AssetFiles);
 
 impl Files {
     /// Where `file` of the project that is open is now: found out on another thread.
