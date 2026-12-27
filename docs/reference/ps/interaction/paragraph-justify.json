@@ -1,0 +1,1776 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-PARAGRAPH-012](paragraph.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-PARAJUSTIFY-001",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "普通像素层 A 选中，无选区。段落面板在前",
+      "action": "单击面板菜单 (1425, 489)，再点“对齐” (1541, 685)",
+      "result": "表格从左到右为最小值、期望值和最大值。字间距为 80%、100%、133%，字符间距均为 0%，字形缩放均为 100%。自动行距 175%。预览未勾且灰显。",
+      "screenshot": "paragraph-justify.png",
+      "nativeCommand": 3464,
+      "sourceCase": "PS-PARAGRAPH-012"
+    },
+    {
+      "id": "PS-PARAJUSTIFY-002",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "对齐，初次打开",
+      "action": "按 Esc",
+      "result": "约 700 毫秒时仍是对话框在前。再次取得前台时已关闭。准确关闭时刻没看清。"
+    },
+    {
+      "id": "PS-PARAJUSTIFY-003",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字间距最小已启用，原值 80%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 133 %。按 Enter 后显示 133%。重新输入原值后读回 80%。期望值从 100% 跟到 133%，最小值恢复为 80% 后期望值仍为 133%。取消并重开，三格回到 80%、100%、133%。",
+      "screenshot": "limit-paragraph-justify-6.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-6-post.png"
+      },
+      "numeric": {
+        "label": "字间距最小",
+        "initial": "80%",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 133,
+        "after": "133%",
+        "restored": "80%",
+        "beforeRow": [
+          "80%",
+          "100%",
+          "133%"
+        ],
+        "afterRow": [
+          "133%",
+          "133%",
+          "133%"
+        ],
+        "afterRestoringField": [
+          "80%",
+          "133%",
+          "133%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-004",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字间距期望已启用，原值 100%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 80 至 133 %。按 Enter 后显示 133%。重新输入原值后读回 100%。",
+      "screenshot": "limit-paragraph-justify-7.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-7-post.png"
+      },
+      "numeric": {
+        "label": "字间距期望",
+        "initial": "100%",
+        "unit": "%",
+        "minimum": 80,
+        "maximum": 133,
+        "after": "133%",
+        "restored": "100%",
+        "beforeRow": [
+          "80%",
+          "100%",
+          "133%"
+        ],
+        "afterRow": [
+          "80%",
+          "133%",
+          "133%"
+        ],
+        "afterRestoringField": [
+          "80%",
+          "100%",
+          "133%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-005",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字间距最大已启用，原值 133%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 80 至 1000 %。按 Enter 后显示 1000%。重新输入原值后读回 133%。",
+      "screenshot": "limit-paragraph-justify-8.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-8-post.png"
+      },
+      "numeric": {
+        "label": "字间距最大",
+        "initial": "133%",
+        "unit": "%",
+        "minimum": 80,
+        "maximum": 1000,
+        "after": "1000%",
+        "restored": "133%",
+        "beforeRow": [
+          "80%",
+          "100%",
+          "133%"
+        ],
+        "afterRow": [
+          "80%",
+          "100%",
+          "1000%"
+        ],
+        "afterRestoringField": [
+          "80%",
+          "100%",
+          "133%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-006",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字符间距最小已启用，原值 0%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 -100 至 0 %。按 Enter 后显示 0%。重新输入原值后读回 0%。",
+      "screenshot": "limit-paragraph-justify-10.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-10-post.png"
+      },
+      "numeric": {
+        "label": "字符间距最小",
+        "initial": "0%",
+        "unit": "%",
+        "minimum": -100,
+        "maximum": 0,
+        "after": "0%",
+        "restored": "0%",
+        "beforeRow": [
+          "0%",
+          "0%",
+          "0%"
+        ],
+        "afterRow": [
+          "0%",
+          "0%",
+          "0%"
+        ],
+        "afterRestoringField": [
+          "0%",
+          "0%",
+          "0%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-007",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字符间距期望已启用，原值 0%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 0 %。按 Enter 后显示 0%。重新输入原值后读回 0%。",
+      "screenshot": "limit-paragraph-justify-11.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-11-post.png"
+      },
+      "numeric": {
+        "label": "字符间距期望",
+        "initial": "0%",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 0,
+        "after": "0%",
+        "restored": "0%",
+        "beforeRow": [
+          "0%",
+          "0%",
+          "0%"
+        ],
+        "afterRow": [
+          "0%",
+          "0%",
+          "0%"
+        ],
+        "afterRestoringField": [
+          "0%",
+          "0%",
+          "0%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-008",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字符间距最大已启用，原值 0%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 500 %。按 Enter 后显示 500%。重新输入原值后读回 0%。",
+      "screenshot": "limit-paragraph-justify-12.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-12-post.png"
+      },
+      "numeric": {
+        "label": "字符间距最大",
+        "initial": "0%",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 500,
+        "after": "500%",
+        "restored": "0%",
+        "beforeRow": [
+          "0%",
+          "0%",
+          "0%"
+        ],
+        "afterRow": [
+          "0%",
+          "0%",
+          "500%"
+        ],
+        "afterRestoringField": [
+          "0%",
+          "0%",
+          "0%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-009",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字形缩放最小已启用，原值 100%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 50 至 100 %。按 Enter 后显示 100%。重新输入原值后读回 100%。",
+      "screenshot": "limit-paragraph-justify-14.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-14-post.png"
+      },
+      "numeric": {
+        "label": "字形缩放最小",
+        "initial": "100%",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 100,
+        "after": "100%",
+        "restored": "100%",
+        "beforeRow": [
+          "100%",
+          "100%",
+          "100%"
+        ],
+        "afterRow": [
+          "100%",
+          "100%",
+          "100%"
+        ],
+        "afterRestoringField": [
+          "100%",
+          "100%",
+          "100%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-010",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字形缩放期望已启用，原值 100%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 100 至 100 %。按 Enter 后显示 100%。重新输入原值后读回 100%。",
+      "screenshot": "limit-paragraph-justify-15.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-15-post.png"
+      },
+      "numeric": {
+        "label": "字形缩放期望",
+        "initial": "100%",
+        "unit": "%",
+        "minimum": 100,
+        "maximum": 100,
+        "after": "100%",
+        "restored": "100%",
+        "beforeRow": [
+          "100%",
+          "100%",
+          "100%"
+        ],
+        "afterRow": [
+          "100%",
+          "100%",
+          "100%"
+        ],
+        "afterRestoringField": [
+          "100%",
+          "100%",
+          "100%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-011",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "字形缩放最大已启用，原值 100%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 100 至 200 %。按 Enter 后显示 200%。重新输入原值后读回 100%。",
+      "screenshot": "limit-paragraph-justify-16.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-16-post.png"
+      },
+      "numeric": {
+        "label": "字形缩放最大",
+        "initial": "100%",
+        "unit": "%",
+        "minimum": 100,
+        "maximum": 200,
+        "after": "200%",
+        "restored": "100%",
+        "beforeRow": [
+          "100%",
+          "100%",
+          "100%"
+        ],
+        "afterRow": [
+          "100%",
+          "100%",
+          "200%"
+        ],
+        "afterRestoringField": [
+          "100%",
+          "100%",
+          "100%"
+        ]
+      }
+    },
+    {
+      "id": "PS-PARAJUSTIFY-012",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "自动行距值已启用，原值 175%",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 500 %。按 Enter 后显示 500%。重新输入原值后读回 175%。",
+      "screenshot": "limit-paragraph-justify-18.png",
+      "post": {
+        "screenshot": "limit-paragraph-justify-18-post.png"
+      },
+      "numeric": {
+        "label": "自动行距值",
+        "initial": "175%",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 500,
+        "after": "500%",
+        "restored": "175%",
+        "beforeRow": [
+          "175%"
+        ],
+        "afterRow": [
+          "500%"
+        ],
+        "afterRestoringField": [
+          "175%"
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        674,
+        302
+      ],
+      "size": [
+        449.33,
+        201.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "最小值",
+          "rect": [
+            114.67,
+            44.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Minimum"
+        },
+        {
+          "kind": "Static",
+          "label": "期望值",
+          "rect": [
+            188.67,
+            44.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Desired"
+        },
+        {
+          "kind": "Static",
+          "label": "最大值",
+          "rect": [
+            262.67,
+            44.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Maximum"
+        },
+        {
+          "kind": "Static",
+          "label": "字间距",
+          "rect": [
+            32.0,
+            66.0,
+            78.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing",
+          "accessKey": "W"
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距最小",
+          "rect": [
+            118.0,
+            66.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Minimum",
+          "display": "80%",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 133
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距期望",
+          "rect": [
+            192.0,
+            66.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Desired",
+          "display": "100%",
+          "unit": "%",
+          "minimum": 80,
+          "maximum": 133
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距最大",
+          "rect": [
+            266.0,
+            66.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Maximum",
+          "display": "133%",
+          "unit": "%",
+          "minimum": 80,
+          "maximum": 1000
+        },
+        {
+          "kind": "Static",
+          "label": "字符间距",
+          "rect": [
+            23.33,
+            93.33,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing",
+          "accessKey": "L"
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距最小",
+          "rect": [
+            118.0,
+            93.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Minimum",
+          "display": "0%",
+          "unit": "%",
+          "minimum": -100,
+          "maximum": 0
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距期望",
+          "rect": [
+            192.0,
+            93.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Desired",
+          "display": "0%",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距最大",
+          "rect": [
+            266.0,
+            93.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Maximum",
+          "display": "0%",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 500
+        },
+        {
+          "kind": "Static",
+          "label": "字形缩放",
+          "rect": [
+            21.33,
+            120.0,
+            89.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling",
+          "accessKey": "G"
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放最小",
+          "rect": [
+            118.0,
+            120.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Minimum",
+          "display": "100%",
+          "unit": "%",
+          "minimum": 50,
+          "maximum": 100
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放期望",
+          "rect": [
+            192.0,
+            120.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Desired",
+          "display": "100%",
+          "unit": "%",
+          "minimum": 100,
+          "maximum": 100
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放最大",
+          "rect": [
+            266.0,
+            120.0,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Maximum",
+          "display": "100%",
+          "unit": "%",
+          "minimum": 100,
+          "maximum": 200
+        },
+        {
+          "kind": "Static",
+          "label": "自动行距",
+          "rect": [
+            22.0,
+            161.33,
+            88.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Auto Leading",
+          "accessKey": "A"
+        },
+        {
+          "kind": "Edit",
+          "label": "自动行距值",
+          "rect": [
+            118.0,
+            161.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Auto Leading",
+          "display": "175%",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 500
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            352.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            352.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            352.0,
+            130.67,
+            80.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#3C3C3C",
+        "#ADADAD",
+        "#262626"
+      ],
+      "screenshot": "paragraph-justify.png",
+      "originPx": [
+        1572,
+        550
+      ],
+      "styleResizable": false,
+      "ink": [],
+      "case": "PS-PARAJUSTIFY-001"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#4A4A4A"
+      ],
+      "case": "PS-PARAJUSTIFY-003",
+      "screenshot": "limit-paragraph-justify-6.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            270.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#262626",
+        "#2A2A2A"
+      ],
+      "case": "PS-PARAJUSTIFY-004",
+      "screenshot": "limit-paragraph-justify-7.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            18.67,
+            39.33,
+            32.0,
+            32.67
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.67,
+            41.33,
+            261.33,
+            26.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            136.0,
+            87.33,
+            82.0,
+            21.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#262626",
+        "#232323"
+      ],
+      "case": "PS-PARAJUSTIFY-005",
+      "screenshot": "limit-paragraph-justify-8.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            18.0,
+            39.33,
+            32.67,
+            32.67
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.67,
+            41.33,
+            268.0,
+            26.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            139.33,
+            87.33,
+            82.67,
+            21.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        518,
+        191
+      ],
+      "size": [
+        345.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            264.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#262626"
+      ],
+      "case": "PS-PARAJUSTIFY-006",
+      "screenshot": "limit-paragraph-justify-10.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            262.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#4A4A4A"
+      ],
+      "case": "PS-PARAJUSTIFY-007",
+      "screenshot": "limit-paragraph-justify-11.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            257.33,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#4A4A4A"
+      ],
+      "case": "PS-PARAJUSTIFY-008",
+      "screenshot": "limit-paragraph-justify-12.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            270.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#262626"
+      ],
+      "case": "PS-PARAJUSTIFY-009",
+      "screenshot": "limit-paragraph-justify-14.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.67,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            264.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            83.33,
+            21.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#262626"
+      ],
+      "case": "PS-PARAJUSTIFY-010",
+      "screenshot": "limit-paragraph-justify-15.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.67,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            271.33,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            83.33,
+            22.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#262626"
+      ],
+      "case": "PS-PARAJUSTIFY-011",
+      "screenshot": "limit-paragraph-justify-16.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.67,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            270.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            83.33,
+            21.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#252525",
+        "#242424",
+        "#262626",
+        "#2D2D2D"
+      ],
+      "case": "PS-PARAJUSTIFY-012",
+      "screenshot": "limit-paragraph-justify-18.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            20.0,
+            39.33,
+            31.33,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            65.33,
+            34.67,
+            287.33,
+            46.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            143.33,
+            86.67,
+            81.33,
+            20.67
+          ]
+        }
+      ]
+    }
+  ]
+}

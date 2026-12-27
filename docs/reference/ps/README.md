@@ -61,7 +61,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 | [动作](interaction/actions.md) | [新建组](interaction/action-set-new.md)、[回放选项](interaction/actions-playback.md) |
 | [信息](interaction/info.md)、[导航器](interaction/navigator.md) | [信息面板选项](interaction/info-options.md)、[显示框颜色](interaction/navigator-options.md) |
 | [段落样式](interaction/paragraph-styles.md) | [段落样式选项的七页和五个列表](interaction/paragraph-style-options.md) |
-| [段落](interaction/paragraph.md) | [连字符连接的开关和五个输入范围](interaction/paragraph-hyphen.md) |
+| [段落](interaction/paragraph.md) | [对齐的十个输入框和联动](interaction/paragraph-justify.md)、[连字符连接的开关和五个输入范围](interaction/paragraph-hyphen.md) |
 
 ## 怎样判断菜单什么时候变灰
 

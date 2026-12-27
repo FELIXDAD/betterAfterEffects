@@ -714,7 +714,8 @@
       "visible": false,
       "observations": [
         "paragraph",
-        "paragraph-hyphen"
+        "paragraph-hyphen",
+        "paragraph-justify"
       ],
       "en": "Paragraph",
       "enSource": "menu"
