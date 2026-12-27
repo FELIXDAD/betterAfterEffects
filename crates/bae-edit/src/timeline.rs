@@ -200,8 +200,10 @@ impl Timeline {
                     .iter()
                     .position(|t| t.info.path.is_prefix_of(at));
                 let Some(track) = track else {
-                    // Another track, or the sequence's markers.
-                    if path.child(query::MARKERS).is_ok_and(|m| m.is_prefix_of(at)) {
+                    // Another track, or the sequence's markers and graphics.
+                    let beside = [query::MARKERS, query::GRAPHICS];
+                    let is = |name: &&str| path.child(name).is_ok_and(|m| m.is_prefix_of(at));
+                    if beside.iter().any(is) {
                         continue;
                     }
                     return self.reread(stage);

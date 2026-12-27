@@ -11,6 +11,8 @@ use crate::place::Place;
 
 /// The children of a sequence that are its markers.
 pub const MARKERS: &str = "markers";
+/// The children of a sequence that are its text and shapes: comps.
+pub const GRAPHICS: &str = "graphics";
 /// The children of a clip that are its transitions.
 pub const TRANSITION_IN: &str = "transition_in";
 pub const TRANSITION_OUT: &str = "transition_out";

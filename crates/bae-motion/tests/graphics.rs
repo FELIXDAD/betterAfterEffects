@@ -1,0 +1,159 @@
+//! Text put into a sequence: a comp of its own on a track above all that is there.
+
+use bae_anim::Evaluator;
+use bae_edit::Timeline;
+use bae_edit::query::TrackKind;
+use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, Time, Value};
+use bae_motion::graphics::{is_graphic, texts};
+use serde_json::{Value as Json, json};
+
+fn s(seconds: f64) -> Time {
+    Time::from_seconds(seconds)
+}
+
+struct Cut {
+    stage: Stage,
+    commands: CommandRegistry,
+    author: AuthorId,
+    sequence: PrimPath,
+}
+
+impl Cut {
+    /// 960 × 540 at 25 frames a second, three video tracks; on V1 a film, on V2 one from 13.12 s
+    /// on: as it was when it was measured (PR-PROGRAM-MONITOR-401).
+    fn new() -> Self {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        bae_motion::register_commands(&mut commands);
+        let mut cut = Cut {
+            stage: Stage::new(),
+            commands,
+            author: AuthorId::new("user:test").unwrap(),
+            sequence: PrimPath::root(),
+        };
+        cut.run(
+            "prim.create",
+            json!({"path": "/film", "prim_type": "Asset"}),
+        );
+        let long = json!({"type": "time", "value": s(60.0)});
+        cut.run(
+            "attr.set",
+            json!({"path": "/film", "attr": "duration", "value": long}),
+        );
+        let rate = json!({"num": 25, "den": 1});
+        let made = cut.run(
+            "sequence.create",
+            json!({"name": "cut", "width": 960, "height": 540, "frame_rate": rate}),
+        );
+        cut.sequence = PrimPath::new(made["sequence"].as_str().unwrap()).unwrap();
+        for (i, at) in [(0, 0.0), (1, 13.12)] {
+            let track = made["video_tracks"][i].clone();
+            let place = json!({"source": "/film", "at": s(at), "video": track});
+            cut.run("clip.place", place);
+        }
+        cut
+    }
+
+    fn run(&mut self, id: &str, params: Json) -> Json {
+        self.try_run(id, params)
+            .unwrap_or_else(|e| panic!("{id}: {e}"))
+    }
+
+    fn try_run(&mut self, id: &str, params: Json) -> Result<Json, String> {
+        let done = { &self.commands }.execute(&mut self.stage, &self.author, id, params);
+        done.map(|d| d.output).map_err(|e| e.to_string())
+    }
+
+    fn add(&mut self, at: f64, text: &str) -> Json {
+        let params = json!({"sequence": self.sequence, "at": s(at), "text": text});
+        self.run("graphic.add_text", params)
+    }
+
+    /// `V2 2-7` of a clip.
+    fn place(&self, clip: &Json) -> String {
+        let t = Timeline::read(&self.stage, &self.sequence).unwrap();
+        let clip = PrimPath::new(clip.as_str().unwrap()).unwrap();
+        let (track, clip) = t.clip(&clip).unwrap();
+        let (from, to) = (clip.place.start(), clip.place.end());
+        let info = &t.tracks[track].info;
+        assert_eq!(info.kind, TrackKind::Video);
+        format!("V{} {}-{}", info.number, from.as_seconds(), to.as_seconds())
+    }
+}
+
+#[test]
+fn as_it_was_measured() {
+    let mut cut = Cut::new();
+    let before = Timeline::read(&cut.stage, &cut.sequence).unwrap();
+    let made = cut.add(2.0, "新建文本图层");
+    assert_eq!(cut.place(&made["clip"]), "V2 2-7");
+    // In the middle of the frame, white, 100 high, and it is seen.
+    let mut eval = Evaluator::new();
+    let now = eval.evaluate(&cut.stage, &cut.sequence, s(3.0)).unwrap();
+    assert_eq!(now.layers.len(), 2);
+    let comp = PrimPath::new(made["comp"].as_str().unwrap()).unwrap();
+    assert!(is_graphic(&cut.stage, &comp) && cut.sequence.is_prefix_of(&comp));
+    let inside = eval.evaluate(&cut.stage, &comp, s(1.0)).unwrap();
+    let doc = inside.layers[0].text.as_ref().unwrap();
+    assert_eq!(
+        (doc.text.as_str(), doc.style.font_size),
+        ("新建文本图层", 100.0)
+    );
+    let at = inside.layers[0].transform.position;
+    assert_eq!([at.x, at.y], [480.0, 270.0]);
+    let layer = PrimPath::new(made["layer"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        texts(&cut.stage, &comp),
+        [(layer, "新建文本图层".to_owned())]
+    );
+    // One step to undo; no clip was cut for it, and no comp is left.
+    assert!(cut.stage.undo(&cut.author).is_some());
+    let after = Timeline::read(&cut.stage, &cut.sequence).unwrap();
+    assert_eq!(after, before);
+    assert!(cut.stage.prims_of(&PrimType::COMP).is_empty());
+}
+
+#[test]
+fn where_there_is_room() {
+    let mut cut = Cut::new();
+    // Not into the next clip.
+    let made = cut.add(10.0, "a");
+    assert_eq!(cut.place(&made["clip"]), "V2 10-13.12");
+    // Above the other one, and where all tracks have something on a new one.
+    let made = cut.add(11.0, "b");
+    assert_eq!(cut.place(&made["clip"]), "V3 11-16");
+    let made = cut.add(12.0, "c");
+    assert_eq!(cut.place(&made["clip"]), "V4 12-17");
+    // Behind everything on the lowest one.
+    let made = cut.add(100.0, "");
+    assert_eq!(cut.place(&made["clip"]), "V1 100-105");
+}
+
+#[test]
+fn more_of_them_in_one() {
+    let mut cut = Cut::new();
+    let made = cut.add(2.0, "one");
+    let more = json!({
+        "sequence": cut.sequence, "at": s(2.0), "text": "two", "clip": made["clip"],
+        "vertical": true, "position": [100.0, 50.0], "size": 40.0,
+    });
+    let other = cut.run("graphic.add_text", more);
+    assert_eq!(
+        (&other["comp"], &other["clip"]),
+        (&made["comp"], &made["clip"])
+    );
+    let comp = PrimPath::new(made["comp"].as_str().unwrap()).unwrap();
+    // The new one is on top.
+    let said: Vec<String> = { texts(&cut.stage, &comp).into_iter() }
+        .map(|t| t.1)
+        .collect();
+    assert_eq!(said, ["two", "one"]);
+    let film = {
+        let t = Timeline::read(&cut.stage, &cut.sequence).unwrap();
+        t.tracks[0].clips()[0].path.clone()
+    };
+    let wrong = json!({"sequence": cut.sequence, "at": s(2.0), "text": "x", "clip": film});
+    assert!(cut.try_run("graphic.add_text", wrong).is_err());
+    let value = cut.stage.prim(&comp).unwrap().value("width").cloned();
+    assert_eq!(value, Some(Value::Int(960)));
+}
