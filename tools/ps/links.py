@@ -4,6 +4,8 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from field_names import english
+
 
 def load(path):
     return json.loads(path.read_text(encoding="utf-8"))
@@ -92,6 +94,8 @@ def main():
     files = {}
     for name in ("menus", "panels", "tools", "filters", "shortcuts"):
         data = load(root / f"{name}.json")
+        if name in ("filters", "tools"):
+            data["source"]["fieldEnSource"] = "translation"
         files[name] = data
         for key, rows in data.items():
             if key in ("source", "stateOrder"):
@@ -157,7 +161,8 @@ def main():
             raise ValueError(f"Missing tool observation: {tool}")
         options = []
         for opt in bar["options"]:
-            entry = dict(label=opt["label"], initialText=opt.get("initialText"),
+            entry = dict(label=opt["label"], en=english(items[tool]["id"], opt["label"]),
+                         initialText=opt.get("initialText"),
                          minimum=None, maximum=None)
             key = (tool, opt["label"])
             entry.update(ranges.pop(key, {}))
@@ -177,6 +182,7 @@ def main():
                     raise ValueError(f"Ambiguous parameter source for {ident}")
                 row["parameters"] = sources[0] if sources else None
                 for field in row["parameters"] or ():
+                    field["en"] = english(row["id"], field["label"])
                     key = (ident, field["label"])
                     field.update(ranges.pop(key, {}))
                     if key in dropdowns:

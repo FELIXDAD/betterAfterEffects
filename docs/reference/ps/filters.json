@@ -5,7 +5,8 @@
     "locale": "zh_CN",
     "platform": "Windows 11 Pro 26200",
     "dpi": 144,
-    "date": "2026-12-27"
+    "date": "2026-12-27",
+    "fieldEnSource": "translation"
   },
   "filters": [
     {
@@ -20,6 +21,7 @@
           "unit": null,
           "minimum": -150,
           "maximum": 150,
+          "en": "Brightness",
           "rangeCase": "PS-TONALRANGE-001"
         },
         {
@@ -28,6 +30,7 @@
           "unit": null,
           "minimum": -50,
           "maximum": 100,
+          "en": "Contrast",
           "rangeCase": "PS-TONALRANGE-003"
         }
       ],
@@ -48,6 +51,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 253,
+          "en": "Input Black Point",
           "rangeCase": "PS-TONALRANGE-005"
         },
         {
@@ -56,6 +60,7 @@
           "unit": null,
           "minimum": 0.01,
           "maximum": 9.99,
+          "en": "Input Midtones",
           "rangeCase": "PS-TONALRANGE-006"
         },
         {
@@ -64,6 +69,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 255,
+          "en": "Input White Point",
           "rangeCase": "PS-TONALRANGE-007"
         },
         {
@@ -72,6 +78,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 255,
+          "en": "Output Black Point",
           "rangeCase": "PS-TONALRANGE-008"
         },
         {
@@ -80,6 +87,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 255,
+          "en": "Output White Point",
           "rangeCase": "PS-TONALRANGE-009"
         },
         {
@@ -88,6 +96,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Channel",
           "listCase": "PS-FILTERLIST-010"
         }
       ],
@@ -109,6 +118,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Channel",
           "listCase": "PS-FILTERLIST-011"
         }
       ],
@@ -129,6 +139,7 @@
           "unit": null,
           "minimum": -20,
           "maximum": 20,
+          "en": "Exposure",
           "rangeCase": "PS-TONALRANGE-010"
         },
         {
@@ -137,6 +148,7 @@
           "unit": null,
           "minimum": -0.5,
           "maximum": 0.5,
+          "en": "Offset",
           "rangeCase": "PS-TONALRANGE-012"
         },
         {
@@ -145,6 +157,7 @@
           "unit": null,
           "minimum": 0.01,
           "maximum": 9.99,
+          "en": "Gamma Correction",
           "rangeCase": "PS-TONALRANGE-014"
         }
       ],
@@ -165,6 +178,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Vibrance",
           "rangeCase": "PS-TONALRANGE-016"
         },
         {
@@ -173,6 +187,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Saturation",
           "rangeCase": "PS-TONALRANGE-018"
         }
       ],
@@ -192,7 +207,8 @@
           "initialText": "0",
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Hue"
         },
         {
           "label": "饱和度",
@@ -200,6 +216,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Saturation",
           "rangeCase": "PS-TONALRANGE-020"
         },
         {
@@ -207,7 +224,8 @@
           "initialText": "0",
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Lightness"
         }
       ],
       "observations": [
@@ -227,6 +245,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Cyan to Red",
           "rangeCase": "PS-ADJUSTCOLORRANGE-001"
         },
         {
@@ -235,6 +254,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Magenta to Green",
           "rangeCase": "PS-ADJUSTCOLORRANGE-003"
         },
         {
@@ -243,6 +263,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Yellow to Blue",
           "rangeCase": "PS-ADJUSTCOLORRANGE-005"
         }
       ],
@@ -263,6 +284,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Reds",
           "rangeCase": "PS-MATCHRANGE-008"
         },
         {
@@ -271,6 +293,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Yellows",
           "rangeCase": "PS-MATCHRANGE-010"
         },
         {
@@ -279,6 +302,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Greens",
           "rangeCase": "PS-MATCHRANGE-012"
         },
         {
@@ -287,6 +311,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Cyans",
           "rangeCase": "PS-MATCHRANGE-014"
         },
         {
@@ -295,6 +320,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Blues",
           "rangeCase": "PS-MATCHRANGE-016"
         },
         {
@@ -303,6 +329,7 @@
           "unit": "%",
           "minimum": -200,
           "maximum": 300,
+          "en": "Magentas",
           "rangeCase": "PS-MATCHRANGE-018"
         },
         {
@@ -311,6 +338,7 @@
           "unit": "°",
           "minimum": 0,
           "maximum": 359,
+          "en": "Hue",
           "rangeCase": "PS-MATCHRANGE-020"
         },
         {
@@ -319,6 +347,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Saturation",
           "rangeCase": "PS-MATCHRANGE-022"
         }
       ],
@@ -339,6 +368,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Density",
           "rangeCase": "PS-ADJUSTCOLORRANGE-007"
         }
       ],
@@ -359,6 +389,7 @@
           "unit": null,
           "minimum": -200,
           "maximum": 200,
+          "en": "Red",
           "rangeCase": "PS-ADJUSTCOLORRANGE-009"
         },
         {
@@ -367,6 +398,7 @@
           "unit": null,
           "minimum": -200,
           "maximum": 200,
+          "en": "Green",
           "rangeCase": "PS-ADJUSTCOLORRANGE-011"
         },
         {
@@ -375,6 +407,7 @@
           "unit": null,
           "minimum": -200,
           "maximum": 200,
+          "en": "Blue",
           "rangeCase": "PS-ADJUSTCOLORRANGE-013"
         },
         {
@@ -383,6 +416,7 @@
           "unit": null,
           "minimum": -200,
           "maximum": 200,
+          "en": "Constant",
           "rangeCase": "PS-ADJUSTCOLORRANGE-015"
         }
       ],
@@ -430,6 +464,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 255,
+          "en": "Levels",
           "rangeCase": "PS-ADJUSTCOLORRANGE-017"
         }
       ],
@@ -450,6 +485,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 255,
+          "en": "Threshold Level",
           "rangeCase": "PS-ADJUSTCOLORRANGE-019"
         }
       ],
@@ -470,6 +506,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Method",
           "listCase": "PS-FILTERLIST-012"
         }
       ],
@@ -490,6 +527,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Cyan",
           "rangeCase": "PS-ADJUSTCOLORRANGE-020"
         },
         {
@@ -498,6 +536,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Magenta",
           "rangeCase": "PS-ADJUSTCOLORRANGE-022"
         },
         {
@@ -506,6 +545,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Yellow",
           "rangeCase": "PS-ADJUSTCOLORRANGE-024"
         },
         {
@@ -514,6 +554,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Black",
           "rangeCase": "PS-ADJUSTCOLORRANGE-026"
         }
       ],
@@ -534,6 +575,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Shadows",
           "rangeCase": "PS-ADJUSTCOLORRANGE-028"
         },
         {
@@ -542,6 +584,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Highlights",
           "rangeCase": "PS-ADJUSTCOLORRANGE-030"
         }
       ],
@@ -562,6 +605,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 500,
+          "en": "Radius",
           "rangeCase": "PS-HDRRANGE-001"
         },
         {
@@ -570,6 +614,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 4.0,
+          "en": "Strength",
           "rangeCase": "PS-HDRRANGE-002"
         },
         {
@@ -578,6 +623,7 @@
           "unit": null,
           "minimum": 0.01,
           "maximum": 9.99,
+          "en": "Gamma",
           "rangeCase": "PS-HDRRANGE-003"
         },
         {
@@ -586,6 +632,7 @@
           "unit": null,
           "minimum": -5.0,
           "maximum": 5.0,
+          "en": "Exposure",
           "rangeCase": "PS-HDRRANGE-004"
         },
         {
@@ -594,6 +641,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 300,
+          "en": "Detail",
           "rangeCase": "PS-HDRRANGE-005"
         },
         {
@@ -602,6 +650,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Shadows",
           "rangeCase": "PS-HDRRANGE-006"
         },
         {
@@ -610,6 +659,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Highlights",
           "rangeCase": "PS-HDRRANGE-007"
         },
         {
@@ -618,6 +668,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Vibrance",
           "rangeCase": "PS-HDRRANGE-008"
         },
         {
@@ -626,6 +677,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Saturation",
           "rangeCase": "PS-HDRRANGE-009"
         }
       ],
@@ -656,6 +708,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 200,
+          "en": "Luminance",
           "rangeCase": "PS-MATCHRANGE-001"
         },
         {
@@ -664,6 +717,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 200,
+          "en": "Color Intensity",
           "rangeCase": "PS-MATCHRANGE-002"
         },
         {
@@ -672,6 +726,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Fade",
           "rangeCase": "PS-MATCHRANGE-003"
         }
       ],
@@ -692,6 +747,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 200,
+          "en": "Fuzziness",
           "rangeCase": "PS-MATCHRANGE-004"
         },
         {
@@ -700,6 +756,7 @@
           "unit": null,
           "minimum": -180,
           "maximum": 180,
+          "en": "Hue",
           "rangeCase": "PS-MATCHRANGE-005"
         },
         {
@@ -708,6 +765,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Saturation",
           "rangeCase": "PS-MATCHRANGE-006"
         },
         {
@@ -716,6 +774,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Lightness",
           "rangeCase": "PS-MATCHRANGE-007"
         }
       ],
@@ -771,6 +830,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 150,
+          "en": "Scale",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-001",
           "fixturePx": [
             1280,
@@ -784,6 +844,7 @@
           "unit": "mm",
           "minimum": 2.53,
           "maximum": 75.94,
+          "en": "Focal Length",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-002",
           "fixturePx": [
             1280,
@@ -797,6 +858,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 10.0,
+          "en": "Crop Factor",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-003",
           "fixturePx": [
             1280,
@@ -810,6 +872,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Correction",
           "listCase": "PS-LENSFILTERLIST-003"
         }
       ],
@@ -855,6 +918,7 @@
           "unit": null,
           "minimum": 8,
           "maximum": 256,
+          "en": "Grid Size",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-011",
           "when": "勾选显示网格"
         },
@@ -864,6 +928,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Edge",
           "listCase": "PS-LENSFILTERLIST-004"
         },
         {
@@ -873,6 +938,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100.0,
           "maximum": 100.0,
+          "en": "Remove Distortion",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-012"
         },
         {
@@ -882,6 +948,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100.0,
           "maximum": 100.0,
+          "en": "Fix Red/Cyan Fringe",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-013"
         },
         {
@@ -891,6 +958,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100.0,
           "maximum": 100.0,
+          "en": "Fix Green/Magenta Fringe",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-014"
         },
         {
@@ -900,6 +968,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100.0,
           "maximum": 100.0,
+          "en": "Fix Blue/Yellow Fringe",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-015"
         },
         {
@@ -909,6 +978,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-016"
         },
         {
@@ -918,6 +988,7 @@
           "when": "镜头校正的自定页",
           "minimum": 0,
           "maximum": 100,
+          "en": "Midpoint",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-017"
         },
         {
@@ -927,6 +998,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100,
           "maximum": 100,
+          "en": "Vertical Perspective",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-018"
         },
         {
@@ -936,6 +1008,7 @@
           "when": "镜头校正的自定页",
           "minimum": -100,
           "maximum": 100,
+          "en": "Horizontal Perspective",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-019"
         },
         {
@@ -945,6 +1018,7 @@
           "when": "镜头校正的自定页",
           "minimum": -360.0,
           "maximum": 360.0,
+          "en": "Angle",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-020"
         },
         {
@@ -954,6 +1028,7 @@
           "when": "镜头校正的自定页",
           "minimum": 50,
           "maximum": 150,
+          "en": "Scale",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-021"
         }
       ],
@@ -976,6 +1051,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15000,
+          "en": "Size",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-022"
         },
         {
@@ -984,6 +1060,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Density",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-023"
         },
         {
@@ -992,6 +1069,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 100,
+          "en": "Pressure",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-024"
         },
         {
@@ -1000,6 +1078,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Rate",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-025",
           "when": "左侧第 4 个工具"
         },
@@ -1009,6 +1088,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Backdrop Opacity",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-026",
           "when": "勾选显示网格及显示背景"
         },
@@ -1018,6 +1098,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Mask Color",
           "listCase": "PS-LENSFILTERLIST-005"
         }
       ],
@@ -1040,6 +1121,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 1000,
+          "en": "Grid Size",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-027"
         },
         {
@@ -1048,6 +1130,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 360,
+          "en": "Angle",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-029",
           "when": "Ctrl 拖出相邻平面"
         }
@@ -1080,6 +1163,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 255,
+          "en": "Level",
           "rangeCase": "PS-BLURRANGE-001"
         }
       ],
@@ -1110,6 +1194,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Angle",
           "rangeCase": "PS-BLURRANGE-002"
         },
         {
@@ -1118,6 +1203,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 100,
+          "en": "Height",
           "rangeCase": "PS-BLURRANGE-003"
         },
         {
@@ -1126,6 +1212,7 @@
           "unit": "%",
           "minimum": 1,
           "maximum": 500,
+          "en": "Amount",
           "rangeCase": "PS-BLURRANGE-004"
         }
       ],
@@ -1156,6 +1243,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 99,
+          "en": "Number of Tiles",
           "rangeCase": "PS-DISTORTRANGE-001"
         },
         {
@@ -1164,6 +1252,7 @@
           "unit": "%",
           "minimum": 1,
           "maximum": 99,
+          "en": "Maximum Offset",
           "rangeCase": "PS-DISTORTRANGE-002"
         }
       ],
@@ -1194,6 +1283,7 @@
           "unit": "px",
           "minimum": 2,
           "maximum": 255,
+          "en": "Size",
           "rangeCase": "PS-DISTORTRANGE-003"
         },
         {
@@ -1202,6 +1292,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 255,
+          "en": "Depth",
           "rangeCase": "PS-DISTORTRANGE-004"
         }
       ],
@@ -1222,6 +1313,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 10.0,
+          "en": "Stylization",
           "rangeCase": "PS-PIXELRANGE-015"
         },
         {
@@ -1230,6 +1322,7 @@
           "unit": null,
           "minimum": 0.0,
           "maximum": 10.0,
+          "en": "Cleanliness",
           "rangeCase": "PS-PIXELRANGE-016"
         },
         {
@@ -1238,6 +1331,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 10.0,
+          "en": "Scale",
           "rangeCase": "PS-PIXELRANGE-017"
         },
         {
@@ -1246,6 +1340,7 @@
           "unit": null,
           "minimum": 0.0,
           "maximum": 10.0,
+          "en": "Bristle Detail",
           "rangeCase": "PS-PIXELRANGE-018"
         },
         {
@@ -1254,6 +1349,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Angle",
           "rangeCase": "PS-PIXELRANGE-019"
         },
         {
@@ -1262,6 +1358,7 @@
           "unit": null,
           "minimum": 0.0,
           "maximum": 10.0,
+          "en": "Shine",
           "rangeCase": "PS-PIXELRANGE-020"
         }
       ],
@@ -1282,6 +1379,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 14,
+          "en": "Edge Width",
           "rangeCase": "PS-GALLERYLIMIT-001"
         },
         {
@@ -1290,6 +1388,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Edge Brightness",
           "rangeCase": "PS-GALLERYLIMIT-002"
         },
         {
@@ -1298,6 +1397,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-003"
         }
       ],
@@ -1318,6 +1418,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Direction Balance",
           "rangeCase": "PS-GALLERYLIMIT-004"
         },
         {
@@ -1326,6 +1427,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 50,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-005"
         },
         {
@@ -1334,6 +1436,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Sharpness",
           "rangeCase": "PS-GALLERYLIMIT-006"
         }
       ],
@@ -1354,6 +1457,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 50,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-007"
         },
         {
@@ -1362,6 +1466,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Dark Intensity",
           "rangeCase": "PS-GALLERYLIMIT-008"
         },
         {
@@ -1370,6 +1475,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Light Intensity",
           "rangeCase": "PS-GALLERYLIMIT-009"
         }
       ],
@@ -1390,6 +1496,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 25,
+          "en": "Spray Radius",
           "rangeCase": "PS-GALLERYLIMIT-010"
         },
         {
@@ -1398,6 +1505,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-011"
         }
       ],
@@ -1418,6 +1526,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-012"
         },
         {
@@ -1426,6 +1535,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 25,
+          "en": "Spray Radius",
           "rangeCase": "PS-GALLERYLIMIT-013"
         },
         {
@@ -1434,6 +1544,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Stroke Direction",
           "listCase": "PS-GALLERYLIST-001"
         }
       ],
@@ -1455,6 +1566,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 14,
+          "en": "Edge Width",
           "rangeCase": "PS-GALLERYLIMIT-014"
         },
         {
@@ -1463,6 +1575,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Edge Brightness",
           "rangeCase": "PS-GALLERYLIMIT-015"
         },
         {
@@ -1471,6 +1584,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-016"
         }
       ],
@@ -1491,6 +1605,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Balance",
           "rangeCase": "PS-GALLERYLIMIT-017"
         },
         {
@@ -1499,6 +1614,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Black Intensity",
           "rangeCase": "PS-GALLERYLIMIT-018"
         },
         {
@@ -1507,6 +1623,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "White Intensity",
           "rangeCase": "PS-GALLERYLIMIT-019"
         }
       ],
@@ -1527,6 +1644,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 15,
+          "en": "Stroke Width",
           "rangeCase": "PS-GALLERYLIMIT-020"
         },
         {
@@ -1535,6 +1653,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 15,
+          "en": "Stroke Pressure",
           "rangeCase": "PS-GALLERYLIMIT-021"
         },
         {
@@ -1543,6 +1662,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 40,
+          "en": "Contrast",
           "rangeCase": "PS-GALLERYLIMIT-022"
         }
       ],
@@ -1563,6 +1683,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 50,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-023"
         },
         {
@@ -1571,6 +1692,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Sharpness",
           "rangeCase": "PS-GALLERYLIMIT-024"
         },
         {
@@ -1579,6 +1701,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Strength",
           "rangeCase": "PS-GALLERYLIMIT-025"
         }
       ],
@@ -1599,6 +1722,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 100,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-005"
         },
         {
@@ -1607,6 +1731,7 @@
           "unit": "levels",
           "minimum": 2,
           "maximum": 255,
+          "en": "Threshold",
           "rangeCase": "PS-BLURRANGE-006"
         }
       ],
@@ -1627,6 +1752,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Angle",
           "rangeCase": "PS-BLURRANGE-007"
         },
         {
@@ -1635,6 +1761,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 2000,
+          "en": "Distance",
           "rangeCase": "PS-BLURRANGE-008"
         }
       ],
@@ -1655,6 +1782,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 2000,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-009"
         }
       ],
@@ -1675,6 +1803,7 @@
           "unit": "px",
           "minimum": 0.1,
           "maximum": 1000.0,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-010"
         }
       ],
@@ -1705,6 +1834,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-DISTORTRANGE-005"
         }
       ],
@@ -1725,6 +1855,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 255,
+          "en": "Blur Focal Distance",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-004",
           "when": "深度映射的源选透明度"
         },
@@ -1734,6 +1865,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Radius",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-005"
         },
         {
@@ -1742,6 +1874,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Blade Curvature",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-006"
         },
         {
@@ -1750,6 +1883,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 360,
+          "en": "Rotation",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-007"
         },
         {
@@ -1758,6 +1892,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Brightness",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-008"
         },
         {
@@ -1766,6 +1901,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 255,
+          "en": "Threshold",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-009"
         },
         {
@@ -1774,6 +1910,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-WORKSPACEFILTERRANGE-010"
         },
         {
@@ -1782,6 +1919,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Source",
           "listCase": "PS-LENSFILTERLIST-001"
         },
         {
@@ -1790,6 +1928,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Shape",
           "listCase": "PS-LENSFILTERLIST-002"
         }
       ],
@@ -1832,6 +1971,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 100.0,
+          "en": "Radius",
           "rangeCase": "PS-DISTORTRANGE-006"
         },
         {
@@ -1840,6 +1980,7 @@
           "unit": null,
           "minimum": 0.1,
           "maximum": 100.0,
+          "en": "Threshold",
           "rangeCase": "PS-DISTORTRANGE-007"
         },
         {
@@ -1848,6 +1989,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Quality",
           "listCase": "PS-FILTERLIST-001"
         },
         {
@@ -1856,6 +1998,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Mode",
           "listCase": "PS-FILTERLIST-002"
         }
       ],
@@ -1877,6 +2020,7 @@
           "unit": "px",
           "minimum": 5,
           "maximum": 1000,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-011"
         }
       ],
@@ -1897,6 +2041,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Selection Bleed",
           "rangeCase": "PS-BLURGALLERYRANGE-001"
         },
         {
@@ -1904,7 +2049,8 @@
           "initialText": null,
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Focus"
         },
         {
           "label": "模糊",
@@ -1912,6 +2058,7 @@
           "unit": "px",
           "minimum": 0,
           "maximum": 500,
+          "en": "Blur",
           "rangeCase": "PS-BLURGALLERYRANGE-002"
         },
         {
@@ -1920,6 +2067,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Light Bokeh",
           "rangeCase": "PS-BLURGALLERYRANGE-003"
         },
         {
@@ -1928,6 +2076,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Bokeh Color",
           "rangeCase": "PS-BLURGALLERYRANGE-004"
         },
         {
@@ -1936,6 +2085,7 @@
           "unit": "levels",
           "minimum": 0,
           "maximum": 254,
+          "en": "Light Range Minimum",
           "rangeCase": "PS-BLURGALLERYRANGE-005",
           "when": "光照范围上限 255"
         },
@@ -1945,6 +2095,7 @@
           "unit": "levels",
           "minimum": 192,
           "maximum": 255,
+          "en": "Light Range Maximum",
           "rangeCase": "PS-BLURGALLERYRANGE-006",
           "when": "光照范围下限 191"
         },
@@ -1955,6 +2106,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0.0,
           "maximum": 100.0,
+          "en": "Amount",
           "rangeCase": "PS-BLURGALLERYRANGE-007"
         },
         {
@@ -1964,6 +2116,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Size",
           "rangeCase": "PS-BLURGALLERYRANGE-008"
         },
         {
@@ -1973,6 +2126,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Roughness",
           "rangeCase": "PS-BLURGALLERYRANGE-009"
         },
         {
@@ -1982,6 +2136,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Color",
           "rangeCase": "PS-BLURGALLERYRANGE-010"
         },
         {
@@ -1991,6 +2146,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Highlights",
           "rangeCase": "PS-BLURGALLERYRANGE-011"
         }
       ],
@@ -2011,6 +2167,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Selection Bleed",
           "rangeCase": "PS-BLURGALLERYRANGE-012"
         },
         {
@@ -2019,6 +2176,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Focus",
           "rangeCase": "PS-BLURGALLERYRANGE-013"
         },
         {
@@ -2027,6 +2185,7 @@
           "unit": "px",
           "minimum": 0,
           "maximum": 500,
+          "en": "Blur",
           "rangeCase": "PS-BLURGALLERYRANGE-014"
         },
         {
@@ -2035,6 +2194,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Light Bokeh",
           "rangeCase": "PS-BLURGALLERYRANGE-015"
         },
         {
@@ -2043,6 +2203,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Bokeh Color",
           "rangeCase": "PS-BLURGALLERYRANGE-016"
         },
         {
@@ -2051,6 +2212,7 @@
           "unit": "levels",
           "minimum": 0,
           "maximum": 254,
+          "en": "Light Range Minimum",
           "rangeCase": "PS-BLURGALLERYRANGE-017",
           "when": "光照范围上限 255"
         },
@@ -2060,6 +2222,7 @@
           "unit": "levels",
           "minimum": 192,
           "maximum": 255,
+          "en": "Light Range Maximum",
           "rangeCase": "PS-BLURGALLERYRANGE-018",
           "when": "光照范围下限 191"
         }
@@ -2081,6 +2244,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Selection Bleed",
           "rangeCase": "PS-BLURGALLERYRANGE-019"
         },
         {
@@ -2089,6 +2253,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Focus",
           "rangeCase": "PS-BLURGALLERYRANGE-020"
         },
         {
@@ -2097,6 +2262,7 @@
           "unit": "px",
           "minimum": 0,
           "maximum": 500,
+          "en": "Blur",
           "rangeCase": "PS-BLURGALLERYRANGE-021"
         },
         {
@@ -2105,6 +2271,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Distortion",
           "rangeCase": "PS-BLURGALLERYRANGE-022"
         },
         {
@@ -2113,6 +2280,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Light Bokeh",
           "rangeCase": "PS-BLURGALLERYRANGE-023"
         },
         {
@@ -2121,6 +2289,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Bokeh Color",
           "rangeCase": "PS-BLURGALLERYRANGE-024"
         },
         {
@@ -2129,6 +2298,7 @@
           "unit": "levels",
           "minimum": 0,
           "maximum": 254,
+          "en": "Light Range Minimum",
           "rangeCase": "PS-BLURGALLERYRANGE-025",
           "when": "光照范围上限 255"
         },
@@ -2138,6 +2308,7 @@
           "unit": "levels",
           "minimum": 192,
           "maximum": 255,
+          "en": "Light Range Maximum",
           "rangeCase": "PS-BLURGALLERYRANGE-026",
           "when": "光照范围下限 191"
         }
@@ -2159,6 +2330,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Selection Bleed",
           "rangeCase": "PS-BLURGALLERYRANGE-027"
         },
         {
@@ -2166,7 +2338,8 @@
           "initialText": null,
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Focus"
         },
         {
           "label": "速度",
@@ -2174,6 +2347,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 500,
+          "en": "Speed",
           "rangeCase": "PS-BLURGALLERYRANGE-028"
         },
         {
@@ -2182,6 +2356,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Taper",
           "rangeCase": "PS-BLURGALLERYRANGE-029"
         },
         {
@@ -2190,6 +2365,7 @@
           "unit": "px",
           "minimum": 0,
           "maximum": 2000,
+          "en": "End Point Speed",
           "rangeCase": "PS-BLURGALLERYRANGE-030",
           "when": "右侧路径端点选中"
         },
@@ -2200,6 +2376,7 @@
           "when": "动感效果页",
           "minimum": 0,
           "maximum": 100,
+          "en": "Strobe Strength",
           "rangeCase": "PS-BLURGALLERYRANGE-031"
         },
         {
@@ -2209,6 +2386,7 @@
           "when": "动感效果页",
           "minimum": 1,
           "maximum": 100,
+          "en": "Strobe Flashes",
           "rangeCase": "PS-BLURGALLERYRANGE-032"
         },
         {
@@ -2218,6 +2396,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0.0,
           "maximum": 100.0,
+          "en": "Amount",
           "rangeCase": "PS-BLURGALLERYRANGE-033"
         },
         {
@@ -2227,6 +2406,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Size",
           "rangeCase": "PS-BLURGALLERYRANGE-034"
         },
         {
@@ -2236,6 +2416,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Roughness",
           "rangeCase": "PS-BLURGALLERYRANGE-035"
         },
         {
@@ -2245,6 +2426,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Color",
           "rangeCase": "PS-BLURGALLERYRANGE-036"
         },
         {
@@ -2254,6 +2436,7 @@
           "when": "杂色页，类型为颗粒",
           "minimum": 0,
           "maximum": 100,
+          "en": "Highlights",
           "rangeCase": "PS-BLURGALLERYRANGE-037"
         },
         {
@@ -2263,6 +2446,7 @@
           "when": "路径模糊，杂色页展开",
           "minimum": null,
           "maximum": null,
+          "en": "Blur Type",
           "listCase": "PS-PATHBLUR-009"
         },
         {
@@ -2272,6 +2456,7 @@
           "when": "路径模糊，杂色页展开",
           "minimum": null,
           "maximum": null,
+          "en": "Noise Type",
           "listCase": "PS-PATHBLUR-010"
         }
       ],
@@ -2292,6 +2477,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Selection Bleed",
           "rangeCase": "PS-BLURGALLERYRANGE-038"
         },
         {
@@ -2299,7 +2485,8 @@
           "initialText": null,
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Focus"
         },
         {
           "label": "模糊角度",
@@ -2307,6 +2494,7 @@
           "unit": "°",
           "minimum": 0,
           "maximum": 360,
+          "en": "Blur Angle",
           "rangeCase": "PS-BLURGALLERYRANGE-039"
         }
       ],
@@ -2327,6 +2515,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 999,
+          "en": "Number of Generators",
           "rangeCase": "PS-PIXELRANGE-008"
         },
         {
@@ -2335,6 +2524,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 998,
+          "en": "Minimum Wavelength",
           "rangeCase": "PS-PIXELRANGE-009"
         },
         {
@@ -2343,6 +2533,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 999,
+          "en": "Maximum Wavelength",
           "rangeCase": "PS-PIXELRANGE-010"
         },
         {
@@ -2351,6 +2542,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 998,
+          "en": "Minimum Amplitude",
           "rangeCase": "PS-PIXELRANGE-011"
         },
         {
@@ -2359,6 +2551,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 999,
+          "en": "Maximum Amplitude",
           "rangeCase": "PS-PIXELRANGE-012"
         },
         {
@@ -2367,6 +2560,7 @@
           "unit": "%",
           "minimum": 1,
           "maximum": 100,
+          "en": "Horizontal Scale",
           "rangeCase": "PS-PIXELRANGE-013"
         },
         {
@@ -2375,6 +2569,7 @@
           "unit": "%",
           "minimum": 1,
           "maximum": 100,
+          "en": "Vertical Scale",
           "rangeCase": "PS-PIXELRANGE-014"
         }
       ],
@@ -2396,6 +2591,7 @@
           "unit": "%",
           "minimum": -999,
           "maximum": 999,
+          "en": "Amount",
           "rangeCase": "PS-DISTORTRANGE-008"
         },
         {
@@ -2404,6 +2600,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Size",
           "listCase": "PS-FILTERLIST-003"
         }
       ],
@@ -2425,6 +2622,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Distortion",
           "rangeCase": "PS-GALLERYLIMIT-026"
         },
         {
@@ -2433,6 +2631,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-027"
         },
         {
@@ -2441,6 +2640,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Texture",
           "listCase": "PS-GALLERYLIST-002"
         },
         {
@@ -2449,6 +2649,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 200,
+          "en": "Scaling",
           "rangeCase": "PS-GALLERYLIMIT-028"
         },
         {
@@ -2457,6 +2658,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Invert",
           "controlCase": "PS-GALLERYCONTROL-001"
         }
       ],
@@ -2479,6 +2681,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Ripple Size",
           "rangeCase": "PS-GALLERYLIMIT-029"
         },
         {
@@ -2487,6 +2690,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Ripple Magnitude",
           "rangeCase": "PS-GALLERYLIMIT-030"
         }
       ],
@@ -2517,6 +2721,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-DISTORTRANGE-009"
         }
       ],
@@ -2537,6 +2742,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Graininess",
           "rangeCase": "PS-GALLERYLIMIT-031"
         },
         {
@@ -2545,6 +2751,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Glow Amount",
           "rangeCase": "PS-GALLERYLIMIT-032"
         },
         {
@@ -2553,6 +2760,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Clear Amount",
           "rangeCase": "PS-GALLERYLIMIT-033"
         }
       ],
@@ -2583,6 +2791,7 @@
           "unit": "%",
           "minimum": -100,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-DISTORTRANGE-010"
         },
         {
@@ -2591,6 +2800,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Mode",
           "listCase": "PS-FILTERLIST-004"
         }
       ],
@@ -2612,6 +2822,7 @@
           "unit": null,
           "minimum": -100,
           "maximum": 100,
+          "en": "Amount",
           "rangeCase": "PS-DISTORTRANGE-011"
         },
         {
@@ -2620,6 +2831,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Ridges",
           "rangeCase": "PS-DISTORTRANGE-012"
         },
         {
@@ -2628,6 +2840,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Style",
           "listCase": "PS-FILTERLIST-005"
         }
       ],
@@ -2649,6 +2862,7 @@
           "unit": "°",
           "minimum": -999,
           "maximum": 999,
+          "en": "Angle",
           "rangeCase": "PS-DISTORTRANGE-013"
         }
       ],
@@ -2669,6 +2883,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Horizontal Scale",
           "rangeCase": "PS-DISTORTRANGE-014"
         },
         {
@@ -2677,6 +2892,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Vertical Scale",
           "rangeCase": "PS-DISTORTRANGE-015"
         }
       ],
@@ -2697,6 +2913,7 @@
           "unit": "%",
           "minimum": 1,
           "maximum": 500,
+          "en": "Amount",
           "rangeCase": "PS-NOISERANGE-001"
         },
         {
@@ -2705,6 +2922,7 @@
           "unit": "px",
           "minimum": 0.1,
           "maximum": 1000.0,
+          "en": "Radius",
           "rangeCase": "PS-NOISERANGE-002"
         },
         {
@@ -2713,6 +2931,7 @@
           "unit": "levels",
           "minimum": 0,
           "maximum": 255,
+          "en": "Threshold",
           "rangeCase": "PS-NOISERANGE-003"
         }
       ],
@@ -2763,6 +2982,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 500,
+          "en": "Amount",
           "rangeCase": "PS-NOISERANGE-004"
         },
         {
@@ -2771,6 +2991,7 @@
           "unit": "px",
           "minimum": 0.0,
           "maximum": 64.0,
+          "en": "Radius",
           "rangeCase": "PS-NOISERANGE-005"
         },
         {
@@ -2779,6 +3000,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Reduce Noise",
           "rangeCase": "PS-NOISERANGE-006"
         },
         {
@@ -2787,6 +3009,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Angle",
           "rangeCase": "PS-NOISERANGE-007",
           "when": "移去选择动感模糊"
         },
@@ -2796,6 +3019,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Remove",
           "listCase": "PS-FILTERLIST-009"
         },
         {
@@ -2805,6 +3029,7 @@
           "when": "展开阴影/高光",
           "minimum": 0,
           "maximum": 100,
+          "en": "Shadow Fade Amount",
           "rangeCase": "PS-SMARTSHARPEN-009"
         },
         {
@@ -2814,6 +3039,7 @@
           "when": "展开阴影/高光",
           "minimum": 0,
           "maximum": 100,
+          "en": "Shadow Tonal Width",
           "rangeCase": "PS-SMARTSHARPEN-010"
         },
         {
@@ -2823,6 +3049,7 @@
           "when": "展开阴影/高光",
           "minimum": 1,
           "maximum": 100,
+          "en": "Shadow Radius",
           "rangeCase": "PS-SMARTSHARPEN-011"
         },
         {
@@ -2832,6 +3059,7 @@
           "when": "展开阴影/高光",
           "minimum": 0,
           "maximum": 100,
+          "en": "Highlight Fade Amount",
           "rangeCase": "PS-SMARTSHARPEN-012"
         },
         {
@@ -2841,6 +3069,7 @@
           "when": "展开阴影/高光",
           "minimum": 0,
           "maximum": 100,
+          "en": "Highlight Tonal Width",
           "rangeCase": "PS-SMARTSHARPEN-013"
         },
         {
@@ -2850,6 +3079,7 @@
           "when": "展开阴影/高光",
           "minimum": 1,
           "maximum": 100,
+          "en": "Highlight Radius",
           "rangeCase": "PS-SMARTSHARPEN-014"
         }
       ],
@@ -2891,6 +3121,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 12,
+          "en": "Size",
           "rangeCase": "PS-GALLERYLIMIT-034"
         },
         {
@@ -2899,6 +3130,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Contrast",
           "rangeCase": "PS-GALLERYLIMIT-035"
         },
         {
@@ -2907,6 +3139,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Pattern Type",
           "listCase": "PS-GALLERYLIST-003"
         }
       ],
@@ -2928,6 +3161,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Image Balance",
           "rangeCase": "PS-GALLERYLIMIT-036"
         },
         {
@@ -2936,6 +3170,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Graininess",
           "rangeCase": "PS-GALLERYLIMIT-037"
         },
         {
@@ -2944,6 +3179,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 25,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-038"
         }
       ],
@@ -2964,6 +3200,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Charcoal Area",
           "rangeCase": "PS-GALLERYLIMIT-039"
         },
         {
@@ -2972,6 +3209,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Chalk Area",
           "rangeCase": "PS-GALLERYLIMIT-040"
         },
         {
@@ -2980,6 +3218,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 5,
+          "en": "Stroke Pressure",
           "rangeCase": "PS-GALLERYLIMIT-041"
         }
       ],
@@ -3000,6 +3239,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Detail",
           "rangeCase": "PS-GALLERYLIMIT-042"
         },
         {
@@ -3008,6 +3248,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-043"
         }
       ],
@@ -3028,6 +3269,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-044"
         },
         {
@@ -3036,6 +3278,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Light/Dark Balance",
           "rangeCase": "PS-GALLERYLIMIT-045"
         },
         {
@@ -3044,6 +3287,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Stroke Direction",
           "listCase": "PS-GALLERYLIST-004"
         }
       ],
@@ -3065,6 +3309,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Detail",
           "rangeCase": "PS-GALLERYLIMIT-046"
         },
         {
@@ -3073,6 +3318,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-047"
         },
         {
@@ -3081,6 +3327,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-005"
         }
       ],
@@ -3102,6 +3349,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Image Balance",
           "rangeCase": "PS-GALLERYLIMIT-048"
         },
         {
@@ -3110,6 +3358,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-049"
         },
         {
@@ -3118,6 +3367,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-006"
         }
       ],
@@ -3139,6 +3389,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 50,
+          "en": "Fiber Length",
           "rangeCase": "PS-GALLERYLIMIT-050"
         },
         {
@@ -3147,6 +3398,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Brightness",
           "rangeCase": "PS-GALLERYLIMIT-051"
         },
         {
@@ -3155,6 +3407,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Contrast",
           "rangeCase": "PS-GALLERYLIMIT-052"
         }
       ],
@@ -3175,6 +3428,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Image Balance",
           "rangeCase": "PS-GALLERYLIMIT-053"
         },
         {
@@ -3183,6 +3437,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-054"
         },
         {
@@ -3191,6 +3446,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 25,
+          "en": "Contrast",
           "rangeCase": "PS-GALLERYLIMIT-055"
         }
       ],
@@ -3211,6 +3467,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 7,
+          "en": "Charcoal Thickness",
           "rangeCase": "PS-GALLERYLIMIT-056"
         },
         {
@@ -3219,6 +3476,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 5,
+          "en": "Detail",
           "rangeCase": "PS-GALLERYLIMIT-057"
         },
         {
@@ -3227,6 +3485,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Light/Dark Balance",
           "rangeCase": "PS-GALLERYLIMIT-058"
         }
       ],
@@ -3247,6 +3506,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Foreground Level",
           "rangeCase": "PS-GALLERYLIMIT-059"
         },
         {
@@ -3255,6 +3515,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Background Level",
           "rangeCase": "PS-GALLERYLIMIT-060"
         },
         {
@@ -3263,6 +3524,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Texture",
           "listCase": "PS-GALLERYLIST-007"
         },
         {
@@ -3271,6 +3533,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 200,
+          "en": "Scaling",
           "rangeCase": "PS-GALLERYLIMIT-061"
         },
         {
@@ -3279,6 +3542,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-062"
         },
         {
@@ -3287,6 +3551,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-008"
         },
         {
@@ -3295,6 +3560,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Invert",
           "controlCase": "PS-GALLERYCONTROL-002"
         }
       ],
@@ -3317,6 +3583,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Light/Dark Balance",
           "rangeCase": "PS-GALLERYLIMIT-063"
         },
         {
@@ -3325,6 +3592,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 50,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-064"
         }
       ],
@@ -3345,6 +3613,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Density",
           "rangeCase": "PS-GALLERYLIMIT-065"
         },
         {
@@ -3353,6 +3622,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Foreground Level",
           "rangeCase": "PS-GALLERYLIMIT-066"
         },
         {
@@ -3361,6 +3631,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Background Level",
           "rangeCase": "PS-GALLERYLIMIT-067"
         }
       ],
@@ -3381,6 +3652,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 24,
+          "en": "Detail",
           "rangeCase": "PS-GALLERYLIMIT-068"
         },
         {
@@ -3389,6 +3661,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 50,
+          "en": "Darkness",
           "rangeCase": "PS-GALLERYLIMIT-069"
         }
       ],
@@ -3409,6 +3682,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 100,
+          "en": "Crack Spacing",
           "rangeCase": "PS-GALLERYLIMIT-070"
         },
         {
@@ -3417,6 +3691,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Crack Depth",
           "rangeCase": "PS-GALLERYLIMIT-071"
         },
         {
@@ -3425,6 +3700,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Crack Brightness",
           "rangeCase": "PS-GALLERYLIMIT-072"
         }
       ],
@@ -3445,6 +3721,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Intensity",
           "rangeCase": "PS-GALLERYLIMIT-073"
         },
         {
@@ -3453,6 +3730,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 100,
+          "en": "Contrast",
           "rangeCase": "PS-GALLERYLIMIT-074"
         },
         {
@@ -3461,6 +3739,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Grain Type",
           "listCase": "PS-GALLERYLIST-009"
         }
       ],
@@ -3482,6 +3761,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 100,
+          "en": "Tile Size",
           "rangeCase": "PS-GALLERYLIMIT-075"
         },
         {
@@ -3490,6 +3770,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Grout Width",
           "rangeCase": "PS-GALLERYLIMIT-076"
         },
         {
@@ -3498,6 +3779,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Lighten Grout",
           "rangeCase": "PS-GALLERYLIMIT-077"
         }
       ],
@@ -3518,6 +3800,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Square Size",
           "rangeCase": "PS-GALLERYLIMIT-078"
         },
         {
@@ -3526,6 +3809,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 25,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-079"
         }
       ],
@@ -3546,6 +3830,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 50,
+          "en": "Cell Size",
           "rangeCase": "PS-GALLERYLIMIT-080"
         },
         {
@@ -3554,6 +3839,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 20,
+          "en": "Border Thickness",
           "rangeCase": "PS-GALLERYLIMIT-081"
         },
         {
@@ -3562,6 +3848,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Light Intensity",
           "rangeCase": "PS-GALLERYLIMIT-082"
         }
       ],
@@ -3582,6 +3869,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Texture",
           "listCase": "PS-GALLERYLIST-010"
         },
         {
@@ -3590,6 +3878,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 200,
+          "en": "Scaling",
           "rangeCase": "PS-GALLERYLIMIT-083"
         },
         {
@@ -3598,6 +3887,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-084"
         },
         {
@@ -3606,6 +3896,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-011"
         },
         {
@@ -3614,6 +3905,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Invert",
           "controlCase": "PS-GALLERYCONTROL-003"
         }
       ],
@@ -3646,6 +3938,7 @@
           "unit": "px",
           "minimum": 4,
           "maximum": 127,
+          "en": "Max Radius",
           "rangeCase": "PS-PIXELRANGE-001"
         },
         {
@@ -3654,6 +3947,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Channel 1",
           "rangeCase": "PS-PIXELRANGE-002"
         },
         {
@@ -3662,6 +3956,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Channel 2",
           "rangeCase": "PS-PIXELRANGE-003"
         },
         {
@@ -3670,6 +3965,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Channel 3",
           "rangeCase": "PS-PIXELRANGE-004"
         },
         {
@@ -3678,6 +3974,7 @@
           "unit": "°",
           "minimum": -360,
           "maximum": 360,
+          "en": "Channel 4",
           "rangeCase": "PS-PIXELRANGE-005"
         }
       ],
@@ -3698,6 +3995,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 300,
+          "en": "Cell Size",
           "rangeCase": "PS-PIXELRANGE-006"
         }
       ],
@@ -3718,6 +4016,7 @@
           "unit": null,
           "minimum": 3,
           "maximum": 300,
+          "en": "Cell Size",
           "rangeCase": "PS-PIXELRANGE-007"
         }
       ],
@@ -3738,6 +4037,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 200,
+          "en": "Cell Size",
           "rangeCase": "PS-BLURRANGE-012"
         }
       ],
@@ -3768,6 +4068,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Type",
           "listCase": "PS-FILTERLIST-006"
         }
       ],
@@ -3818,7 +4119,8 @@
           "initialText": "100",
           "unit": "%",
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Brightness"
         }
       ],
       "observations": [
@@ -3836,14 +4138,16 @@
           "initialText": "16",
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Variance"
         },
         {
           "label": "强度",
           "initialText": "4",
           "unit": null,
           "minimum": null,
-          "maximum": null
+          "maximum": null,
+          "en": "Strength"
         }
       ],
       "observations": [
@@ -3872,6 +4176,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Brush Size",
           "rangeCase": "PS-GALLERYLIMIT-085"
         },
         {
@@ -3880,6 +4185,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Brush Detail",
           "rangeCase": "PS-GALLERYLIMIT-086"
         },
         {
@@ -3888,6 +4194,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Texture",
           "rangeCase": "PS-GALLERYLIMIT-087"
         }
       ],
@@ -3908,6 +4215,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 24,
+          "en": "Pencil Width",
           "rangeCase": "PS-GALLERYLIMIT-088"
         },
         {
@@ -3916,6 +4224,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 15,
+          "en": "Stroke Pressure",
           "rangeCase": "PS-GALLERYLIMIT-089"
         },
         {
@@ -3924,6 +4233,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Paper Brightness",
           "rangeCase": "PS-GALLERYLIMIT-090"
         }
       ],
@@ -3944,6 +4254,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 40,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-091"
         },
         {
@@ -3952,6 +4263,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 20,
+          "en": "Stroke Detail",
           "rangeCase": "PS-GALLERYLIMIT-092"
         },
         {
@@ -3960,6 +4272,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Texture",
           "listCase": "PS-GALLERYLIST-012"
         },
         {
@@ -3968,6 +4281,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 200,
+          "en": "Scaling",
           "rangeCase": "PS-GALLERYLIMIT-093"
         },
         {
@@ -3976,6 +4290,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-094"
         },
         {
@@ -3984,6 +4299,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-013"
         },
         {
@@ -3992,6 +4308,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Invert",
           "controlCase": "PS-GALLERYCONTROL-004"
         }
       ],
@@ -4014,6 +4331,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 40,
+          "en": "Brush Size",
           "rangeCase": "PS-GALLERYLIMIT-095"
         },
         {
@@ -4022,6 +4340,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 40,
+          "en": "Texture Coverage",
           "rangeCase": "PS-GALLERYLIMIT-096"
         },
         {
@@ -4030,6 +4349,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Texture",
           "listCase": "PS-GALLERYLIST-014"
         },
         {
@@ -4038,6 +4358,7 @@
           "unit": "%",
           "minimum": 50,
           "maximum": 200,
+          "en": "Scaling",
           "rangeCase": "PS-GALLERYLIMIT-097"
         },
         {
@@ -4046,6 +4367,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Relief",
           "rangeCase": "PS-GALLERYLIMIT-098"
         },
         {
@@ -4054,6 +4376,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Light",
           "listCase": "PS-GALLERYLIST-015"
         },
         {
@@ -4062,6 +4385,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Invert",
           "controlCase": "PS-GALLERYCONTROL-005"
         }
       ],
@@ -4084,6 +4408,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 50,
+          "en": "Stroke Size",
           "rangeCase": "PS-GALLERYLIMIT-099"
         },
         {
@@ -4092,6 +4417,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Stroke Detail",
           "rangeCase": "PS-GALLERYLIMIT-100"
         },
         {
@@ -4100,6 +4426,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Softness",
           "rangeCase": "PS-GALLERYLIMIT-101"
         }
       ],
@@ -4120,6 +4447,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Brush Size",
           "rangeCase": "PS-GALLERYLIMIT-102"
         },
         {
@@ -4128,6 +4456,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Brush Detail",
           "rangeCase": "PS-GALLERYLIMIT-103"
         },
         {
@@ -4136,6 +4465,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Texture",
           "rangeCase": "PS-GALLERYLIMIT-104"
         }
       ],
@@ -4156,6 +4486,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Edge Thickness",
           "rangeCase": "PS-GALLERYLIMIT-105"
         },
         {
@@ -4164,6 +4495,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Edge Intensity",
           "rangeCase": "PS-GALLERYLIMIT-106"
         },
         {
@@ -4172,6 +4504,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 6,
+          "en": "Posterization",
           "rangeCase": "PS-GALLERYLIMIT-107"
         }
       ],
@@ -4192,6 +4525,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Brush Size",
           "rangeCase": "PS-GALLERYLIMIT-108"
         },
         {
@@ -4200,6 +4534,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 25,
+          "en": "Definition",
           "rangeCase": "PS-GALLERYLIMIT-109"
         },
         {
@@ -4208,6 +4543,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-110"
         }
       ],
@@ -4228,6 +4564,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 50,
+          "en": "Brush Size",
           "rangeCase": "PS-GALLERYLIMIT-111"
         },
         {
@@ -4236,6 +4573,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 40,
+          "en": "Sharpness",
           "rangeCase": "PS-GALLERYLIMIT-112"
         },
         {
@@ -4244,6 +4582,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Brush Type",
           "listCase": "PS-GALLERYLIST-016"
         }
       ],
@@ -4265,6 +4604,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Grain",
           "rangeCase": "PS-GALLERYLIMIT-113"
         },
         {
@@ -4273,6 +4613,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Highlight Area",
           "rangeCase": "PS-GALLERYLIMIT-114"
         },
         {
@@ -4281,6 +4622,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Intensity",
           "rangeCase": "PS-GALLERYLIMIT-115"
         }
       ],
@@ -4301,6 +4643,7 @@
           "unit": null,
           "minimum": 2,
           "maximum": 8,
+          "en": "Number of Levels",
           "rangeCase": "PS-GALLERYLIMIT-116"
         },
         {
@@ -4309,6 +4652,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Edge Simplicity",
           "rangeCase": "PS-GALLERYLIMIT-117"
         },
         {
@@ -4317,6 +4661,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Edge Fidelity",
           "rangeCase": "PS-GALLERYLIMIT-118"
         }
       ],
@@ -4337,6 +4682,7 @@
           "unit": null,
           "minimum": -24,
           "maximum": 24,
+          "en": "Glow Size",
           "rangeCase": "PS-GALLERYLIMIT-119"
         },
         {
@@ -4345,6 +4691,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 50,
+          "en": "Glow Brightness",
           "rangeCase": "PS-GALLERYLIMIT-120"
         },
         {
@@ -4353,6 +4700,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Glow Color",
           "controlCase": "PS-GALLERYCONTROL-006"
         }
       ],
@@ -4374,6 +4722,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 14,
+          "en": "Brush Detail",
           "rangeCase": "PS-GALLERYLIMIT-121"
         },
         {
@@ -4382,6 +4731,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Shadow Intensity",
           "rangeCase": "PS-GALLERYLIMIT-122"
         },
         {
@@ -4390,6 +4740,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 3,
+          "en": "Texture",
           "rangeCase": "PS-GALLERYLIMIT-123"
         }
       ],
@@ -4410,6 +4761,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Highlight Intensity",
           "rangeCase": "PS-GALLERYLIMIT-124"
         },
         {
@@ -4418,6 +4770,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Detail",
           "rangeCase": "PS-GALLERYLIMIT-125"
         },
         {
@@ -4426,6 +4779,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 15,
+          "en": "Smoothness",
           "rangeCase": "PS-GALLERYLIMIT-126"
         }
       ],
@@ -4446,6 +4800,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Stroke Length",
           "rangeCase": "PS-GALLERYLIMIT-127"
         },
         {
@@ -4454,6 +4809,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 20,
+          "en": "Highlight Area",
           "rangeCase": "PS-GALLERYLIMIT-128"
         },
         {
@@ -4462,6 +4818,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Intensity",
           "rangeCase": "PS-GALLERYLIMIT-129"
         }
       ],
@@ -4482,6 +4839,7 @@
           "unit": null,
           "minimum": 0,
           "maximum": 10,
+          "en": "Strength",
           "rangeCase": "PS-NOISERANGE-008"
         },
         {
@@ -4490,6 +4848,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Preserve Details",
           "rangeCase": "PS-NOISERANGE-009"
         },
         {
@@ -4498,6 +4857,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Reduce Color Noise",
           "rangeCase": "PS-NOISERANGE-010"
         },
         {
@@ -4506,6 +4866,7 @@
           "unit": "%",
           "minimum": 0,
           "maximum": 100,
+          "en": "Sharpen Details",
           "rangeCase": "PS-NOISERANGE-011"
         }
       ],
@@ -4526,6 +4887,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 500,
+          "en": "Radius",
           "rangeCase": "PS-NOISERANGE-012"
         },
         {
@@ -4534,6 +4896,7 @@
           "unit": "levels",
           "minimum": 0,
           "maximum": 255,
+          "en": "Threshold",
           "rangeCase": "PS-NOISERANGE-013"
         }
       ],
@@ -4564,6 +4927,7 @@
           "unit": "%",
           "minimum": 0.1,
           "maximum": 400.0,
+          "en": "Amount",
           "rangeCase": "PS-NOISERANGE-014"
         }
       ],
@@ -4584,6 +4948,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 500,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-013"
         }
       ],
@@ -4614,6 +4979,7 @@
           "unit": "px",
           "minimum": 0.1,
           "maximum": 1000.0,
+          "en": "Radius",
           "rangeCase": "PS-BLURRANGE-014"
         }
       ],
@@ -4634,6 +5000,7 @@
           "unit": "px",
           "minimum": -2560,
           "maximum": 2560,
+          "en": "Horizontal",
           "rangeCase": "PS-NOISERANGE-015",
           "fixturePx": [
             1280,
@@ -4646,6 +5013,7 @@
           "unit": "px",
           "minimum": -1800,
           "maximum": 1800,
+          "en": "Vertical",
           "rangeCase": "PS-NOISERANGE-016",
           "fixturePx": [
             1280,
@@ -4670,6 +5038,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 1, column 1",
           "rangeCase": "PS-CUSTOMRANGE-001"
         },
         {
@@ -4678,6 +5047,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 1, column 2",
           "rangeCase": "PS-CUSTOMRANGE-002"
         },
         {
@@ -4686,6 +5056,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 1, column 3",
           "rangeCase": "PS-CUSTOMRANGE-003"
         },
         {
@@ -4694,6 +5065,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 1, column 4",
           "rangeCase": "PS-CUSTOMRANGE-004"
         },
         {
@@ -4702,6 +5074,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 1, column 5",
           "rangeCase": "PS-CUSTOMRANGE-005"
         },
         {
@@ -4710,6 +5083,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 2, column 1",
           "rangeCase": "PS-CUSTOMRANGE-006"
         },
         {
@@ -4718,6 +5092,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 2, column 2",
           "rangeCase": "PS-CUSTOMRANGE-007"
         },
         {
@@ -4726,6 +5101,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 2, column 3",
           "rangeCase": "PS-CUSTOMRANGE-008"
         },
         {
@@ -4734,6 +5110,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 2, column 4",
           "rangeCase": "PS-CUSTOMRANGE-009"
         },
         {
@@ -4742,6 +5119,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 2, column 5",
           "rangeCase": "PS-CUSTOMRANGE-010"
         },
         {
@@ -4750,6 +5128,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 3, column 1",
           "rangeCase": "PS-CUSTOMRANGE-011"
         },
         {
@@ -4758,6 +5137,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 3, column 2",
           "rangeCase": "PS-CUSTOMRANGE-012"
         },
         {
@@ -4766,6 +5146,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 3, column 3",
           "rangeCase": "PS-CUSTOMRANGE-013"
         },
         {
@@ -4774,6 +5155,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 3, column 4",
           "rangeCase": "PS-CUSTOMRANGE-014"
         },
         {
@@ -4782,6 +5164,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 3, column 5",
           "rangeCase": "PS-CUSTOMRANGE-015"
         },
         {
@@ -4790,6 +5173,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 4, column 1",
           "rangeCase": "PS-CUSTOMRANGE-016"
         },
         {
@@ -4798,6 +5182,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 4, column 2",
           "rangeCase": "PS-CUSTOMRANGE-017"
         },
         {
@@ -4806,6 +5191,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 4, column 3",
           "rangeCase": "PS-CUSTOMRANGE-018"
         },
         {
@@ -4814,6 +5200,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 4, column 4",
           "rangeCase": "PS-CUSTOMRANGE-019"
         },
         {
@@ -4822,6 +5209,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 4, column 5",
           "rangeCase": "PS-CUSTOMRANGE-020"
         },
         {
@@ -4830,6 +5218,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 5, column 1",
           "rangeCase": "PS-CUSTOMRANGE-021"
         },
         {
@@ -4838,6 +5227,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 5, column 2",
           "rangeCase": "PS-CUSTOMRANGE-022"
         },
         {
@@ -4846,6 +5236,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 5, column 3",
           "rangeCase": "PS-CUSTOMRANGE-023"
         },
         {
@@ -4854,6 +5245,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 5, column 4",
           "rangeCase": "PS-CUSTOMRANGE-024"
         },
         {
@@ -4862,6 +5254,7 @@
           "unit": null,
           "minimum": -999,
           "maximum": 999,
+          "en": "Matrix row 5, column 5",
           "rangeCase": "PS-CUSTOMRANGE-025"
         },
         {
@@ -4870,6 +5263,7 @@
           "unit": null,
           "minimum": 1,
           "maximum": 9999,
+          "en": "Scale",
           "rangeCase": "PS-CUSTOMRANGE-026"
         },
         {
@@ -4878,6 +5272,7 @@
           "unit": null,
           "minimum": -9999,
           "maximum": 9999,
+          "en": "Offset",
           "rangeCase": "PS-CUSTOMRANGE-027"
         }
       ],
@@ -4898,6 +5293,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 500,
+          "en": "Radius",
           "rangeCase": "PS-NOISERANGE-017"
         },
         {
@@ -4906,6 +5302,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Preserve",
           "listCase": "PS-FILTERLIST-007"
         }
       ],
@@ -4927,6 +5324,7 @@
           "unit": "px",
           "minimum": 1,
           "maximum": 500,
+          "en": "Radius",
           "rangeCase": "PS-NOISERANGE-018"
         },
         {
@@ -4935,6 +5333,7 @@
           "unit": null,
           "minimum": null,
           "maximum": null,
+          "en": "Preserve",
           "listCase": "PS-FILTERLIST-008"
         }
       ],
