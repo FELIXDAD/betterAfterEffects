@@ -64,6 +64,7 @@ impl Command for CreateOutlines {
                 kind: NewKind::Group { objects: letters },
                 name: None,
                 mask: None,
+                effects: Vec::new(),
             };
             paths.extend(replace(tx, &art, vec![group])?);
         }

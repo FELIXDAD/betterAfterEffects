@@ -216,6 +216,10 @@ impl Offset {
 pub(crate) fn pucker(p: &mut BezierPath, amount: f64) {
     let center =
         p.vertices.iter().map(|&v| point(v).to_vec2()).sum::<Vec2>() / p.vertices.len() as f64;
+    pucker_about(p, amount, center);
+}
+
+fn pucker_about(p: &mut BezierPath, amount: f64, center: Vec2) {
     let k = amount / 100.0;
     for ((v, tin), tout) in p
         .vertices
@@ -238,6 +242,11 @@ fn vertex(path: &mut BezierPath, v: Point, tin: Vec2, tout: Vec2) {
 }
 
 pub(crate) fn round(p: &BezierPath, radius: f64) -> BezierPath {
+    round_with(p, radius, 0.5519)
+}
+
+/// `handle`: how long a handle is, as part of what is cut off.
+fn round_with(p: &BezierPath, radius: f64, handle: f64) -> BezierPath {
     let mut out = BezierPath {
         closed: p.closed,
         ..Default::default()
@@ -264,8 +273,8 @@ pub(crate) fn round(p: &BezierPath, radius: f64) -> BezierPath {
         };
         let a = cut((i + n - 1) % n);
         let b = cut((i + 1) % n);
-        vertex(&mut out, v + a, Vec2::ZERO, -0.5519 * a);
-        vertex(&mut out, v + b, -0.5519 * b, Vec2::ZERO);
+        vertex(&mut out, v + a, Vec2::ZERO, -handle * a);
+        vertex(&mut out, v + b, -handle * b, Vec2::ZERO);
     }
     out
 }
@@ -409,18 +418,17 @@ pub(crate) fn twist(p: &BezierPath, angle: f64, center: Point) -> BezierPath {
     if angle == 0.0 {
         return p.clone();
     }
-    use kurbo::Shape;
-    let path = to_bez_path(p);
-    let bounds = path.bounding_box();
-    let pivot = bounds.center() + center.to_vec2();
-    let radius = p
-        .vertices
-        .iter()
-        .map(|&v| point(v).distance(pivot))
-        .fold(0.0, f64::max);
-    if radius == 0.0 {
+    let pivot = to_bez_path(p).bounding_box().center() + center.to_vec2();
+    let all = p.vertices.iter().map(|&v| point(v).distance(pivot));
+    twist_about(p, angle, pivot, all.fold(0.0, f64::max))
+}
+
+/// Turned by `angle` degrees at `pivot`, not at all `radius` away from it.
+fn twist_about(p: &BezierPath, angle: f64, pivot: Point, radius: f64) -> BezierPath {
+    if radius == 0.0 || angle == 0.0 {
         return p.clone();
     }
+    let path = to_bez_path(p);
     let warp = |v: Point| {
         let delta = v - pivot;
         let rotation = angle.to_radians() * (1.0 - delta.hypot() / radius);
@@ -475,6 +483,81 @@ pub(crate) fn twist(p: &BezierPath, angle: f64, center: Point) -> BezierPath {
         result.close_path();
     }
     from_bez_path(&result).pop().unwrap_or_default()
+}
+
+// ---------------------------------------------------------------- of whole outlines
+
+/// What [`operators`](self) does to a path, to each contour of an outline.
+fn each(path: &BezPath, change: impl Fn(&mut BezierPath)) -> BezPath {
+    let mut out = BezPath::new();
+    for mut part in from_bez_path(path) {
+        if !part.vertices.is_empty() {
+            change(&mut part);
+        }
+        append_bezier(&part, &mut out);
+    }
+    out
+}
+
+/// Illustrator's Round Corners: two neighbours that are both cut to the middle become one anchor.
+pub fn rounded(path: &BezPath, radius: f64) -> BezPath {
+    each(path, |p| {
+        let mut out = round_with(p, radius, 0.55);
+        join_same(&mut out);
+        *p = out;
+    })
+}
+
+/// Anchors that are at one place, one after the other, are one.
+fn join_same(p: &mut BezierPath) {
+    let near = |a: [f64; 2], b: [f64; 2]| point(a).distance(point(b)) < 1e-6;
+    let mut i = 0;
+    while i < p.vertices.len() && p.vertices.len() > 1 {
+        let next = (i + 1) % p.vertices.len();
+        let ends = next == 0 && !p.closed;
+        if ends || !near(p.vertices[i], p.vertices[next]) {
+            i += 1;
+            continue;
+        }
+        p.out_tangents[i] = p.out_tangents[next];
+        p.vertices.remove(next);
+        p.in_tangents.remove(next);
+        p.out_tangents.remove(next);
+        if next == 0 {
+            break;
+        }
+    }
+}
+
+/// Pucker (above 0 the anchors go to `center`) and Bloat.
+pub fn puckered(path: &BezPath, amount: f64, center: Point) -> BezPath {
+    each(path, |p| pucker_about(p, amount, center.to_vec2()))
+}
+
+/// Zig Zag: `ridges` more anchors a segment, each `size` to the one side or the other in turns.
+pub fn zigzagged(path: &BezPath, size: f64, ridges: f64, smooth: bool) -> BezPath {
+    each(path, |p| *p = zigzag(p, size, ridges, smooth))
+}
+
+/// Roughen: `detail` more anchors a segment, each `by` its number across the path.
+pub fn roughened(
+    path: &BezPath,
+    detail: impl Fn(f64) -> f64,
+    smooth: bool,
+    by: impl Fn(usize) -> f64,
+) -> BezPath {
+    each(path, |p| {
+        let path = to_bez_path(p);
+        let count = path.segments().count().max(1);
+        let long = path.segments().map(|s| s.arclen(0.1)).sum::<f64>();
+        *p = self::ridges(p, detail(long / count as f64), smooth, &by);
+    })
+}
+
+/// Twist: `angle` degrees at the middle of `area`, less and less out to its corners.
+pub fn twisted(path: &BezPath, angle: f64, area: kurbo::Rect) -> BezPath {
+    let radius = area.center().distance(area.origin());
+    each(path, |p| *p = twist_about(p, angle, area.center(), radius))
 }
 
 /// Model attribute for an AE parameter matchName, using the AE bridge's namespace.

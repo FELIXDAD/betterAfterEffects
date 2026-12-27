@@ -12,6 +12,7 @@
 //! Users see "document"; in code that word is the open project.
 
 pub mod commands;
+pub mod effects;
 pub mod fit;
 pub mod look;
 pub mod pick;
@@ -24,7 +25,7 @@ pub mod tones;
 pub mod units;
 
 pub use commands::{
-    ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewKind, NewMask, build,
+    ColorMode, DrawModule, DrawingOutput, NewArt, NewArtboard, NewEffect, NewKind, NewMask, build,
     register_commands,
 };
 

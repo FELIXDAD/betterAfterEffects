@@ -223,6 +223,7 @@ impl Command for OutlineStroke {
                         kind: NewKind::Group { objects: new },
                         name: None,
                         mask: None,
+                        effects: Vec::new(),
                     }
                 }
             };

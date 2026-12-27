@@ -48,6 +48,7 @@ fn shape(name: &str, at: [f64; 2], size: [f64; 2]) -> NewArt {
         name: Some(name.into()),
         set: set.map(|(k, v)| (k.to_owned(), v)).into(),
         mask: None,
+        effects: Vec::new(),
     }
 }
 
@@ -57,6 +58,7 @@ fn group(name: &str, objects: Vec<NewArt>) -> NewArt {
         name: Some(name.into()),
         set: BTreeMap::new(),
         mask: None,
+        effects: Vec::new(),
     }
 }
 
@@ -411,6 +413,7 @@ fn a_picture_that_is_missing_is_grey() {
             name: Some("picture".into()),
             set: BTreeMap::new(),
             mask: None,
+            effects: Vec::new(),
         };
         build::artwork(tx, &layer, vec![picture])?;
         Ok::<_, bae_model::CommandError>(())
@@ -462,6 +465,7 @@ fn letters_and_pictures_come_from_outside() {
         name: Some("text".into()),
         set: [("transform:rotation".to_owned(), Value::Float(90.0))].into(),
         mask: None,
+        effects: Vec::new(),
     };
     let inks = Value::FloatList(vec![1.0, 0.0, 0.0, 0.0]);
     let me = Me::new(vec![
