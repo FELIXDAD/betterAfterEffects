@@ -664,7 +664,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             if cut != now {
-                cx.invoke_with("clip.trim", session.along(trim(&points, now - cut)));
+                match blocked(&session, cx.stage, &points, now - cut) {
+                    Some(why) => cx.notice(why),
+                    None => cx.invoke_with("clip.trim", session.along(trim(&points, now - cut))),
+                }
             }
         }
         MATCH_FRAME if word("to") == Some("sequence") => {
@@ -789,6 +792,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             let by = Time(frame.map_or(0, |f| f.0) * number("by"));
+            if let Some(why) = blocked(&session, cx.stage, &points, by) {
+                cx.notice(why);
+                return true;
+            }
             cx.invoke_with("clip.trim", session.along(trim(&points, by)));
             session.follows_cut = session.trims.is_some();
         }
@@ -1017,12 +1024,60 @@ fn points_at(session: &EditSession, cut: Time) -> Option<Points> {
     (!ends.is_empty()).then_some(Points { ends, how })
 }
 
+/// Of the two sides that roll one says it all.
+fn sides(points: &Points) -> impl Iterator<Item = &(PrimPath, Edge)> {
+    let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
+    let ends = points.ends.iter();
+    ends.filter(move |e| !rolls || e.1 == Edge::Out)
+}
+
+/// Why ends do not move at all: another clip is there, or the source has no more
+/// (PR-TIMELINE-247 to 249). `None`: they move, as far as it goes; how Premiere does that where
+/// it goes a part of the way was not measured.
+fn blocked(
+    session: &EditSession,
+    stage: &bae_model::Stage,
+    points: &Points,
+    by: Time,
+) -> Option<String> {
+    let t = session.timeline()?;
+    let ends: Vec<_> = sides(points).cloned().collect();
+    let goes = bae_edit::Draft::new(stage, t).trim(&ends, false, by, points.how, true);
+    if by == Time::ZERO || goes.is_ok_and(|goes| goes != Time::ZERO) {
+        return None;
+    }
+    let later = by > Time::ZERO;
+    let longer = |edge: Edge| (edge == Edge::Out) == later;
+    let meets = |(clip, edge): &(PrimPath, Edge)| {
+        let Some((track, own)) = t.clip(clip).filter(|_| longer(*edge)) else {
+            return false;
+        };
+        t.tracks[track].clips().iter().any(|c| match edge {
+            Edge::Out => c.place.start() == own.place.end(),
+            Edge::In => c.place.end() == own.place.start(),
+        })
+    };
+    let met = ends
+        .iter()
+        .find(|&e| points.how == Trim::Regular && meets(e));
+    let first = met.or(ends.first())?;
+    let info = &t.tracks[t.clip(&first.0)?.0].info;
+    let letter = if info.kind == TrackKind::Audio {
+        'A'
+    } else {
+        'V'
+    };
+    let why = match (met, longer(first.1)) {
+        (Some(_), _) => "The trim is blocked on {track}: another clip is there.",
+        (None, true) => "The trim is blocked on {track}: the source has no more.",
+        (None, false) => "The trim is blocked on {track}.",
+    };
+    Some(bae_ui::tr(why).replace("{track}", &format!("{letter}{}", info.number)))
+}
+
 /// What `clip.trim` is told to have the selected ends go `by` later.
 fn trim(points: &Points, by: Time) -> Value {
-    // (Of the two sides that roll one says it all.)
-    let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
-    let ends = points.ends.iter().filter(|e| !rolls || e.1 == Edge::Out);
-    let ends = ends.map(|(clip, edge)| {
+    let ends = sides(points).map(|(clip, edge)| {
         let edge = if *edge == Edge::In { "in" } else { "out" };
         json!({ "clip": clip, "edge": edge })
     });

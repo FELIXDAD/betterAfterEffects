@@ -1628,3 +1628,40 @@ fn a_selected_end_goes_to_the_playhead() {
     assert_eq!(b.picture()[0], format!("V1 0-2@4 2.4-4@4.4 {rest}"));
     assert_eq!(b.picture()[1], before[1]);
 }
+
+/// PR-TIMELINE-247 to 249 and 251: an end that cannot move says why, once; one that is there
+/// already says nothing.
+#[test]
+fn a_blocked_trim_says_why() {
+    let mut b = four();
+    let notice = bae_ui::action::ids::NOTICE;
+    let says = |b: &mut Bench, now: f64, x: f64, keys: Modifiers| {
+        b.click(at("V2", 7.0));
+        b.look_at(now);
+        b.with(keys, |b| b.click(at("V1", x)));
+        b.said.clear();
+        let before = b.picture();
+        b.action("edit.extend_edit", Value::Null);
+        let moved = b.picture() != before;
+        (moved, b.said.iter().filter(|s| *s == notice).count())
+    };
+    let (none, both) = (Modifiers::NONE, Modifiers::COMMAND);
+    assert_eq!(says(&mut b, 2.4, 1.95, none), (false, 1));
+    assert_eq!(says(&mut b, 1.76, 2.05, none), (false, 1));
+    assert_eq!(says(&mut b, 2.0, 2.0, both), (false, 0));
+    // The first of two ends with its source: both cannot go on.
+    let mut b = Bench::new();
+    let track = |b: &Bench, kind| b.track(kind, 1);
+    let (video, audio) = (track(&b, TrackKind::Video), track(&b, TrackKind::Audio));
+    b.run(
+        "clip.place",
+        json!({
+            "source": "/film", "at": s(0.0), "source_in": s(18.0), "source_out": s(20.0),
+            "video": video, "audio": audio,
+        }),
+    );
+    b.film(2.0, 4.0);
+    b.plain();
+    assert_eq!(says(&mut b, 2.4, 2.0, both), (false, 1));
+    assert_eq!(says(&mut b, 1.6, 2.0, both), (true, 0));
+}

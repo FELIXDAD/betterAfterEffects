@@ -18,6 +18,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("No clip is selected.", "没有选中片段。"),
     (
+        "The trim is blocked on {track}: another clip is there.",
+        "{track} 上修剪不动：那里有别的片段。",
+    ),
+    (
+        "The trim is blocked on {track}: the source has no more.",
+        "{track} 上修剪不动：素材没有更多了。",
+    ),
+    ("The trim is blocked on {track}.", "{track} 上修剪不动。"),
+    (
         "Only a BAE composition can be opened so far.",
         "现在只能打开 BAE 合成。",
     ),
