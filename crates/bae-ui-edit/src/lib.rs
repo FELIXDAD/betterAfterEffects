@@ -82,15 +82,17 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
                 // Covers in part: `pr:PR-MON-005`: no sound but at once
                 // Covers in part: `pr:PR-MON-006`: no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-020`: many of its buttons do nothing yet
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
                 // Covers in part: `pr:panel/program-monitor`: no menu of its own, no settings, no rulers and guides
-                "edit_program" => PanelKind::new(*title, move |_| {
+                "edit_program" => PanelKind::new(*title, move |spawn| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
                         program.clone(),
                         program,
                         kit.clone(),
+                        spawn.state,
                     ))
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
@@ -99,9 +101,15 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
                 // Covers in part: `pr:panel/source-monitor`: no menu of its own, no settings, no waveform of a sound
-                "edit_source" => PanelKind::new(*title, move |_| {
+                "edit_source" => PanelKind::new(*title, move |spawn| {
                     let (source, program) = (source.clone(), session.clone());
-                    Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
+                    let kit = kit.clone();
+                    Box::new(monitor::MonitorPanel::new(
+                        source,
+                        program,
+                        kit,
+                        spawn.state,
+                    ))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
                 // Covers in part: `pr:panel/audio-meters`: not laid out as measured, no menu
