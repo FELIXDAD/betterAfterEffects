@@ -8,7 +8,7 @@ use crate::{LAYERS, MASK, query};
 use bae_model::PrimTree;
 use bae_model::commands::{DeletePrim, DeletePrimParams};
 use bae_model::outline::{ContourJson, Outline};
-use bae_vector::kurbo::{Affine, Point, Rect, Shape as _};
+use bae_vector::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
 use serde::Deserialize;
 
 pub(super) fn delete(tx: &mut Transaction<'_>, path: &PrimPath) -> Result<(), CommandError> {
@@ -521,6 +521,46 @@ fn yes() -> bool {
     true
 }
 
+impl TransformArtParams {
+    /// What it does to the plane, but for `about` and `by`.
+    fn linear(&self) -> Result<Affine, CommandError> {
+        let scale = self.scale.unwrap_or([100.0; 2]).map(|v| v / 100.0);
+        let numbers = [
+            self.scale_axis,
+            self.shear,
+            self.shear_axis,
+            self.rotate,
+            scale[0],
+            scale[1],
+            self.by[0],
+            self.by[1],
+        ];
+        finite("the transform", &numbers)?;
+        if scale.contains(&0.0) || (self.shear.rem_euclid(180.0) - 90.0).abs() < 1e-9 {
+            return Err(fail("nothing would be left of it"));
+        }
+        let axis = Affine::rotate(self.shear_axis.to_radians());
+        let across = Affine::rotate(self.scale_axis.to_radians());
+        let slant = Affine::new([1.0, 0.0, -self.shear.to_radians().tan(), 1.0, 0.0, 0.0]);
+        Ok(Affine::rotate(self.rotate.to_radians())
+            * (axis * slant * axis.inverse())
+            * (across * Affine::scale_non_uniform(scale[0], scale[1]) * across.inverse()))
+    }
+
+    /// What it does to its objects in the drawing. `None`: `about` or `each` says that it is not
+    /// the same for all, or not what.
+    pub fn does(&self) -> Option<Affine> {
+        let linear = self.linear().ok().filter(|_| !self.each)?;
+        let about = match self.about {
+            Some(about) => place::point(about).to_vec2(),
+            None if linear == Affine::IDENTITY => Vec2::ZERO,
+            None => return None,
+        };
+        let by = place::point(self.by).to_vec2();
+        Some(Affine::translate(about + by) * linear * Affine::translate(-about))
+    }
+}
+
 impl Command for TransformArt {
     type Params = TransformArtParams;
     type Output = ();
@@ -529,27 +569,7 @@ impl Command for TransformArt {
     const DESCRIPTION: &'static str = "Scale, shear, turn and move objects of a drawing, in this order, all about one point or each about its own middle. Only the numbers that this changes are written: who moves something does not touch how it is turned.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
-        let scale = p.scale.unwrap_or([100.0; 2]).map(|v| v / 100.0);
-        let numbers = [
-            p.scale_axis,
-            p.shear,
-            p.shear_axis,
-            p.rotate,
-            scale[0],
-            scale[1],
-            p.by[0],
-            p.by[1],
-        ];
-        finite("the transform", &numbers)?;
-        if scale.contains(&0.0) || (p.shear.rem_euclid(180.0) - 90.0).abs() < 1e-9 {
-            return Err(fail("nothing would be left of it"));
-        }
-        let axis = Affine::rotate(p.shear_axis.to_radians());
-        let across = Affine::rotate(p.scale_axis.to_radians());
-        let slant = Affine::new([1.0, 0.0, -p.shear.to_radians().tan(), 1.0, 0.0, 0.0]);
-        let linear = Affine::rotate(p.rotate.to_radians())
-            * (axis * slant * axis.inverse())
-            * (across * Affine::scale_non_uniform(scale[0], scale[1]) * across.inverse());
+        let linear = p.linear()?;
         let objects = outermost(&p.objects);
         let mut places = Vec::with_capacity(objects.len());
         for object in &objects {

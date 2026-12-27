@@ -43,6 +43,7 @@ mod color_pass;
 #[cfg(test)]
 mod compute_pass_tests;
 mod display_color;
+mod documents;
 pub mod effect;
 mod error;
 pub mod eval;
@@ -86,6 +87,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
+pub use documents::DrawingRef;
 pub use effect::{Effect, EffectLibrary, EffectParams, Store};
 pub use error::{RenderError, TOO_MANY_SHAPES};
 pub use eval::{CompEvaluator, MockEvaluator};

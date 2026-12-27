@@ -7,7 +7,7 @@ use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window, t
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::state::{self, SharedPhoto};
-use crate::windows::{self, NotYet};
+use crate::windows;
 
 /// The action of the tools' keys: `{"id": …}`.
 pub const CHOOSE: &str = "photo.tool";
@@ -223,7 +223,8 @@ impl Panel for Options {
         let area = egui::ScrollArea::horizontal().auto_shrink(false);
         area.id_salt(bar.id).show(ui, |ui| {
             let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0));
-            frame.show(ui, |ui| table::show(ui, cx, bar, &mut NotYet))
+            let mut side = crate::brushes::Settings(self.0.clone());
+            frame.show(ui, |ui| table::show(ui, cx, bar, &mut side))
         });
     }
 }

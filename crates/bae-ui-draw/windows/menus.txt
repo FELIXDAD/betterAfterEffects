@@ -13,6 +13,8 @@ menubar ai.menus "Menu Bar" "菜单栏"
     item save "Save" "存储" key=Cmd+S runs=file.save
     item save_as "Save As..." "存储为..." key=Cmd+Shift+S runs=file.save_as
     item save_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=file.save_a_copy
+    # (Not one of Illustrator's: there the kind of file is chosen in Save As.)
+    item save_ai "Save as Illustrator File..." "存储为 Illustrator 文件..."
     item save_slices "Save Selected Slices..." "存储选中的切片..."
     item versions "Version History" "版本历史记录" opens=panel:version_history
     item save_template "Save as Template..." "存储为模板..."

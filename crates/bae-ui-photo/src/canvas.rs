@@ -1,7 +1,9 @@
 //! The canvas: the picture of the open document ([`crate::pictures`]), that can be moved about,
 //! zoomed and turned; around it rulers and the status bar.
 
-use bae_model::PrimPath;
+use bae_blocks::{Blocks, OpenBlocks};
+use bae_model::{PrimPath, Stage};
+use bae_photo::commands::StrokeParams;
 use bae_photo::query::{self, PhotoInfo};
 use bae_photo::tiles::SIDE;
 use bae_ui::dock::{DocumentTab, DocumentTabAction, TabInfo};
@@ -11,11 +13,13 @@ use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn};
 use bae_ui_panels::view::{self, Look, Screen, rulers};
 use bae_vector::kurbo::Point;
 use egui::{
-    Color32, ColorImage, Mesh, Pos2, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui, pos2,
-    vec2,
+    Color32, ColorImage, Mesh, PointerButton, Pos2, Rect, Sense, Stroke, TextureHandle,
+    TextureOptions, Ui, pos2, vec2,
 };
 use serde_json::json;
 
+use crate::brushes;
+use crate::painting::{Asks, Painting};
 use crate::pictures::Pictures;
 use crate::state::{self, SharedPhoto};
 use crate::status::{self, Status};
@@ -48,6 +52,11 @@ fn steps(fine: f64) -> Vec<f64> {
 pub struct Canvas {
     state: SharedPhoto,
     pictures: Pictures,
+    painting: Painting,
+    /// Where the last stroke ended: with Shift the next one begins there.
+    last: Option<(PrimPath, [f64; 2])>,
+    /// A drag that makes the brush larger or harder: where the pointer was pressed.
+    sizes: Option<Pos2>,
     status: Status,
     checks: Option<TextureHandle>,
     area: Rect,
@@ -62,6 +71,9 @@ impl Canvas {
         Canvas {
             state,
             pictures: Pictures::default(),
+            painting: Painting::default(),
+            last: None,
+            sizes: None,
             status: Status::default(),
             checks: None,
             area: Rect::NOTHING,
@@ -149,6 +161,184 @@ impl Canvas {
         p.add(egui::Shape::closed_line(on_screen.to_vec(), edge));
     }
 
+    /// The brush and the eraser. `tool`: which, if the pointer is theirs.
+    fn paint_with(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        info: &PhotoInfo,
+        response: &egui::Response,
+        screen: Screen,
+        tool: Option<&'static str>,
+    ) {
+        let blocks = cx.resources.get::<OpenBlocks>().and_then(OpenBlocks::get);
+        let Some(blocks) = blocks else { return };
+        let events = ui.input(|i| i.events.clone());
+        let mut points = Vec::new();
+        for event in events {
+            match event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers,
+                } if response.contains_pointer() && self.area.contains(pos) => {
+                    let Some(tool) = tool else { continue };
+                    if modifiers.alt {
+                        continue;
+                    }
+                    match self.begin(ui, cx, &blocks, tool) {
+                        Err(why) => cx.notice(why),
+                        Ok(()) => {
+                            let last = self.last.take().filter(|(p, _)| *p == info.path);
+                            if let (Some((_, at)), true) = (last, modifiers.shift) {
+                                points.push(pen(at));
+                            }
+                            points.push(pen(on(screen, pos)));
+                        }
+                    }
+                }
+                egui::Event::PointerMoved(pos) if self.painting.is_down() => {
+                    points.push(pen(on(screen, pos)));
+                }
+                egui::Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    ..
+                } if self.painting.is_down() => {
+                    let at = on(screen, pos);
+                    points.push(pen(at));
+                    self.painting.go(std::mem::take(&mut points));
+                    self.painting.end();
+                    self.last = Some((info.path.clone(), at));
+                }
+                _ => {}
+            }
+        }
+        self.painting.go(points);
+        // (Released where nobody saw it: over another window, or while a dialog came.)
+        if self.painting.is_down() && !ui.input(|i| i.pointer.primary_down()) {
+            self.painting.end();
+        }
+        self.painting.look(cx.stage, &self.pictures);
+        for asks in self.painting.take(ui, &blocks, &mut self.pictures) {
+            match asks {
+                Asks::Put(params) => cx.invoke_with("photo.put_pixels", params),
+                Asks::NotHere => cx.notice(tr(NOT_HERE)),
+            }
+        }
+        if tool.is_some() {
+            self.pick(ui, response, &blocks, screen);
+            self.resize(ui, response, tool.unwrap_or_default());
+        }
+    }
+
+    fn begin(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        blocks: &Blocks,
+        tool: &'static str,
+    ) -> Result<(), String> {
+        let mut state = self.state.lock();
+        let to = state.active(cx.stage).ok_or_else(|| tr(NO_LAYER))?;
+        let layer = query::layer(cx.stage, &to).ok_or_else(|| tr(NO_LAYER))?;
+        if layer.kind != query::LayerKind::Pixels {
+            return Err(tr(NO_PIXELS).to_owned());
+        }
+        if !is_seen(cx.stage, &to) {
+            return Err(tr(HIDDEN).to_owned());
+        }
+        let set = state.set_of(tool);
+        let erases = tool == brushes::ERASER;
+        // (On a Background the eraser paints with that color.)
+        let color = if erases {
+            state.background
+        } else {
+            state.foreground
+        };
+        let mode = query::photo_of(cx.stage, &to).and_then(|p| query::photo_info(cx.stage, &p));
+        let mode = mode.map_or(query::ColorMode::Rgb, |info| info.mode);
+        let params = StrokeParams {
+            to,
+            points: Vec::new(),
+            brush: set.brush,
+            color: Some(bae_photo::paint::ink(mode, color)),
+            opacity: Some(set.opacity),
+            erase: erases || set.mode == "clear",
+            blend_mode: (set.mode != "clear").then_some(set.mode),
+        };
+        let step = if erases { "Eraser Tool" } else { "Brush Tool" };
+        drop(state);
+        self.painting
+            .begin(ui.ctx(), cx.stage, blocks, &self.pictures, &params, step)
+    }
+
+    /// With Alt the brush is a pipette (PS-BRUSHTOOL-012).
+    fn pick(&self, ui: &Ui, response: &egui::Response, blocks: &Blocks, screen: Screen) {
+        let alone = |m: egui::Modifiers| m.alt && !m.ctrl;
+        let (alt, down) = ui.input(|i| (alone(i.modifiers), i.pointer.primary_down()));
+        if !alt || !down || self.painting.is_down() || self.sizes.is_some() {
+            return;
+        }
+        let Some(pos) = response.interact_pointer_pos() else {
+            return;
+        };
+        let at = on(screen, pos).map(|v| v.floor() as i32);
+        if let Some(color) = self.pictures.color_at(blocks, at) {
+            self.state.lock().foreground = color;
+        }
+    }
+
+    /// Dragged with Alt and the right button (on a Mac Control, Option and the left one): to the
+    /// right the brush is larger, down it is harder (PS-BRUSHTOOL-017 to 020).
+    fn resize(&mut self, ui: &Ui, response: &egui::Response, tool: &'static str) {
+        let (m, pointer) = ui.input(|i| (i.modifiers, i.pointer.clone()));
+        let button = match m.mac_cmd || cfg!(target_os = "macos") {
+            true => m.ctrl && pointer.primary_down(),
+            false => pointer.secondary_down(),
+        };
+        if !m.alt || !button {
+            self.sizes = None;
+            return;
+        }
+        if self.sizes.is_none() && response.contains_pointer() {
+            self.sizes = pointer.press_origin();
+        }
+        if self.sizes.is_some() {
+            let by = pointer.delta();
+            let mut state = self.state.lock();
+            let mut set = state.set_of(tool);
+            let size = set.brush.size + f64::from(by.x) * 2.0;
+            set.brush.size = size.clamp(1.0, bae_photo::brush::MAX_SIZE);
+            let hardness = set.brush.hardness + f64::from(by.y) * 0.25;
+            set.brush.hardness = hardness.clamp(0.0, 100.0);
+            state.sets.insert(tool, set);
+        }
+    }
+
+    /// How large the brush is, where the pointer is.
+    fn cursor(&self, ui: &Ui, response: &egui::Response, screen: Screen, tool: &str) {
+        let at = self.sizes.or_else(|| response.hover_pos());
+        let Some(at) = at.filter(|at| self.area.contains(*at)) else {
+            return;
+        };
+        if ui.input(|i| i.modifiers.alt) && self.sizes.is_none() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            return;
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::None);
+        let state = self.state.lock();
+        let set = state.set_of(tool);
+        let photo = state.now().0;
+        let turned = photo
+            .and_then(|p| state.looks.get(p))
+            .map_or(0.0, |l| l.turned);
+        let p = ui.painter().with_clip_rect(self.area);
+        brushes::ring(&p, at, &set.brush, screen.zoom, turned);
+    }
+
     fn empty(&self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let area = ui.available_rect_before_wrap();
         ui.painter().rect_filled(area, 0.0, color::PANEL);
@@ -159,6 +349,40 @@ impl Canvas {
         }
     }
 }
+
+fn on(screen: Screen, pos: Pos2) -> [f64; 2] {
+    let at = screen.point_at(pos);
+    [at.x, at.y]
+}
+
+/// Neither the layer nor a group it is in is hidden.
+fn is_seen(stage: &Stage, layer: &PrimPath) -> bool {
+    let mut at = Some(layer.clone());
+    while let Some(layer) = at.as_ref().and_then(|p| query::layer(stage, p)) {
+        if !layer.visible {
+            return false;
+        }
+        at = layer.path.parent();
+    }
+    true
+}
+
+/// (No pen says how much it is pressed yet.)
+fn pen(at: [f64; 2]) -> bae_photo::brush::Point {
+    bae_photo::brush::Point { at, pressure: 1.0 }
+}
+
+const NOT_HERE: &str = "Pixels somebody else painted are on their way: try again in a moment";
+const NO_LAYER: &str = "There is no layer to paint on";
+const NO_PIXELS: &str = "This layer has no pixels of its own to paint on";
+const HIDDEN: &str = "The layer is hidden: nothing can be painted on it";
+
+pub const ZH: &[(&str, &str)] = &[
+    (NOT_HERE, "别人刚画的像素还没传到，稍等再画"),
+    (NO_LAYER, "没有可以画的图层"),
+    (NO_PIXELS, "这个图层没有自己的像素，画不上去"),
+    (HIDDEN, "图层是隐藏的，画不上去"),
+];
 
 /// Left, top, right, bottom of the canvas, as the layers count.
 pub fn bounds(info: &PhotoInfo) -> [f64; 4] {
@@ -268,14 +492,14 @@ impl Panel for Canvas {
         }
         let area = self.area;
         let steps = &steps(fine);
-        let screen = {
+        let (screen, taken) = {
             let mut state = self.state.lock();
             let look = state.looks.entry(info.path.clone());
             let look = look.or_insert_with(|| first(&info, area, fine));
             let tools = view::Tools {
                 hand: tool == "hand",
                 zoom: tool == "zoom",
-                busy: false,
+                busy: self.painting.is_down(),
             };
             let taken = view::navigate(ui, &response, area, look, tools, steps);
             if tool == "rotate_view" && !taken {
@@ -284,10 +508,17 @@ impl Panel for Canvas {
             let screen = look.screen(area, ui.pixels_per_point());
             let at = response.hover_pos().map(|p| screen.point_at(p));
             state.pointer = at.map(|p| [p.x, p.y]);
-            screen
+            (screen, taken)
         };
+        self.painting.settle(&mut self.pictures);
+        self.pictures.look(cx.stage, &info);
+        let paints = brushes::paints(tool).filter(|_| !taken);
+        self.paint_with(ui, cx, &info, &response, screen, paints);
         self.pictures.make(ui, cx, &info, screen, area);
         self.paint(ui, &info, screen);
+        if let Some(tool) = paints {
+            self.cursor(ui, &response, screen, tool);
+        }
         if rulers {
             let [x, y, ..] = bounds(&info);
             rulers::paint(ui, area, "px", screen.zoom, |px, py| {

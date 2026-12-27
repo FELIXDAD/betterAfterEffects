@@ -15,7 +15,7 @@ publish.workspace = true
 [features]
 default = []
 # Illustrator / PDF footage drawn for bae-render (`render::VectorFootageProvider`).
-render = ["bae-vector/render", "dep:bae-render", "dep:parking_lot", "dep:rustc-hash", "dep:tracing"]
+render = ["bae-vector/render", "dep:bae-media", "dep:bae-render", "dep:parking_lot", "dep:rustc-hash", "dep:tracing"]
 
 [dependencies]
 # Illustrator keeps its texts as After Effects does.
@@ -44,6 +44,8 @@ thiserror.workspace = true
 # The photographs in a PDF; what bae-media reads JPEG with.
 zune-jpeg.workspace = true
 
+# The pictures of a drawing that a layer shows.
+bae-media = { workspace = true, optional = true }
 bae-render = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 rustc-hash = { workspace = true, optional = true }

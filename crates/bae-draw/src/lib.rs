@@ -28,7 +28,7 @@ pub use commands::{
 /// Where new drawings go. (They can be in any folder.)
 pub const DRAWINGS: &str = "/drawings";
 /// The folders in a drawing.
-pub const ARTBOARDS: &str = "artboards";
+pub const ARTBOARDS: &str = bae_model::document::BOARDS;
 pub const LAYERS: &str = "layers";
 pub const SYMBOLS: &str = "symbols";
 pub const SWATCHES: &str = "swatches";

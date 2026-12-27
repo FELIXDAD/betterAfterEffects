@@ -70,6 +70,41 @@ impl Styles {
         }
     }
 
+    /// All of a document; `head`: its data up to the first layer.
+    pub fn of(head: &str, setup: &Setup) -> Self {
+        let mut out = Styles::default();
+        let mut lines = head.split(['\r', '\n']);
+        while let Some(line) = lines.next() {
+            if line.trim_end() == "/KnownStyle :" {
+                out.read(&mut lines, setup);
+            }
+        }
+        out
+    }
+
+    /// The fills and strokes of the look with this name, topmost first, and how the whole is seen;
+    /// `None`: it is another kind of look, or does more than that.
+    pub fn painted(&self, name: &str) -> Option<(Vec<Painted<'_>>, f64, BlendMode)> {
+        let all = self.0.get(name)?;
+        let mut out = Vec::new();
+        let mut whole = (1.0, BlendMode::Normal);
+        for part in all.within.iter().filter(|p| !p.hidden) {
+            match part.name.as_str() {
+                "Stack Style Filter" if out.is_empty() => {
+                    for one in &part.within {
+                        out.extend(painted(one)?);
+                    }
+                }
+                "Blend Style Filter" => {
+                    let look = &part.paint.as_ref()?.look;
+                    whole = (look.opacity, look.blend);
+                }
+                _ => return None,
+            }
+        }
+        Some((out, whole.0, whole.1))
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.0.contains_key(name)
     }
@@ -128,6 +163,59 @@ impl Styles {
         }
         Ok(node)
     }
+}
+
+/// A fill or a stroke of a look.
+pub(super) struct Painted<'s> {
+    pub look: &'s Look,
+    pub stroke: bool,
+    pub hidden: bool,
+    /// Only on this side of the outline: `true`: inside.
+    pub side: Option<bool>,
+    pub even_odd: bool,
+    pub opacity: f64,
+    pub blend: BlendMode,
+}
+
+/// What `part` of a stack is; `Some(None)`: nothing is painted with it.
+#[allow(clippy::option_option)]
+fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
+    let (one, seen) = match (part.name.as_str(), part.within.as_slice()) {
+        ("Chain Style Filter", [one]) => (one, None),
+        ("Chain Style Filter", [one, seen]) if seen.name == "Blend Style Filter" => {
+            (one, seen.paint.as_ref().filter(|_| !seen.hidden))
+        }
+        ("Chain Style Filter", _) => return None,
+        _ => (part, None),
+    };
+    let on = |key: &str| one.settings.get(key).is_some_and(|v| *v != 0.0);
+    let (stroke, side) = match one.name.as_str() {
+        "Conduit Filter" => return Some(None),
+        "Stroke Style Filter" => (true, None),
+        "Adobe Stroke Offset" => (true, Some(on("StrokeOffsetInside"))),
+        "Fill Style Filter" => (false, None),
+        _ => return None,
+    };
+    let paint = one.paint.as_ref()?;
+    if !(if stroke { paint.stroke } else { paint.fill }) {
+        return Some(None);
+    }
+    let look = &paint.look;
+    // (Of two blendings one is enough.)
+    let (more, blend) = seen.map_or((1.0, BlendMode::Normal), |s| (s.look.opacity, s.look.blend));
+    let blend = match (look.blend, blend) {
+        (BlendMode::Normal, blend) | (blend, BlendMode::Normal) => blend,
+        _ => return None,
+    };
+    Some(Some(Painted {
+        look,
+        stroke,
+        hidden: part.hidden || one.hidden,
+        side,
+        even_odd: on("UseEvenOdd"),
+        opacity: look.opacity * more,
+        blend,
+    }))
 }
 
 /// Reads a filter up to its end.

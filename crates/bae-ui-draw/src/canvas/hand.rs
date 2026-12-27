@@ -79,6 +79,10 @@ fn hand(tool: Tool) -> Hand {
         one("B", [480.0, 140.0, 100.0, 140.0], &blue),
         one("A", [180.0, 140.0, 160.0, 100.0], &red),
     ]);
+    on(desk, tool)
+}
+
+fn on(desk: Desk, tool: Tool) -> Hand {
     desk.state.lock().tool = tool;
     let mut canvas = Canvas::with(desk.state.clone());
     canvas.area = Rect::from_min_size(Pos2::ZERO, egui::vec2(1200.0, 720.0));
@@ -800,6 +804,69 @@ fn artboards_go_with_what_is_on_them() {
     assert_eq!(boards(&hand).len(), 1);
 }
 
+/// Of very much only the canvas shows where it is dragged to; the rest is the same.
+#[test]
+fn very_much_is_told_to_the_project_once() {
+    let at = |i: usize| {
+        [
+            (i % 20) as f64 * 20.0 + 100.0,
+            (i / 20) as f64 * 20.0 + 100.0,
+        ]
+    };
+    let color = [("fill:kind", Value::Enum("color".into()))];
+    let one = |i: usize| rectangle([at(i)[0], at(i)[1], 12.0, 12.0], &color);
+    for tool in [Tool::Selection, Tool::DirectSelection, Tool::Rotate] {
+        let mut hand = on(Desk::new((0..300).map(one).collect()), tool);
+        let all = hand.desk.objects.clone();
+        hand.desk.state.lock().select(all.clone());
+        let x = |hand: &Hand, i: usize| {
+            let now = place::bounds(&hand.desk.stage, &all[i], Default::default());
+            now.unwrap().center().x
+        };
+        let seen = |hand: &Hand| hand.desk.state.lock().frame(&hand.desk.stage).unwrap();
+        let (last, before, revision) = (x(&hand, 299), seen(&hand), hand.desk.stage.revision());
+        assert_eq!(
+            before.area,
+            bae_vector::kurbo::Rect::new(100.0, 100.0, 492.0, 392.0)
+        );
+        // (An anchor of one in the middle.)
+        let (from, to) = ([180.0, 180.0], [230.0, 210.0]);
+        hand.pull(from, to, NONE);
+        assert_eq!(hand.desk.stage.revision(), revision, "{tool:?}");
+        let there = seen(&hand);
+        match tool {
+            Tool::Rotate => assert!(there.turned.abs() > 1.0),
+            _ => assert_eq!(there.area.origin(), (150.0, 130.0).into()),
+        }
+        // Another tool: nothing comes of it.
+        hand.desk.state.lock().tool = Tool::Zoom;
+        hand.frame(Vec::new());
+        assert_eq!(
+            (seen(&hand), hand.desk.stage.revision()),
+            (before, revision)
+        );
+        hand.button(false);
+        hand.desk.state.lock().tool = tool;
+        hand.drag(from, to, NONE);
+        assert!(hand.desk.state.lock().carried.is_none());
+        assert_ne!(x(&hand, 299), last);
+        if tool != Tool::Rotate {
+            assert_eq!(x(&hand, 299), last + 50.0);
+            assert_eq!(seen(&hand), there);
+        }
+        hand.desk.undo();
+        assert_eq!((x(&hand, 299), seen(&hand)), (last, before), "one step");
+        if tool != Tool::DirectSelection {
+            hand.drag(from, to, ALT);
+            assert_eq!((hand.count(), x(&hand, 299)), (600, last));
+            assert_eq!(
+                hand.desk.state.lock().selection(&hand.desk.stage).len(),
+                300
+            );
+        }
+    }
+}
+
 /// An .ai file with so many rectangles.
 fn ten_thousand() -> Vec<u8> {
     use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiPath, Artboard};
@@ -862,9 +929,17 @@ fn how_long_a_drag_of_ten_thousand_takes() {
             .iter()
             .flat_map(|l| query::artwork(&hand.desk.stage, l));
         let all: Vec<PrimPath> = all.collect();
-        let first = place::bounds(&hand.desk.stage, &all[0], Default::default()).unwrap();
-        let from = [first.center().x, first.center().y];
+        // (One in the middle: the box around all of them has handles at its corners.)
+        let one = &all[all.len() / 2 + 50];
+        let first = place::bounds(&hand.desk.stage, one, Default::default()).unwrap();
+        // (Its middle; an anchor of it, which are what the other tool moves all by.)
+        let from = match tool {
+            Tool::Selection => [first.center().x, first.center().y],
+            _ => [first.x0, first.y0],
+        };
         println!("{tool:?}: {} objects", all.len());
+        let last = all.last().unwrap().clone();
+        let before = place::bounds(&hand.desk.stage, &last, Default::default()).unwrap();
         hand.desk.state.lock().select(all);
         let mut units = Units::default();
         units.follow(&hand.desk.stage, &hand.desk.drawing, &hand.sources, None);
@@ -919,6 +994,35 @@ fn how_long_a_drag_of_ten_thousand_takes() {
             middle(0),
             middle(1),
             middle(2)
+        );
+        let event = Event::PointerButton {
+            pos: place_of([from[0] + 78.0, from[1]]),
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: NONE,
+        };
+        let begun = Instant::now();
+        let raw = egui::RawInput {
+            screen_rect: Some(hand.canvas.area),
+            time: Some(hand.time + 0.02),
+            events: vec![event],
+            ..Default::default()
+        };
+        let (ctx, canvas) = (&hand.ctx, &mut hand.canvas);
+        hand.desk.go(|cx| {
+            let mut out = ctx.run_ui(raw, |ui| {
+                let id = ui.id().with("canvas");
+                let response = ui.interact(canvas.area, id, Sense::click_and_drag());
+                let screen = Screen::new(Pos2::ZERO, 1.0);
+                canvas.work(ui, cx, &response, screen, &units, true);
+            });
+            out.textures_delta.clear();
+        });
+        println!("  let go of {:.1}", begun.elapsed().as_secs_f64() * 1e3);
+        let now = place::bounds(&hand.desk.stage, &last, Default::default()).unwrap();
+        assert!(
+            (now.x0 - before.x0 - 78.0).abs() < 1e-6,
+            "all of them moved"
         );
     }
 }

@@ -9,13 +9,17 @@ use bae_model::{AuthorId, BlockName, CommandRegistry, Op, PrimPath, Stage, Tiles
 use bae_photo::query::ColorMode;
 use bae_photo::tiles::{self, SIDE};
 use bae_ui::testing::{Camera, clashes, ctx_with_fonts};
+use bae_ui::theme::color;
 use bae_ui::{Panel as _, PanelContext, PanelId, PanelRequests, PanelSpawn};
 use egui::{Color32, ColorImage, Pos2, Rect, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::canvas::Canvas;
 use crate::state::SharedPhoto;
+use crate::tools::Options;
 
+/// How high the option bar is in a picture.
+const BAR: f32 = 34.0;
 const RED: [u8; 4] = [200, 10, 20, 255];
 
 struct Desk {
@@ -29,6 +33,10 @@ struct Desk {
     photo: PrimPath,
     layer: PrimPath,
     size: egui::Vec2,
+    /// The option bar over the canvas, where a picture is to have it.
+    options: Option<Options>,
+    /// What the canvas asked for, in this order.
+    asked: Vec<String>,
     _dir: tempfile::TempDir,
 }
 
@@ -76,11 +84,18 @@ impl Desk {
             photo,
             layer,
             size: vec2(700.0, 400.0),
+            options: None,
+            asked: Vec::new(),
             _dir: dir,
         }
     }
 
     fn frame(&mut self) -> egui::FullOutput {
+        self.frame_with(Vec::new())
+    }
+
+    /// Commands run after the frame, as in the program.
+    fn frame_with(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
         let id = PanelId::new("ps.canvas");
         let author = me();
         let mut requests = PanelRequests::default();
@@ -94,10 +109,47 @@ impl Desk {
         );
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+            events,
             ..Default::default()
         };
-        let canvas = &mut self.canvas;
-        self.ctx.run_ui(input, |ui| canvas.ui(ui, &mut cx))
+        let (canvas, options) = (&mut self.canvas, &mut self.options);
+        let output = self.ctx.run_ui(input, |ui| {
+            let Some(options) = options else {
+                return canvas.ui(ui, &mut cx);
+            };
+            let whole = ui.available_rect_before_wrap();
+            let (bar, rest) = whole.split_top_bottom_at_y(whole.top() + BAR);
+            ui.painter().rect_filled(bar, 0.0, color::PANEL);
+            let part = |at: Rect| egui::UiBuilder::new().max_rect(at);
+            ui.scope_builder(part(bar), |ui| options.ui(ui, &mut cx));
+            ui.scope_builder(part(rest), |ui| canvas.ui(ui, &mut cx));
+        });
+        for asked in requests.invocations {
+            if self.commands.infos().any(|i| i.id == asked.id) {
+                let id = &asked.id;
+                let done = self
+                    .commands
+                    .execute(&mut self.stage, &author, id, asked.params);
+                done.unwrap();
+            }
+            self.asked.push(asked.id);
+        }
+        output
+    }
+
+    fn see(&mut self, events: Vec<egui::Event>) -> ColorImage {
+        let output = self.frame_with(events);
+        self.camera.take(&self.ctx, output)
+    }
+
+    /// Presses or lets go at a pixel of the document.
+    fn button(at: [f32; 2], pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::PointerButton {
+            pos: place(at),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        }
     }
 
     /// Until `right` says so: the picture then.
@@ -118,6 +170,19 @@ impl Desk {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// When nothing new comes any more: all tiles have been made.
+    fn still(&mut self) -> ColorImage {
+        let mut last = self.until(|_| true);
+        let mut same = 0;
+        while same < 20 {
+            std::thread::sleep(Duration::from_millis(10));
+            let now = self.until(|_| true);
+            same = if now == last { same + 1 } else { 0 };
+            last = now;
+        }
+        last
     }
 
     /// The left half of the document is this.
@@ -145,6 +210,10 @@ fn record(color: [u8; 4]) -> Record {
     let count = usize::from(SIDE) * usize::from(SIDE);
     let pixels = color.repeat(count);
     Record::new(tiles::format(ColorMode::Rgb, 8), pixels).unwrap()
+}
+
+fn place([x, y]: [f32; 2]) -> Pos2 {
+    Pos2::new(350.0 - 256.0 + x, (400.0 - 16.0) / 2.0 - 128.0 + y)
 }
 
 /// What is at a pixel of the document: its middle is the canvas's, and above the status bar.
@@ -204,7 +273,94 @@ fn what_is_not_here_yet_is_waited_for_and_not_asked_for_all_the_time() {
     assert!(!desk.canvas.waits());
 }
 
-/// `BAE_PICTURES=<folder>`: a picture of the canvas with five layers, in each language.
+#[test]
+fn a_stroke_is_seen_while_it_is_painted_and_is_one_step() {
+    let mut desk = Desk::new();
+    let name = desk.blocks.put(record([0, 0, 200, 255]));
+    desk.put(name);
+    let blue = Color32::from_rgb(0, 0, 200);
+    desk.until(|p| at(p, [128, 128]) == blue);
+    let state = crate::state::of(&desk.resources);
+    {
+        let mut state = state.lock();
+        state.tool = "brush";
+        state.foreground = [1.0, 0.0, 0.0];
+        let mut set = state.set_of("brush");
+        set.brush.size = 20.0;
+        state.sets.insert("brush", set);
+    }
+    let red = Color32::RED;
+    let none = egui::Modifiers::NONE;
+    let moved = |at| egui::Event::PointerMoved(place(at));
+    desk.see(vec![moved([60.0, 60.0])]);
+    let undo = |desk: &Desk| desk.stage.undo_label(&me()).map(str::to_owned);
+    let before = undo(&desk);
+    desk.see(vec![Desk::button([60.0, 60.0], true, none)]);
+    desk.until(|p| at(p, [60, 60]) == red);
+    desk.see(vec![moved([120.0, 60.0]), moved([180.0, 60.0])]);
+    let picture = desk.until(|p| at(p, [180, 60]) == red);
+    // The way between, and nothing beside it; the project has none of it yet.
+    assert_eq!(
+        [at(&picture, [120, 60]), at(&picture, [120, 80])],
+        [red, blue]
+    );
+    assert_eq!(undo(&desk), before);
+    desk.see(vec![Desk::button([180.0, 60.0], false, none)]);
+    desk.until(|p| at(p, [120, 60]) == red);
+    let start = Instant::now();
+    while undo(&desk) == before {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        // (It never goes away in between.)
+        assert_eq!(at(&desk.see(Vec::new()), [120, 60]), red);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(undo(&desk).as_deref(), Some("Brush Tool"));
+    let made = desk.canvas.made();
+    for _ in 0..10 {
+        assert_eq!(at(&desk.see(Vec::new()), [120, 60]), red);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(desk.canvas.made(), made, "the same picture was made again");
+    // With Shift from where it ended, and at once another one: both are there.
+    let shift = egui::Modifiers::SHIFT;
+    desk.see(vec![
+        moved([180.0, 200.0]),
+        Desk::button([180.0, 200.0], true, shift),
+        Desk::button([180.0, 200.0], false, shift),
+        Desk::button([30.0, 200.0], true, none),
+        Desk::button([30.0, 200.0], false, none),
+    ]);
+    let picture = desk.until(|p| at(p, [180, 130]) == red && at(p, [30, 200]) == red);
+    assert_eq!(at(&picture, [100, 200]), blue);
+    let puts = |desk: &Desk| {
+        desk.asked
+            .iter()
+            .filter(|id| *id == "photo.put_pixels")
+            .count()
+    };
+    let start = Instant::now();
+    while puts(&desk) < 3 {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        desk.see(Vec::new());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(desk.stage.undo(&me()).is_some());
+    desk.until(|p| at(p, [30, 200]) == blue && at(p, [180, 130]) == red);
+    assert!(desk.stage.undo(&me()).is_some());
+    desk.until(|p| at(p, [180, 130]) == blue && at(p, [120, 60]) == red);
+    // Where it is hidden nothing is painted, and that is said.
+    let hide = json!({"layers": [desk.layer], "visible": false});
+    run(&mut desk.stage, &desk.commands, "photo.update_layers", hide);
+    desk.asked.clear();
+    desk.see(vec![
+        Desk::button([60.0, 60.0], true, none),
+        Desk::button([60.0, 60.0], false, none),
+    ]);
+    assert_eq!(desk.asked, [bae_ui::action::ids::NOTICE]);
+}
+
+/// `BAE_PICTURES=<folder>`: pictures of the canvas with five layers, and with strokes, in each
+/// language.
 #[test]
 fn pictures() {
     use bae_ui::i18n::{Lang, set_lang};
@@ -276,20 +432,61 @@ fn pictures() {
     }
     desk.set("knockout", Value::Enum("shallow".into()));
     let state = crate::state::of(&desk.resources);
-    state.lock().show(photo);
+    state.lock().show(photo.clone());
     state.lock().rulers = true;
     desk.size = vec2(1200.0, 860.0);
-    for (lang, name) in [(Lang::Zh, "canvas-zh.png"), (Lang::En, "canvas-en.png")] {
-        set_lang(lang);
-        // (All tiles have been made when nothing new comes any more.)
-        let mut last = desk.until(|_| true);
-        let mut same = 0;
-        while same < 20 {
-            std::thread::sleep(Duration::from_millis(10));
-            let now = desk.until(|_| true);
-            same = if now == last { same + 1 } else { 0 };
-            last = now;
+    let both = |desk: &mut Desk, name: &str| {
+        for (lang, of) in [(Lang::Zh, "zh"), (Lang::En, "en")] {
+            set_lang(lang);
+            let picture = desk.still();
+            pictures::write(&folder.join(format!("{name}-{of}.png")), &picture).unwrap();
         }
-        pictures::write(&folder.join(name), &last).unwrap();
+    };
+    both(&mut desk, "canvas");
+    let new = json!({"within": photo, "name": "Layer 5"});
+    desk.layer = run(&mut desk.stage, &desk.commands, "photo.create_layer", new);
+    let id = PanelId::new("ps.options");
+    let spawn = PanelSpawn {
+        id: &id,
+        state: None,
+        resources: &desk.resources,
+    };
+    desk.options = Some(Options::new(&spawn));
+    state.lock().select(vec![desk.layer.clone()]);
+    let none = egui::Modifiers::NONE;
+    let strokes = [
+        (90.0, 0.0, 100.0, [1.0, 0.85, 0.2], 300.0),
+        (60.0, 50.0, 60.0, [0.2, 0.9, 0.9], 430.0),
+        (26.0, 100.0, 100.0, [1.0, 1.0, 1.0], 540.0),
+        (70.0, 100.0, 30.0, [0.9, 0.2, 0.5], 640.0),
+    ];
+    for (size, hardness, opacity, color, y) in strokes {
+        {
+            let mut state = state.lock();
+            (state.tool, state.foreground) = ("brush", color);
+            let mut set = state.set_of("brush");
+            (set.brush.size, set.brush.hardness, set.opacity) = (size, hardness, opacity);
+            state.sets.insert("brush", set);
+        }
+        let way = |n: usize| {
+            let x = 220.0 + n as f32 * 8.0;
+            Pos2::new(x, y + BAR + (x / 90.0).sin() * 40.0)
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: none,
+        };
+        desk.see(vec![egui::Event::PointerMoved(way(0))]);
+        let mut go = |event| {
+            let output = desk.frame_with(vec![event]);
+            desk.camera.skip(output);
+        };
+        go(button(way(0), true));
+        (1..90).for_each(|n| go(egui::Event::PointerMoved(way(n))));
+        go(button(way(89), false));
+        desk.still();
     }
+    both(&mut desk, "brush");
 }
