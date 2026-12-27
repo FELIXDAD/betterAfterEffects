@@ -118,7 +118,11 @@ fn a_comp_of_an_imported_file_looks_the_same_and_is_live() {
         if let (Some(before), Some(after)) = (&before, &after) {
             let off = before.iter().zip(after).map(|(a, b)| a.abs_diff(*b));
             assert!(before.iter().any(|v| *v > 0), "{kind}: nothing is there");
-            assert!(off.max() <= Some(1), "{kind}\n{before:?}\n{after:?}");
+            let other: Vec<_> = (0..before.len() / 4)
+                .map(|i| (i, &before[i * 4..][..4], &after[i * 4..][..4]))
+                .filter(|(_, a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 1))
+                .collect();
+            assert!(off.max() <= Some(1), "{kind}: {other:?}");
         }
         // The layer Title is painted on.
         let photo = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
