@@ -33,6 +33,7 @@ pub fn rectangle([x, y, w, h]: [f64; 4], set: &[(&str, Value)]) -> NewArt {
         name: None,
         set: set.collect(),
         mask: None,
+        effects: Vec::new(),
     }
 }
 

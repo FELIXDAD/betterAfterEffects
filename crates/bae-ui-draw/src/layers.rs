@@ -798,6 +798,7 @@ mod tests {
             name: Some(name.into()),
             set: Default::default(),
             mask: None,
+            effects: Vec::new(),
         }
     }
 

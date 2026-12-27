@@ -42,6 +42,7 @@ fn shape(shape: &str, at: [f64; 2], side: f64, color: [f64; 4]) -> NewArt {
         ]
         .into(),
         mask: None,
+        effects: Vec::new(),
     }
 }
 
