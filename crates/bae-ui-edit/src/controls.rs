@@ -704,8 +704,12 @@ impl Panel for ControlsPanel {
                     let delta = own(start + by) - own(start);
                     moved.entry(delta).or_default().push(key);
                 }
+                // (However many commands that is, it is one thing to undo.)
+                let group = bae_model::new_id();
                 for (delta, keys) in moved {
-                    cx.invoke_with("key.move", json!({"keys": keys, "delta": delta}));
+                    let mut params = json!({"keys": keys, "delta": delta});
+                    params[bae_model::UNDO_GROUP] = json!(group);
+                    cx.invoke_with("key.move", params);
                 }
             }
             None => {}
