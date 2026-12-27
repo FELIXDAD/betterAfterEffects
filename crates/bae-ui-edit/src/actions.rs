@@ -565,12 +565,12 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         NUDGE => {
             // Up is up on the screen, for sounds too; the half that has no track there stays
             // (PR-TIMELINE-179 and 180).
+            session.moves();
             let Some(t) = session.timeline() else {
                 return true;
             };
             let group = bae_model::UndoGroup::new();
             let up = number("up");
-            session.moves();
             for (kind, up) in [(TrackKind::Video, up), (TrackKind::Audio, -up)] {
                 let info = |c: &bae_model::PrimPath| Some(&t.tracks[t.clip(c)?.0].info);
                 let own = |c: &&bae_model::PrimPath| info(c).is_some_and(|i| i.kind == kind);
