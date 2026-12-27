@@ -12,7 +12,7 @@ use bae_vector::kurbo::{Point, Vec2};
 use egui::{Color32, CursorIcon, Key, Modifiers, Stroke, Ui, vec2};
 use serde_json::{Value as Json, json};
 
-use super::select::{Dragged, Frame, REACH};
+use super::select::{Dragged, REACH};
 use crate::state::DrawState;
 use crate::tools::Tool;
 
@@ -44,15 +44,16 @@ impl Turns {
     }
 
     /// Nothing comes of what is being done.
-    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
-        self.dragged.stop(cx);
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
+        self.dragged.stop(cx, state);
         self.down = None;
     }
 
-    fn about(&self, stage: &Stage, selection: &[PrimPath]) -> Option<Point> {
+    fn about(&self, stage: &Stage, state: &mut DrawState) -> Option<Point> {
+        let selection = state.selection(stage);
         match &self.about {
-            Some((of, about)) if of == selection => Some(*about),
-            _ => Some(Frame::of(stage, selection)?.at([0.5; 2])),
+            Some((of, about)) if *of == selection => Some(*about),
+            _ => Some(state.frame(stage)?.at([0.5; 2])),
         }
     }
 
@@ -89,14 +90,14 @@ impl Turns {
             if pressed && response.contains_pointer() {
                 self.down = Some(Down {
                     at: to,
-                    about: self.about(cx.stage, &selection),
+                    about: self.about(cx.stage, state),
                     moved: false,
                 });
             }
             return;
         };
         if escape {
-            return self.stop(cx);
+            return self.stop(cx, state);
         }
         begun.moved |= (screen.place_of(begun.at) - at).length() > FAR;
         self.down = down.then_some(begun);
@@ -112,9 +113,9 @@ impl Turns {
             let Some(mut command) = dragged(tool, about, begun.at, to, keys.shift) else {
                 return;
             };
-            command["objects"] = json!(selection);
             command["about"] = json!([about.x, about.y]);
-            self.dragged.step(cx, state, command, keys.alt, down);
+            let dragged = &mut self.dragged;
+            dragged.step(ui, cx, units, state, &selection, command, keys.alt, down);
         } else if !down {
             self.click(cx, selection, to, keys, tool, about);
         }
@@ -149,9 +150,8 @@ impl Turns {
 
     /// The point all goes about.
     pub fn paint(&self, p: &egui::Painter, stage: &Stage, screen: Screen, state: &mut DrawState) {
-        let selection = state.selection(stage);
         // (While it is dragged the middle goes with it: it stays where it was.)
-        let Some(about) = self.about(stage, &selection).filter(|_| !self.is_busy()) else {
+        let Some(about) = self.about(stage, state).filter(|_| !self.is_busy()) else {
             return;
         };
         let at = screen.place_of(about);

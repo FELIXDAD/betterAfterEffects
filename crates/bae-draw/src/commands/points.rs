@@ -54,7 +54,7 @@ impl Command for DeletePoints {
                 return Err(fail(format!("{} is not a path", of.path)));
             }
             let outline = shape::outline(&view).unwrap_or_default();
-            check(&outline, of)?;
+            check(&outline.contours, of)?;
             let (parts, compound) = left(&outline, of);
             if parts.is_empty() {
                 delete(tx, &of.path)?;
@@ -97,9 +97,9 @@ impl DeletePoints {
     }
 }
 
-fn check(outline: &Outline, of: &PointsOf) -> Result<(), CommandError> {
+pub(super) fn check(contours: &[Contour], of: &PointsOf) -> Result<(), CommandError> {
     let there = |[c, a]: &[usize; 2]| {
-        let contour = outline.contours.get(*c);
+        let contour = contours.get(*c);
         contour.is_some_and(|c| *a < c.anchors.len())
     };
     match of.anchors.iter().chain(&of.pieces).find(|at| !there(at)) {
@@ -108,7 +108,8 @@ fn check(outline: &Outline, of: &PointsOf) -> Result<(), CommandError> {
     }
 }
 
-fn write(
+/// Another outline for it; a live shape is none any more.
+pub(super) fn write(
     tx: &mut Transaction<'_>,
     path: &PrimPath,
     contours: Vec<Contour>,

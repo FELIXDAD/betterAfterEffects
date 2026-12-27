@@ -46,8 +46,8 @@ const NOTHING: f64 = 1e-4;
 
 /// How an object is painted, and where: its attributes, and from its coordinates to the drawing.
 #[derive(Clone)]
-struct Look {
-    set: BTreeMap<String, Value>,
+pub(super) struct Look {
+    pub set: BTreeMap<String, Value>,
     to: Affine,
 }
 
@@ -71,7 +71,7 @@ fn area(path: &BezPath) -> f64 {
 }
 
 /// The parts of `path` that do not touch: each outline with the holes in it.
-fn parts(path: &BezPath) -> Vec<BezPath> {
+pub(super) fn parts(path: &BezPath) -> Vec<BezPath> {
     let mut contours: Vec<BezPath> = Vec::new();
     for el in path.elements() {
         if matches!(el, bae_vector::kurbo::PathEl::MoveTo(_)) {
@@ -207,7 +207,10 @@ fn pieces(all: &[BezPath], colors: &[Option<Value>], how: PathfinderHow) -> Vec<
 }
 
 /// The outline of an object, or of all that is in a group, in the drawing; and which paints it.
-fn outline_of(stage: &Stage, object: &PrimPath) -> Result<(BezPath, PrimPath), CommandError> {
+pub(super) fn outline_of(
+    stage: &Stage,
+    object: &PrimPath,
+) -> Result<(BezPath, PrimPath), CommandError> {
     let mut leaves = Vec::new();
     let mut open = vec![object.clone()];
     while let Some(art) = open.pop() {
@@ -240,7 +243,7 @@ fn outline_of(stage: &Stage, object: &PrimPath) -> Result<(BezPath, PrimPath), C
     Ok((operators::merge(&outlines, MergeMode::Add), first))
 }
 
-fn look_of(stage: &Stage, art: &PrimPath) -> Result<Look, CommandError> {
+pub(super) fn look_of(stage: &Stage, art: &PrimPath) -> Result<Look, CommandError> {
     let view = stage.require_prim(art)?;
     let items = look::items(&view);
     let of_look = |attr: &str| match attr.split_once(':') {
@@ -301,7 +304,7 @@ fn new_outline(path: &BezPath) -> Outline {
 }
 
 /// `path` of the drawing as an object in what comes to the drawing by `within`.
-fn new_path(path: &BezPath, within: Affine, look: Option<&Look>, plain: bool) -> NewArt {
+pub(super) fn new_path(path: &BezPath, within: Affine, look: Option<&Look>, plain: bool) -> NewArt {
     let own = within.inverse() * path.clone();
     let middle = own.bounding_box().center();
     let to = within * Affine::translate(middle.to_vec2());

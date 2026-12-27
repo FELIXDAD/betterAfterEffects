@@ -4,11 +4,11 @@
 // Covers: `ai:tool/Adobe Direct Object Select Tool`
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use bae_draw::commands::{DeletePoints, PointsOf, new_name};
-use bae_draw::units::Units;
+use bae_draw::units::{Carried, Units};
 use bae_draw::{pick, place, query, shape};
 use bae_model::outline::{Anchor, Outline};
 use bae_model::{PREVIEW, PrimPath, PrimType, Stage, UNDO_GROUP, UndoGroup};
@@ -21,7 +21,7 @@ use bae_vector::kurbo::{
 use egui::{Color32, Modifiers, Pos2, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value as Json, json};
 
-use super::select::along;
+use super::select::{along, carries};
 use crate::state::DrawState;
 
 /// How near something is hit (3 and 4 pixels of a screen at 150 % are, 5 are not: AI-DIRECT-017).
@@ -125,13 +125,15 @@ struct Goes {
     whole: Vec<PrimPath>,
     /// Some anchors of these.
     parts: Vec<(PrimPath, Lies, BTreeSet<At>)>,
+    /// `whole`, where only the canvas shows where it goes ([`Carried`]).
+    carries: Option<Arc<HashSet<PrimPath>>>,
 }
 
 impl Goes {
-    /// The commands that move it by `by`.
-    fn by(&self, by: Vec2) -> Vec<Json> {
+    /// The commands that move it by `by`; `down`: those the project shows.
+    fn by(&self, by: Vec2, down: bool) -> Vec<Json> {
         let mut commands = Vec::new();
-        if !self.whole.is_empty() {
+        if !self.whole.is_empty() && !(down && self.carries.is_some()) {
             commands.push(json!({"objects": self.whole, "move": [by.x, by.y]}));
         }
         commands.extend(self.parts.iter().filter_map(|(path, lies, anchors)| {
@@ -512,7 +514,7 @@ impl Direct {
         });
         // (What is moved is not given up with it: AI-DIRECT-024.)
         if escape && matches!(self.doing, Doing::Pressed { .. } | Doing::Framing { .. }) {
-            return self.stop(cx);
+            return self.stop(cx, state);
         }
         let Some(at) = at else { return };
         let to = screen.point_at(at);
@@ -541,7 +543,7 @@ impl Direct {
                     }
                     self.doing = Doing::Nothing;
                 } else if (screen.place_of(from) - at).length() > FAR {
-                    self.begin(cx.stage, state, from, hit, more);
+                    self.begin(cx.stage, units, state, from, hit, more);
                 }
             }
             Doing::Framing { from, more } if !down => {
@@ -550,22 +552,37 @@ impl Direct {
             }
             Doing::Framing { .. } => {}
             doing => {
-                let commands = self.dragged(&doing, to, keys);
+                let commands = self.dragged(&doing, to, keys, down);
                 self.run(cx, commands, !down);
+                if let (Doing::Moving { from }, Some(objects)) = (&doing, &self.goes.carries) {
+                    let new = Some(Carried {
+                        objects: objects.clone(),
+                        by: Affine::translate(moved(*from, to, keys)),
+                        copies: false,
+                    });
+                    if state.carried != new {
+                        state.carried = new;
+                        ui.ctx().request_repaint();
+                    }
+                }
                 if !down {
-                    self.doing = Doing::Nothing;
-                    self.goes = Goes::default();
-                    self.before = None;
+                    self.ends(state);
                 }
             }
         }
     }
 
-    /// Nothing comes of what is being done.
-    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
+    fn ends(&mut self, state: &mut DrawState) {
         self.doing = Doing::Nothing;
-        self.goes = Goes::default();
         self.before = None;
+        if std::mem::take(&mut self.goes).carries.is_some() {
+            state.carried = None;
+        }
+    }
+
+    /// Nothing comes of what is being done.
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
+        self.ends(state);
         if !self.shown.is_empty() {
             self.shown.clear();
             cx.invoke(REVERT_PREVIEW);
@@ -573,7 +590,15 @@ impl Direct {
     }
 
     /// The pointer goes away from where it was pressed.
-    fn begin(&mut self, stage: &Stage, state: &mut DrawState, from: Point, hit: Hit, more: bool) {
+    fn begin(
+        &mut self,
+        stage: &Stage,
+        units: &Units,
+        state: &mut DrawState,
+        from: Point,
+        hit: Hit,
+        more: bool,
+    ) {
         if hit == Hit::Nothing {
             self.doing = Doing::Framing { from, more };
             return;
@@ -591,15 +616,16 @@ impl Direct {
             Hit::Piece { path, at, t } if curved(at) => Doing::Bending { from, path, at, t },
             _ => {
                 self.goes = self.goes(stage);
+                self.goes.carries = carries(units, &self.goes.whole);
                 Doing::Moving { from }
             }
         };
     }
 
-    fn dragged(&self, doing: &Doing, to: Point, keys: Modifiers) -> Vec<Json> {
+    fn dragged(&self, doing: &Doing, to: Point, keys: Modifiers, down: bool) -> Vec<Json> {
         let straight = |by: Vec2| if keys.shift { along(by, 45.0) } else { by };
         match doing {
-            Doing::Moving { from } => self.goes.by(straight(to - *from)),
+            Doing::Moving { from } => self.goes.by(moved(*from, to, keys), down),
             Doing::Bending { from, path, at, t } => {
                 let before = self.before.as_ref();
                 let bent = before.and_then(|l| bent(l, *at, *t, to - *from));
@@ -702,7 +728,7 @@ impl Direct {
 
     /// The arrow keys: what is selected goes by `by`.
     pub fn nudge(&mut self, cx: &mut PanelContext<'_>, by: [f64; 2]) {
-        let commands = self.goes(cx.stage).by(Vec2::new(by[0], by[1]));
+        let commands = self.goes(cx.stage).by(Vec2::new(by[0], by[1]), false);
         self.run(cx, commands, true);
     }
 
@@ -740,13 +766,28 @@ impl Direct {
     }
 
     /// Outlines, anchors and handles of what is selected, and the frame that is drawn.
-    pub fn paint(&self, p: &egui::Painter, stage: &Stage, screen: Screen, pointer: Option<Pos2>) {
+    pub fn paint(
+        &self,
+        p: &egui::Painter,
+        stage: &Stage,
+        screen: Screen,
+        state: &DrawState,
+        pointer: Option<Pos2>,
+    ) {
         let color = Color32::from_rgb(79, 128, 255);
         let line = Stroke::new(1.0, color);
         for picked in self.picked.iter().take(MOST) {
-            let Some(lies) = self.now(stage, &picked.path) else {
+            let Some(mut lies) = self.now(stage, &picked.path) else {
                 continue;
             };
+            let carried = state.carried.as_ref();
+            if let Some(carried) = carried.filter(|c| c.objects.contains(&picked.path)) {
+                let to = carried.by * lies.to;
+                lies = Arc::new(Lies {
+                    outline: lies.outline.clone(),
+                    to,
+                });
+            }
             super::select::draw_outline(
                 p,
                 &(lies.to * place::bez_path(&lies.outline)),
@@ -779,6 +820,12 @@ impl Direct {
             p.rect_stroke(frame, 0.0, dim, StrokeKind::Middle);
         }
     }
+}
+
+/// The way from `from` to `to`; with Shift the nearest one in steps of 45 degrees.
+fn moved(from: Point, to: Point, keys: Modifiers) -> Vec2 {
+    let by = to - from;
+    if keys.shift { along(by, 45.0) } else { by }
 }
 
 fn toggle(was: &mut BTreeSet<At>, new: &BTreeSet<At>) {

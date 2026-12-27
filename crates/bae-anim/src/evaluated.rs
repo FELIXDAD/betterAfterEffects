@@ -381,6 +381,9 @@ pub struct AssetInfo {
     /// Data footage (JSON, CSV, TSV, mgJSON): its text and parsed data.
     #[serde(skip)]
     pub data: Option<DataRef>,
+    /// The drawing this is, or is a part of ([`bae_model::document`]); its `kind` is `vector`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<PrimPath>,
 }
 
 /// The data of a data footage item, parsed once (`bae_model::data`).

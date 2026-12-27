@@ -5,7 +5,7 @@ use bae_interop_photo::format::{
     self, BlendMode, ColorMode, GroupSpec, LayerSpec, MaskSpec, PixelData, PsdBuilder, PsdFile,
     Rect, TaggedBlock,
 };
-use bae_interop_photo::{Doc, What, file, stage};
+use bae_interop_photo::{Doc, What, command, file, stage};
 use bae_model::{AuthorId, BlockName, CommandError, CommandRegistry, PrimPath, Stage, Value};
 use bae_photo::compose::Plan;
 use bae_photo::query::{self, LayerKind};
@@ -32,6 +32,7 @@ impl Desk {
         open.set(Some(blocks.clone()));
         let mut commands = CommandRegistry::new();
         bae_photo::register_commands(&mut commands, &open).unwrap();
+        command::register_commands(&mut commands, &open).unwrap();
         Desk {
             stage: Stage::new(),
             commands,
@@ -393,4 +394,47 @@ fn what_is_not_known_is_said() {
         desk.write(&photo, Some(&original)),
         file::Written::AsItWas
     ));
+}
+
+/// From the disk and to it, as the program does.
+#[test]
+fn a_file_on_the_disk_is_opened_and_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (from, to) = (dir.path().join("海报.psd"), dir.path().join("copy.psd"));
+    let bytes = example().to_bytes().unwrap();
+    std::fs::write(&from, &bytes).unwrap();
+    let mut desk = Desk::new();
+    let open = json!({"file": from.to_str().unwrap()});
+    let done = desk
+        .commands
+        .execute(&mut desk.stage, &me(), "photo.open", open);
+    let photo = PrimPath::new(done.unwrap().output["path"].as_str().unwrap()).unwrap();
+    assert_eq!(query::photo_info(&desk.stage, &photo).unwrap().name, "海报");
+    // The file may go: a copy of it is with the project.
+    std::fs::remove_file(&from).unwrap();
+    let save = |desk: &Desk| command::save_file(&desk.stage, &photo, &desk.blocks, &to).unwrap();
+    assert_eq!(save(&desk), []);
+    assert!(std::fs::read(&to).unwrap() == bytes, "nobody changed it");
+    let small = json!({"photo": photo, "size": [300, 200], "corner": [100, 50]});
+    desk.run("photo.set_canvas", small);
+    assert_eq!(save(&desk), []);
+    let file = PsdFile::from_bytes(&std::fs::read(&to).unwrap()).unwrap();
+    assert_eq!((file.header.width, file.header.height), (300, 200));
+    // What was at the new corner is at the file's; also in the picture for others.
+    let low = file.layers().iter().find(|l| l.name() == "low").unwrap();
+    assert_eq!((low.rect.left, low.rect.top), (-120, -20));
+    let plan = Plan::of(&desk.stage, &photo).unwrap();
+    let mut read = |name: BlockName| desk.blocks.read(name).ok();
+    let seen = plan.tile_from([100, 50], &mut read).rgba;
+    let all = file.composite_rgba8().unwrap();
+    for at in [[0usize, 0], [150, 100], [255, 199]] {
+        let ours = &seen[(at[1] * 256 + at[0]) * 4..][..4];
+        let theirs = &all.data[(at[1] * 300 + at[0]) * 4..][..4];
+        assert_eq!(ours[3], theirs[3], "{at:?}");
+        if ours[3] == 255 {
+            assert_eq!(ours, theirs, "{at:?}");
+        }
+    }
+    assert!(desk.stage.undo(&me()).is_some() && desk.stage.undo(&me()).is_some());
+    assert!(query::photos(&desk.stage).is_empty());
 }

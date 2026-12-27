@@ -192,7 +192,11 @@ impl DialogSide for Dialogs {
             if selection.is_empty() {
                 return None;
             }
-            does.params["objects"] = json!(selection);
+            // (Of what the direct selection tool selected, only that.)
+            match command == "art.average" && state.partly {
+                true => does.params["points"] = crate::objects::points(&state.anchors),
+                false => does.params["objects"] = json!(selection),
+            }
         }
         Some(does)
     }

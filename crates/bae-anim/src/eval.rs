@@ -1168,9 +1168,20 @@ fn comp_deps(comp: &PrimPath, layers: &[Arc<CompiledLayer>]) -> Deps {
     let mut deps = Deps::default();
     deps.add(comp.clone());
     for layer in layers {
-        if let CompiledSource::Comp { path, .. } | CompiledSource::Asset(path, _) = &layer.source
-            && !deps.of.contains(path)
+        let (CompiledSource::Comp { path, .. } | CompiledSource::Asset(path, _)) = &layer.source
+        else {
+            continue;
+        };
+        // (Of a drawing only the artboards are compiled in: nothing is compiled again while
+        // somebody draws.)
+        if let CompiledSource::Asset(_, info) = &layer.source
+            && let Some(drawing) = &info.drawing
         {
+            deps.above.extend(path.ancestors().chain([path.clone()]));
+            if let Ok(boards) = drawing.child(bae_model::document::BOARDS) {
+                deps.add(boards);
+            }
+        } else if !deps.of.contains(path) {
             deps.add(path.clone());
         }
     }
@@ -1410,7 +1421,11 @@ fn compile_layer(
                 }
             }
             Some(av) => {
-                let info = asset_info(&av);
+                let board = setting_ref(v, bae_model::document::BOARD);
+                let info = match bae_model::document::shown(stage, &p, board.as_ref()) {
+                    Some(shown) => drawing_info(shown),
+                    None => asset_info(&av),
+                };
                 CompiledSource::Asset(p, info)
             }
             None => CompiledSource::Asset(
@@ -1426,6 +1441,7 @@ fn compile_layer(
                     has_video: true,
                     has_audio: false,
                     data: None,
+                    drawing: None,
                 },
             ),
         },
@@ -1957,7 +1973,26 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
                 Some(crate::evaluated::DataRef { text, source })
             })
             .flatten(),
+        drawing: None,
         kind,
+    }
+}
+
+/// A still as large as the artboard that is shown, drawn as vector footage is.
+fn drawing_info(shown: bae_model::document::Shown) -> AssetInfo {
+    let [width, height] = shown.size.map(|v| v.ceil().max(0.0) as u32);
+    AssetInfo {
+        kind: "vector".into(),
+        width,
+        height,
+        pixel_aspect: 1.0,
+        frame_rate: None,
+        duration: None,
+        solid_color: None,
+        has_video: true,
+        has_audio: false,
+        data: None,
+        drawing: Some(shown.drawing),
     }
 }
 
