@@ -3,8 +3,6 @@
 //! there. Where things are was measured (`docs/reference/pr/interaction/audio-track-mixer.md`,
 //! `audio-clip-mixer.md`); how the faders are divided between their ends was not.
 
-use bae_anim::Evaluator;
-use bae_edit::query::TrackKind;
 use std::collections::HashMap;
 
 use bae_anim::Evaluator;
@@ -82,13 +80,6 @@ impl Kind {
     }
 }
 
-/// A knob or a fader that is held: whose it is, and what it says until it is let go.
-struct Held {
-    of: PrimPath,
-    attr: &'static str,
-    value: f64,
-}
-
 /// A knob or a fader that is held, from when it is pressed until it is let go. Whose it is stays
 /// what it was then, though the playhead goes on to the next clip.
 #[derive(Clone, Debug, PartialEq)]
@@ -128,7 +119,6 @@ pub(crate) struct Mixer {
     session: SharedEdit,
     kind: Kind,
     eval: Evaluator,
-    held: Option<Held>,
     hand: Option<Hand>,
     /// How loud each track is, and the mix (`None`).
     levels: HashMap<Option<PrimPath>, Levels>,
@@ -159,7 +149,6 @@ impl Mixer {
             session,
             kind,
             eval: Evaluator::new(),
-            held: None,
             hand: None,
             levels: HashMap::new(),
         }
@@ -209,11 +198,6 @@ impl Mixer {
         all
     }
 
-    /// A level or a balance at its time.
-    fn value(&mut self, stage: &Stage, (of, t): &(PrimPath, Time), attr: &'static str) -> f64 {
-        let held = self.held.as_ref().filter(|h| h.of == *of && h.attr == attr);
-        if let Some(held) = held {
-            return held.value;
     /// Whose the knobs of a strip are: while one is held, what it was when it was pressed.
     fn of(&self, strip: &Strip) -> Option<(PrimPath, Time)> {
         let hand = self.hand.as_ref().filter(|h| h.strip == strip.track);
@@ -238,11 +222,6 @@ impl Mixer {
         value.and_then(|v| v.as_f64()).unwrap_or(0.0)
     }
 
-    /// Follows the pointer: `to` is what is meant while it is held; written once it is let go.
-    fn hold(
-        &mut self,
-        cx: &mut PanelContext<'_>,
-        r: &egui::Response,
     /// Follows the pointer: `to` is what is meant while it is held, and heard at once; written
     /// once it is let go.
     fn hold(
@@ -253,17 +232,6 @@ impl Mixer {
         attr: &'static str,
         to: Option<f64>,
     ) {
-        if let Some(value) = to {
-            self.held = Some(Held {
-                of: of.0.clone(),
-                attr,
-                value,
-            });
-        }
-        let done = r.drag_stopped() || bae_ui::clicks::double_clicked(r);
-        if done && let Some(held) = self.held.take() {
-            let value = Of::Float(held.value);
-            let edit = json!({"path": held.of, "attr": attr, "time": of.1, "value": value});
         if self.hand.is_none() && (r.drag_started() || to.is_some()) {
             self.hand = Some(Hand {
                 strip: strip.track.clone(),
@@ -299,7 +267,6 @@ impl Mixer {
         let wide = self.kind.knob();
         let rect = Rect::from_center_size(at, vec2(wide, wide));
         let id = ui.id().with((&strip.track, "pan"));
-        let sense = match strip.of {
         let of = self.of(strip);
         let sense = match of {
             Some(_) => Sense::click_and_drag(),
@@ -307,7 +274,6 @@ impl Mixer {
         };
         let r = ui.interact(rect, id, sense);
         let mut pan = 0.0;
-        if let Some(of) = &strip.of {
         if let Some(of) = &of {
             pan = self.value(cx.stage, of, PAN);
             let by = r.drag_delta();
@@ -317,9 +283,6 @@ impl Mixer {
                 (_, by) => Some((pan + f64::from(by)).clamp(-100.0, 100.0)),
             };
             pan = to.unwrap_or(pan);
-            self.hold(cx, &r, of, PAN, to);
-        }
-        let (line, text) = match strip.of {
             self.hold(&r, strip, of, PAN, to);
         }
         let (line, text) = match of {
@@ -400,7 +363,6 @@ impl Mixer {
     }
 
     /// The level, beside the bars of a meter.
-    fn fader(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, along: Rect, strip: &Strip) {
     fn fader(&mut self, ui: &Ui, cx: &PanelContext<'_>, along: Rect, strip: &Strip) {
         let p = ui.painter();
         let handle = match self.kind {
@@ -411,13 +373,6 @@ impl Mixer {
         let y = |down: f32| along.top() + down * along.height();
         let x = along.left() + handle.x / 2.0;
         let meter = Rect::from_min_max(pos2(along.left() + 19.0, along.top()), along.max);
-        p.rect_filled(meter, 0.0, Color32::BLACK);
-        let middle = meter.center().x;
-        p.vline(middle, meter.y_range(), Stroke::new(1.0, colors::PANEL));
-        p.vline(x, along.y_range(), Stroke::new(2.0, colors::SEPARATOR));
-        ticks(p, self.kind, meter.right() + 3.0, &y);
-        let below = pos2(x + 4.0, along.bottom() + 16.0);
-        let Some(of) = &strip.of else {
         match self.levels.get(&strip.track) {
             Some(levels) => levels.beside(p, meter, METER),
             None => _ = p.rect_filled(meter, 0.0, Color32::BLACK),
@@ -446,7 +401,6 @@ impl Mixer {
             }
         };
         level = to.unwrap_or(level);
-        self.hold(cx, &r, of, LEVEL, to);
         self.hold(&r, strip, of, LEVEL, to);
         let p = ui.painter();
         let color = match r.hovered() || r.dragged() {
