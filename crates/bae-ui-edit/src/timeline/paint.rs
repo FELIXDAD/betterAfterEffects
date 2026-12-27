@@ -12,7 +12,8 @@ use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui
 
 use super::scale::{Rows, Scale, step};
 use crate::habits::Colors;
-use crate::session::{Points, Shows};
+use crate::markers;
+use crate::session::{EditSession, Points, Shows};
 use crate::timecode::timecode;
 
 fn shade(own: &Colors, kind: TrackKind, enabled: bool, selected: bool) -> Color32 {
@@ -34,6 +35,7 @@ pub(super) struct Look<'a> {
     pub scale: Scale,
     pub colors: &'a Colors,
     pub shows: Shows,
+    pub session: &'a EditSession,
 }
 
 impl Look<'_> {
@@ -157,6 +159,17 @@ impl Look<'_> {
         for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
             if let Some(t) = t {
                 self.transition(p, clip, t, comes, rect);
+            }
+        }
+        if self.shows.clip_markers && body.width() > 12.0 {
+            let p = p.with_clip_rect(body.intersect(p.clip_rect()));
+            for m in markers::on_clip(self.session, self.stage, clip) {
+                let end =
+                    m.at + clip.place.time_of(m.marker.duration) - clip.place.time_of(Time::ZERO);
+                let x = (self.scale.x(m.at), self.scale.x(end));
+                let on = self.session.marked.contains(&m.marker.path);
+                let color = markers::color(self.session.habits, &m.marker);
+                markers::draw(&p, x, body.top() + 14.0, color, on);
             }
         }
         let named = match kind {
