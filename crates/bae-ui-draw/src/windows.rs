@@ -215,7 +215,7 @@ impl DialogSide for Dialogs {
             }
             return (does.params.get("drawing").is_some() || !selection.is_empty()).then_some(does);
         }
-        let mut state = shared.lock();
+        let state = shared.lock();
         let mut does = match transform(window.id, &values) {
             Some(mut params) => {
                 if let Some(about) = state.about {

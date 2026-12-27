@@ -15,7 +15,7 @@ use bae_ui::{Actions, Invocation, PanelContext};
 use bae_ui_panels::table::{Value as Shown, Values, Window};
 use egui::Id;
 use parking_lot::Mutex;
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Map, Value as Json};
 
 use crate::canvas::sources::CanvasSources;
 use crate::i18n::tr;
@@ -205,7 +205,7 @@ fn files(file: &Path, format: Format, count: usize, boards: bool) -> Vec<PathBuf
     (1..=count).map(one).collect()
 }
 
-fn run(cx: &mut PanelContext<'_>, params: &Json) {
+fn run(cx: &PanelContext<'_>, params: &Json) {
     let resources = cx.resources;
     let found = resources.get::<Exporting>().cloned();
     let Some((exporting, actions)) = found.zip(resources.get::<Actions>().cloned()) else {
@@ -461,6 +461,7 @@ mod tests {
     use super::*;
     use crate::testing::{Desk, rectangle};
     use bae_model::Value as V;
+    use serde_json::json;
 
     fn filled(area: [f64; 4], color: [f64; 4]) -> bae_draw::NewArt {
         let kind = V::Enum("color".into());
