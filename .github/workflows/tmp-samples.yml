@@ -1,0 +1,17 @@
+name: tmp photo samples
+on: { push: { branches: ['tmp/photo-samples'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only }
+jobs:
+  samples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-photo-ubuntu-latest, save-if: false }
+      - run: sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libfontconfig1-dev libfreetype-dev >/dev/null || true
+      - run: cargo run -p bae-interop-photo --example samples -- samples && ls -la samples
+      - uses: actions/upload-artifact@v4
+        with: { name: bps-psd-samples, path: samples/, if-no-files-found: error, retention-days: 14 }
