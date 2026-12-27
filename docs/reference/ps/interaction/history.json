@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -133,7 +135,8 @@
             136.0,
             13.33,
             11.33
-          ]
+          ],
+          "en": "New Document from Current State"
         },
         {
           "label": "快照",
@@ -142,7 +145,8 @@
             136.0,
             12.67,
             10.67
-          ]
+          ],
+          "en": "Snapshot"
         },
         {
           "label": "删除",
@@ -151,7 +155,243 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            71.33,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "解锁图层图标",
+          "en": "Unlock Layer Icon",
+          "rect": [
+            32.67,
+            41.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "解锁图层文字",
+          "en": "Unlock Layer Label",
+          "rect": [
+            60.0,
+            42.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "解锁图层左侧标记",
+          "en": "Unlock Layer Source Marker",
+          "rect": [
+            6.0,
+            42.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "新建图层图标",
+          "en": "New Layer Icon",
+          "rect": [
+            32.67,
+            64.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "新建图层文字",
+          "en": "New Layer Label",
+          "rect": [
+            60.0,
+            64.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "新建图层左侧标记",
+          "en": "New Layer Source Marker",
+          "rect": [
+            6.0,
+            66.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "名称更改图标",
+          "en": "Name Change Icon",
+          "rect": [
+            32.67,
+            87.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "名称更改文字",
+          "en": "Name Change Label",
+          "rect": [
+            60.0,
+            88.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "名称更改左侧标记",
+          "en": "Name Change Source Marker",
+          "rect": [
+            6.0,
+            88.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "删除图层图标",
+          "en": "Delete Layer Icon",
+          "rect": [
+            32.67,
+            110.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "删除图层文字",
+          "en": "Delete Layer Label",
+          "rect": [
+            59.33,
+            110.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "删除图层左侧标记",
+          "en": "Delete Layer Source Marker",
+          "rect": [
+            6.0,
+            112.67,
+            12.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "解锁图层行",
+          "en": "Unlock Layer Row",
+          "rect": [
+            0.67,
+            37.33,
+            234.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "新建图层行",
+          "en": "New Layer Row",
+          "rect": [
+            0.67,
+            60.0,
+            234.0,
+            22.67
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "名称更改行",
+          "en": "Name Change Row",
+          "rect": [
+            0.67,
+            83.33,
+            234.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "删除图层行",
+          "en": "Delete Layer Row",
+          "rect": [
+            0.67,
+            107.33,
+            234.0,
+            21.33
+          ],
+          "background": "#4A4A4A",
+          "selected": true
         }
       ]
     },
@@ -174,7 +414,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -185,7 +426,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -223,7 +465,8 @@
             136.0,
             13.33,
             11.33
-          ]
+          ],
+          "en": "New Document from Current State"
         },
         {
           "label": "快照",
@@ -232,7 +475,8 @@
             136.0,
             12.67,
             10.67
-          ]
+          ],
+          "en": "Snapshot"
         },
         {
           "label": "删除",
@@ -241,7 +485,243 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            71.33,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "解锁图层图标",
+          "en": "Unlock Layer Icon",
+          "rect": [
+            32.67,
+            41.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "解锁图层文字",
+          "en": "Unlock Layer Label",
+          "rect": [
+            60.0,
+            42.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "解锁图层左侧标记",
+          "en": "Unlock Layer Source Marker",
+          "rect": [
+            6.0,
+            42.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "新建图层图标",
+          "en": "New Layer Icon",
+          "rect": [
+            32.67,
+            64.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "新建图层文字",
+          "en": "New Layer Label",
+          "rect": [
+            60.0,
+            64.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "新建图层左侧标记",
+          "en": "New Layer Source Marker",
+          "rect": [
+            6.0,
+            66.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "名称更改图标",
+          "en": "Name Change Icon",
+          "rect": [
+            32.67,
+            87.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "名称更改文字",
+          "en": "Name Change Label",
+          "rect": [
+            60.0,
+            88.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "名称更改左侧标记",
+          "en": "Name Change Source Marker",
+          "rect": [
+            6.0,
+            88.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "删除图层图标",
+          "en": "Delete Layer Icon",
+          "rect": [
+            32.67,
+            110.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "删除图层文字",
+          "en": "Delete Layer Label",
+          "rect": [
+            59.33,
+            110.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "删除图层左侧标记",
+          "en": "Delete Layer Source Marker",
+          "rect": [
+            6.0,
+            112.67,
+            12.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "解锁图层行",
+          "en": "Unlock Layer Row",
+          "rect": [
+            0.67,
+            37.33,
+            234.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "新建图层行",
+          "en": "New Layer Row",
+          "rect": [
+            0.67,
+            60.0,
+            234.0,
+            22.67
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "名称更改行",
+          "en": "Name Change Row",
+          "rect": [
+            0.67,
+            83.33,
+            234.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "删除图层行",
+          "en": "Delete Layer Row",
+          "rect": [
+            0.67,
+            107.33,
+            234.0,
+            21.33
+          ],
+          "background": "#4A4A4A",
+          "selected": true
         }
       ]
     },
@@ -264,7 +744,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -275,7 +756,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -313,7 +795,8 @@
             136.0,
             13.33,
             11.33
-          ]
+          ],
+          "en": "New Document from Current State"
         },
         {
           "label": "快照",
@@ -322,7 +805,8 @@
             136.0,
             12.67,
             10.67
-          ]
+          ],
+          "en": "Snapshot"
         },
         {
           "label": "删除",
@@ -331,7 +815,243 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            71.33,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "解锁图层图标",
+          "en": "Unlock Layer Icon",
+          "rect": [
+            32.67,
+            41.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "解锁图层文字",
+          "en": "Unlock Layer Label",
+          "rect": [
+            60.0,
+            42.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "解锁图层左侧标记",
+          "en": "Unlock Layer Source Marker",
+          "rect": [
+            6.0,
+            42.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "新建图层图标",
+          "en": "New Layer Icon",
+          "rect": [
+            32.67,
+            64.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "新建图层文字",
+          "en": "New Layer Label",
+          "rect": [
+            60.0,
+            64.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "新建图层左侧标记",
+          "en": "New Layer Source Marker",
+          "rect": [
+            6.0,
+            66.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "名称更改图标",
+          "en": "Name Change Icon",
+          "rect": [
+            32.67,
+            87.33,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "名称更改文字",
+          "en": "Name Change Label",
+          "rect": [
+            60.0,
+            88.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "名称更改左侧标记",
+          "en": "Name Change Source Marker",
+          "rect": [
+            6.0,
+            88.67,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "删除图层图标",
+          "en": "Delete Layer Icon",
+          "rect": [
+            32.67,
+            110.67,
+            14.0,
+            15.33
+          ]
+        },
+        {
+          "label": "删除图层文字",
+          "en": "Delete Layer Label",
+          "rect": [
+            59.33,
+            110.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "删除图层左侧标记",
+          "en": "Delete Layer Source Marker",
+          "rect": [
+            6.0,
+            112.67,
+            12.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "解锁图层行",
+          "en": "Unlock Layer Row",
+          "rect": [
+            0.67,
+            37.33,
+            504.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "新建图层行",
+          "en": "New Layer Row",
+          "rect": [
+            0.67,
+            60.0,
+            504.0,
+            22.67
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "名称更改行",
+          "en": "Name Change Row",
+          "rect": [
+            0.67,
+            83.33,
+            504.0,
+            22.0
+          ],
+          "background": "#323232",
+          "selected": false
+        },
+        {
+          "label": "删除图层行",
+          "en": "Delete Layer Row",
+          "rect": [
+            0.67,
+            107.33,
+            504.0,
+            21.33
+          ],
+          "background": "#4A4A4A",
+          "selected": true
         }
       ]
     },
