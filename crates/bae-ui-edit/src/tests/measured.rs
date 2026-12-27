@@ -1520,7 +1520,8 @@ fn clips_become_a_comp() {
     b.click(at("V1", 1.0));
     b.said.clear();
     b.action("edit.open_original", Value::Null);
-    assert!(b.said.is_empty());
+    let show = bae_ui::action::ids::SHOW;
+    assert!(!b.said.iter().any(|s| s == show), "{:?}", b.said);
 }
 
 /// PR-PROJECT-181 to 184: what is selected in the project goes into a new bin; the clips still

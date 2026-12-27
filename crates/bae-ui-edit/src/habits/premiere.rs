@@ -1375,6 +1375,8 @@ const ZH: &[(&str, &str)] = &[
     ("File Path", "文件路径"),
     ("Comment", "注释"),
     ("New Bin", "新建素材箱"),
+    ("Replace With BAE Composition", "替换为 BAE 合成"),
+    ("Edit Original", "编辑原始"),
     ("New Bin From Selection", "通过选择项新建素材箱"),
     ("Select All Matching", "选择所有匹配项"),
     ("Ripple Sequence Markers", "波纹序列标记"),
