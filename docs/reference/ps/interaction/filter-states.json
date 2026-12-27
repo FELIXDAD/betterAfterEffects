@@ -99,25 +99,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1304.0,
             1909.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2192.67,
             63.33,
             16.0,
             1240.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -133,7 +135,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -150,7 +154,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Grid"
         },
         {
           "kind": "Edit",
@@ -167,7 +172,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "64"
+          "display": "64",
+          "en": "Grid Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-011"
         },
         {
           "kind": "Button",
@@ -183,7 +190,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -199,7 +207,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -215,7 +224,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Geometric Distortion",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -231,7 +242,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Chromatic Aberration",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -247,7 +260,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Vignette",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -263,7 +278,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Auto Scale Image",
+          "checked": true
         },
         {
           "kind": "ComboBox",
@@ -275,11 +292,15 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 1
+          "selectedIndex": 1,
+          "en": "Edge",
+          "field": "边缘",
+          "display": "透明度",
+          "listCase": "PS-LENSFILTERLIST-004"
         },
         {
           "kind": "ComboBox",
-          "label": "选择制造商",
+          "label": "选择相机制造商",
           "rect": [
             2342.67,
             336.0,
@@ -287,11 +308,14 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Camera Make",
+          "field": "相机制造商",
+          "display": "选择相机制造商"
         },
         {
           "kind": "ComboBox",
-          "label": "选择型号",
+          "label": "选择相机型号",
           "rect": [
             2342.67,
             371.33,
@@ -299,7 +323,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Camera Model",
+          "field": "相机型号",
+          "display": "选择相机型号"
         },
         {
           "kind": "ComboBox",
@@ -311,18 +338,22 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Lens Model",
+          "field": "镜头型号",
+          "display": "选择镜头型号"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "镜头配置文件滚动条",
           "rect": [
             2505.33,
             466.0,
             16.0,
             247.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Lens Profile Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -335,7 +366,34 @@
         "#2C2C2C"
       ],
       "screenshot": "lens-correction-grid.png",
-      "case": "PS-FILTERSTATE-001"
+      "case": "PS-FILTERSTATE-001",
+      "sourceLayout": "PS-LENSCORRECTION-001",
+      "changedControls": [
+        3,
+        4
+      ],
+      "mesh": {
+        "originPx": [
+          1043,
+          575
+        ],
+        "pitchPx": [
+          64,
+          64
+        ],
+        "count": [
+          20,
+          15
+        ],
+        "shorterYPx": [],
+        "strokePx": 1,
+        "onBlue": "#7F7F7F",
+        "outsideAtY1000": "#7F7F7F",
+        "intersectionPx": [
+          1555,
+          1023
+        ]
+      }
     },
     {
       "sizePx": [
@@ -349,36 +407,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1356.0,
             1835.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2118.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             2067.33,
             1316.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -395,7 +456,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022"
         },
         {
           "kind": "Edit",
@@ -412,7 +475,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Pressure",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024"
         },
         {
           "kind": "Edit",
@@ -429,7 +494,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Density",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023"
         },
         {
           "kind": "Edit",
@@ -446,7 +513,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Rate",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025"
         },
         {
           "kind": "Button",
@@ -462,7 +531,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Stylus Pressure",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -478,7 +549,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pin Edges",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -495,7 +568,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -512,7 +586,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -529,7 +604,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -546,7 +622,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Mesh"
         },
         {
           "kind": "ComboBox",
@@ -558,7 +635,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 1
+          "selectedIndex": 1,
+          "en": "Mesh Size",
+          "field": "网格大小",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -570,7 +650,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 6
+          "selectedIndex": 6,
+          "en": "Mesh Color",
+          "field": "网格颜色",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -587,7 +670,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -599,7 +683,11 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mask Color",
+          "field": "蒙版颜色",
+          "display": "红色",
+          "listCase": "PS-LENSFILTERLIST-005"
         },
         {
           "kind": "Button",
@@ -616,7 +704,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -628,7 +717,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Use",
+          "field": "使用",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -640,7 +732,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mode",
+          "field": "模式",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -657,7 +752,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026"
         },
         {
           "kind": "Button",
@@ -673,7 +770,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reconstruct…"
         },
         {
           "kind": "Button",
@@ -689,7 +787,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore All"
         },
         {
           "kind": "Button",
@@ -705,7 +804,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -721,7 +822,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -737,7 +839,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -750,7 +853,40 @@
         "#2C2C2C"
       ],
       "screenshot": "liquify-grid.png",
-      "case": "PS-FILTERSTATE-002"
+      "case": "PS-FILTERSTATE-002",
+      "sourceLayout": "PS-LIQUIFY-001",
+      "changedControls": [
+        12,
+        13,
+        14
+      ],
+      "mesh": {
+        "originPx": [
+          987,
+          597
+        ],
+        "pitchPx": [
+          16,
+          16
+        ],
+        "count": [
+          80,
+          57
+        ],
+        "shorterYPx": [
+          [
+            1045,
+            1060
+          ]
+        ],
+        "strokePx": 1,
+        "onBlue": "#8B9DAF",
+        "outsideAtY1000": "#EFEFEF",
+        "intersectionPx": [
+          1563,
+          997
+        ]
+      }
     },
     {
       "sizePx": [
@@ -764,36 +900,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1356.0,
             1835.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2118.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             2067.33,
             1316.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -810,7 +949,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022"
         },
         {
           "kind": "Edit",
@@ -827,7 +968,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Pressure",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024"
         },
         {
           "kind": "Edit",
@@ -844,7 +987,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Density",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023"
         },
         {
           "kind": "Edit",
@@ -861,7 +1006,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Rate",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025"
         },
         {
           "kind": "Button",
@@ -877,7 +1024,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Stylus Pressure",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -893,7 +1042,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pin Edges",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -910,7 +1061,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -927,7 +1079,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -944,7 +1097,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -961,7 +1115,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Mesh"
         },
         {
           "kind": "ComboBox",
@@ -973,7 +1128,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 1
+          "selectedIndex": 1,
+          "en": "Mesh Size",
+          "field": "网格大小",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -985,7 +1143,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 6
+          "selectedIndex": 6,
+          "en": "Mesh Color",
+          "field": "网格颜色",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -1002,7 +1163,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -1014,7 +1176,11 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mask Color",
+          "field": "蒙版颜色",
+          "display": "红色",
+          "listCase": "PS-LENSFILTERLIST-005"
         },
         {
           "kind": "Button",
@@ -1031,7 +1197,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -1043,7 +1210,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Use",
+          "field": "使用",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -1055,7 +1225,10 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mode",
+          "field": "模式",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -1072,7 +1245,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026"
         },
         {
           "kind": "Button",
@@ -1088,7 +1263,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reconstruct…"
         },
         {
           "kind": "Button",
@@ -1104,7 +1280,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore All"
         },
         {
           "kind": "Button",
@@ -1120,7 +1297,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -1136,7 +1315,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1152,7 +1332,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -1165,7 +1346,41 @@
         "#2C2C2C"
       ],
       "screenshot": "liquify-background.png",
-      "case": "PS-FILTERSTATE-003"
+      "case": "PS-FILTERSTATE-003",
+      "sourceLayout": "PS-FILTERSTATE-002",
+      "changedControls": [
+        17,
+        18,
+        19,
+        20
+      ],
+      "mesh": {
+        "originPx": [
+          987,
+          597
+        ],
+        "pitchPx": [
+          16,
+          16
+        ],
+        "count": [
+          80,
+          57
+        ],
+        "shorterYPx": [
+          [
+            1045,
+            1060
+          ]
+        ],
+        "strokePx": 1,
+        "onBlue": "#8B9DAF",
+        "outsideAtY1000": "#DFDFDF",
+        "intersectionPx": [
+          1563,
+          997
+        ]
+      }
     },
     {
       "sizePx": [
@@ -1179,36 +1394,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1356.0,
             1835.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2118.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             2067.33,
             1316.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -1225,7 +1443,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022"
         },
         {
           "kind": "Edit",
@@ -1242,7 +1462,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Pressure",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024"
         },
         {
           "kind": "Edit",
@@ -1259,7 +1481,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Density",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023"
         },
         {
           "kind": "Edit",
@@ -1276,7 +1500,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "80"
+          "display": "80",
+          "en": "Rate",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025"
         },
         {
           "kind": "Button",
@@ -1292,7 +1518,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Stylus Pressure",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -1308,7 +1536,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Pin Edges",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -1325,7 +1555,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -1342,7 +1573,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -1359,7 +1591,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -1376,7 +1609,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Mesh"
         },
         {
           "kind": "ComboBox",
@@ -1388,7 +1622,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 1
+          "selectedIndex": 1,
+          "en": "Mesh Size",
+          "field": "网格大小",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -1400,7 +1637,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 6
+          "selectedIndex": 6,
+          "en": "Mesh Color",
+          "field": "网格颜色",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -1417,7 +1657,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -1429,7 +1670,11 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mask Color",
+          "field": "蒙版颜色",
+          "display": "红色",
+          "listCase": "PS-LENSFILTERLIST-005"
         },
         {
           "kind": "Button",
@@ -1446,7 +1691,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -1458,7 +1704,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Use",
+          "field": "使用",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -1470,7 +1719,10 @@
             20.0
           ],
           "enabled": false,
-          "selectedIndex": 0
+          "selectedIndex": 0,
+          "en": "Mode",
+          "field": "模式",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -1487,7 +1739,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026"
         },
         {
           "kind": "Button",
@@ -1503,7 +1757,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reconstruct…"
         },
         {
           "kind": "Button",
@@ -1519,7 +1774,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore All"
         },
         {
           "kind": "Button",
@@ -1535,7 +1791,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -1551,7 +1809,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1567,7 +1826,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -1580,7 +1840,11 @@
         "#2C2C2C"
       ],
       "screenshot": "liquify-twirl.png",
-      "case": "PS-FILTERSTATE-004"
+      "case": "PS-FILTERSTATE-004",
+      "sourceLayout": "PS-LIQUIFY-001",
+      "changedControls": [
+        6
+      ]
     },
     {
       "sizePx": [
@@ -1594,25 +1858,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             248.67,
             1356.0,
             2032.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2280.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -1628,7 +1894,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1644,7 +1911,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1660,7 +1928,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true,
+          "checkRect": [
+            2331.33,
+            115.33,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "Button",
@@ -1676,7 +1952,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Faster",
+          "checked": true,
+          "checkRect": [
+            2324.67,
+            137.33,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "Button",
@@ -1692,7 +1976,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "More Accurate",
+          "checked": false,
+          "checkRect": [
+            2401.33,
+            137.33,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "ComboBox",
@@ -1704,7 +1996,11 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 1
+          "selectedIndex": 1,
+          "en": "Source",
+          "field": "源",
+          "listCase": "PS-LENSFILTERLIST-001",
+          "display": "透明度"
         },
         {
           "kind": "Edit",
@@ -1721,7 +2017,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Blur Focal Distance",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-004",
+          "field": "模糊焦距"
         },
         {
           "kind": "Button",
@@ -1737,7 +2036,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Invert",
+          "checked": false,
+          "checkRect": [
+            2320.67,
+            292.0,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "ComboBox",
@@ -1749,7 +2056,11 @@
             20.0
           ],
           "enabled": true,
-          "selectedIndex": 3
+          "selectedIndex": 3,
+          "en": "Shape",
+          "field": "形状",
+          "listCase": "PS-LENSFILTERLIST-002",
+          "display": "六边形（6）"
         },
         {
           "kind": "Edit",
@@ -1766,7 +2077,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "15"
+          "display": "15",
+          "en": "Radius",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-005",
+          "field": "半径"
         },
         {
           "kind": "Edit",
@@ -1783,7 +2097,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Blade Curvature",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-006",
+          "field": "叶片弯度"
         },
         {
           "kind": "Edit",
@@ -1800,7 +2117,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Rotation",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-007",
+          "field": "旋转"
         },
         {
           "kind": "Edit",
@@ -1817,7 +2137,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Brightness",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-008",
+          "field": "亮度"
         },
         {
           "kind": "Edit",
@@ -1834,7 +2157,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "255"
+          "display": "255",
+          "en": "Threshold",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-009",
+          "field": "阈值"
         },
         {
           "kind": "Edit",
@@ -1851,7 +2177,10 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Amount",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-010",
+          "field": "数量"
         },
         {
           "kind": "Button",
@@ -1867,7 +2196,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Uniform",
+          "checked": true,
+          "checkRect": [
+            2330.67,
+            670.0,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "Button",
@@ -1883,7 +2220,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gaussian",
+          "checked": false,
+          "checkRect": [
+            2330.67,
+            686.0,
+            12.67,
+            12.67
+          ]
         },
         {
           "kind": "Button",
@@ -1899,7 +2244,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Monochromatic",
+          "checked": false,
+          "checkRect": [
+            2318.67,
+            712.0,
+            12.67,
+            12.67
+          ]
         }
       ],
       "frequentColors": [
@@ -1912,7 +2265,13 @@
         "#2C2C2C"
       ],
       "screenshot": "lens-blur-depth.png",
-      "case": "PS-FILTERSTATE-005"
+      "case": "PS-FILTERSTATE-005",
+      "sourceLayout": "PS-LENSBLUR-001",
+      "changedControls": [
+        7,
+        8,
+        9
+      ]
     },
     {
       "sizePx": [
@@ -1939,7 +2298,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Grid Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-027"
         },
         {
           "kind": "Edit",
@@ -1956,7 +2317,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "0"
+          "display": "0",
+          "en": "Angle",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-029"
         },
         {
           "kind": "Button",
@@ -1972,7 +2335,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1988,29 +2352,32 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             281.33,
             1363.33,
             2250.67,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2532.0,
             106.0,
             16.0,
             1257.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -2023,7 +2390,170 @@
         "#262626"
       ],
       "screenshot": "vanishing-point-plane.png",
-      "case": "PS-FILTERSTATE-006"
+      "case": "PS-FILTERSTATE-006",
+      "sourceLayout": "PS-VANISHINGPOINT-001",
+      "changedControls": [
+        2
+      ],
+      "plane": {
+        "handles": [
+          {
+            "rect": [
+              1062.0,
+              575.33,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              1597,
+              867
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "right",
+              "bottom"
+            ]
+          },
+          {
+            "rect": [
+              1241.33,
+              575.33,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              1866,
+              867
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "bottom"
+            ]
+          },
+          {
+            "rect": [
+              1421.33,
+              575.33,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              2136,
+              867
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "bottom"
+            ]
+          },
+          {
+            "rect": [
+              1061.33,
+              701.33,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              1596,
+              1056
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "top"
+            ]
+          },
+          {
+            "rect": [
+              1421.33,
+              701.33,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              2136,
+              1056
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "top"
+            ]
+          },
+          {
+            "rect": [
+              1061.33,
+              828.0,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              1596,
+              1246
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "top"
+            ]
+          },
+          {
+            "rect": [
+              1241.33,
+              828.0,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              1866,
+              1246
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "top"
+            ]
+          },
+          {
+            "rect": [
+              1421.33,
+              828.0,
+              6.0,
+              6.0
+            ],
+            "centerPx": [
+              2136,
+              1246
+            ],
+            "rimPixels": 32,
+            "shadowEdges": [
+              "left",
+              "top"
+            ]
+          }
+        ],
+        "rim": "#4F80FF",
+        "core": "#FFFFFF",
+        "shadow": "#323232",
+        "edges": "#1C4BCC",
+        "innerGridXPx": [
+          1746,
+          1896,
+          2046
+        ],
+        "innerGridYPx": [
+          912,
+          957,
+          1002,
+          1047,
+          1092,
+          1138,
+          1183,
+          1228
+        ]
+      }
     },
     {
       "sizePx": [
@@ -2050,7 +2580,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "100"
+          "display": "100",
+          "en": "Grid Size",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-027"
         },
         {
           "kind": "Edit",
@@ -2067,7 +2599,9 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-029"
         },
         {
           "kind": "Button",
@@ -2083,7 +2617,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -2099,29 +2634,32 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             281.33,
             1363.33,
             2250.67,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2532.0,
             106.0,
             16.0,
             1257.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -2134,7 +2672,32 @@
         "#262626"
       ],
       "screenshot": "vanishing-point-extend.png",
-      "case": "PS-FILTERSTATE-007"
+      "case": "PS-FILTERSTATE-007",
+      "sourceLayout": "PS-FILTERSTATE-006",
+      "changedControls": [
+        1
+      ],
+      "extension": {
+        "color": "#4F80FF",
+        "rectPx": [
+          2136,
+          159,
+          1,
+          707
+        ],
+        "rect": [
+          1424.0,
+          106.0,
+          0.67,
+          471.33
+        ],
+        "searchRectPx": [
+          72,
+          159,
+          3578,
+          1781
+        ]
+      }
     }
   ]
 }
