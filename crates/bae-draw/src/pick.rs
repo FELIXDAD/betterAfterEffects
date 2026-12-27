@@ -142,7 +142,8 @@ fn is_hit(stage: &Stage, unit: &Unit, at: Point, reach: f64) -> bool {
     }
 }
 
-fn is_locked(stage: &Stage, art: &PrimPath) -> bool {
+/// Whether it, or a group or layer it is in, is locked.
+pub fn is_locked(stage: &Stage, art: &PrimPath) -> bool {
     let is = |path: &PrimPath| {
         let view = stage.prim(path)?;
         view.prim_type()
