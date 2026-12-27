@@ -948,11 +948,8 @@ impl Command for JoinClips {
     const DESCRIPTION: &'static str = "Make one clip again of two that were only cut: the second shows the same source from where the first ends. What the first has beside its place is kept.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: JoinParams) -> Result<(), CommandError> {
-        let ends: Vec<_> = p
-            .ends
-            .iter()
-            .map(|e| (e.clip.clone(), e.edge.into()))
-            .collect();
+        let ends = p.ends.iter().map(|e| (e.clip.clone(), Edge::from(e.edge)));
+        let ends: Vec<_> = ends.collect();
         let Some((first, _)) = ends.first() else {
             return Err(CommandError::Failed("no edit point".into()));
         };
