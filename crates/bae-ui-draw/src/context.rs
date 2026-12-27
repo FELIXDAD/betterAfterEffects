@@ -30,8 +30,9 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, name: &str) {
         return;
     };
     let shared = state::of(cx.resources);
+    let can = Can::of(cx.stage, &mut shared.lock());
     let mut side = Lines {
-        can: Can::of(cx.stage, &mut shared.lock()),
+        can,
         state: shared,
     };
     table::menu(ui, cx, window, &mut side);

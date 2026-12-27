@@ -47,7 +47,8 @@ pub fn look(file: &Path) -> Option<Found> {
         return Some(Found {
             size: [info.width, info.height],
             // (A meter has no whole number of pixels: 300 an inch are 299.9994.)
-            ppi: of.map_or([72.0; 2], |of| of.map(|v| (v * 100.0).round() / 100.0)),
+            // (A PNG says pixels a meter: 5669 of them are 144 an inch.)
+            ppi: of.map_or([72.0; 2], |of| of.map(whole)),
         });
     }
     if bytes.starts_with(&[0xff, 0xd8]) {
@@ -207,6 +208,14 @@ fn pixels(size: [u32; 2]) -> AiImage {
         clips: Vec::new(),
         tile: None,
         blends: false,
+    }
+}
+
+/// A resolution that is all but a whole number is that.
+fn whole(ppi: f64) -> f64 {
+    match (ppi - ppi.round()).abs() < 0.02 {
+        true => ppi.round(),
+        false => (ppi * 100.0).round() / 100.0,
     }
 }
 

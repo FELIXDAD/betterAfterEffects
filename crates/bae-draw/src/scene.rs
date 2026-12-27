@@ -745,12 +745,36 @@ fn place_item(item: &mut DrawItem, by: Affine) {
     }
 }
 
-/// Where `items` are, with their strokes.
+/// Where `items` are, with their strokes: to where these are, not how far they could be.
 pub fn bounds(items: &[DrawItem]) -> Option<Rect> {
+    fn filled(items: &[DrawItem]) -> Vec<DrawItem> {
+        let one = |item: &DrawItem| match item {
+            DrawItem::Stroke(s) => {
+                let outline = s.outline.clone().unwrap_or_else(|| {
+                    let path = s.path.iter();
+                    bae_vector::kurbo::stroke(path, &s.style.to_kurbo(), &Default::default(), 0.01)
+                });
+                DrawItem::Fill(FillDraw {
+                    path: outline,
+                    transform: s.transform,
+                    rule: FillRule::NonZero,
+                    brush: s.brush.clone(),
+                    opacity: s.opacity,
+                })
+            }
+            DrawItem::Layer(l) => {
+                let mut l = l.clone();
+                l.items = filled(&l.items);
+                DrawItem::Layer(l)
+            }
+            other => other.clone(),
+        };
+        items.iter().map(one).collect()
+    }
     let scene = VectorScene {
-        items: items.to_vec(),
+        items: filled(items),
     };
-    scene.bounds(true)
+    scene.bounds(false)
 }
 
 /// Pieces of outlines in `items`, a stroke counted twice: about how much they are to draw.
