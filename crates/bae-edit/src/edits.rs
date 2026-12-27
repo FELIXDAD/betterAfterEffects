@@ -198,6 +198,13 @@ impl Draft<'_> {
             return refuse("no clip");
         };
         let by = self.snap(first + by).max(Time::ZERO) - first;
+        // Into themselves they do not go: nothing moves (PR-TIMELINE-215).
+        let last = chosen.iter().map(|c| place(c).end()).max();
+        let inside = (first..last.unwrap_or(first)).contains(&(first + by));
+        if way == Way::Insert && !m.copies && m.up == 0 && inside {
+            let same = chosen.iter().map(|c| timeline.clip_at(*c).path.clone());
+            return Ok((same.collect(), Time::ZERO));
+        }
         let to = |track: usize| -> Result<usize, Refused> {
             let info = &timeline.tracks[track].info;
             if m.of.is_some_and(|kind| kind != info.kind) {

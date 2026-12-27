@@ -53,8 +53,11 @@ const BELOW: f32 = 27.0;
 /// Points a second, at least and at most.
 const LEAST: f64 = 0.01;
 const MOST: f64 = 6000.0;
-/// How near to an edge something dragged sticks to it.
-const STICKS: f32 = 8.0;
+/// How near to an edge something dragged sticks to it, in points: at 10.1 it did, at 20 it did
+/// not (PR-TIMELINE-211).
+const STICKS: f32 = 12.0;
+/// The same for a cut of the razor and the playhead (PR-TOOLS-204 to 217).
+const RAZOR_STICKS: f32 = 8.0;
 
 pub(crate) struct TimelinePanel {
     session: SharedEdit,
@@ -663,8 +666,8 @@ impl TimelinePanel {
         }
         let mut by = scale.long(now.x - start.x);
         let mut edge = None;
-        // (Of whole tracks, with Shift only to other tracks: PR-TOOLS-142 and 145.)
-        let stays = matches!(session.tool, Tool::TrackForward | Tool::TrackBackward);
+        // (With Shift only to other tracks: PR-TOOLS-142 and 145, PR-TIMELINE-213, 216 and 219.)
+        let stays = matches!(grip.drag, Drag::Move { .. });
         if stays && own.more.on(keys) {
             by = Time::ZERO;
         } else if session.snap {
@@ -1231,7 +1234,7 @@ fn razor(
     let mut time = nearest_frame(t.sequence.frame_rate, scale.time(at.x));
     let (playhead, off) = (session.playhead(), at.x - scale.x(session.playhead()));
     // (Eight points to the right it still sticks, to the left no more: PR-TOOLS-217 to 222.)
-    let sticks = session.snap && off > -STICKS && off <= STICKS;
+    let sticks = session.snap && off > -RAZOR_STICKS && off <= RAZOR_STICKS;
     if sticks {
         time = playhead;
     }

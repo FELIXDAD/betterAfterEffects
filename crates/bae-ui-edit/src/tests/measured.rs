@@ -1113,3 +1113,66 @@ fn files_from_outside() {
     assert_eq!(b.picture(), ["A1 0-2@0"]);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// PR-TIMELINE-211 to 219: the second pair is dragged to the right, close to the playhead. Which
+/// keys are down when it is let go decides; which it was taken with, whether its sound comes too.
+#[test]
+fn dragged_along_its_track() {
+    let mut b = four();
+    b.look_at(2.4);
+    let go = |b: &mut Bench, keys: [Modifiers; 3]| {
+        b.session.lock().selected.clear();
+        b.session.lock().snap = true;
+        // (Ten points before the playhead it is on it already.)
+        let (from, to) = (at("V1", 2.7), at("V1", 3.0));
+        b.keys = keys[0];
+        let press = b.button(from, true);
+        b.frame(vec![Event::PointerMoved(from)]);
+        b.frame(vec![press]);
+        b.keys = keys[1];
+        b.frame(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
+        b.frame(vec![Event::PointerMoved(to)]);
+        b.keys = keys[2];
+        b.frame(vec![Event::PointerMoved(to)]);
+        let release = b.button(to, false);
+        b.frame(vec![release]);
+        b.frame(Vec::new());
+        b.keys = Modifiers::NONE;
+        let is = (b.picture(), b.picked());
+        if is.0 != four().picture() {
+            b.undo();
+            assert_eq!(b.picture(), four().picture());
+        }
+        is
+    };
+    let (none, shift, alt, ctrl) = (
+        Modifiers::NONE,
+        Modifiers::SHIFT,
+        Modifiers::ALT,
+        Modifiers::COMMAND,
+    );
+    let (v, a) = (
+        "V1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+        "A1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+    );
+    let both = (
+        [v, a].map(String::from).to_vec(),
+        "V1 2.4 A1 2.4".to_owned(),
+    );
+    assert_eq!(go(&mut b, [none; 3]), both);
+    // A key that is up again changed nothing.
+    for key in [shift, alt, ctrl] {
+        assert_eq!(go(&mut b, [none, key, none]), both, "{key:?}");
+    }
+    let stays = (four().picture(), "V1 2 A1 2".to_owned());
+    for keys in [[shift; 3], [none, shift, shift], [ctrl; 3]] {
+        assert_eq!(go(&mut b, keys), stays, "{keys:?}");
+    }
+    // The picture alone: a copy of it, or, once the key is up, itself.
+    let copy = "V1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    let sound = "A1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let copied = [copy, sound].map(String::from).to_vec();
+    assert_eq!(go(&mut b, [alt; 3]), (copied, "V1 2".to_owned()));
+    let alone = [v, sound].map(String::from).to_vec();
+    assert_eq!(go(&mut b, [alt, alt, none]), (alone, "V1 2.4".to_owned()));
+}
