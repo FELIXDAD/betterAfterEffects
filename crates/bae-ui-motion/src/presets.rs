@@ -4,9 +4,8 @@
 //! the selected layers and sets its properties and styles in one undo step
 //! (`effect.apply_preset`).
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::path::Path;
+use std::sync::Arc;
 
 use bae_model::{Keyframe, PrimPath, Stage, Time};
 use bae_motion::effect::PresetEffect;
@@ -19,7 +18,9 @@ use crate::session::SharedSession;
 use crate::why;
 
 pub(crate) use bae_ui_panels::presets::*;
-pub use bae_ui_panels::presets::{PresetSource, register_preset_index};
+pub use bae_ui_panels::presets::{
+    PresetSource, RecentPresets, register_preset_index, register_recent_presets,
+};
 
 /// The effects to save: the selected ones of the one selected layer (AE
 /// 26.2 greys Save Animation Preset for a layer with nothing selected in it
@@ -157,79 +158,6 @@ pub(crate) fn save(cx: &PanelContext<'_>, session: &SharedSession) {
 pub(crate) fn browse(cx: &mut PanelContext<'_>, session: &SharedSession) {
     session.lock().browse_presets = true;
     cx.open_panel("effects");
-}
-
-/// How many presets Animation ▸ Recent Animation Presets lists (AE 26.2:
-/// "Number of Favorite Menu Entries" = 20).
-const RECENT_KEPT: usize = 20;
-
-/// The presets applied last, newest first, kept across sessions as AE keeps
-/// them in its preferences.
-pub struct RecentPresets {
-    file: PathBuf,
-    list: Mutex<Vec<PresetSource>>,
-    generation: AtomicU64,
-}
-
-impl RecentPresets {
-    fn note(&self, source: &PresetSource) {
-        let mut list = self.list.lock().unwrap();
-        list.retain(|s| s != source);
-        list.insert(0, source.clone());
-        list.truncate(RECENT_KEPT);
-        let written = self
-            .file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&self.file, serde_json::to_vec(&*list)?));
-        if let Err(error) = written {
-            tracing::debug!("recent presets: {error}");
-        }
-        self.generation.fetch_add(1, Ordering::Relaxed);
-    }
-
-    fn get(&self, index: usize) -> Option<PresetSource> {
-        self.list.lock().unwrap().get(index).cloned()
-    }
-
-    /// Bumped by every change (the menu bar refreshes the submenu then).
-    pub fn generation(&self) -> u64 {
-        self.generation.load(Ordering::Relaxed)
-    }
-
-    /// The submenu's items, newest first.
-    pub fn names(&self) -> Vec<String> {
-        self.list
-            .lock()
-            .unwrap()
-            .iter()
-            .map(PresetSource::name)
-            .collect()
-    }
-}
-
-impl RecentPresets {
-    /// The list saved in `file` (leaving out files that are gone).
-    pub(crate) fn load(file: PathBuf) -> Self {
-        let list: Vec<PresetSource> = std::fs::read(&file)
-            .ok()
-            .and_then(|data| bae_model::read_json(&data).ok())
-            .unwrap_or_default();
-        let list = list
-            .into_iter()
-            .filter(|s| !matches!(s, PresetSource::File(path) if !path.exists()))
-            .collect();
-        Self {
-            file,
-            list: Mutex::new(list),
-            generation: AtomicU64::new(0),
-        }
-    }
-}
-
-/// Loads the recent presets saved in `file` (shell start-up).
-pub fn register_recent_presets(app: &mut bae_app::App, file: PathBuf) {
-    app.insert_resource(Arc::new(RecentPresets::load(file)));
 }
 
 /// Animation ▸ Recent Animation Presets' item `index` (0, the newest, is
@@ -374,24 +302,3 @@ const ZH: &[(&str, &str)] = &[
     ("Show Animation Presets", "显示动画预设"),
     ("Refresh List", "刷新列表"),
 ];
-
-#[cfg(test)]
-mod recent_tests {
-    use super::*;
-
-    /// AE 26.2: newest first, a preset applied again moves to the top, 20 kept.
-    #[test]
-    fn recent_presets_are_newest_first_once_each_twenty_at_most() {
-        let dir = tempfile::tempdir().unwrap();
-        let recent = RecentPresets::load(dir.path().join("recent.json"));
-        let builtin = |n: usize| PresetSource::Builtin(format!("Preset {n}"));
-        for n in 0..25 {
-            recent.note(&builtin(n));
-        }
-        recent.note(&builtin(10));
-        let names = recent.names();
-        assert_eq!(names.len(), RECENT_KEPT);
-        assert_eq!(names[..3], ["Preset 10", "Preset 24", "Preset 23"]);
-        assert_eq!(names.iter().filter(|n| *n == "Preset 10").count(), 1);
-    }
-}

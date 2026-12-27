@@ -61,27 +61,32 @@
     {
       "label": "厂商 Lab 值",
       "rect": [33.33, 78.0, 12.67, 12.67],
-      "value": "已选，蓝色"
+      "value": "已选，蓝色",
+      "english": "Manufacturer Lab values"
     },
     {
       "label": "厂商 CMYK 值",
       "rect": [33.33, 102.67, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Manufacturer CMYK values"
     },
     {
       "label": "说明",
       "rect": [22.0, 154.0, 270.67, 97.33],
-      "value": "提示悬停可查看解释"
+      "value": "提示悬停可查看解释",
+      "english": "Description"
     },
     {
       "label": "确定",
       "rect": [103.33, 272.67, 92.0, 26.67],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [200.0, 272.67, 92.67, 26.67],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -112,5 +117,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

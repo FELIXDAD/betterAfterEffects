@@ -2811,10 +2811,11 @@ impl AexEffect {
                 (Some(_), None) => continue,
                 (None, _) => None,
             };
-            let [w, h] = image.texel_size();
-            if w == 0 || h == 0 {
+            let texels = image.texel_size();
+            if texels.contains(&0) {
                 continue;
             }
+            let (origin, [w, h]) = self.world(params, &image);
             let step = (t.flicks() - params.comp_time.flicks()) as f64 / params.layer_time_scale;
             let p = EffectParams {
                 effect: sample,
@@ -2831,7 +2832,6 @@ impl AexEffect {
             // Whether it can be told what the layers are then, the camera too.
             let told = then.is_some_and(|then| then.layers.is_some());
             let s = image.pixel_scale;
-            let origin = Self::origin(&image);
             let input = IRect::new(
                 origin[0],
                 origin[1],
@@ -2889,12 +2889,12 @@ impl AexEffect {
                         return Err(e.to_string());
                     }
                 };
-            let alpha = image.alpha;
+            let alpha = (image.alpha, params.hidden_colors);
             passes.to_ae(
                 ctx.gpu,
                 ctx.encoder(),
                 &image.texture,
-                [0, 0],
+                (from_texel(origin, &image), texels),
                 [w, h],
                 alpha,
                 depth,
@@ -3105,6 +3105,26 @@ impl AexEffect {
         taken.transpose()
     }
 
+    /// What the plug-in gets for `image`, its input: where that starts in AE's layer pixels,
+    /// and its texels. For one that asks for all of a masked layer it is all that was
+    /// planned, also where an effect before left nothing around its picture.
+    fn world(&self, params: &EffectParams<'_>, image: &GpuImage) -> ([i32; 2], [u32; 2]) {
+        let (origin, size) = (Self::origin(image), image.texel_size());
+        let on_grid = (image.pixel_scale * params.scale - 1.0).abs() < 1e-9;
+        let whole = params.input_rect.filter(|_| on_grid);
+        let Some(whole) = whole.filter(|_| self.draws_beyond_masks()) else {
+            return (origin, size);
+        };
+        let [w, h] = size.map(|v| v as i32);
+        let all = whole.union(&IRect::new(
+            origin[0],
+            origin[1],
+            origin[0] + w,
+            origin[1] + h,
+        ));
+        ([all.x0, all.y0], all.size())
+    }
+
     /// Where `image` starts in AE's layer pixels.
     fn origin(image: &GpuImage) -> [i32; 2] {
         let s = image.pixel_scale;
@@ -3157,17 +3177,17 @@ impl AexEffect {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, String> {
-        let [w, h] = input.texel_size();
-        if w == 0 || h == 0 || output_roi.is_empty() {
+        let texels = input.texel_size();
+        if texels.contains(&0) || output_roi.is_empty() {
             return Ok(input.clone());
         }
+        let (origin, [w, h]) = self.world(params, input);
         let depth = self.depth(params);
         let began = Instant::now();
         if let Err(e) = self.render_ahead(ctx, params, depth, output_roi) {
             tracing::debug!("{}: rendering ahead: {e}", self.def.name);
         }
         let ahead_done = Instant::now();
-        let origin = Self::origin(input);
         // A SmartFX effect renders the requested output, others draw over
         // their input; `s` layer pixels to a texel.
         let s = input.pixel_scale;
@@ -3318,6 +3338,7 @@ impl AexEffect {
                     depth,
                     size: [w, h],
                     alpha: input.alpha,
+                    from: from_texel(origin, input),
                 });
             let kept = key.as_ref().is_some_and(|k| last.holds(k));
             if !kept {
@@ -3328,9 +3349,9 @@ impl AexEffect {
                     ctx.gpu,
                     ctx.encoder(),
                     &input.texture,
-                    [0, 0],
+                    (from_texel(origin, input), texels),
                     [w, h],
-                    input.alpha,
+                    (input.alpha, params.hidden_colors),
                     depth,
                     frames.target(),
                     layout.input.start as u64,
@@ -3338,13 +3359,15 @@ impl AexEffect {
             }
             for ((o, image), r) in others.iter().zip(&layout.others) {
                 let Some(image) = image else { continue };
+                // (Its own layer at other times.)
+                let hidden = params.hidden_colors && o.param == 0 && o.render.is_none();
                 passes.to_ae(
                     ctx.gpu,
                     ctx.encoder(),
                     &image.texture,
-                    [0, 0],
+                    ([0, 0], [o.width, o.height]),
                     [o.width, o.height],
-                    image.alpha,
+                    (image.alpha, hidden),
                     depth,
                     frames.target(),
                     r.start as u64,
@@ -3808,6 +3831,12 @@ fn asked_more(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
         || asked_for_layers(e, layers)
 }
 
+/// The texel of `image` that is the first of a world which starts at `origin`.
+fn from_texel(origin: [i32; 2], image: &GpuImage) -> [i32; 2] {
+    let at = AexEffect::origin(image);
+    [origin[0] - at[0], origin[1] - at[1]]
+}
+
 /// Whether a frame with `layers` failed with `e` for want of something about them that the
 /// next one comes with.
 fn asked_for_layers(e: &str, layers: &[bae_render::effect::SceneLayer]) -> bool {
@@ -4056,6 +4085,10 @@ impl Effect for AexEffect {
     fn draws_beyond_masks(&self) -> bool {
         let asks = &self.plugin.asks_whole;
         self.caps.smart_render && asks.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn takes_hidden_colors(&self) -> bool {
+        self.draws_beyond_masks()
     }
 
     /// AE 26.2.1 asks a plug-in for what the comp shows of the layer and a

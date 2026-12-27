@@ -29,6 +29,9 @@ struct Params {
     first_row: u32,
     // Words from one row of the plug-in's to the next.
     row: u32,
+    // To AE: the image's texels, around which there is nothing.
+    texels: vec2<u32>,
+    unused: vec2<u32>,
 };
 @group(0) @binding(2) var<uniform> p: Params;
 "#;
@@ -42,16 +45,21 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if (id.x >= p.size.x || id.y >= p.size.y) {
         return;
     }
-    let c = textureLoad(src, vec2<i32>(p.origin + vec2<u32>(id.x, id.y + p.first_row)), 0);
+    let at = bitcast<vec2<i32>>(p.origin) + vec2<i32>(id.xy + vec2<u32>(0u, p.first_row));
+    let there = all(at >= vec2<i32>(0)) && all(at < vec2<i32>(p.texels));
+    let c = select(vec4<f32>(0.0), textureLoad(src, at, 0), there);
     var a = clamp(c.a, 0.0, 1.0);
-    if (p.alpha == 2u) {
+    if (p.alpha == 2u && there) {
         a = 1.0;
     }
     var rgb = c.rgb;
     // AE's worlds hold straight colour: premultiplied colour is divided by
     // its alpha (none where it is transparent).
+    // Or it is the colour that is hidden there (HIDDEN).
     if (p.alpha == 0u) {
         rgb = select(vec3<f32>(0.0), rgb / c.a, c.a > 0.0);
+    } else if (p.alpha == 3u && c.a > 0.0) {
+        rgb /= c.a;
     }
     let argb = vec4<f32>(a, rgb);
     let row = id.y * p.row;
@@ -270,7 +278,7 @@ impl FramePasses {
         encoder: &mut wgpu::CommandEncoder,
         pipeline: &wgpu::ComputePipeline,
         bindings: [wgpu::BindingResource<'_>; 2],
-        params: [u32; 8],
+        params: [u32; 12],
         rows: u32,
     ) {
         let uniform = gpu
@@ -308,24 +316,27 @@ impl FramePasses {
         pass.dispatch_workgroups(params[0].div_ceil(WORKGROUP), rows.div_ceil(WORKGROUP), 1);
     }
 
-    /// Records: `size` texels of `src` from texel `origin` as AE pixels at
+    /// Records: `size` texels from texel `origin` of `src`, which has `texels` and nothing
+    /// around them, as AE pixels at
     /// `depth` into `dst` from byte `offset` (rows as in AE's worlds,
-    /// [`Depth::row_bytes`]; straight colour).
+    /// [`Depth::row_bytes`]; straight colour). With `hidden` what is premultiplied has
+    /// colours under transparent pixels ([`bae_render::EffectParams::hidden_colors`]).
     #[allow(clippy::too_many_arguments)]
     pub fn to_ae(
         &self,
         gpu: &GpuContext,
         encoder: &mut wgpu::CommandEncoder,
         src: &wgpu::Texture,
-        origin: [u32; 2],
+        (origin, texels): ([i32; 2], [u32; 2]),
         size: [u32; 2],
-        alpha: ImageAlpha,
+        (alpha, hidden): (ImageAlpha, bool),
         depth: Depth,
         dst: &wgpu::Buffer,
         offset: u64,
     ) {
         let view = src.create_view(&wgpu::TextureViewDescriptor::default());
         let alpha = match alpha {
+            ImageAlpha::Premultiplied if hidden => 3,
             ImageAlpha::Premultiplied => 0,
             ImageAlpha::Straight => 1,
             ImageAlpha::Opaque => 2,
@@ -335,12 +346,16 @@ impl FramePasses {
             let params = [
                 size[0],
                 n,
-                origin[0],
-                origin[1],
+                origin[0] as u32,
+                origin[1] as u32,
                 depth_code(depth),
                 alpha,
                 y0,
                 (row_bytes / 4) as u32,
+                texels[0],
+                texels[1],
+                0,
+                0,
             ];
             let range = buffer_range(dst, at, len);
             let bindings = [wgpu::BindingResource::TextureView(&view), range];
@@ -376,6 +391,10 @@ impl FramePasses {
                 0,
                 y0,
                 (row_bytes / 4) as u32,
+                0,
+                0,
+                0,
+                0,
             ];
             let range = buffer_range(src, at, len);
             let bindings = [range, wgpu::BindingResource::TextureView(&view)];
@@ -392,9 +411,9 @@ fn buffer_range(buffer: &wgpu::Buffer, offset: u64, len: u64) -> wgpu::BindingRe
     })
 }
 
-fn words_bytes(v: &[u32; 8]) -> &[u8] {
-    // SAFETY: eight u32s are 32 initialized bytes.
-    unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), 32) }
+fn words_bytes(v: &[u32; 12]) -> &[u8] {
+    // SAFETY: all of the initialized bytes of the numbers.
+    unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), size_of_val(v)) }
 }
 
 /// A runner's frame memory as the GPU sees it.
@@ -658,9 +677,9 @@ fn probe(gpu: &Arc<GpuContext>) -> Result<(), String> {
         gpu,
         &mut encoder,
         &texture,
-        [0, 0],
+        ([0, 0], [1, 1]),
         [1, 1],
-        ImageAlpha::Premultiplied,
+        (ImageAlpha::Premultiplied, false),
         Depth::Float,
         &buffer,
         0,
@@ -733,9 +752,9 @@ mod tests {
                 &gpu,
                 &mut encoder,
                 &image.texture,
-                [0, 0],
+                ([0, 0], size),
                 size,
-                ImageAlpha::Premultiplied,
+                (ImageAlpha::Premultiplied, false),
                 depth,
                 &world,
                 0,

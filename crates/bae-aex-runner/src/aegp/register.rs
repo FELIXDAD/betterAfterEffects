@@ -337,7 +337,7 @@ pub(super) unsafe extern "C" fn plugin_paths(
     which: ae::AEGP_GetPathTypes,
     out: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
-    let folders = bae_aex_host::scan::ae_folders();
+    let folders = bae_aex_host::scan::common_folders();
     let path = match which as u32 {
         x if x == ae::AEGP_GetPathTypes_USER_PLUGIN as u32 => {
             let of_the_user = folders.get(1).filter(|_| cfg!(target_os = "macos"));

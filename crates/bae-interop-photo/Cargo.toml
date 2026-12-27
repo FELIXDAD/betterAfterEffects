@@ -9,11 +9,15 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bae-app.workspace = true
 bae-blocks.workspace = true
 bae-model.workspace = true
 bae-photo.workspace = true
 rayon.workspace = true
 rust-motion-psd.workspace = true
+schemars.workspace = true
+serde.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

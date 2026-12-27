@@ -73,5 +73,6 @@ tempfile.workspace = true
 flate2.workspace = true
 
 [dev-dependencies]
+bae-ui-panels = { workspace = true, features = ["testing"] }
 egui-wgpu.workspace = true
 bae-vector = { workspace = true, features = ["render"] }

@@ -4,6 +4,7 @@
 //! A [`Look`] is what is seen; [`Look::screen`] goes between the document and the screen; the
 //! [`rulers`] are beside it. Turned, all goes through [`Screen`], too.
 
+pub mod guides;
 pub mod rulers;
 
 use bae_vector::kurbo::{Point, Vec2};

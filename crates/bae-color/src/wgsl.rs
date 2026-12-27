@@ -42,6 +42,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHasher;
 
+use crate::aces::AcesOp;
 use crate::lut::{Interpolation, Lut1d, Lut3d};
 use crate::ops::{FLT_MIN, NegativeStyle};
 use crate::transfer::{MOST_LINEAR, TransferFunction, k};
@@ -402,6 +403,14 @@ impl Gen<'_> {
                     format!("fn {n}(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {{\n{body}}}\n")
                 });
                 let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}]);");
+            }
+            ColorOp::Aces(a) => {
+                let name = match a {
+                    AcesOp::Look => "aces_look",
+                    AcesOp::Tone48 => "aces_tone48",
+                };
+                let f = self.helper(name, |n| a.wgsl(n));
+                let _ = writeln!(self.body, "    c = {f}(c);");
             }
             ColorOp::Cdl(cdl) => {
                 let (power, sat) = if cdl.inverse {

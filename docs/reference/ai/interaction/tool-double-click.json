@@ -51,7 +51,15 @@
         "tool-select.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-001",
+      "englishDialog": "Move",
+      "dialogSize": [
+        340.67,
+        418.67
+      ],
+      "nativeEditCount": 4
     },
     {
       "id": "AI-DBL-002",
@@ -76,7 +84,15 @@
         "tool-direct-select.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Direct Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-002",
+      "englishDialog": "Move",
+      "dialogSize": [
+        340.67,
+        418.67
+      ],
+      "nativeEditCount": 4
     },
     {
       "id": "AI-DBL-003",
@@ -101,7 +117,15 @@
         "tool-direct-object-select.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Group Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-003",
+      "englishDialog": "Move",
+      "dialogSize": [
+        340.67,
+        418.67
+      ],
+      "nativeEditCount": 4
     },
     {
       "id": "AI-DBL-004",
@@ -126,7 +150,9 @@
         "tool-magic-wand-dock1.png"
       ],
       "details": "magic-wand.md",
-      "kind": "panel"
+      "kind": "panel",
+      "englishTool": "Magic Wand Tool",
+      "controlCase": "AI-TOOLSTRIP-004"
     },
     {
       "id": "AI-DBL-005",
@@ -149,7 +175,9 @@
       "evidence": [
         "tool-direct-lasso-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Lasso Tool",
+      "controlCase": "AI-TOOLSTRIP-005"
     },
     {
       "id": "AI-DBL-006",
@@ -172,7 +200,9 @@
       "evidence": [
         "tool-pen-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Pen Tool",
+      "controlCase": "AI-TOOLSTRIP-006"
     },
     {
       "id": "AI-DBL-007",
@@ -195,7 +225,9 @@
       "evidence": [
         "tool-add-anchor-point-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Add Anchor Point Tool",
+      "controlCase": "AI-TOOLSTRIP-007"
     },
     {
       "id": "AI-DBL-008",
@@ -218,7 +250,9 @@
       "evidence": [
         "tool-delete-anchor-point-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Delete Anchor Point Tool",
+      "controlCase": "AI-TOOLSTRIP-008"
     },
     {
       "id": "AI-DBL-009",
@@ -241,7 +275,9 @@
       "evidence": [
         "tool-anchor-point-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Anchor Point Tool",
+      "controlCase": "AI-TOOLSTRIP-009"
     },
     {
       "id": "AI-DBL-010",
@@ -262,7 +298,8 @@
         "slot-4.png",
         "all-tools.png"
       ],
-      "kind": "missing"
+      "kind": "missing",
+      "englishTool": "Quick Pen Tool"
     },
     {
       "id": "AI-DBL-011",
@@ -285,7 +322,9 @@
       "evidence": [
         "tool-curvature-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Curvature Tool",
+      "controlCase": "AI-TOOLSTRIP-010"
     },
     {
       "id": "AI-DBL-012",
@@ -308,7 +347,9 @@
       "evidence": [
         "tool-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Type Tool",
+      "controlCase": "AI-TOOLSTRIP-011"
     },
     {
       "id": "AI-DBL-013",
@@ -331,7 +372,9 @@
       "evidence": [
         "tool-area-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Area Type Tool",
+      "controlCase": "AI-TOOLSTRIP-012"
     },
     {
       "id": "AI-DBL-014",
@@ -354,7 +397,9 @@
       "evidence": [
         "tool-path-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Type on a Path Tool",
+      "controlCase": "AI-TOOLSTRIP-013"
     },
     {
       "id": "AI-DBL-015",
@@ -377,7 +422,9 @@
       "evidence": [
         "tool-vertical-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Vertical Type Tool",
+      "controlCase": "AI-TOOLSTRIP-014"
     },
     {
       "id": "AI-DBL-016",
@@ -400,7 +447,9 @@
       "evidence": [
         "tool-vertical-area-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Vertical Area Type Tool",
+      "controlCase": "AI-TOOLSTRIP-015"
     },
     {
       "id": "AI-DBL-017",
@@ -423,7 +472,9 @@
       "evidence": [
         "tool-vertical-path-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Vertical Type on a Path Tool",
+      "controlCase": "AI-TOOLSTRIP-016"
     },
     {
       "id": "AI-DBL-018",
@@ -446,7 +497,9 @@
       "evidence": [
         "tool-touch-type-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Touch Type Tool",
+      "controlCase": "AI-TOOLSTRIP-017"
     },
     {
       "id": "AI-DBL-019",
@@ -471,7 +524,15 @@
         "tool-line.png"
       ],
       "details": "line-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Line Segment Tool",
+      "controlCase": "AI-TOOLSTRIP-018",
+      "englishDialog": "Line Segment Tool Options",
+      "dialogSize": [
+        234.0,
+        231.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-020",
@@ -496,7 +557,15 @@
         "tool-arc.png"
       ],
       "details": "line-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Arc Tool",
+      "controlCase": "AI-TOOLSTRIP-019",
+      "englishDialog": "Arc Segment Tool Options",
+      "dialogSize": [
+        364.0,
+        316.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-021",
@@ -520,7 +589,9 @@
         "tool-shape-construction-spiral-after.png"
       ],
       "details": "line-tool-options.md",
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Spiral Tool",
+      "controlCase": "AI-TOOLSTRIP-020"
     },
     {
       "id": "AI-DBL-022",
@@ -545,7 +616,15 @@
         "tool-rectangular-grid.png"
       ],
       "details": "line-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Rectangular Grid Tool",
+      "controlCase": "AI-TOOLSTRIP-021",
+      "englishDialog": "Rectangular Grid Tool Options",
+      "dialogSize": [
+        344.0,
+        523.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-023",
@@ -570,7 +649,15 @@
         "tool-polar-grid.png"
       ],
       "details": "line-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Polar Grid Tool",
+      "controlCase": "AI-TOOLSTRIP-022",
+      "englishDialog": "Polar Grid Tool Options",
+      "dialogSize": [
+        344.0,
+        523.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-024",
@@ -593,7 +680,9 @@
       "evidence": [
         "tool-rectangle-shape-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Rectangle Tool",
+      "controlCase": "AI-TOOLSTRIP-023"
     },
     {
       "id": "AI-DBL-025",
@@ -616,7 +705,9 @@
       "evidence": [
         "tool-rounded-rectangle-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Rounded Rectangle Tool",
+      "controlCase": "AI-TOOLSTRIP-024"
     },
     {
       "id": "AI-DBL-026",
@@ -639,7 +730,9 @@
       "evidence": [
         "tool-ellipse-shape-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Ellipse Tool",
+      "controlCase": "AI-TOOLSTRIP-025"
     },
     {
       "id": "AI-DBL-027",
@@ -662,7 +755,9 @@
       "evidence": [
         "tool-shape-construction-regular-polygon-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Polygon Tool",
+      "controlCase": "AI-TOOLSTRIP-026"
     },
     {
       "id": "AI-DBL-028",
@@ -685,7 +780,9 @@
       "evidence": [
         "tool-shape-construction-star-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Star Tool",
+      "controlCase": "AI-TOOLSTRIP-027"
     },
     {
       "id": "AI-DBL-029",
@@ -710,7 +807,15 @@
         "tool-flare.png"
       ],
       "details": "flare-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Flare Tool",
+      "controlCase": "AI-TOOLSTRIP-028",
+      "englishDialog": "Flare Tool Options",
+      "dialogSize": [
+        438.67,
+        444.67
+      ],
+      "nativeEditCount": 12
     },
     {
       "id": "AI-DBL-030",
@@ -735,7 +840,15 @@
         "tool-brush.png"
       ],
       "details": "brush-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Paintbrush Tool",
+      "controlCase": "AI-TOOLSTRIP-029",
+      "englishDialog": "Paintbrush Tool Options",
+      "dialogSize": [
+        356.67,
+        351.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-031",
@@ -760,7 +873,15 @@
         "tool-blob-brush.png"
       ],
       "details": "brush-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Blob Brush Tool",
+      "controlCase": "AI-TOOLSTRIP-030",
+      "englishDialog": "Blob Brush Tool Options",
+      "dialogSize": [
+        530.67,
+        506.67
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-032",
@@ -783,7 +904,9 @@
       "evidence": [
         "tool-shaper-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Shaper Tool",
+      "controlCase": "AI-TOOLSTRIP-031"
     },
     {
       "id": "AI-DBL-033",
@@ -808,7 +931,15 @@
         "tool-freehand.png"
       ],
       "details": "brush-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Pencil Tool",
+      "controlCase": "AI-TOOLSTRIP-032",
+      "englishDialog": "Pencil Tool Options",
+      "dialogSize": [
+        374.0,
+        459.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-034",
@@ -833,7 +964,15 @@
         "tool-freehand-smooth.png"
       ],
       "details": "brush-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Smooth Tool",
+      "controlCase": "AI-TOOLSTRIP-033",
+      "englishDialog": "Smooth Tool Options",
+      "dialogSize": [
+        336.0,
+        201.33
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-035",
@@ -856,7 +995,9 @@
       "evidence": [
         "tool-freehand-erase-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Path Eraser Tool",
+      "controlCase": "AI-TOOLSTRIP-034"
     },
     {
       "id": "AI-DBL-036",
@@ -879,7 +1020,9 @@
       "evidence": [
         "tool-corner-join-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Join Tool",
+      "controlCase": "AI-TOOLSTRIP-035"
     },
     {
       "id": "AI-DBL-037",
@@ -904,7 +1047,15 @@
         "tool-eraser.png"
       ],
       "details": "brush-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Eraser Tool",
+      "controlCase": "AI-TOOLSTRIP-036",
+      "englishDialog": "Eraser Tool Options",
+      "dialogSize": [
+        510.67,
+        354.67
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-038",
@@ -927,7 +1078,9 @@
       "evidence": [
         "tool-scissors-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Scissors Tool",
+      "controlCase": "AI-TOOLSTRIP-037"
     },
     {
       "id": "AI-DBL-039",
@@ -950,7 +1103,9 @@
       "evidence": [
         "tool-knife-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Knife Tool",
+      "controlCase": "AI-TOOLSTRIP-038"
     },
     {
       "id": "AI-DBL-040",
@@ -975,7 +1130,15 @@
         "tool-rotate.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Rotate Tool",
+      "controlCase": "AI-TOOLSTRIP-039",
+      "englishDialog": "Rotate",
+      "dialogSize": [
+        340.67,
+        264.67
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-041",
@@ -1000,7 +1163,15 @@
         "tool-reflect.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Reflect Tool",
+      "controlCase": "AI-TOOLSTRIP-040",
+      "englishDialog": "Reflect",
+      "dialogSize": [
+        340.67,
+        369.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-042",
@@ -1025,7 +1196,15 @@
         "tool-scale.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Scale Tool",
+      "controlCase": "AI-TOOLSTRIP-041",
+      "englishDialog": "Scale",
+      "dialogSize": [
+        340.67,
+        435.33
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-043",
@@ -1050,7 +1229,15 @@
         "tool-shear.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Shear Tool",
+      "controlCase": "AI-TOOLSTRIP-042",
+      "englishDialog": "Shear",
+      "dialogSize": [
+        340.67,
+        414.67
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-044",
@@ -1074,7 +1261,9 @@
         "tool-reshape-after.png"
       ],
       "details": "transform-tool-options.md",
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Reshape Tool",
+      "controlCase": "AI-TOOLSTRIP-043"
     },
     {
       "id": "AI-DBL-045",
@@ -1097,7 +1286,9 @@
       "evidence": [
         "tool-width-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Width Tool",
+      "controlCase": "AI-TOOLSTRIP-044"
     },
     {
       "id": "AI-DBL-046",
@@ -1122,7 +1313,15 @@
         "tool-warp.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Warp Tool",
+      "controlCase": "AI-TOOLSTRIP-045",
+      "englishDialog": "Warp Tool Options",
+      "dialogSize": [
+        382.0,
+        501.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-047",
@@ -1147,7 +1346,15 @@
         "tool-new-twirl.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Twirl Tool",
+      "controlCase": "AI-TOOLSTRIP-046",
+      "englishDialog": "Twirl Tool Options",
+      "dialogSize": [
+        382.0,
+        531.33
+      ],
+      "nativeEditCount": 7
     },
     {
       "id": "AI-DBL-048",
@@ -1172,7 +1379,15 @@
         "tool-pucker.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Pucker Tool",
+      "controlCase": "AI-TOOLSTRIP-047",
+      "englishDialog": "Pucker Tool Options",
+      "dialogSize": [
+        382.0,
+        501.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-049",
@@ -1197,7 +1412,15 @@
         "tool-bloat.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Bloat Tool",
+      "controlCase": "AI-TOOLSTRIP-048",
+      "englishDialog": "Bloat Tool Options",
+      "dialogSize": [
+        382.0,
+        501.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-050",
@@ -1222,7 +1445,15 @@
         "tool-scallop.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Scallop Tool",
+      "controlCase": "AI-TOOLSTRIP-049",
+      "englishDialog": "Scallop Tool Options",
+      "dialogSize": [
+        382.0,
+        577.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-051",
@@ -1247,7 +1478,15 @@
         "tool-cyrstallize.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Crystallize Tool",
+      "controlCase": "AI-TOOLSTRIP-050",
+      "englishDialog": "Crystallize Tool Options",
+      "dialogSize": [
+        382.0,
+        577.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-052",
@@ -1272,7 +1511,15 @@
         "tool-wrinkle.png"
       ],
       "details": "warp-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Wrinkle Tool",
+      "controlCase": "AI-TOOLSTRIP-051",
+      "englishDialog": "Wrinkle Tool Options",
+      "dialogSize": [
+        382.0,
+        639.33
+      ],
+      "nativeEditCount": 8
     },
     {
       "id": "AI-DBL-053",
@@ -1295,7 +1542,9 @@
       "evidence": [
         "tool-free-transform-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Free Transform Tool",
+      "controlCase": "AI-TOOLSTRIP-052"
     },
     {
       "id": "AI-DBL-054",
@@ -1318,7 +1567,9 @@
       "evidence": [
         "tool-puppet-warp-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Puppet Warp Tool",
+      "controlCase": "AI-TOOLSTRIP-053"
     },
     {
       "id": "AI-DBL-055",
@@ -1343,7 +1594,15 @@
         "tool-shape-builder.png"
       ],
       "details": "shape-builder-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Shape Builder Tool",
+      "controlCase": "AI-TOOLSTRIP-054",
+      "englishDialog": "Shape Builder Tool Options",
+      "dialogSize": [
+        384.67,
+        626.67
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-056",
@@ -1368,7 +1627,15 @@
         "tool-planar-paintbucket.png"
       ],
       "details": "live-paint-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Live Paint Bucket Tool",
+      "controlCase": "AI-TOOLSTRIP-055",
+      "englishDialog": "Live Paint Bucket Tool Options",
+      "dialogSize": [
+        346.0,
+        324.67
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-057",
@@ -1393,7 +1660,15 @@
         "tool-planar-face-select.png"
       ],
       "details": "live-paint-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Live Paint Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-056",
+      "englishDialog": "Live Paint Selection Options",
+      "dialogSize": [
+        284.67,
+        299.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-058",
@@ -1418,7 +1693,15 @@
         "tool-perspective-grid.png"
       ],
       "details": "perspective-grid-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Perspective Grid Tool",
+      "controlCase": "AI-TOOLSTRIP-057",
+      "englishDialog": "Perspective Grid Options",
+      "dialogSize": [
+        234.0,
+        352.67
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-059",
@@ -1443,7 +1726,15 @@
         "tool-perspective-selection.png"
       ],
       "details": "perspective-grid-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Perspective Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-058",
+      "englishDialog": "Perspective Grid Options",
+      "dialogSize": [
+        234.0,
+        352.67
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-060",
@@ -1466,7 +1757,9 @@
       "evidence": [
         "tool-mesh-editing-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Mesh Tool",
+      "controlCase": "AI-TOOLSTRIP-059"
     },
     {
       "id": "AI-DBL-061",
@@ -1491,7 +1784,9 @@
         "tool-gradient-vector-dock1.png"
       ],
       "details": "gradient.md",
-      "kind": "panel"
+      "kind": "panel",
+      "englishTool": "Gradient Tool",
+      "controlCase": "AI-TOOLSTRIP-060"
     },
     {
       "id": "AI-DBL-062",
@@ -1516,7 +1811,15 @@
         "tool-dimension.png"
       ],
       "details": "dimension-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Dimension Tool",
+      "controlCase": "AI-TOOLSTRIP-061",
+      "englishDialog": "Dimension Tool Options",
+      "dialogSize": [
+        460.0,
+        609.33
+      ],
+      "nativeEditCount": 7
     },
     {
       "id": "AI-DBL-063",
@@ -1541,7 +1844,15 @@
         "tool-eyedropper.png"
       ],
       "details": "eyedropper-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Eyedropper Tool",
+      "controlCase": "AI-TOOLSTRIP-062",
+      "englishDialog": "Eyedropper Options",
+      "dialogSize": [
+        488.67,
+        518.67
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-064",
@@ -1562,7 +1873,8 @@
         "slot-21.png",
         "all-tools.png"
       ],
-      "kind": "missing"
+      "kind": "missing",
+      "englishTool": "Color Picker Tool"
     },
     {
       "id": "AI-DBL-065",
@@ -1587,7 +1899,15 @@
         "tool-measure.png"
       ],
       "details": "preferences-guides-grid.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Measure Tool",
+      "controlCase": "AI-TOOLSTRIP-063",
+      "englishDialog": "Preferences",
+      "dialogSize": [
+        764.67,
+        788.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-066",
@@ -1612,7 +1932,15 @@
         "tool-blend.png"
       ],
       "details": "blend-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Blend Tool",
+      "controlCase": "AI-TOOLSTRIP-064",
+      "englishDialog": "Blend Options",
+      "dialogSize": [
+        320.67,
+        206.67
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-067",
@@ -1637,7 +1965,15 @@
         "tool-symbol-sprayer.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Sprayer Tool",
+      "controlCase": "AI-TOOLSTRIP-065",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-068",
@@ -1662,7 +1998,15 @@
         "tool-symbol-shifter.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Shifter Tool",
+      "controlCase": "AI-TOOLSTRIP-066",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-069",
@@ -1687,7 +2031,15 @@
         "tool-symbol-scruncher.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Scruncher Tool",
+      "controlCase": "AI-TOOLSTRIP-067",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-070",
@@ -1712,7 +2064,15 @@
         "tool-symbol-sizer.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Sizer Tool",
+      "controlCase": "AI-TOOLSTRIP-068",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-071",
@@ -1737,7 +2097,15 @@
         "tool-symbol-spinner.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Spinner Tool",
+      "controlCase": "AI-TOOLSTRIP-069",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-072",
@@ -1762,7 +2130,15 @@
         "tool-symbol-stainer.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Stainer Tool",
+      "controlCase": "AI-TOOLSTRIP-070",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-073",
@@ -1787,7 +2163,15 @@
         "tool-symbol-screener.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Screener Tool",
+      "controlCase": "AI-TOOLSTRIP-071",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-074",
@@ -1812,7 +2196,15 @@
         "tool-symbol-styler.png"
       ],
       "details": "symbol-tool-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Symbol Styler Tool",
+      "controlCase": "AI-TOOLSTRIP-072",
+      "englishDialog": "Symbolism Tools Options",
+      "dialogSize": [
+        452.0,
+        420.67
+      ],
+      "nativeEditCount": 3
     },
     {
       "id": "AI-DBL-075",
@@ -1837,7 +2229,15 @@
         "tool-column-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Column Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-073",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-076",
@@ -1862,7 +2262,15 @@
         "tool-stacked-column-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Stacked Column Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-074",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-077",
@@ -1887,7 +2295,15 @@
         "tool-bar-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Bar Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-075",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-078",
@@ -1912,7 +2328,15 @@
         "tool-stacked-bar-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Stacked Bar Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-076",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 2
     },
     {
       "id": "AI-DBL-079",
@@ -1937,7 +2361,15 @@
         "tool-line-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Line Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-077",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-080",
@@ -1962,7 +2394,15 @@
         "tool-area-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Area Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-078",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-081",
@@ -1987,7 +2427,15 @@
         "tool-scatter-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Scatter Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-079",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-082",
@@ -2012,7 +2460,15 @@
         "tool-pie-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Pie Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-080",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 0
     },
     {
       "id": "AI-DBL-083",
@@ -2037,7 +2493,15 @@
         "tool-radar-graph.png"
       ],
       "details": "graph-type.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Radar Graph Tool",
+      "controlCase": "AI-TOOLSTRIP-081",
+      "englishDialog": "Graph Type",
+      "dialogSize": [
+        528.67,
+        501.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-084",
@@ -2062,7 +2526,15 @@
         "tool-crop.png"
       ],
       "details": "artboard-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Artboard Tool",
+      "controlCase": "AI-TOOLSTRIP-082",
+      "englishDialog": "Artboard Options",
+      "dialogSize": [
+        418.0,
+        647.33
+      ],
+      "nativeEditCount": 6
     },
     {
       "id": "AI-DBL-085",
@@ -2085,7 +2557,9 @@
       "evidence": [
         "tool-slice-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Slice Tool",
+      "controlCase": "AI-TOOLSTRIP-083"
     },
     {
       "id": "AI-DBL-086",
@@ -2108,7 +2582,9 @@
       "evidence": [
         "tool-slice-select-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Slice Selection Tool",
+      "controlCase": "AI-TOOLSTRIP-084"
     },
     {
       "id": "AI-DBL-087",
@@ -2131,7 +2607,9 @@
       "evidence": [
         "tool-scroll-after.png"
       ],
-      "kind": "view"
+      "kind": "view",
+      "englishTool": "Hand Tool",
+      "controlCase": "AI-TOOLSTRIP-085"
     },
     {
       "id": "AI-DBL-088",
@@ -2154,7 +2632,9 @@
       "evidence": [
         "tool-rotate-canvas-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Rotate View Tool",
+      "controlCase": "AI-TOOLSTRIP-086"
     },
     {
       "id": "AI-DBL-089",
@@ -2177,7 +2657,9 @@
       "evidence": [
         "tool-page-after.png"
       ],
-      "kind": "none"
+      "kind": "none",
+      "englishTool": "Print Tiling Tool",
+      "controlCase": "AI-TOOLSTRIP-087"
     },
     {
       "id": "AI-DBL-090",
@@ -2202,7 +2684,15 @@
         "tool-constraints.png"
       ],
       "details": "objects-on-path-options.md",
-      "kind": "dialog"
+      "kind": "dialog",
+      "englishTool": "Objects on Path Tool",
+      "controlCase": "AI-TOOLSTRIP-088",
+      "englishDialog": "Objects on Path Tool Options",
+      "dialogSize": [
+        356.0,
+        171.33
+      ],
+      "nativeEditCount": 1
     },
     {
       "id": "AI-DBL-091",
@@ -2225,7 +2715,9 @@
       "evidence": [
         "tool-zoom-after.png"
       ],
-      "kind": "view"
+      "kind": "view",
+      "englishTool": "Zoom Tool",
+      "controlCase": "AI-TOOLSTRIP-089"
     },
     {
       "id": "AI-DBL-092",
@@ -2243,7 +2735,8 @@
       "before": "未选对象",
       "result": "没看到新窗口。",
       "kind": "none",
-      "status": "实测"
+      "status": "实测",
+      "englishTool": "Selection Tool"
     },
     {
       "id": "AI-DBL-093",
@@ -2261,7 +2754,8 @@
       "before": "未选对象",
       "result": "没看到新窗口。",
       "kind": "none",
-      "status": "实测"
+      "status": "实测",
+      "englishTool": "Direct Selection Tool"
     },
     {
       "id": "AI-DBL-094",
@@ -2279,7 +2773,3179 @@
       "before": "未选对象",
       "result": "没看到新窗口。",
       "kind": "none",
-      "status": "实测"
+      "status": "实测",
+      "englishTool": "Group Selection Tool"
+    }
+  ],
+  "fieldLookups": [
+    {
+      "entry": "AI-DBL-001",
+      "tool": "选择",
+      "field": "水平",
+      "english": "Horizontal",
+      "initial": "0 pt",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-001",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-002",
+          "input": "-99999",
+          "readout": "-16383 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-001",
+      "tool": "选择",
+      "field": "垂直",
+      "english": "Vertical",
+      "initial": "0 pt",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-003",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-004",
+          "input": "-99999",
+          "readout": "-16383 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-001",
+      "tool": "选择",
+      "field": "距离",
+      "english": "Distance",
+      "initial": "0 pt",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-005",
+          "input": "99999",
+          "readout": "12219 pt"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-006",
+          "input": "-99999",
+          "readout": "-12219 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-001",
+      "tool": "选择",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-007",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-008",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-019",
+      "tool": "直线段",
+      "field": "长度",
+      "english": "Length",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-001",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-002",
+          "input": "-99",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-019",
+      "tool": "直线段",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "45°",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-003",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-LINEFIELDS-004",
+          "input": "-99",
+          "readout": "0°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-020",
+      "tool": "弧形",
+      "field": "X 轴长度",
+      "english": "Length X-Axis",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-005",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-006",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-020",
+      "tool": "弧形",
+      "field": "Y 轴长度",
+      "english": "Length Y-Axis",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-007",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-008",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-020",
+      "tool": "弧形",
+      "field": "斜率",
+      "english": "Slope",
+      "initial": "50",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-009",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-LINEFIELDS-010",
+          "input": "-99999",
+          "readout": "-100"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-011",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-012",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-013",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-014",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "水平数量",
+      "english": "Horizontal Dividers",
+      "initial": "5",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-015",
+          "input": "99999",
+          "readout": "999"
+        },
+        {
+          "case": "AI-LINEFIELDS-016",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "水平倾斜",
+      "english": "Horizontal Skew",
+      "initial": "0%",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-017",
+          "input": "99999",
+          "readout": "500%"
+        },
+        {
+          "case": "AI-LINEFIELDS-018",
+          "input": "-99999",
+          "readout": "-500%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "垂直数量",
+      "english": "Vertical Dividers",
+      "initial": "5",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-019",
+          "input": "99999",
+          "readout": "999"
+        },
+        {
+          "case": "AI-LINEFIELDS-020",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-022",
+      "tool": "矩形网格",
+      "field": "垂直倾斜",
+      "english": "Vertical Skew",
+      "initial": "0%",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-021",
+          "input": "99999",
+          "readout": "500%"
+        },
+        {
+          "case": "AI-LINEFIELDS-022",
+          "input": "-99999",
+          "readout": "-500%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-023",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-024",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-025",
+          "input": "99999",
+          "readout": "16383 pt"
+        },
+        {
+          "case": "AI-LINEFIELDS-026",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "同心圆数量",
+      "english": "Concentric Dividers",
+      "initial": "5",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-027",
+          "input": "99999",
+          "readout": "999"
+        },
+        {
+          "case": "AI-LINEFIELDS-028",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "同心圆倾斜",
+      "english": "Concentric Skew",
+      "initial": "0%",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-029",
+          "input": "99999",
+          "readout": "500%"
+        },
+        {
+          "case": "AI-LINEFIELDS-030",
+          "input": "-99999",
+          "readout": "-500%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "径向数量",
+      "english": "Radial Dividers",
+      "initial": "5",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-031",
+          "input": "99999",
+          "readout": "999"
+        },
+        {
+          "case": "AI-LINEFIELDS-032",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-023",
+      "tool": "极坐标网格",
+      "field": "径向倾斜",
+      "english": "Radial Skew",
+      "initial": "0%",
+      "sourceFile": "line-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-LINEFIELDS-033",
+          "input": "99999",
+          "readout": "500%"
+        },
+        {
+          "case": "AI-LINEFIELDS-034",
+          "input": "-99999",
+          "readout": "-500%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "居中直径",
+      "english": "Center Diameter",
+      "initial": "100 pt",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-001",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-FLARE-002",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "光晕增大",
+      "english": "Halo Growth",
+      "initial": "20%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-003",
+          "input": "99999",
+          "readout": "300%"
+        },
+        {
+          "case": "AI-FLARE-004",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "居中不透明度",
+      "english": "Center Opacity",
+      "initial": "50%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-005",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-FLARE-006",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "光晕模糊度",
+      "english": "Halo Fuzziness",
+      "initial": "50%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-007",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-FLARE-008",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "居中亮度",
+      "english": "Center Brightness",
+      "initial": "30%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-009",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-FLARE-010",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "射线数量",
+      "english": "Rays Number",
+      "initial": "15",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-011",
+          "input": "99999",
+          "readout": "50"
+        },
+        {
+          "case": "AI-FLARE-012",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "环形路径",
+      "english": "Rings Path",
+      "initial": "300 pt",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-013",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-FLARE-014",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "射线最长",
+      "english": "Rays Longest",
+      "initial": "300%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-015",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-FLARE-016",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "环形数量",
+      "english": "Rings Number",
+      "initial": "10",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-017",
+          "input": "99999",
+          "readout": "50"
+        },
+        {
+          "case": "AI-FLARE-018",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "射线模糊度",
+      "english": "Rays Fuzziness",
+      "initial": "100%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-019",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-FLARE-020",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "环形最大",
+      "english": "Rings Largest",
+      "initial": "50%",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-021",
+          "input": "99999",
+          "readout": "250%"
+        },
+        {
+          "case": "AI-FLARE-022",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-029",
+      "tool": "光晕",
+      "field": "环形方向",
+      "english": "Rings Direction",
+      "initial": "45°",
+      "sourceFile": "flare-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-FLARE-023",
+          "input": "99999",
+          "readout": "359°"
+        },
+        {
+          "case": "AI-FLARE-024",
+          "input": "-99999",
+          "readout": "0°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-030",
+      "tool": "画笔",
+      "field": "范围",
+      "english": "Within",
+      "initial": "12 px",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-001",
+          "input": "99999",
+          "readout": "20 px"
+        },
+        {
+          "case": "AI-BRUSHINPUT-002",
+          "input": "-99999",
+          "readout": "2 px"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-031",
+      "tool": "斑点画笔",
+      "field": "大小",
+      "english": "Size",
+      "initial": "10 pt",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-003",
+          "input": "99999",
+          "readout": "1296 pt"
+        },
+        {
+          "case": "AI-BRUSHINPUT-004",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-031",
+      "tool": "斑点画笔",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-005",
+          "input": "99999",
+          "readout": "180°"
+        },
+        {
+          "case": "AI-BRUSHINPUT-006",
+          "input": "-99999",
+          "readout": "-180°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-031",
+      "tool": "斑点画笔",
+      "field": "圆度",
+      "english": "Roundness",
+      "initial": "100%",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-007",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-BRUSHINPUT-008",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-033",
+      "tool": "铅笔",
+      "field": "闭合距离",
+      "english": "Close paths within",
+      "initial": "15 px",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-009",
+          "input": "99999",
+          "readout": "20 px"
+        },
+        {
+          "case": "AI-BRUSHINPUT-010",
+          "input": "-99999",
+          "readout": "0 px"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-033",
+      "tool": "铅笔",
+      "field": "范围",
+      "english": "Within",
+      "initial": "6 px",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-011",
+          "input": "99999",
+          "readout": "20 px"
+        },
+        {
+          "case": "AI-BRUSHINPUT-012",
+          "input": "-99999",
+          "readout": "0 px"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-037",
+      "tool": "橡皮擦",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-013",
+          "input": "99999",
+          "readout": "180°"
+        },
+        {
+          "case": "AI-BRUSHINPUT-014",
+          "input": "-99999",
+          "readout": "-180°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-037",
+      "tool": "橡皮擦",
+      "field": "圆度",
+      "english": "Roundness",
+      "initial": "100%",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-015",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-BRUSHINPUT-016",
+          "input": "-99999",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-037",
+      "tool": "橡皮擦",
+      "field": "大小",
+      "english": "Size",
+      "initial": "10 pt",
+      "sourceFile": "brush-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-BRUSHINPUT-017",
+          "input": "99999",
+          "readout": "1296 pt"
+        },
+        {
+          "case": "AI-BRUSHINPUT-018",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-040",
+      "tool": "旋转",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-009",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-010",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-041",
+      "tool": "镜像",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "90°",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-011",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-012",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-042",
+      "tool": "比例缩放",
+      "field": "等比",
+      "english": "Uniform",
+      "initial": "100%",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-013",
+          "input": "99999",
+          "readout": "20000%"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-014",
+          "input": "-99999",
+          "readout": "-20000%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-042",
+      "tool": "比例缩放",
+      "field": "水平",
+      "english": "Horizontal",
+      "initial": "100%",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-015",
+          "input": "99999",
+          "readout": "20000%"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-016",
+          "input": "-99999",
+          "readout": "-20000%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-042",
+      "tool": "比例缩放",
+      "field": "垂直",
+      "english": "Vertical",
+      "initial": "100%",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-017",
+          "input": "99999",
+          "readout": "20000%"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-018",
+          "input": "-99999",
+          "readout": "-20000%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-043",
+      "tool": "倾斜",
+      "field": "倾斜角度",
+      "english": "Shear Angle",
+      "initial": "0°",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-019",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-020",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-043",
+      "tool": "倾斜",
+      "field": "轴角度",
+      "english": "Axis Angle",
+      "initial": "0°",
+      "sourceFile": "transform-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-TRANSFORMFIELDS-021",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-TRANSFORMFIELDS-022",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-001",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-002",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-003",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-004",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-005",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-006",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-007",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-008",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-009",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-010",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-046",
+      "tool": "变形",
+      "field": "简化",
+      "english": "Simplify",
+      "initial": "50",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-011",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-WARPINPUT-012",
+          "input": "-99999",
+          "readout": "0.2"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-013",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-014",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-015",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-016",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-017",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-018",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-019",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-020",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "旋转扭曲速率",
+      "english": "Twirl Rate",
+      "initial": "40°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-021",
+          "input": "99999",
+          "readout": "180°"
+        },
+        {
+          "case": "AI-WARPINPUT-022",
+          "input": "-99999",
+          "readout": "-180°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-023",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-024",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-047",
+      "tool": "旋转扭曲",
+      "field": "简化",
+      "english": "Simplify",
+      "initial": "50",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-025",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-WARPINPUT-026",
+          "input": "-99999",
+          "readout": "0.2"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-027",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-028",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-029",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-030",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-031",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-032",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-033",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-034",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-035",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-036",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-048",
+      "tool": "收缩",
+      "field": "简化",
+      "english": "Simplify",
+      "initial": "50",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-037",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-WARPINPUT-038",
+          "input": "-99999",
+          "readout": "0.2"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-039",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-040",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-041",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-042",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-043",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-044",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-045",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-046",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-047",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-048",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-049",
+      "tool": "膨胀",
+      "field": "简化",
+      "english": "Simplify",
+      "initial": "50",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-049",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-WARPINPUT-050",
+          "input": "-99999",
+          "readout": "0.2"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-051",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-052",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-053",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-054",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-055",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-056",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-057",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-058",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "复杂性",
+      "english": "Complexity",
+      "initial": "1",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-059",
+          "input": "99999",
+          "readout": "15"
+        },
+        {
+          "case": "AI-WARPINPUT-060",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-050",
+      "tool": "扇贝",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-061",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-062",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-063",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-064",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-065",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WARPINPUT-066",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-067",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WARPINPUT-068",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-069",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WARPINPUT-070",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "复杂性",
+      "english": "Complexity",
+      "initial": "1",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-071",
+          "input": "99999",
+          "readout": "15"
+        },
+        {
+          "case": "AI-WARPINPUT-072",
+          "input": "-99999",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-051",
+      "tool": "晶格化",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WARPINPUT-073",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WARPINPUT-074",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-001",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WRINKLE-002",
+          "input": "-99",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "高度",
+      "english": "Height",
+      "initial": "100 pt",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-003",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-WRINKLE-004",
+          "input": "-99",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-005",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-WRINKLE-006",
+          "input": "-99",
+          "readout": "-99°"
+        },
+        {
+          "case": "AI-WRINKLE-007",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "50%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-008",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WRINKLE-009",
+          "input": "-99",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "水平",
+      "english": "Horizontal",
+      "initial": "0%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-010",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WRINKLE-011",
+          "input": "-99",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "垂直",
+      "english": "Vertical",
+      "initial": "100%",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-012",
+          "input": "99999",
+          "readout": "100%"
+        },
+        {
+          "case": "AI-WRINKLE-013",
+          "input": "-99",
+          "readout": "0%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "复杂性",
+      "english": "Complexity",
+      "initial": "1",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-014",
+          "input": "99999",
+          "readout": "15"
+        },
+        {
+          "case": "AI-WRINKLE-015",
+          "input": "-99",
+          "readout": "0"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-052",
+      "tool": "皱褶",
+      "field": "细节",
+      "english": "Detail",
+      "initial": "2",
+      "sourceFile": "warp-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-WRINKLE-016",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-WRINKLE-017",
+          "input": "-99",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-055",
+      "tool": "形状生成器",
+      "field": "自定间隙长度",
+      "english": "Custom Gap Length",
+      "initial": "3 pt",
+      "sourceFile": "shape-builder-options.md",
+      "probes": [
+        {
+          "case": "AI-GAP-001",
+          "input": "99999",
+          "readout": "72 pt"
+        },
+        {
+          "case": "AI-GAP-002",
+          "input": "-99999",
+          "readout": "0.01 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-056",
+      "tool": "实时上色",
+      "field": "突出显示宽度",
+      "english": "Highlight Width",
+      "initial": "4 pt",
+      "sourceFile": "live-paint-options.md",
+      "probes": [
+        {
+          "case": "AI-LIVEPAINT-001",
+          "input": "99999",
+          "readout": "72 pt"
+        },
+        {
+          "case": "AI-LIVEPAINT-002",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-057",
+      "tool": "实时上色选择",
+      "field": "突出显示宽度",
+      "english": "Highlight Width",
+      "initial": "4 pt",
+      "sourceFile": "live-paint-options.md",
+      "probes": [
+        {
+          "case": "AI-LIVEPAINT-003",
+          "input": "99999",
+          "readout": "72 pt"
+        },
+        {
+          "case": "AI-LIVEPAINT-004",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "尺寸线粗细",
+      "english": "Dimension Line Weight",
+      "initial": "1 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-001",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-002",
+          "input": "-99999",
+          "readout": "0.001 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "箭头缩放",
+      "english": "Arrow Scale",
+      "initial": "100%",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-003",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-DIMENSION-004",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "延伸线粗细",
+      "english": "Extension Line Weight",
+      "initial": "0.5 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-005",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-006",
+          "input": "-99999",
+          "readout": "0.001 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "延伸线位移",
+      "english": "Extension Line Offset",
+      "initial": "5 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-007",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-008",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "延伸长度",
+      "english": "Extension Length",
+      "initial": "9 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-009",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-010",
+          "input": "-99999",
+          "readout": "0.01 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "字体大小",
+      "english": "Font Size",
+      "initial": "14 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-011",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-012",
+          "input": "-99999",
+          "readout": "0.1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-062",
+      "tool": "维度",
+      "field": "文本位移",
+      "english": "Text Offset",
+      "initial": "9 pt",
+      "sourceFile": "dimension-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-DIMENSION-013",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-DIMENSION-014",
+          "input": "-99999",
+          "readout": "0.1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-065",
+      "tool": "度量",
+      "field": "网格线间隔",
+      "english": "Gridline Every",
+      "initial": "72 pt",
+      "sourceFile": "preferences-guides-grid.md",
+      "probes": [
+        {
+          "case": "AI-GRIDPREF-001",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-GRIDPREF-002",
+          "input": "0",
+          "readout": "0.01 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-065",
+      "tool": "度量",
+      "field": "次分隔线",
+      "english": "Subdivisions",
+      "initial": "8",
+      "sourceFile": "preferences-guides-grid.md",
+      "probes": [
+        {
+          "case": "AI-GRIDPREF-003",
+          "input": "99999",
+          "readout": "1000"
+        },
+        {
+          "case": "AI-GRIDPREF-004",
+          "input": "0",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-066",
+      "tool": "混合",
+      "field": "指定的步数",
+      "english": "Specified Steps",
+      "initial": "8",
+      "sourceFile": "blend-options.md",
+      "probes": [
+        {
+          "case": "AI-BLEND-001",
+          "input": "99999",
+          "readout": "1000"
+        },
+        {
+          "case": "AI-BLEND-002",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-066",
+      "tool": "混合",
+      "field": "指定的距离",
+      "english": "Specified Distance",
+      "initial": "4 pt",
+      "sourceFile": "blend-options.md",
+      "probes": [
+        {
+          "case": "AI-BLEND-003",
+          "input": "99999",
+          "readout": "1000 pt"
+        },
+        {
+          "case": "AI-BLEND-004",
+          "input": "-99999",
+          "readout": "0.1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-068",
+      "tool": "符号移位器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-001",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-002",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-068",
+      "tool": "符号移位器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-003",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-004",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-068",
+      "tool": "符号移位器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "5",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-005",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-006",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-069",
+      "tool": "符号紧缩器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-007",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-008",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-069",
+      "tool": "符号紧缩器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-009",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-010",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-069",
+      "tool": "符号紧缩器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-011",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-012",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-070",
+      "tool": "符号缩放器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-013",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-014",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-070",
+      "tool": "符号缩放器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-015",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-016",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-070",
+      "tool": "符号缩放器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-017",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-018",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-071",
+      "tool": "符号旋转器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-019",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-020",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-071",
+      "tool": "符号旋转器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-021",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-022",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-071",
+      "tool": "符号旋转器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-023",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-024",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-072",
+      "tool": "符号着色器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-025",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-026",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-072",
+      "tool": "符号着色器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-027",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-028",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-072",
+      "tool": "符号着色器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-029",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-030",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-073",
+      "tool": "符号滤色器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-031",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-032",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-073",
+      "tool": "符号滤色器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-033",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-034",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-073",
+      "tool": "符号滤色器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-035",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-036",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-074",
+      "tool": "符号样式器",
+      "field": "直径",
+      "english": "Diameter",
+      "initial": "200 pt",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-037",
+          "input": "99999",
+          "readout": "999 pt"
+        },
+        {
+          "case": "AI-SYMINPUT-038",
+          "input": "-99999",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-074",
+      "tool": "符号样式器",
+      "field": "强度",
+      "english": "Intensity",
+      "initial": "8",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-039",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-040",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-074",
+      "tool": "符号样式器",
+      "field": "符号组密度",
+      "english": "Symbol Set Density",
+      "initial": "1",
+      "sourceFile": "symbol-tool-options.md",
+      "probes": [
+        {
+          "case": "AI-SYMINPUT-041",
+          "input": "99999",
+          "readout": "10"
+        },
+        {
+          "case": "AI-SYMINPUT-042",
+          "input": "-99999",
+          "readout": "1"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-076",
+      "tool": "堆积柱形图",
+      "field": "列宽",
+      "english": "Column Width",
+      "initial": "90%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-001",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-002",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-076",
+      "tool": "堆积柱形图",
+      "field": "簇宽度",
+      "english": "Cluster Width",
+      "initial": "80%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-003",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-004",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-077",
+      "tool": "条形图",
+      "field": "条形宽度",
+      "english": "Bar Width",
+      "initial": "90%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-005",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-006",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-077",
+      "tool": "条形图",
+      "field": "簇宽度",
+      "english": "Cluster Width",
+      "initial": "80%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-007",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-008",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-078",
+      "tool": "堆积条形图",
+      "field": "条形宽度",
+      "english": "Bar Width",
+      "initial": "90%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-009",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-010",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-078",
+      "tool": "堆积条形图",
+      "field": "簇宽度",
+      "english": "Cluster Width",
+      "initial": "80%",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-011",
+          "input": "99999",
+          "readout": "1000%"
+        },
+        {
+          "case": "AI-GRAPHINPUT-012",
+          "input": "-99999",
+          "readout": "1%"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-079",
+      "tool": "折线图",
+      "field": "线宽",
+      "english": "Line Weight",
+      "initial": "3 pt",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-013",
+          "input": "99999",
+          "readout": "100 pt"
+        },
+        {
+          "case": "AI-GRAPHINPUT-014",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-081",
+      "tool": "散点图",
+      "field": "线宽",
+      "english": "Line Weight",
+      "initial": "3 pt",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-015",
+          "input": "99999",
+          "readout": "100 pt"
+        },
+        {
+          "case": "AI-GRAPHINPUT-016",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-083",
+      "tool": "雷达图",
+      "field": "线宽",
+      "english": "Line Weight",
+      "initial": "3 pt",
+      "sourceFile": "graph-type.md",
+      "probes": [
+        {
+          "case": "AI-GRAPHINPUT-017",
+          "input": "99999",
+          "readout": "100 pt"
+        },
+        {
+          "case": "AI-GRAPHINPUT-018",
+          "input": "-99999",
+          "readout": "0 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-084",
+      "tool": "画板",
+      "field": "宽度",
+      "english": "Width",
+      "initial": "1200 pt",
+      "sourceFile": "artboard-options.md",
+      "probes": [
+        {
+          "case": "AI-ARTBOARDFIELDS-001",
+          "input": "99999",
+          "readout": "画布边界警告，回到 1200 pt"
+        },
+        {
+          "case": "AI-ARTBOARDFIELDS-002",
+          "input": "0",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-084",
+      "tool": "画板",
+      "field": "X",
+      "english": "X",
+      "initial": "600 pt",
+      "sourceFile": "artboard-options.md",
+      "probes": [
+        {
+          "case": "AI-ARTBOARDFIELDS-003",
+          "input": "99999",
+          "readout": "画布边界警告，回到 600 pt"
+        },
+        {
+          "case": "AI-ARTBOARDFIELDS-004",
+          "input": "-99999",
+          "readout": "两次警告，回到 600 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-084",
+      "tool": "画板",
+      "field": "高度",
+      "english": "Height",
+      "initial": "720 pt",
+      "sourceFile": "artboard-options.md",
+      "probes": [
+        {
+          "case": "AI-ARTBOARDFIELDS-005",
+          "input": "99999",
+          "readout": "画布边界警告，回到 720 pt"
+        },
+        {
+          "case": "AI-ARTBOARDFIELDS-006",
+          "input": "0",
+          "readout": "1 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-084",
+      "tool": "画板",
+      "field": "Y",
+      "english": "Y",
+      "initial": "-360 pt",
+      "sourceFile": "artboard-options.md",
+      "probes": [
+        {
+          "case": "AI-ARTBOARDFIELDS-007",
+          "input": "99999",
+          "readout": "画布边界警告，回到 -360 pt"
+        },
+        {
+          "case": "AI-ARTBOARDFIELDS-008",
+          "input": "-99999",
+          "readout": "两次警告，回到 -360 pt"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-084",
+      "tool": "画板",
+      "field": "视频标尺像素长宽比",
+      "english": "Video Ruler Pixel Aspect Ratio",
+      "initial": "1",
+      "sourceFile": "artboard-options.md",
+      "probes": [
+        {
+          "case": "AI-ARTBOARDFIELDS-009",
+          "input": "99999",
+          "readout": "100"
+        },
+        {
+          "case": "AI-ARTBOARDFIELDS-010",
+          "input": "0",
+          "readout": "0.01"
+        }
+      ]
+    },
+    {
+      "entry": "AI-DBL-090",
+      "tool": "路径上的对象",
+      "field": "角度",
+      "english": "Angle",
+      "initial": "0°",
+      "sourceFile": "objects-on-path-options.md",
+      "probes": [
+        {
+          "case": "AI-PATHOBJECT-001",
+          "input": "99999",
+          "readout": "360°"
+        },
+        {
+          "case": "AI-PATHOBJECT-002",
+          "input": "-99999",
+          "readout": "-360°"
+        }
+      ]
+    }
+  ],
+  "lookupNote": "仅汇总分表已经实测的数字输入。初值、键入值和失焦后的显示值分开记录。显示结果未必是接受范围边界。英文是对照译名。",
+  "canvasEntryNote": "画布 47.06%，未选对象。在画板白色区域单击，与双击工具栏按钮分别实测。按画板左上角起算，落点 (400, 330) 物理 px。系统 150% 折算到 100% 为 (266.67, 220) px。只把画布换到 100% 而保留系统缩放时，折算为 (850, 701.25) 物理 px。两列沿用原有编号，未增加双击次数。",
+  "canvasEntries": [
+    {
+      "tool": "直线段",
+      "english": "Line Segment Tool",
+      "clickCase": "AI-LINEDRAW-001",
+      "clickShot": "line-segment-size.png",
+      "doubleClickCase": "AI-DBL-019",
+      "doubleClickShot": "tool-line.png",
+      "doubleClickResult": "直线段工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Line Tool",
+      "clickRecord": "line-segment-size.md",
+      "clickTitle": "直线段工具选项",
+      "clickEnglish": "Line Segment Tool Options"
+    },
+    {
+      "tool": "弧形",
+      "english": "Arc Tool",
+      "clickCase": "AI-ARCDRAW-001",
+      "clickShot": "arc-size.png",
+      "doubleClickCase": "AI-DBL-020",
+      "doubleClickShot": "tool-arc.png",
+      "doubleClickResult": "弧线段工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Arc Tool",
+      "clickRecord": "arc-size.md",
+      "clickTitle": "弧线段工具选项",
+      "clickEnglish": "Arc Segment Tool Options"
+    },
+    {
+      "tool": "螺旋线",
+      "english": "Spiral Tool",
+      "clickCase": "AI-SPIRALDRAW-001",
+      "clickShot": "spiral-size.png",
+      "doubleClickCase": "AI-DBL-021",
+      "doubleClickShot": "tool-shape-construction-spiral-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Shape Construction Spiral Tool",
+      "clickRecord": "spiral-size.md",
+      "clickTitle": "螺旋线",
+      "clickEnglish": "Spiral"
+    },
+    {
+      "tool": "矩形网格",
+      "english": "Rectangular Grid Tool",
+      "clickCase": "AI-RECTGRIDDRAW-001",
+      "clickShot": "rectangular-grid-size.png",
+      "doubleClickCase": "AI-DBL-022",
+      "doubleClickShot": "tool-rectangular-grid.png",
+      "doubleClickResult": "矩形网格工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Rectangular Grid Tool",
+      "clickRecord": "rectangular-grid-size.md",
+      "clickTitle": "矩形网格工具选项",
+      "clickEnglish": "Rectangular Grid Tool Options"
+    },
+    {
+      "tool": "极坐标网格",
+      "english": "Polar Grid Tool",
+      "clickCase": "AI-POLARGRIDDRAW-001",
+      "clickShot": "polar-grid-size.png",
+      "doubleClickCase": "AI-DBL-023",
+      "doubleClickShot": "tool-polar-grid.png",
+      "doubleClickResult": "极坐标网格工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Polar Grid Tool",
+      "clickRecord": "polar-grid-size.md",
+      "clickTitle": "极坐标网格工具选项",
+      "clickEnglish": "Polar Grid Tool Options"
+    },
+    {
+      "tool": "矩形",
+      "english": "Rectangle Tool",
+      "clickCase": "AI-RECTDRAW-001",
+      "clickShot": "rectangle-size.png",
+      "doubleClickCase": "AI-DBL-024",
+      "doubleClickShot": "tool-rectangle-shape-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "tool-double-click.md",
+      "toolId": "ai:tool/Adobe Rectangle Shape Tool",
+      "clickRecord": "rectangle-size.md",
+      "clickTitle": "矩形",
+      "clickEnglish": "Rectangle"
+    },
+    {
+      "tool": "圆角矩形",
+      "english": "Rounded Rectangle Tool",
+      "clickCase": "AI-ROUNDDRAW-001",
+      "clickShot": "rounded-rectangle-size.png",
+      "doubleClickCase": "AI-DBL-025",
+      "doubleClickShot": "tool-rounded-rectangle-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "tool-double-click.md",
+      "toolId": "ai:tool/Adobe Rounded Rectangle Tool",
+      "clickRecord": "rounded-rectangle-size.md",
+      "clickTitle": "圆角矩形",
+      "clickEnglish": "Rounded Rectangle"
+    },
+    {
+      "tool": "椭圆",
+      "english": "Ellipse Tool",
+      "clickCase": "AI-ELLIPSEDRAW-001",
+      "clickShot": "ellipse-size.png",
+      "doubleClickCase": "AI-DBL-026",
+      "doubleClickShot": "tool-ellipse-shape-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "tool-double-click.md",
+      "toolId": "ai:tool/Adobe Ellipse Shape Tool",
+      "clickRecord": "ellipse-size.md",
+      "clickTitle": "椭圆",
+      "clickEnglish": "Ellipse"
+    },
+    {
+      "tool": "多边形",
+      "english": "Polygon Tool",
+      "clickCase": "AI-POLYDRAW-001",
+      "clickShot": "polygon-size.png",
+      "doubleClickCase": "AI-DBL-027",
+      "doubleClickShot": "tool-shape-construction-regular-polygon-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "tool-double-click.md",
+      "toolId": "ai:tool/Adobe Shape Construction Regular Polygon Tool",
+      "clickRecord": "polygon-size.md",
+      "clickTitle": "多边形",
+      "clickEnglish": "Polygon"
+    },
+    {
+      "tool": "星形",
+      "english": "Star Tool",
+      "clickCase": "AI-STARDRAW-001",
+      "clickShot": "star-size.png",
+      "doubleClickCase": "AI-DBL-028",
+      "doubleClickShot": "tool-shape-construction-star-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "tool-double-click.md",
+      "toolId": "ai:tool/Adobe Shape Construction Star Tool",
+      "clickRecord": "star-size.md",
+      "clickTitle": "星形",
+      "clickEnglish": "Star"
+    },
+    {
+      "tool": "光晕",
+      "english": "Flare Tool",
+      "clickCase": "AI-FLAREDRAW-001",
+      "clickShot": "flare-size.png",
+      "doubleClickCase": "AI-DBL-029",
+      "doubleClickShot": "tool-flare.png",
+      "doubleClickResult": "光晕工具选项。",
+      "doubleClickRecord": "flare-tool-options.md",
+      "toolId": "ai:tool/Adobe Flare Tool",
+      "clickRecord": "flare-size.md",
+      "clickTitle": "光晕工具选项",
+      "clickEnglish": "Flare Tool Options"
+    },
+    {
+      "tool": "柱形图",
+      "english": "Column Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-001",
+      "clickShot": "graph-1-size.png",
+      "doubleClickCase": "AI-DBL-075",
+      "doubleClickShot": "tool-column-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Column Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "堆积柱形图",
+      "english": "Stacked Column Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-007",
+      "clickShot": "graph-2-size.png",
+      "doubleClickCase": "AI-DBL-076",
+      "doubleClickShot": "tool-stacked-column-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Stacked Column Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "条形图",
+      "english": "Bar Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-008",
+      "clickShot": "graph-3-size.png",
+      "doubleClickCase": "AI-DBL-077",
+      "doubleClickShot": "tool-bar-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Bar Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "堆积条形图",
+      "english": "Stacked Bar Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-009",
+      "clickShot": "graph-4-size.png",
+      "doubleClickCase": "AI-DBL-078",
+      "doubleClickShot": "tool-stacked-bar-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Stacked Bar Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "折线图",
+      "english": "Line Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-010",
+      "clickShot": "graph-5-size.png",
+      "doubleClickCase": "AI-DBL-079",
+      "doubleClickShot": "tool-line-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Line Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "面积图",
+      "english": "Area Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-011",
+      "clickShot": "graph-6-size.png",
+      "doubleClickCase": "AI-DBL-080",
+      "doubleClickShot": "tool-area-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Area Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "散点图",
+      "english": "Scatter Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-012",
+      "clickShot": "graph-7-size.png",
+      "doubleClickCase": "AI-DBL-081",
+      "doubleClickShot": "tool-scatter-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Scatter Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "饼图",
+      "english": "Pie Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-013",
+      "clickShot": "graph-8-size.png",
+      "doubleClickCase": "AI-DBL-082",
+      "doubleClickShot": "tool-pie-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Pie Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
+    },
+    {
+      "tool": "雷达图",
+      "english": "Radar Graph Tool",
+      "clickCase": "AI-GRAPHDRAW-014",
+      "clickShot": "graph-9-size.png",
+      "doubleClickCase": "AI-DBL-083",
+      "doubleClickShot": "tool-radar-graph.png",
+      "doubleClickResult": "图表类型。",
+      "doubleClickRecord": "graph-type.md",
+      "toolId": "ai:tool/Adobe Radar Graph Tool",
+      "clickRecord": "graph-size.md",
+      "clickTitle": "图表",
+      "clickEnglish": "Graph"
     }
   ]
 }

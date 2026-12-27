@@ -10,6 +10,7 @@ mod controls;
 mod craft;
 mod dialogs;
 mod effects;
+mod export;
 mod face;
 pub mod habits;
 mod markers;
@@ -86,8 +87,18 @@ impl AppModule for EditUiModule {
                 }
             }
         });
+        let kit = monitor::Kit {
+            sources: app.registry::<dyn bae_render::SourceProvider>(),
+            effects: app.registry::<dyn bae_render::Effect>(),
+        };
+        let exports = export::Exports::new(session.clone(), kit.clone());
+        bae_ui::i18n::register(export::ZH);
         let own = habits.panels.iter().map(|(id, _)| *id).collect();
-        windows::register(app, habits, &own, &session);
+        windows::register(app, habits, &own, &session, &exports);
+        let shown: Arc<dyn bae_ui::DialogHost> = Arc::new(exports);
+        if let Err(error) = app.register_arc::<dyn bae_ui::DialogHost>("edit.export", shown) {
+            debug_assert!(false, "the exporter: {error}");
+        }
         bae_ui::i18n::register(bae_ui_panels::project::ZH);
         bae_ui::i18n::register(bae_ui_panels::values::ZH);
         let sequences = std::sync::Arc::new(project::Sequences);
@@ -95,10 +106,6 @@ impl AppModule for EditUiModule {
             debug_assert!(false, "sequences as items: {error}");
         }
         let kinds = app.registry::<dyn ItemKind>();
-        let kit = monitor::Kit {
-            sources: app.registry::<dyn bae_render::SourceProvider>(),
-            effects: app.registry::<dyn bae_render::Effect>(),
-        };
         let lists = effects::Lists {
             effects: app.registry(),
             transitions: app.registry(),
@@ -237,6 +244,7 @@ impl AppModule for EditUiModule {
                 .edits_project(),
                 _ => PanelKind::placeholder(*title),
             };
+            let kind = kind.beside(habits.near(id));
             if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
             }
@@ -256,6 +264,35 @@ mod layout_tests {
 
     use super::*;
     use crate::habits::PREMIERE;
+
+    /// A panel the workspace has no place for opens beside one that is there, whichever has the
+    /// focus; over the timeline only the export page does.
+    #[test]
+    fn no_panel_opens_over_the_timeline() {
+        let mut builder = AppBuilder::new();
+        builder
+            .add_module(bae_ui::UiModule)
+            .add_module(EditUiModule);
+        let mut app = builder.build();
+        let kinds = app.registry::<PanelKind>().snapshot();
+        let mut opens = |id: &str, beside: &str| {
+            let mut bench = bae_ui::Workbench::new(&mut app, Default::default());
+            let timeline = "edit_timeline".into();
+            bench.dock_mut().focus_panel(&timeline);
+            let there = bench.dock().contains(&id.into());
+            bench.open_panel(id.into());
+            let at = |panel: &str| bench.dock().frame_of(&panel.into());
+            let over = !there && at(id) == at("edit_timeline");
+            assert_eq!(over, id == "pr.export", "{id}");
+            assert!(beside.is_empty() || at(id) == at(beside), "{id}");
+        };
+        for entry in kinds.iter().filter(|e| e.id().starts_with("pr.")) {
+            opens(entry.id(), "");
+        }
+        opens("pr.track_mixer", "edit_source");
+        opens("pr.clip_mixer", "edit_source");
+        opens("edit_markers", "edit_project");
+    }
 
     #[test]
     fn the_workspace_has_all_its_panels_in_both_languages() {

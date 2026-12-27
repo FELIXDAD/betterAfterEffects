@@ -10,13 +10,14 @@ pub(crate) mod browser;
 pub(crate) mod controls;
 mod exr;
 pub(crate) mod lut;
-pub mod manager;
 mod pinyin;
 pub(crate) mod pseudo;
 pub(crate) mod renumber;
 
 pub(crate) use bae_ui_panels::effect_controls::plugin_ui;
-pub use bae_ui_panels::effects::{AeEffect, EffectRegistries, param_label_of, same_in_chinese};
+pub use bae_ui_panels::effects::{
+    APPLY, AeEffect, EffectRegistries, param_label_of, same_in_chinese,
+};
 pub(crate) use bae_ui_panels::effects::{
     EffectDrag, chinese, definition, instance_controls, instance_name, is_missing, layer_of,
     param_label, param_of, param_position, popup_of, registries, reorder_index, shown_name,
@@ -27,6 +28,8 @@ pub(crate) use bae_ui_panels::effects::{
     ae_params, below_project_depth, effect_name, global, gpu_accelerated, layer_masks,
     option_labels,
 };
+pub(crate) use bae_ui_panels::effects::{listed_category, manager};
+pub use bae_ui_panels::presets::LAST as LAST_PRESET;
 pub(crate) use plugin_ui::color_picker as plugin_color_picker;
 
 #[cfg(test)]
@@ -42,13 +45,8 @@ use crate::common;
 use crate::session::SharedSession;
 use crate::why;
 
-/// Action: apply the effect `{"match_name": …}` to the selected layers.
-pub const APPLY: &str = "motion.effect.apply";
 /// Action: Effect ▸ Last Effect (apply the last applied effect again).
 pub const LAST_EFFECT: &str = "motion.effect.last_effect";
-/// Action: Apply Recently Used Animation Preset (AE: Cmd+Opt+Shift+F, the
-/// newest of Animation ▸ Recent Animation Presets).
-pub const LAST_PRESET: &str = "motion.anim.recent_animation_preset";
 /// Action: Effect ▸ Remove All (every effect of the selected layers).
 pub const REMOVE_ALL: &str = "motion.effect.remove_all";
 
@@ -391,18 +389,17 @@ fn zh_sort_key(title: &str) -> String {
 type EffectMenu = (Vec<&'static str>, Vec<MenuPos>, MenuPos);
 static EFFECT_MENU: std::sync::OnceLock<EffectMenu> = std::sync::OnceLock::new();
 
+/// Effect ▸ Manage Effects...
+pub(crate) fn open_manager(cx: &PanelContext<'_>) {
+    if let Some(manager) = manager::EffectManager::new(cx.resources) {
+        let dialogs = crate::dialogs::shared(cx.resources);
+        dialogs.lock().open = Some(crate::dialogs::Dialog::EffectManager(Box::new(manager)));
+    }
+}
+
 /// Records where the Effect menu is (the menu builder does).
 pub(crate) fn remember_menu(path: &[&'static str], levels: &[MenuPos], category: MenuPos) {
     let _ = EFFECT_MENU.set((path.to_vec(), levels.to_vec(), category));
-}
-
-/// The category an effect is listed under: a plug-in may name none.
-fn listed_category(category: &str) -> &str {
-    if category.trim().is_empty() {
-        "Uncategorized"
-    } else {
-        category
-    }
 }
 
 /// Menu ids of plug-in effects.

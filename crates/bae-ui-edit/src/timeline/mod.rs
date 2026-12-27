@@ -382,12 +382,9 @@ impl TimelinePanel {
                 rows: drawn,
                 scale,
             };
-            thumbs::draw(
-                &mut self.pictures,
-                &ui.painter_at(rows.halves[0]),
-                of,
-                &clips,
-            );
+            let p = ui.painter_at(rows.halves[0]);
+            let fades = |clip: &Clip, rect| look.transitions(&p, clip, rect);
+            thumbs::draw(&mut self.pictures, &p, of, &clips, fades);
         }
         if shows.waves {
             let of = (cx.stage, cx.resources);

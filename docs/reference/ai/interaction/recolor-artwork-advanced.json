@@ -115,141 +115,169 @@
       "controls": [
         {
           "label": "当前颜色",
+          "english": "Current color",
           "rect": [27.33, 52.0, 21.33, 21.33],
           "value": "红"
         },
         {
           "label": "颜色条和下拉",
+          "english": "Color bar and menu",
           "rect": [58.0, 50.0, 380.67, 26.0],
           "value": "红、蓝"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [448.67, 51.33, 97.33, 20.67],
           "value": "图稿颜色"
         },
         {
           "label": "重置",
+          "english": "Reset",
           "rect": [549.33, 51.33, 72.0, 20.67],
           "value": "描边"
         },
         {
           "label": "顶端按钮组",
+          "english": "Top buttons",
           "rect": [631.33, 55.33, 61.33, 16.0],
           "value": "中间文件夹较亮，两旁灰"
         },
         {
           "label": "编辑 / 指定",
+          "english": "Edit / Assign",
           "rect": [186.0, 86.0, 93.33, 20.67],
           "value": "指定蓝字深底"
         },
         {
           "label": "预设",
+          "english": "Preset",
           "rect": [101.33, 124.0, 120.67, 21.33],
           "value": "自定"
         },
         {
           "label": "预设旁图形",
+          "english": "Preset icon",
           "rect": [232.0, 126.67, 16.67, 16.67],
           "value": "列表"
         },
         {
           "label": "颜色数",
+          "english": "Number of colors",
           "rect": [335.33, 124.0, 88.0, 21.33],
           "value": "自动"
         },
         {
           "label": "新建旁菜单",
+          "english": "New menu",
           "rect": [405.33, 170.0, 12.0, 8.0],
           "value": "三横线"
         },
         {
           "label": "颜色列表",
+          "english": "Color list",
           "rect": [42.0, 184.0, 381.33, 188.0],
           "value": "当前颜色 2，第一行高亮"
         },
         {
           "label": "红 → 红",
+          "english": "Red to red",
           "rect": [43.33, 185.33, 366.67, 24.67],
           "value": "已选"
         },
         {
           "label": "蓝 → 蓝",
+          "english": "Blue to blue",
           "rect": [58.0, 214.67, 338.0, 18.67],
           "value": "未选"
         },
         {
           "label": "左侧列表工具",
+          "english": "Left list controls",
           "rect": [47.33, 383.33, 94.67, 14.0],
           "value": "前三枚灰，末枚亮"
         },
         {
           "label": "右侧列表工具",
+          "english": "Right list controls",
           "rect": [350.0, 383.33, 68.67, 16.0],
           "value": "三枚"
         },
         {
           "label": "色板组",
+          "english": "Swatch groups",
           "rect": [448.67, 104.0, 250.0, 414.0],
           "value": "灰色和 Web 颜色组，折叠"
         },
         {
           "label": "收起右栏",
+          "english": "Collapse right pane",
           "rect": [707.33, 334.0, 7.33, 12.67],
           "value": "向左"
         },
         {
           "label": "颜色预览",
+          "english": "Color preview",
           "rect": [27.33, 428.0, 30.0, 30.67],
           "value": "红"
         },
         {
           "label": "H",
+          "english": "H",
           "rect": [202.0, 428.0, 50.0, 20.67],
           "value": "6.49°"
         },
         {
           "label": "S",
+          "english": "S",
           "rect": [202.0, 460.67, 50.0, 20.67],
           "value": "84.09%"
         },
         {
           "label": "B",
+          "english": "B",
           "rect": [202.0, 494.0, 50.0, 20.67],
           "value": "86.27%"
         },
         {
           "label": "颜色菜单",
+          "english": "Color menu",
           "rect": [281.33, 434.67, 12.0, 8.0],
           "value": "三横线"
         },
         {
           "label": "网格图形下拉",
+          "english": "Grid icon menu",
           "rect": [412.0, 434.0, 20.67, 12.0],
           "value": "无"
         },
         {
           "label": "启动时直接打开高级窗口",
+          "english": "Open Advanced Dialog on Startup",
           "rect": [28.0, 550.67, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "图稿重新着色",
+          "english": "Recolor Artwork",
           "rect": [28.0, 570.67, 12.67, 12.67],
           "value": "已选"
         },
         {
           "label": "生成式重新着色",
+          "english": "Generative Recolor",
           "rect": [27.33, 604.67, 110.67, 26.67],
           "value": "未点"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [509.33, 604.67, 92.67, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [606.0, 604.67, 92.67, 26.67],
           "value": "描边"
         }
@@ -343,31 +371,37 @@
       "controls": [
         {
           "label": "编辑 / 指定",
+          "english": "Edit / Assign",
           "rect": [186.0, 86.0, 93.33, 20.67],
           "value": "编辑选中"
         },
         {
           "label": "色轮",
+          "english": "Color wheel",
           "rect": [120.67, 134.67, 224.67, 224.67],
           "value": "红蓝各一个手柄"
         },
         {
           "label": "显示模式",
+          "english": "Display mode",
           "rect": [42.67, 378.0, 73.33, 24.0],
           "value": "三枚，第一枚深底"
         },
         {
           "label": "下部模式",
+          "english": "Lower mode selector",
           "rect": [207.33, 372.0, 45.33, 22.0],
           "value": "两枚，左边深底"
         },
         {
           "label": "滑杆",
+          "english": "Slider",
           "rect": [171.33, 395.33, 118.0, 12.67],
           "value": "滑块靠右"
         },
         {
           "label": "增加、减少、链接图形",
+          "english": "Add, remove and link icons",
           "rect": [350.67, 382.67, 68.67, 17.33],
           "value": "三枚"
         }
@@ -454,31 +488,37 @@
       "controls": [
         {
           "label": "颜色条和下拉",
+          "english": "Color bar and menu",
           "rect": [58.0, 50.0, 197.33, 26.0],
           "value": "缩短"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [265.33, 52.0, 97.33, 20.67],
           "value": "图稿颜色"
         },
         {
           "label": "重置",
+          "english": "Reset",
           "rect": [366.67, 52.0, 71.33, 20.67],
           "value": "描边"
         },
         {
           "label": "展开右栏",
+          "english": "Expand right pane",
           "rect": [446.67, 334.0, 7.33, 12.67],
           "value": "向右"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [249.33, 604.67, 92.0, 26.67],
           "value": "描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [346.0, 604.67, 92.67, 26.67],
           "value": "描边"
         }
@@ -625,5 +665,6 @@
       "result": "关闭高级窗口，回到原来两矩形的选择。没有提交色值。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

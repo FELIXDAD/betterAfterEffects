@@ -422,31 +422,37 @@
     "effect-004": [
       {
         "label": "深度",
+        "english": "Depth",
         "value": "50 pt",
         "rect": [166.67, 207.33, 54.0, 20.0]
       },
       {
         "label": "扭转",
+        "english": "Twist",
         "value": "0°",
         "rect": [166.67, 256.67, 54.0, 20.0]
       },
       {
         "label": "锥度",
+        "english": "Taper",
         "value": "100%",
         "rect": [166.67, 305.33, 54.0, 20.0]
       },
       {
         "label": "端点",
+        "english": "Cap",
         "value": "左项选中",
         "rect": [166.67, 335.33, 49.33, 24.0]
       },
       {
         "label": "斜角",
+        "english": "Bevel",
         "value": "关闭，区段折叠",
         "rect": [189.33, 392.0, 26.67, 14.67]
       },
       {
         "label": "旋转",
+        "english": "Rotation",
         "value": "展开，仅见标题",
         "rect": [10.0, 447.33, 37.33, 8.0]
       }
@@ -454,31 +460,37 @@
     "effect-005": [
       {
         "label": "绕转角度",
+        "english": "Revolve Angle",
         "value": "360°",
         "rect": [166.67, 207.33, 54.0, 20.0]
       },
       {
         "label": "扭转",
+        "english": "Twist",
         "value": "0°",
         "rect": [166.67, 256.67, 54.0, 20.0]
       },
       {
         "label": "锥度",
+        "english": "Taper",
         "value": "100%",
         "rect": [166.67, 305.33, 54.0, 20.0]
       },
       {
         "label": "位移",
+        "english": "Offset",
         "value": "0 pt",
         "rect": [166.67, 354.67, 54.0, 20.0]
       },
       {
         "label": "偏移方向相对于",
+        "english": "Offset From",
         "value": "左边",
         "rect": [20.67, 405.33, 68.0, 21.33]
       },
       {
         "label": "端点",
+        "english": "Cap",
         "value": "左项选中，下沿被截断",
         "rect": [166.67, 436.0, 49.33, 19.33]
       }
@@ -486,31 +498,37 @@
     "effect-006": [
       {
         "label": "深度",
+        "english": "Depth",
         "value": "10 pt",
         "rect": [166.67, 207.33, 54.0, 20.0]
       },
       {
         "label": "扭转",
+        "english": "Twist",
         "value": "0°",
         "rect": [166.67, 256.67, 54.0, 20.0]
       },
       {
         "label": "锥度",
+        "english": "Taper",
         "value": "100%",
         "rect": [166.67, 305.33, 54.0, 20.0]
       },
       {
         "label": "体积",
+        "english": "Volume",
         "value": "100%",
         "rect": [166.67, 354.67, 54.0, 20.0]
       },
       {
         "label": "两侧膨胀",
+        "english": "Inflate Both Sides",
         "value": "未选",
         "rect": [21.33, 385.33, 12.0, 12.0]
       },
       {
         "label": "端点",
+        "english": "Cap",
         "value": "左项选中",
         "rect": [166.67, 409.33, 49.33, 24.0]
       }
@@ -518,26 +536,31 @@
     "effect-007": [
       {
         "label": "端点",
+        "english": "Cap",
         "value": "灰显",
         "rect": [166.67, 198.0, 49.33, 24.67]
       },
       {
         "label": "斜角",
+        "english": "Bevel",
         "value": "折叠、灰显",
         "rect": [189.33, 255.33, 26.67, 14.67]
       },
       {
         "label": "旋转预设",
+        "english": "Rotation Presets",
         "value": "离轴 - 前方",
         "rect": [20.67, 368.0, 104.0, 21.33]
       },
       {
         "label": "X",
+        "english": "X",
         "value": "−18°",
         "rect": [146.67, 399.33, 54.0, 20.0]
       },
       {
         "label": "Y",
+        "english": "Y",
         "value": "−26°",
         "rect": [146.67, 429.33, 54.0, 20.0]
       }
@@ -545,31 +568,37 @@
     "effect-008": [
       {
         "label": "材质 / 图形",
+        "english": "Materials / Graphics",
         "value": "材质选中",
         "rect": [10.67, 91.33, 93.33, 21.33]
       },
       {
         "label": "所有材质和图形",
+        "english": "All Materials and Graphics",
         "value": "展开",
         "rect": [10.0, 131.33, 102.67, 14.67]
       },
       {
         "label": "基本材质",
+        "english": "Base Materials",
         "value": "首个球体缩略图有蓝框，底部被裁",
         "rect": [16.0, 190.67, 64.67, 62.67]
       },
       {
         "label": "资源按钮行",
+        "english": "Resource buttons",
         "value": "右侧为添加和灰显删除",
         "rect": [14.0, 266.67, 209.33, 16.0]
       },
       {
         "label": "属性",
+        "english": "Properties",
         "value": "展开",
         "rect": [10.0, 319.33, 38.0, 13.33]
       },
       {
         "label": "已用材质",
+        "english": "Applied Materials",
         "value": "默认，行底色 #374E63",
         "rect": [14.0, 359.33, 199.33, 26.67]
       }
@@ -711,5 +740,6 @@
       "result": "重做项变为“3D 和材质”。矩形仍选中，路径的四个锚点和 160 × 100 pt 尺寸不变。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

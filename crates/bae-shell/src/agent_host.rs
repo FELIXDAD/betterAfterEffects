@@ -441,6 +441,7 @@ mod tests {
         assert_eq!(touch.path.as_str(), layer);
         assert_eq!(touch.attr.as_deref(), Some("transform:position"));
         let pointers = crate::collab::agent_pointer(
+            &crate::testing::crafts(),
             doc.stage(),
             &touch,
             bae_model::Time::ZERO,

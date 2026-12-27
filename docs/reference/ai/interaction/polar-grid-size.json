@@ -104,67 +104,170 @@
     {
       "label": "宽度",
       "rect": [91.33, 76.67, 65.33, 21.33],
-      "value": "100 pt，全选"
+      "value": "100 pt，全选",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-023",
+            "input": "99999",
+            "readout": "16383 pt"
+          },
+          {
+            "case": "AI-LINEFIELDS-024",
+            "input": "-99999",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Width"
     },
     {
       "label": "基准角",
       "rect": [166.0, 78.0, 19.33, 19.33],
-      "value": "左上选中"
+      "value": "左上选中",
+      "english": "Reference corner"
     },
     {
       "label": "高度",
       "rect": [91.33, 108.0, 65.33, 21.33],
-      "value": "100 pt"
+      "value": "100 pt",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-025",
+            "input": "99999",
+            "readout": "16383 pt"
+          },
+          {
+            "case": "AI-LINEFIELDS-026",
+            "input": "-99999",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Height"
     },
     {
       "label": "同心圆分隔线数量",
       "rect": [91.33, 184.0, 52.0, 21.33],
-      "value": "5"
+      "value": "5",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-027",
+            "input": "99999",
+            "readout": "999"
+          },
+          {
+            "case": "AI-LINEFIELDS-028",
+            "input": "-99999",
+            "readout": "0"
+          }
+        ]
+      },
+      "english": "Concentric Dividers"
     },
     {
       "label": "同心圆滑杆",
       "rect": [92.0, 218.67, 168.0, 12.67],
-      "value": "内到外"
+      "value": "内到外",
+      "english": "Concentric skew slider"
     },
     {
       "label": "同心圆倾斜",
       "rect": [266.0, 214.67, 45.33, 20.67],
-      "value": "0%"
+      "value": "0%",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-029",
+            "input": "99999",
+            "readout": "500%"
+          },
+          {
+            "case": "AI-LINEFIELDS-030",
+            "input": "-99999",
+            "readout": "-500%"
+          }
+        ]
+      },
+      "english": "Concentric Skew"
     },
     {
       "label": "径向分隔线数量",
       "rect": [91.33, 300.0, 52.0, 21.33],
-      "value": "5"
+      "value": "5",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-031",
+            "input": "99999",
+            "readout": "999"
+          },
+          {
+            "case": "AI-LINEFIELDS-032",
+            "input": "-99999",
+            "readout": "0"
+          }
+        ]
+      },
+      "english": "Radial Dividers"
     },
     {
       "label": "径向滑杆",
       "rect": [92.0, 334.67, 168.0, 12.67],
-      "value": "下方到上方"
+      "value": "下方到上方",
+      "english": "Radial skew slider"
     },
     {
       "label": "径向倾斜",
       "rect": [266.0, 330.67, 45.33, 20.67],
-      "value": "0%"
+      "value": "0%",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-033",
+            "input": "99999",
+            "readout": "500%"
+          },
+          {
+            "case": "AI-LINEFIELDS-034",
+            "input": "-99999",
+            "readout": "-500%"
+          }
+        ]
+      },
+      "english": "Radial Skew"
     },
     {
       "label": "从椭圆形创建复合路径",
       "rect": [23.33, 398.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Create Compound Path from Ellipses"
     },
     {
       "label": "填色网格",
       "rect": [23.33, 424.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Fill Grid"
     },
     {
       "label": "确定",
       "rect": [133.33, 460.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [230.0, 460.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -190,5 +293,31 @@
       "result": "窗口关闭，未选中对象，路径数仍为 9。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "极坐标网格",
+        "english": "Polar Grid Tool",
+        "clickCase": "AI-POLARGRIDDRAW-001",
+        "clickShot": "polar-grid-size.png",
+        "doubleClickCase": "AI-DBL-023",
+        "doubleClickShot": "tool-polar-grid.png",
+        "doubleClickResult": "极坐标网格工具选项。",
+        "doubleClickRecord": "line-tool-options.md",
+        "toolId": "ai:tool/Adobe Polar Grid Tool"
+      }
+    ],
+    "finding": "两种入口的外框尺寸相同。去掉标题和边框，差异只有首个数值框内的一条竖线，宽 1、高 20 物理 px，换算后为 0.67 × 13.33。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

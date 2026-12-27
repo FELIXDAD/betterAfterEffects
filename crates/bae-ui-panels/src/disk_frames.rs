@@ -2,6 +2,7 @@
 //! clearly longer to render than to read back are kept, and only those are read
 //! back. Reads run on their own low-priority thread, writes on the cache worker;
 //! only a single GPU readback can be pending.
+
 use bae_gpu::{GpuContext, WarmUp, transfer, wgpu};
 use bae_prefs::{Preferences, PrefsStore};
 use bae_render::{IRect, OutputTarget};
@@ -189,11 +190,11 @@ struct State {
     speed: ReadSpeed,
     /// Tests: every rendered frame counts as slower than it lasts (a test
     /// frame renders faster than 1/999 s on a fast GPU).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     slow_renders: bool,
 }
 
-pub(crate) enum SaveImage {
+pub enum SaveImage {
     Pixels(Arc<transfer::ImageData>),
     Texture {
         texture: wgpu::Texture,
@@ -250,9 +251,9 @@ fn enqueue<T>(
 }
 
 /// Makes the texture a stored frame of this size is uploaded into.
-pub(crate) type TargetFn = Box<dyn FnOnce([u32; 2]) -> OutputTarget + Send>;
+pub type TargetFn = Box<dyn FnOnce([u32; 2]) -> OutputTarget + Send>;
 /// Gets the uploaded frame, or `None` when it has to be rendered after all.
-pub(crate) type ReadDone = Box<dyn FnOnce(Option<(OutputTarget, IRect, Vec<u8>)>) + Send>;
+pub type ReadDone = Box<dyn FnOnce(Option<(OutputTarget, IRect, Vec<u8>)>) + Send>;
 
 struct ReadTask {
     key: u64,
@@ -284,7 +285,7 @@ impl DiskFrames {
                 ready: false,
                 index: None,
                 speed: ReadSpeed::default(),
-                #[cfg(test)]
+                #[cfg(any(test, feature = "testing"))]
                 slow_renders: false,
             })),
             binary_stamp: OnceLock::new(),
@@ -330,16 +331,16 @@ impl DiskFrames {
         let state = self.state.lock().unwrap();
         state.index.as_ref().map_or(0, |i| i.bytes)
     }
-    pub(crate) fn binary_stamp(&self) -> u64 {
+    pub fn binary_stamp(&self) -> u64 {
         self.binary_stamp.get().copied().unwrap_or_default()
     }
     /// Frames are stored and read back (Preview from Disk Cache is on).
-    pub(crate) fn enabled(&self) -> bool {
+    pub fn enabled(&self) -> bool {
         let state = self.state.lock().unwrap();
         state.ready && state.cfg.preview && state.index.as_ref().is_some_and(|i| i.limit > 0)
     }
     /// Whether `key` is stored and reading it back should beat rendering it.
-    pub(crate) fn worth_reading(&self, key: u64) -> bool {
+    pub fn worth_reading(&self, key: u64) -> bool {
         let s = self.state.lock().unwrap();
         s.ready
             && s.cfg.preview
@@ -352,14 +353,14 @@ impl DiskFrames {
                 })
     }
     /// Reads `key` on the reader thread into `target(size)` and hands it to `done`.
-    pub(crate) fn read_async(&self, key: u64, target: TargetFn, done: ReadDone) {
+    pub fn read_async(&self, key: u64, target: TargetFn, done: ReadDone) {
         if let Err(mpsc::SendError(task)) = self.reads.send(ReadTask { key, target, done }) {
             (task.done)(None);
         }
     }
     /// Stores a frame that took `cost` to render when that is clearly longer than
     /// reading it back and than the frame lasts (`frame`). Returns whether it is queued.
-    pub(crate) fn save(
+    pub fn save(
         &self,
         key: u64,
         image: SaveImage,
@@ -373,7 +374,7 @@ impl DiskFrames {
         };
         let pixel_bytes = image.pixel_bytes();
         let read = state.speed.estimate(pixel_bytes, state.cfg.compressed);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "testing"))]
         let cost = if state.slow_renders {
             cost.max(frame * 2)
         } else {
@@ -716,29 +717,29 @@ fn read_file(path: &Path, max_dimension: u32, data: &mut Vec<u8>) -> io::Result<
     Ok(header)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 impl DiskFrames {
     /// Reads `key` on this thread.
-    pub(crate) fn read(&self, key: u64, gpu: &GpuContext) -> Option<(OutputTarget, IRect)> {
+    pub fn read(&self, key: u64, gpu: &GpuContext) -> Option<(OutputTarget, IRect)> {
         let target = |size| OutputTarget::new(gpu.device(), size);
         load(&self.state, gpu, key, target, &mut Vec::new()).map(|(target, rect, _)| (target, rect))
     }
     /// Reads cost nothing, so every frame that renders slower than it lasts is stored.
-    pub(crate) fn assume_free_reads(&self) {
+    pub fn assume_free_reads(&self) {
         self.state.lock().unwrap().speed.per_byte = [0.0; 2];
     }
     /// Every rendered frame counts as slower than it lasts, however fast this
     /// GPU drew it.
-    pub(crate) fn assume_slow_renders(&self) {
+    pub fn assume_slow_renders(&self) {
         self.state.lock().unwrap().slow_renders = true;
     }
     /// How many stored frames were read back.
-    pub(crate) fn reads(&self) -> u32 {
+    pub fn reads(&self) -> u32 {
         self.state.lock().unwrap().speed.samples
     }
     /// How many frames the index lists, so that a viewer would read them.
     /// A save writes its file first and lists it after (0 meanwhile).
-    pub(crate) fn stored(&self) -> usize {
+    pub fn stored(&self) -> usize {
         let state = self.state.lock().unwrap();
         state.index.as_ref().map_or(0, |index| index.files.len())
     }

@@ -23,6 +23,10 @@ K = C.WinDLL("kernel32", use_last_error=True)
 K.GlobalAlloc.restype = K.GlobalLock.restype = C.c_void_p
 K.GlobalAlloc.argtypes = [W.UINT, C.c_size_t]
 K.GlobalLock.argtypes = K.GlobalUnlock.argtypes = [C.c_void_p]
+U.GetDpiForWindow.argtypes = [W.HWND]
+U.SetProcessDpiAwarenessContext.argtypes = [C.c_void_p]
+# Places are pixels of the screen, whatever the system's scale, as in what the window tells of itself.
+U.SetProcessDpiAwarenessContext(C.c_void_p(-4))
 U.PostMessageW.argtypes = [W.HWND, W.UINT, W.WPARAM, C.c_void_p]
 U.SetClipboardData.argtypes = [W.UINT, C.c_void_p]
 U.SetClipboardData.restype = C.c_void_p
@@ -134,8 +138,9 @@ def click(x, y, times=1):
     time.sleep(0.3)
 
 
-HOME_OPEN_PROJECT = (0.0455, 0.206)
-HOME_NEW_PROJECT = (0.0444, 0.165)
+# Buttons of the welcome page, in points from the corner below the menu bar.
+HOME_OPEN_PROJECT = (107, 181)
+HOME_NEW_PROJECT = (104, 134)
 NEW_COMP = """var c = app.project.items.addComp("New", 640, 360, 1, 5, 30);
 c.layers.addSolid([0, 0, 1], "Solid", 100, 100, 1); c.name;"""
 OPEN_FIRST_COMP = """for (var i = 1; i <= app.project.numItems; i++) {
@@ -234,6 +239,16 @@ class Bae:
         r = W.RECT()
         U.GetWindowRect(self.window, C.byref(r))
         return r.left + (r.right - r.left) * part[0], r.top + (r.bottom - r.top) * part[1]
+
+    def scale(self):
+        """Pixels for a point: 1.5 where the system's scale is 150 %."""
+        return U.GetDpiForWindow(self.window) / 96
+
+    def at_points(self, place):
+        """Where a place is that is given in points from the corner below the menu bar."""
+        corner = W.POINT(0, 0)
+        U.ClientToScreen(self.window, C.byref(corner))
+        return corner.x + place[0] * self.scale(), corner.y + place[1] * self.scale()
 
     def shot(self, name):
         try:
@@ -350,7 +365,7 @@ def open_project(bae, project):
     # As a person opens a project: from the welcome page, in the system's window. (Ctrl+O there
     # is press_keys.py's.)
     opened = False
-    for ask in (lambda: click(*bae.at(HOME_OPEN_PROJECT)), lambda: press(CTRL, ord("O"))):
+    for ask in (lambda: click(*bae.at_points(HOME_OPEN_PROJECT)), lambda: press(CTRL, ord("O"))):
         ask()
         dialog = until(bae.dialog, 30, None)
         if dialog:
@@ -364,7 +379,7 @@ def open_project(bae, project):
     if not opened:
         bae.shot("no_dialog")
         print("no window to open a project; a new one instead")
-        click(*bae.at(HOME_NEW_PROJECT))
+        click(*bae.at_points(HOME_NEW_PROJECT))
         time.sleep(6)
         print(bae.tool("script_run", source=NEW_COMP)[:200])
     comps = until(bae.comps, 90, "comp in the project")

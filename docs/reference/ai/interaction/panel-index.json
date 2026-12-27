@@ -69,7 +69,31 @@
         "help-bar-hidden.png"
       ],
       "first": "AI-HELPBAR-001",
-      "last": "AI-HELPBAR-006"
+      "last": "AI-HELPBAR-006",
+      "sizeViews": {
+        "scope": "main window",
+        "narrow": {
+          "screenshot": "help-bar-min.png",
+          "size": [
+            554.0,
+            25.33
+          ]
+        },
+        "normal": {
+          "screenshot": "help-bar.png",
+          "size": [
+            1420.67,
+            25.33
+          ]
+        },
+        "wide": {
+          "screenshot": "help-bar-wide.png",
+          "size": [
+            2460.67,
+            25.33
+          ]
+        }
+      }
     },
     {
       "name": "控制",
@@ -77,7 +101,7 @@
         "ai:panel/drover control palette plugin",
         "ai:menu/drover control palette plugin"
       ],
-      "status": "外观、面板菜单",
+      "status": "外观、面板菜单、选区布局",
       "record": "control.md",
       "screenshots": [
         "control-none.png",
@@ -85,10 +109,47 @@
         "control-wide.png",
         "control.png",
         "control-min.png",
-        "control-panel-menu.png"
+        "control-panel-menu.png",
+        "control-variant-path.png",
+        "control-variant-two.png",
+        "control-variant-stroke.png",
+        "control-variant-mixed.png",
+        "control-variant-group.png",
+        "control-variant-type.png",
+        "control-variant-typemix.png",
+        "control-variant-rectangle.png",
+        "control-variant-rounded.png",
+        "control-variant-ellipse.png",
+        "control-variant-polygon.png",
+        "control-variant-star.png",
+        "control-variant-line.png"
       ],
       "first": "AI-CONTROL-001",
-      "last": "AI-CONTROL-009"
+      "last": "AI-CONTROL-022",
+      "sizeViews": {
+        "scope": "main window",
+        "narrow": {
+          "screenshot": "control-min.png",
+          "size": [
+            646.0,
+            35.33
+          ]
+        },
+        "normal": {
+          "screenshot": "control.png",
+          "size": [
+            1512.67,
+            35.33
+          ]
+        },
+        "wide": {
+          "screenshot": "control-wide.png",
+          "size": [
+            2552.67,
+            35.33
+          ]
+        }
+      }
     },
     {
       "name": "隐藏生成式菜单",
@@ -117,7 +178,47 @@
         "3d-and-materials-tab-menu.png"
       ],
       "first": "AI-3DMATERIALS-001",
-      "last": "AI-3DMATERIALS-006"
+      "last": "AI-3DMATERIALS-006",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "3d-and-materials.png",
+          "size": [
+            242.0,
+            501.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "3d-and-materials-min.png",
+          "size": [
+            242.0,
+            501.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "3d-and-materials-wide.png",
+          "size": [
+            423.33,
+            606.67
+          ]
+        },
+        "icon": {
+          "screenshot": "3d-and-materials-fold.png",
+          "size": [
+            111.33,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-3DMATERIALS-001",
+          "AI-3DMATERIALS-002",
+          "AI-3DMATERIALS-003",
+          "AI-3DMATERIALS-004"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "CSS 属性（已弃用）",
@@ -136,7 +237,47 @@
         "css-properties-tab-menu.png"
       ],
       "first": "AI-CSS-001",
-      "last": "AI-CSS-008"
+      "last": "AI-CSS-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "css-properties.png",
+          "size": [
+            242.0,
+            261.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "css-properties-min.png",
+          "size": [
+            242.0,
+            261.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "css-properties-wide.png",
+          "size": [
+            423.33,
+            366.67
+          ]
+        },
+        "icon": {
+          "screenshot": "css-properties-fold.png",
+          "size": [
+            158.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-CSS-001",
+          "AI-CSS-002",
+          "AI-CSS-003",
+          "AI-CSS-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "Retype",
@@ -155,7 +296,47 @@
         "retype-tab-menu.png"
       ],
       "first": "AI-RETYPE-001",
-      "last": "AI-RETYPE-008"
+      "last": "AI-RETYPE-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "retype.png",
+          "size": [
+            262.0,
+            611.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "retype-min.png",
+          "size": [
+            262.0,
+            611.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "retype-wide.png",
+          "size": [
+            262.0,
+            611.33
+          ]
+        },
+        "icon": {
+          "screenshot": "retype-fold.png",
+          "size": [
+            96.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-RETYPE-001",
+          "AI-RETYPE-002",
+          "AI-RETYPE-003",
+          "AI-RETYPE-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "SVG 交互",
@@ -174,7 +355,47 @@
         "svg-interactivity-tab-menu.png"
       ],
       "first": "AI-SVG-001",
-      "last": "AI-SVG-008"
+      "last": "AI-SVG-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "svg-interactivity.png",
+          "size": [
+            242.0,
+            228.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "svg-interactivity-min.png",
+          "size": [
+            232.0,
+            228.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "svg-interactivity-wide.png",
+          "size": [
+            413.33,
+            333.33
+          ]
+        },
+        "icon": {
+          "screenshot": "svg-interactivity-fold.png",
+          "size": [
+            107.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-SVG-001",
+          "AI-SVG-002",
+          "AI-SVG-003",
+          "AI-SVG-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "信息",
@@ -194,7 +415,47 @@
         "info-active-tab-menu.png"
       ],
       "first": "AI-INFO-001",
-      "last": "AI-INFO-009"
+      "last": "AI-INFO-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "info.png",
+          "size": [
+            340.0,
+            116.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "info-min.png",
+          "size": [
+            340.0,
+            116.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "info-wide.png",
+          "size": [
+            340.0,
+            116.67
+          ]
+        },
+        "icon": {
+          "screenshot": "info-fold.png",
+          "size": [
+            92.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-INFO-001",
+          "AI-INFO-002",
+          "AI-INFO-003",
+          "AI-INFO-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "分色预览",
@@ -212,7 +473,47 @@
         "separations-preview-tab-menu.png"
       ],
       "first": "AI-SEPARATIONS-001",
-      "last": "AI-SEPARATIONS-006"
+      "last": "AI-SEPARATIONS-006",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "separations-preview.png",
+          "size": [
+            242.0,
+            207.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "separations-preview-min.png",
+          "size": [
+            232.0,
+            207.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "separations-preview-wide.png",
+          "size": [
+            413.33,
+            312.67
+          ]
+        },
+        "icon": {
+          "screenshot": "separations-preview-fold.png",
+          "size": [
+            104.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-SEPARATIONS-001",
+          "AI-SEPARATIONS-002",
+          "AI-SEPARATIONS-003",
+          "AI-SEPARATIONS-004"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "动作",
@@ -235,7 +536,47 @@
         "actions-set.png"
       ],
       "first": "AI-ACTIONS-001",
-      "last": "AI-ACTIONS-013"
+      "last": "AI-ACTIONS-013",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "actions.png",
+          "size": [
+            242.0,
+            176.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "actions-min.png",
+          "size": [
+            232.0,
+            176.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "actions-wide.png",
+          "size": [
+            413.33,
+            281.33
+          ]
+        },
+        "icon": {
+          "screenshot": "actions-fold.png",
+          "size": [
+            80.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-ACTIONS-001",
+          "AI-ACTIONS-002",
+          "AI-ACTIONS-003",
+          "AI-ACTIONS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "历史记录",
@@ -254,7 +595,47 @@
         "history-tab-menu.png"
       ],
       "first": "AI-HISTORY-001",
-      "last": "AI-HISTORY-008"
+      "last": "AI-HISTORY-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "history.png",
+          "size": [
+            232.0,
+            161.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "history-min.png",
+          "size": [
+            232.0,
+            161.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "history-wide.png",
+          "size": [
+            413.33,
+            266.67
+          ]
+        },
+        "icon": {
+          "screenshot": "history-fold.png",
+          "size": [
+            104.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-HISTORY-001",
+          "AI-HISTORY-002",
+          "AI-HISTORY-003",
+          "AI-HISTORY-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "变换",
@@ -262,7 +643,7 @@
         "ai:panel/AdobeTransformObjects1",
         "ai:menu/AdobeTransformObjects1"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、弹出菜单、参考点、数值框",
       "record": "transform.md",
       "screenshots": [
         "transform.png",
@@ -270,10 +651,100 @@
         "transform-wide.png",
         "transform-fold.png",
         "transform-panel-menu.png",
-        "transform-tab-menu.png"
+        "transform-tab-menu.png",
+        "transform-selection-menu.png",
+        "transform-selection-single.png",
+        "transform-selection-pair.png",
+        "transform-selection-stroke.png",
+        "transform-selection-none.png",
+        "transform-selection-ref1.png",
+        "transform-selection-ref2.png",
+        "transform-selection-ref3.png",
+        "transform-selection-ref6.png",
+        "transform-selection-ref9.png",
+        "transform-selection-ref8.png",
+        "transform-selection-ref7.png",
+        "transform-selection-ref4.png",
+        "transform-selection-ref5.png",
+        "transform-selection-angle.png",
+        "transform-selection-shear.png",
+        "transform-selection-width-enter.png",
+        "transform-selection-x-escape.png",
+        "transform-selection-x-tab.png",
+        "transform-selection-width-formula.png",
+        "transform-selection-width-escape.png",
+        "transform-selection-x-up.png",
+        "transform-selection-x-shiftup.png",
+        "transform-selection-x-down.png",
+        "transform-selection-w-shiftdown.png",
+        "transform-selection-x-half.png",
+        "transform-selection-width-tab.png",
+        "transform-selection-x-wheel.png",
+        "transform-selection-x-wheel-focus.png",
+        "transform-selection-x-wheel-shift.png",
+        "transform-selection-x-shifttab.png",
+        "transform-selection-height-tab.png",
+        "transform-selection-y-tab.png",
+        "transform-selection-angle-tab.png",
+        "transform-selection-shear-tab.png",
+        "transform-selection-x-inch.png",
+        "transform-selection-w-mm.png",
+        "transform-selection-w-cm.png",
+        "transform-selection-w-division.png",
+        "transform-selection-w-precision.png",
+        "transform-selection-x-empty.png",
+        "transform-selection-x-invalid.png",
+        "transform-selection-x-drag.png",
+        "transform-selection-width-drag.png",
+        "transform-selection-rectangle.png",
+        "transform-selection-rounded.png",
+        "transform-selection-ellipse.png",
+        "transform-selection-polygon.png",
+        "transform-selection-star.png",
+        "transform-selection-line.png"
       ],
       "first": "AI-TRANSFORM-001",
-      "last": "AI-TRANSFORM-008"
+      "last": "AI-TRANSFORM-058",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "transform.png",
+          "size": [
+            232.0,
+            341.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "transform-min.png",
+          "size": [
+            232.0,
+            341.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "transform-wide.png",
+          "size": [
+            232.0,
+            341.33
+          ]
+        },
+        "icon": {
+          "screenshot": "transform-fold.png",
+          "size": [
+            116.0,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-TRANSFORM-001",
+          "AI-TRANSFORM-002",
+          "AI-TRANSFORM-003",
+          "AI-TRANSFORM-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "变量",
@@ -293,7 +764,47 @@
         "variables-active-tab-menu.png"
       ],
       "first": "AI-VARIABLES-001",
-      "last": "AI-VARIABLES-009"
+      "last": "AI-VARIABLES-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "variables.png",
+          "size": [
+            242.0,
+            261.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "variables-min.png",
+          "size": [
+            232.0,
+            261.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "variables-wide.png",
+          "size": [
+            413.33,
+            366.67
+          ]
+        },
+        "icon": {
+          "screenshot": "variables-fold.png",
+          "size": [
+            107.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-VARIABLES-001",
+          "AI-VARIABLES-002",
+          "AI-VARIABLES-003",
+          "AI-VARIABLES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "图像描摹",
@@ -311,7 +822,47 @@
         "image-trace-tab-menu.png"
       ],
       "first": "AI-IMAGETRACE-001",
-      "last": "AI-IMAGETRACE-006"
+      "last": "AI-IMAGETRACE-006",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "image-trace.png",
+          "size": [
+            291.33,
+            408.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "image-trace-min.png",
+          "size": [
+            291.33,
+            408.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "image-trace-wide.png",
+          "size": [
+            291.33,
+            513.33
+          ]
+        },
+        "icon": {
+          "screenshot": "image-trace-fold.png",
+          "size": [
+            104.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-IMAGETRACE-001",
+          "AI-IMAGETRACE-002",
+          "AI-IMAGETRACE-003",
+          "AI-IMAGETRACE-004"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "只变高"
+      }
     },
     {
       "name": "图层",
@@ -319,7 +870,7 @@
         "ai:panel/AdobeLayerPalette1",
         "ai:menu/AdobeLayerPalette1"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、菜单、行与选区、锁定、拖动排序",
       "record": "layers.md",
       "screenshots": [
         "layers.png",
@@ -327,10 +878,113 @@
         "layers-wide.png",
         "layers-fold.png",
         "layers-panel-menu.png",
-        "layers-tab-menu.png"
+        "layers-tab-menu.png",
+        "layers-selection-pair-menu.png",
+        "layers-selection-empty.png",
+        "layers-selection-single.png",
+        "layers-selection-pair.png",
+        "layers-selection-stroke.png",
+        "layers-selection-expand.png",
+        "layers-selection-single-open.png",
+        "layers-selection-pair-open.png",
+        "layers-selection-none-open.png",
+        "layers-selection-name-a.png",
+        "layers-selection-name-ctrl-c.png",
+        "layers-selection-name-shift-d.png",
+        "layers-selection-after-context.png",
+        "layers-selection-target-a.png",
+        "layers-selection-target-b-shift.png",
+        "layers-selection-marker-c.png",
+        "layers-selection-marker-d-shift.png",
+        "layers-selection-target-locked.png",
+        "layers-selection-marker-locked.png",
+        "layers-selection-marker-hidden.png",
+        "layers-selection-target-hidden.png",
+        "layers-selection-row-b.png",
+        "layers-selection-selected-before-eye.png",
+        "layers-selection-eye-a.png",
+        "layers-selection-restore-eye-a.png",
+        "layers-selection-selected-before-lock.png",
+        "layers-selection-lock-a.png",
+        "layers-selection-unlock-a.png",
+        "layers-selection-target-first-layer.png",
+        "layers-selection-marker-first-layer.png",
+        "layers-selection-target-outer.png",
+        "layers-selection-open-outer.png",
+        "layers-selection-open-inner.png",
+        "layers-selection-target-inner.png",
+        "layers-selection-marker-inner.png",
+        "layers-selection-target-outer-nested.png",
+        "layers-selection-close-outer.png",
+        "layers-selection-deselected.png",
+        "layers-selection-marker-layer-empty.png",
+        "layers-selection-alt-layer-name.png",
+        "layers-selection-alt-outer-name.png",
+        "layers-selection-close-layer.png",
+        "layers-selection-open-all.png",
+        "layers-selection-eye-b.png",
+        "layers-selection-eye-b-undo.png",
+        "layers-selection-lock-c.png",
+        "layers-selection-lock-c-undo.png",
+        "layers-selection-select-a-row.png",
+        "layers-selection-reorder-above-c.png",
+        "layers-selection-reorder-above-c-undo.png",
+        "layers-selection-cancel-drag.png",
+        "layers-selection-shift-mid.png",
+        "layers-selection-shift-mid-undo.png",
+        "layers-selection-ctrl-mid.png",
+        "layers-selection-ctrl-mid-undo.png",
+        "layers-selection-alt-mid.png",
+        "layers-selection-alt-mid-undo.png",
+        "layers-selection-alt-release.png",
+        "layers-selection-alt-release-undo.png",
+        "layers-selection-shift-release.png",
+        "layers-selection-shift-release-undo.png",
+        "layers-selection-ctrl-release.png",
+        "layers-selection-ctrl-release-undo.png"
       ],
       "first": "AI-LAYERS-001",
-      "last": "AI-LAYERS-008"
+      "last": "AI-LAYERS-071",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "layers.png",
+          "size": [
+            242.0,
+            234.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "layers-min.png",
+          "size": [
+            232.0,
+            203.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "layers-wide.png",
+          "size": [
+            413.33,
+            308.67
+          ]
+        },
+        "icon": {
+          "screenshot": "layers-fold.png",
+          "size": [
+            39.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-LAYERS-001",
+          "AI-LAYERS-002",
+          "AI-LAYERS-003",
+          "AI-LAYERS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "图形样式",
@@ -350,7 +1004,47 @@
         "graphic-styles-tab-menu.png"
       ],
       "first": "AI-GRAPHICSTYLES-001",
-      "last": "AI-GRAPHICSTYLES-009"
+      "last": "AI-GRAPHICSTYLES-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "graphic-styles.png",
+          "size": [
+            242.0,
+            351.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "graphic-styles-min.png",
+          "size": [
+            232.0,
+            131.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "graphic-styles-wide.png",
+          "size": [
+            413.33,
+            398.67
+          ]
+        },
+        "icon": {
+          "screenshot": "graphic-styles-fold.png",
+          "size": [
+            39.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-GRAPHICSTYLES-001",
+          "AI-GRAPHICSTYLES-002",
+          "AI-GRAPHICSTYLES-003",
+          "AI-GRAPHICSTYLES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "图案选项",
@@ -369,7 +1063,47 @@
         "pattern-options-tab-menu.png"
       ],
       "first": "AI-PATTERNOPTIONS-001",
-      "last": "AI-PATTERNOPTIONS-008"
+      "last": "AI-PATTERNOPTIONS-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "pattern-options.png",
+          "size": [
+            303.33,
+            449.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "pattern-options-min.png",
+          "size": [
+            303.33,
+            449.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "pattern-options-wide.png",
+          "size": [
+            303.33,
+            449.33
+          ]
+        },
+        "icon": {
+          "screenshot": "pattern-options-fold.png",
+          "size": [
+            103.33,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-PATTERNOPTIONS-001",
+          "AI-PATTERNOPTIONS-002",
+          "AI-PATTERNOPTIONS-003",
+          "AI-PATTERNOPTIONS-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "外观",
@@ -388,7 +1122,47 @@
         "appearance-tab-menu.png"
       ],
       "first": "AI-APPEARANCE-001",
-      "last": "AI-APPEARANCE-008"
+      "last": "AI-APPEARANCE-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "appearance.png",
+          "size": [
+            242.0,
+            192.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "appearance-min.png",
+          "size": [
+            232.0,
+            145.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "appearance-wide.png",
+          "size": [
+            413.33,
+            250.67
+          ]
+        },
+        "icon": {
+          "screenshot": "appearance-fold.png",
+          "size": [
+            39.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-APPEARANCE-001",
+          "AI-APPEARANCE-002",
+          "AI-APPEARANCE-003",
+          "AI-APPEARANCE-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "对齐",
@@ -396,7 +1170,7 @@
         "ai:panel/AdobeAlignObjects2",
         "ai:menu/AdobeAlignObjects2"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、菜单、关键对象、对齐与分布",
       "record": "align.md",
       "screenshots": [
         "align.png",
@@ -405,10 +1179,108 @@
         "align-fold.png",
         "align-panel-menu.png",
         "align-panel-menu-06.png",
-        "align-tab-menu.png"
+        "align-tab-menu.png",
+        "align-selection-single-menu.png",
+        "align-selection-pair-menu.png",
+        "align-selection-a-key-menu.png",
+        "align-selection-b-key-menu.png",
+        "align-selection-click-key-menu.png",
+        "align-selection-options1-menu.png",
+        "align-selection-options2-menu.png",
+        "align-selection-options3-menu.png",
+        "align-selection-empty.png",
+        "align-selection-single.png",
+        "align-selection-pair.png",
+        "align-selection-three.png",
+        "align-selection-group.png",
+        "align-selection-a-key.png",
+        "align-selection-b-key.png",
+        "align-selection-b-again.png",
+        "align-selection-click-key.png",
+        "align-selection-click-board.png",
+        "align-selection-click-pair.png",
+        "align-selection-options1.png",
+        "align-selection-options2.png",
+        "align-selection-options3.png",
+        "align-selection-align-abd1.png",
+        "align-selection-align-abd2.png",
+        "align-selection-align-abd3.png",
+        "align-selection-align-abd4.png",
+        "align-selection-align-abd5.png",
+        "align-selection-align-abd6.png",
+        "align-selection-align-ab1.png",
+        "align-selection-align-ab2.png",
+        "align-selection-align-ab3.png",
+        "align-selection-distribute-abd1.png",
+        "align-selection-distribute-abd2.png",
+        "align-selection-distribute-abd3.png",
+        "align-selection-distribute-abc4.png",
+        "align-selection-distribute-abc5.png",
+        "align-selection-distribute-abc6.png",
+        "align-selection-spacing-h.png",
+        "align-selection-spacing-v.png",
+        "align-selection-key-left.png",
+        "align-selection-key-a-left.png",
+        "align-selection-key-b-left.png",
+        "align-selection-key-left-reverse.png",
+        "align-selection-key-left-cba.png",
+        "align-selection-ha24-value.png",
+        "align-selection-ha24.png",
+        "align-selection-hb24-value.png",
+        "align-selection-hb24.png",
+        "align-selection-va16-value.png",
+        "align-selection-va16.png",
+        "align-selection-ha-negative-value.png",
+        "align-selection-ha-negative.png",
+        "align-selection-align-a1.png",
+        "align-selection-align-a2.png",
+        "align-selection-align-a3.png",
+        "align-selection-align-a4.png",
+        "align-selection-align-a5.png",
+        "align-selection-align-a6.png"
       ],
       "first": "AI-ALIGN-001",
-      "last": "AI-ALIGN-009"
+      "last": "AI-ALIGN-067",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "align.png",
+          "size": [
+            241.33,
+            215.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "align-min.png",
+          "size": [
+            241.33,
+            215.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "align-wide.png",
+          "size": [
+            241.33,
+            215.33
+          ]
+        },
+        "icon": {
+          "screenshot": "align-fold.png",
+          "size": [
+            116.0,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-ALIGN-001",
+          "AI-ALIGN-002",
+          "AI-ALIGN-003",
+          "AI-ALIGN-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "导航器",
@@ -427,7 +1299,47 @@
         "navigator-tab-menu.png"
       ],
       "first": "AI-NAVIGATOR-001",
-      "last": "AI-NAVIGATOR-008"
+      "last": "AI-NAVIGATOR-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "navigator.png",
+          "size": [
+            282.0,
+            183.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "navigator-min.png",
+          "size": [
+            232.0,
+            183.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "navigator-wide.png",
+          "size": [
+            428.67,
+            288.67
+          ]
+        },
+        "icon": {
+          "screenshot": "navigator-fold.png",
+          "size": [
+            92.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-NAVIGATOR-001",
+          "AI-NAVIGATOR-002",
+          "AI-NAVIGATOR-003",
+          "AI-NAVIGATOR-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "属性",
@@ -435,17 +1347,90 @@
         "ai:panel/Adobe Property Palette",
         "ai:menu/Adobe Property Palette"
       ],
-      "status": "外观、标签右键",
+      "status": "外观、选区、快速操作、弹层",
       "record": "properties.md",
       "screenshots": [
         "properties.png",
         "properties-min.png",
         "properties-wide.png",
         "properties-fold.png",
-        "properties-tab-menu.png"
+        "properties-tab-menu.png",
+        "properties-selection-path.png",
+        "properties-selection-two.png",
+        "properties-selection-stroke.png",
+        "properties-selection-mixed.png",
+        "properties-selection-group.png",
+        "properties-selection-type.png",
+        "properties-selection-typemix.png",
+        "properties-selection-rectangle.png",
+        "properties-selection-rounded.png",
+        "properties-selection-ellipse.png",
+        "properties-selection-polygon.png",
+        "properties-selection-star.png",
+        "properties-selection-line.png",
+        "properties-selection-type-down.png",
+        "properties-more-transform.png",
+        "properties-more-appearance.png",
+        "properties-more-align.png",
+        "properties-more-align-two.png",
+        "properties-more-relative.png",
+        "properties-more-relative-two.png",
+        "properties-more-pathfinder.png",
+        "properties-more-arrange.png",
+        "properties-more-global.png",
+        "properties-more-character.png",
+        "properties-more-paragraph.png",
+        "properties-more-stroke-edit.png",
+        "properties-more-opacity.png",
+        "properties-more-stroke-width.png",
+        "properties-more-opacity-slider.png",
+        "properties-more-fill.png",
+        "properties-more-fill-after.png",
+        "properties-more-fill-collapsed.png",
+        "properties-more-effects.png"
       ],
       "first": "AI-PROPERTIES-001",
-      "last": "AI-PROPERTIES-006"
+      "last": "AI-PROPERTIES-044",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "properties.png",
+          "size": [
+            252.0,
+            501.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "properties-min.png",
+          "size": [
+            252.0,
+            501.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "properties-wide.png",
+          "size": [
+            252.0,
+            606.67
+          ]
+        },
+        "icon": {
+          "screenshot": "properties-fold.png",
+          "size": [
+            80.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-PROPERTIES-001",
+          "AI-PROPERTIES-002",
+          "AI-PROPERTIES-003",
+          "AI-PROPERTIES-004"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "只变高"
+      }
     },
     {
       "name": "库",
@@ -475,7 +1460,47 @@
         "flattener-preview-tab-menu.png"
       ],
       "first": "AI-FLATTENER-001",
-      "last": "AI-FLATTENER-008"
+      "last": "AI-FLATTENER-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "flattener-preview.png",
+          "size": [
+            492.0,
+            246.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "flattener-preview-min.png",
+          "size": [
+            465.33,
+            246.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "flattener-preview-wide.png",
+          "size": [
+            646.67,
+            351.33
+          ]
+        },
+        "icon": {
+          "screenshot": "flattener-preview-fold.png",
+          "size": [
+            116.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-FLATTENER-001",
+          "AI-FLATTENER-002",
+          "AI-FLATTENER-003",
+          "AI-FLATTENER-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "描边",
@@ -483,7 +1508,7 @@
         "ai:panel/Adobe Stroke Palette",
         "ai:menu/Adobe Stroke Palette"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、展开选项、虚线、焦点与输入",
       "record": "stroke.md",
       "screenshots": [
         "stroke.png",
@@ -491,10 +1516,83 @@
         "stroke-wide.png",
         "stroke-fold.png",
         "stroke-panel-menu.png",
-        "stroke-tab-menu.png"
+        "stroke-tab-menu.png",
+        "stroke-selection-expanded-menu.png",
+        "stroke-selection-compact.png",
+        "stroke-selection-compact-d.png",
+        "stroke-selection-expanded-d.png",
+        "stroke-selection-expanded-none.png",
+        "stroke-selection-expanded-a.png",
+        "stroke-selection-expanded-ad.png",
+        "stroke-selection-return-d.png",
+        "stroke-selection-round-cap.png",
+        "stroke-selection-project-cap.png",
+        "stroke-selection-round-join.png",
+        "stroke-selection-bevel-join.png",
+        "stroke-selection-inside.png",
+        "stroke-selection-outside.png",
+        "stroke-selection-increase.png",
+        "stroke-selection-decrease.png",
+        "stroke-selection-dash-on.png",
+        "stroke-selection-gap-1.png",
+        "stroke-selection-dash-2.png",
+        "stroke-selection-gap-2.png",
+        "stroke-selection-dash-3.png",
+        "stroke-selection-gap-3.png",
+        "stroke-selection-width-esc.png",
+        "stroke-selection-width-arithmetic.png",
+        "stroke-selection-miter-enter.png",
+        "stroke-selection-esc-six.png",
+        "stroke-selection-enter-tab.png",
+        "stroke-selection-one-up.png",
+        "stroke-selection-one-down.png",
+        "stroke-selection-large-up.png",
+        "stroke-selection-measurement.png",
+        "stroke-selection-decimal.png",
+        "stroke-selection-large-down.png"
       ],
       "first": "AI-STROKE-001",
-      "last": "AI-STROKE-008"
+      "last": "AI-STROKE-041",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "stroke.png",
+          "size": [
+            232.0,
+            74.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "stroke-min.png",
+          "size": [
+            232.0,
+            74.0
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "stroke-wide.png",
+          "size": [
+            232.0,
+            74.0
+          ]
+        },
+        "icon": {
+          "screenshot": "stroke-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-STROKE-001",
+          "AI-STROKE-002",
+          "AI-STROKE-003",
+          "AI-STROKE-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "OpenType",
@@ -514,7 +1612,47 @@
         "opentype-tab-menu.png"
       ],
       "first": "AI-OPENTYPE-001",
-      "last": "AI-OPENTYPE-009"
+      "last": "AI-OPENTYPE-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "opentype.png",
+          "size": [
+            250.0,
+            203.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "opentype-min.png",
+          "size": [
+            250.0,
+            203.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "opentype-wide.png",
+          "size": [
+            250.0,
+            203.33
+          ]
+        },
+        "icon": {
+          "screenshot": "opentype-fold.png",
+          "size": [
+            115.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-OPENTYPE-001",
+          "AI-OPENTYPE-002",
+          "AI-OPENTYPE-003",
+          "AI-OPENTYPE-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "Reflow 查看器",
@@ -532,7 +1670,47 @@
         "reflow-viewer-tab-menu.png"
       ],
       "first": "AI-REFLOW-001",
-      "last": "AI-REFLOW-006"
+      "last": "AI-REFLOW-006",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "reflow-viewer.png",
+          "size": [
+            232.0,
+            541.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "reflow-viewer-min.png",
+          "size": [
+            232.0,
+            541.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "reflow-viewer-wide.png",
+          "size": [
+            232.0,
+            541.33
+          ]
+        },
+        "icon": {
+          "screenshot": "reflow-viewer-fold.png",
+          "size": [
+            136.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-REFLOW-001",
+          "AI-REFLOW-002",
+          "AI-REFLOW-003",
+          "AI-REFLOW-004"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "制表符",
@@ -551,7 +1729,47 @@
         "tabs-tab-menu.png"
       ],
       "first": "AI-TABS-001",
-      "last": "AI-TABS-008"
+      "last": "AI-TABS-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "tabs.png",
+          "size": [
+            432.0,
+            116.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "tabs-min.png",
+          "size": [
+            432.0,
+            116.0
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "tabs-wide.png",
+          "size": [
+            613.33,
+            116.67
+          ]
+        },
+        "icon": {
+          "screenshot": "tabs-fold.png",
+          "size": [
+            92.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-TABS-001",
+          "AI-TABS-002",
+          "AI-TABS-003",
+          "AI-TABS-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "字形",
@@ -570,7 +1788,47 @@
         "glyphs-tab-menu.png"
       ],
       "first": "AI-GLYPHS-001",
-      "last": "AI-GLYPHS-008"
+      "last": "AI-GLYPHS-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "glyphs.png",
+          "size": [
+            406.0,
+            224.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "glyphs-min.png",
+          "size": [
+            398.0,
+            224.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "glyphs-wide.png",
+          "size": [
+            579.33,
+            329.33
+          ]
+        },
+        "icon": {
+          "screenshot": "glyphs-fold.png",
+          "size": [
+            80.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-GLYPHS-001",
+          "AI-GLYPHS-002",
+          "AI-GLYPHS-003",
+          "AI-GLYPHS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "字符",
@@ -590,7 +1848,47 @@
         "character-tab-menu.png"
       ],
       "first": "AI-CHARACTER-001",
-      "last": "AI-CHARACTER-009"
+      "last": "AI-CHARACTER-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "character.png",
+          "size": [
+            232.0,
+            257.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "character-min.png",
+          "size": [
+            232.0,
+            257.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "character-wide.png",
+          "size": [
+            232.0,
+            257.33
+          ]
+        },
+        "icon": {
+          "screenshot": "character-fold.png",
+          "size": [
+            115.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-CHARACTER-001",
+          "AI-CHARACTER-002",
+          "AI-CHARACTER-003",
+          "AI-CHARACTER-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "字符样式",
@@ -609,7 +1907,47 @@
         "character-styles-tab-menu.png"
       ],
       "first": "AI-CHARSTYLES-001",
-      "last": "AI-CHARSTYLES-008"
+      "last": "AI-CHARSTYLES-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "character-styles.png",
+          "size": [
+            242.0,
+            162.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "character-styles-min.png",
+          "size": [
+            232.0,
+            162.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "character-styles-wide.png",
+          "size": [
+            413.33,
+            267.33
+          ]
+        },
+        "icon": {
+          "screenshot": "character-styles-fold.png",
+          "size": [
+            104.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-CHARSTYLES-001",
+          "AI-CHARSTYLES-002",
+          "AI-CHARSTYLES-003",
+          "AI-CHARSTYLES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "段落",
@@ -630,7 +1968,47 @@
         "paragraph-tab-menu.png"
       ],
       "first": "AI-PARAGRAPH-001",
-      "last": "AI-PARAGRAPH-010"
+      "last": "AI-PARAGRAPH-010",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "paragraph.png",
+          "size": [
+            234.0,
+            295.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "paragraph-min.png",
+          "size": [
+            234.0,
+            295.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "paragraph-wide.png",
+          "size": [
+            234.0,
+            295.33
+          ]
+        },
+        "icon": {
+          "screenshot": "paragraph-fold.png",
+          "size": [
+            115.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-PARAGRAPH-001",
+          "AI-PARAGRAPH-002",
+          "AI-PARAGRAPH-003",
+          "AI-PARAGRAPH-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "段落样式",
@@ -649,7 +2027,47 @@
         "paragraph-styles-tab-menu.png"
       ],
       "first": "AI-PARASTYLES-001",
-      "last": "AI-PARASTYLES-008"
+      "last": "AI-PARASTYLES-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "paragraph-styles.png",
+          "size": [
+            242.0,
+            162.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "paragraph-styles-min.png",
+          "size": [
+            232.0,
+            162.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "paragraph-styles-wide.png",
+          "size": [
+            413.33,
+            267.33
+          ]
+        },
+        "icon": {
+          "screenshot": "paragraph-styles-fold.png",
+          "size": [
+            104.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-PARASTYLES-001",
+          "AI-PARASTYLES-002",
+          "AI-PARASTYLES-003",
+          "AI-PARASTYLES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "文档信息",
@@ -668,7 +2086,47 @@
         "document-info-tab-menu.png"
       ],
       "first": "AI-DOCINFO-001",
-      "last": "AI-DOCINFO-008"
+      "last": "AI-DOCINFO-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "document-info.png",
+          "size": [
+            242.0,
+            308.0
+          ]
+        },
+        "afterInward": {
+          "screenshot": "document-info-min.png",
+          "size": [
+            232.0,
+            308.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "document-info-wide.png",
+          "size": [
+            413.33,
+            413.33
+          ]
+        },
+        "icon": {
+          "screenshot": "document-info-fold.png",
+          "size": [
+            104.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-DOCINFO-001",
+          "AI-DOCINFO-002",
+          "AI-DOCINFO-003",
+          "AI-DOCINFO-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "模型",
@@ -686,7 +2144,47 @@
         "mockup-tab-menu.png"
       ],
       "first": "AI-MOCKUP-001",
-      "last": "AI-MOCKUP-006"
+      "last": "AI-MOCKUP-006",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "mockup.png",
+          "size": [
+            232.0,
+            601.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "mockup-min.png",
+          "size": [
+            232.0,
+            601.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "mockup-wide.png",
+          "size": [
+            413.33,
+            706.67
+          ]
+        },
+        "icon": {
+          "screenshot": "mockup-fold.png",
+          "size": [
+            80.0,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-MOCKUP-001",
+          "AI-MOCKUP-002",
+          "AI-MOCKUP-003",
+          "AI-MOCKUP-004"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "注释",
@@ -716,7 +2214,47 @@
         "gradient-tab-menu.png"
       ],
       "first": "AI-GRADIENT-001",
-      "last": "AI-GRADIENT-008"
+      "last": "AI-GRADIENT-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "gradient.png",
+          "size": [
+            413.33,
+            501.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "gradient-min.png",
+          "size": [
+            232.0,
+            396.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "gradient-wide.png",
+          "size": [
+            560.0,
+            547.33
+          ]
+        },
+        "icon": {
+          "screenshot": "gradient-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-GRADIENT-001",
+          "AI-GRADIENT-002",
+          "AI-GRADIENT-003",
+          "AI-GRADIENT-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "版本历史记录",
@@ -746,7 +2284,47 @@
         "attributes-tab-menu.png"
       ],
       "first": "AI-ATTRIBUTES-001",
-      "last": "AI-ATTRIBUTES-008"
+      "last": "AI-ATTRIBUTES-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "attributes.png",
+          "size": [
+            232.0,
+            88.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "attributes-min.png",
+          "size": [
+            232.0,
+            88.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "attributes-wide.png",
+          "size": [
+            232.0,
+            88.67
+          ]
+        },
+        "icon": {
+          "screenshot": "attributes-fold.png",
+          "size": [
+            104.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-ATTRIBUTES-001",
+          "AI-ATTRIBUTES-002",
+          "AI-ATTRIBUTES-003",
+          "AI-ATTRIBUTES-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "画板",
@@ -754,7 +2332,7 @@
         "ai:panel/Adobe Artboard Palette",
         "ai:menu/Adobe Artboard Palette"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、菜单、画板列表操作",
       "record": "artboards.md",
       "screenshots": [
         "artboards.png",
@@ -762,10 +2340,80 @@
         "artboards-wide.png",
         "artboards-fold.png",
         "artboards-panel-menu.png",
-        "artboards-tab-menu.png"
+        "artboards-tab-menu.png",
+        "artboards-selection-row-one-menu.png",
+        "artboards-selection-new-two-menu.png",
+        "artboards-selection-ctrl-third-menu.png",
+        "artboards-selection-first.png",
+        "artboards-selection-row-one.png",
+        "artboards-selection-new-two.png",
+        "artboards-selection-new-third.png",
+        "artboards-selection-back-first.png",
+        "artboards-selection-ctrl-third.png",
+        "artboards-selection-shift-second.png",
+        "artboards-selection-single-two.png",
+        "artboards-selection-double-first.png",
+        "artboards-selection-for-up.png",
+        "artboards-selection-move-up.png",
+        "artboards-selection-move-up-undo.png",
+        "artboards-selection-for-down.png",
+        "artboards-selection-move-down.png",
+        "artboards-selection-move-down-undo.png",
+        "artboards-selection-for-delete.png",
+        "artboards-selection-delete-two.png",
+        "artboards-selection-delete-two-undo.png",
+        "artboards-selection-first-before-insert.png",
+        "artboards-selection-insert.png",
+        "artboards-selection-insert-undo.png",
+        "artboards-selection-two-again.png",
+        "artboards-selection-two-right.png",
+        "artboards-selection-drag-start.png",
+        "artboards-selection-drag.png",
+        "artboards-selection-drag-undo.png",
+        "artboards-selection-back-to-art.png"
       ],
       "first": "AI-ARTBOARDS-001",
-      "last": "AI-ARTBOARDS-008"
+      "last": "AI-ARTBOARDS-038",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "artboards.png",
+          "size": [
+            242.0,
+            233.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "artboards-min.png",
+          "size": [
+            232.0,
+            161.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "artboards-wide.png",
+          "size": [
+            413.33,
+            280.67
+          ]
+        },
+        "icon": {
+          "screenshot": "artboards-fold.png",
+          "size": [
+            39.33,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-ARTBOARDS-001",
+          "AI-ARTBOARDS-002",
+          "AI-ARTBOARDS-003",
+          "AI-ARTBOARDS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "画笔",
@@ -793,7 +2441,47 @@
         "brushes-tab-menu.png"
       ],
       "first": "AI-BRUSHES-001",
-      "last": "AI-BRUSHES-017"
+      "last": "AI-BRUSHES-017",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "brushes.png",
+          "size": [
+            242.0,
+            162.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "brushes-min.png",
+          "size": [
+            232.0,
+            162.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "brushes-wide.png",
+          "size": [
+            413.33,
+            267.33
+          ]
+        },
+        "icon": {
+          "screenshot": "brushes-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-BRUSHES-001",
+          "AI-BRUSHES-002",
+          "AI-BRUSHES-003",
+          "AI-BRUSHES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "符号",
@@ -813,7 +2501,47 @@
         "symbols-tab-menu.png"
       ],
       "first": "AI-SYMBOLS-001",
-      "last": "AI-SYMBOLS-009"
+      "last": "AI-SYMBOLS-009",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "symbols.png",
+          "size": [
+            242.0,
+            162.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "symbols-min.png",
+          "size": [
+            232.0,
+            162.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "symbols-wide.png",
+          "size": [
+            413.33,
+            267.33
+          ]
+        },
+        "icon": {
+          "screenshot": "symbols-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-SYMBOLS-001",
+          "AI-SYMBOLS-002",
+          "AI-SYMBOLS-003",
+          "AI-SYMBOLS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "色板",
@@ -845,7 +2573,47 @@
         "swatches-tab-menu.png"
       ],
       "first": "AI-SWATCHES-001",
-      "last": "AI-SWATCHES-021"
+      "last": "AI-SWATCHES-021",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "swatches.png",
+          "size": [
+            242.0,
+            215.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "swatches-min.png",
+          "size": [
+            232.0,
+            215.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "swatches-wide.png",
+          "size": [
+            413.33,
+            320.67
+          ]
+        },
+        "icon": {
+          "screenshot": "swatches-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-SWATCHES-001",
+          "AI-SWATCHES-002",
+          "AI-SWATCHES-003",
+          "AI-SWATCHES-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "资源导出",
@@ -864,7 +2632,47 @@
         "asset-export-tab-menu.png"
       ],
       "first": "AI-ASSETEXPORT-001",
-      "last": "AI-ASSETEXPORT-008"
+      "last": "AI-ASSETEXPORT-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "asset-export.png",
+          "size": [
+            272.0,
+            511.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "asset-export-min.png",
+          "size": [
+            272.0,
+            511.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "asset-export-wide.png",
+          "size": [
+            453.33,
+            616.67
+          ]
+        },
+        "icon": {
+          "screenshot": "asset-export-fold.png",
+          "size": [
+            103.33,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-ASSETEXPORT-001",
+          "AI-ASSETEXPORT-002",
+          "AI-ASSETEXPORT-003",
+          "AI-ASSETEXPORT-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "路径查找器",
@@ -872,7 +2680,7 @@
         "ai:panel/AdobePathfinderPalette1",
         "ai:menu/AdobePathfinderPalette1"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、菜单、十个按钮与复合形状",
       "record": "pathfinder.md",
       "screenshots": [
         "pathfinder.png",
@@ -880,10 +2688,92 @@
         "pathfinder-wide.png",
         "pathfinder-fold.png",
         "pathfinder-panel-menu.png",
-        "pathfinder-tab-menu.png"
+        "pathfinder-tab-menu.png",
+        "pathfinder-selection-single-menu.png",
+        "pathfinder-selection-pair-menu.png",
+        "pathfinder-selection-button1-menu.png",
+        "pathfinder-selection-button2-menu.png",
+        "pathfinder-selection-button3-menu.png",
+        "pathfinder-selection-button4-menu.png",
+        "pathfinder-selection-button5-menu.png",
+        "pathfinder-selection-button6-menu.png",
+        "pathfinder-selection-button7-menu.png",
+        "pathfinder-selection-button8-menu.png",
+        "pathfinder-selection-button9-menu.png",
+        "pathfinder-selection-button10-menu.png",
+        "pathfinder-selection-alt1-menu.png",
+        "pathfinder-selection-alt2-menu.png",
+        "pathfinder-selection-alt3-menu.png",
+        "pathfinder-selection-alt4-menu.png",
+        "pathfinder-selection-compound-menu.png",
+        "pathfinder-selection-empty.png",
+        "pathfinder-selection-single.png",
+        "pathfinder-selection-pair.png",
+        "pathfinder-selection-three.png",
+        "pathfinder-selection-group.png",
+        "pathfinder-selection-button1.png",
+        "pathfinder-selection-button2.png",
+        "pathfinder-selection-button3.png",
+        "pathfinder-selection-button4.png",
+        "pathfinder-selection-button5.png",
+        "pathfinder-selection-button6.png",
+        "pathfinder-selection-button7.png",
+        "pathfinder-selection-button8.png",
+        "pathfinder-selection-button9.png",
+        "pathfinder-selection-button10.png",
+        "pathfinder-selection-alt1.png",
+        "pathfinder-selection-alt2.png",
+        "pathfinder-selection-alt3.png",
+        "pathfinder-selection-alt4.png",
+        "pathfinder-selection-expand.png",
+        "pathfinder-selection-release.png",
+        "pathfinder-selection-make-one-menu.png",
+        "pathfinder-selection-make-one.png",
+        "pathfinder-selection-both-2.png",
+        "pathfinder-selection-menu-expand.png"
       ],
       "first": "AI-PATHFINDER-001",
-      "last": "AI-PATHFINDER-008"
+      "last": "AI-PATHFINDER-051",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "pathfinder.png",
+          "size": [
+            232.0,
+            150.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "pathfinder-min.png",
+          "size": [
+            232.0,
+            150.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "pathfinder-wide.png",
+          "size": [
+            232.0,
+            150.67
+          ]
+        },
+        "icon": {
+          "screenshot": "pathfinder-fold.png",
+          "size": [
+            116.0,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-PATHFINDER-001",
+          "AI-PATHFINDER-002",
+          "AI-PATHFINDER-003",
+          "AI-PATHFINDER-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "透明度",
@@ -891,7 +2781,7 @@
         "ai:panel/Adobe Transparency Palette Menu Item",
         "ai:menu/Adobe Transparency Palette Menu Item"
       ],
-      "status": "外观、面板菜单、标签右键",
+      "status": "外观、混合值、不透明度与蒙版",
       "record": "transparency.md",
       "screenshots": [
         "transparency.png",
@@ -899,10 +2789,80 @@
         "transparency-wide.png",
         "transparency-fold.png",
         "transparency-panel-menu.png",
-        "transparency-tab-menu.png"
+        "transparency-tab-menu.png",
+        "transparency-selection-more-menu.png",
+        "transparency-selection-mask-made-menu.png",
+        "transparency-selection-release-menu.png",
+        "transparency-selection-disable-menu.png",
+        "transparency-selection-unlink-menu.png",
+        "transparency-selection-single.png",
+        "transparency-selection-more.png",
+        "transparency-selection-empty.png",
+        "transparency-selection-pair.png",
+        "transparency-selection-stroke.png",
+        "transparency-selection-single-return.png",
+        "transparency-selection-forty.png",
+        "transparency-selection-mixed.png",
+        "transparency-selection-mixed-after-undo.png",
+        "transparency-selection-escape.png",
+        "transparency-selection-down.png",
+        "transparency-selection-shift-down.png",
+        "transparency-selection-high.png",
+        "transparency-selection-decimal.png",
+        "transparency-selection-mask-start.png",
+        "transparency-selection-mask-made.png",
+        "transparency-selection-clip.png",
+        "transparency-selection-invert.png",
+        "transparency-selection-release.png",
+        "transparency-selection-release-undo.png",
+        "transparency-selection-disable.png",
+        "transparency-selection-disable-undo.png",
+        "transparency-selection-unlink.png",
+        "transparency-selection-unlink-undo.png",
+        "transparency-selection-mask-made-undo.png"
       ],
       "first": "AI-TRANSPARENCY-001",
-      "last": "AI-TRANSPARENCY-008"
+      "last": "AI-TRANSPARENCY-038",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "transparency.png",
+          "size": [
+            233.33,
+            147.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "transparency-min.png",
+          "size": [
+            233.33,
+            147.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "transparency-wide.png",
+          "size": [
+            233.33,
+            147.33
+          ]
+        },
+        "icon": {
+          "screenshot": "transparency-fold.png",
+          "size": [
+            39.33,
+            111.33
+          ]
+        },
+        "cases": [
+          "AI-TRANSPARENCY-001",
+          "AI-TRANSPARENCY-002",
+          "AI-TRANSPARENCY-003",
+          "AI-TRANSPARENCY-005"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     },
     {
       "name": "链接",
@@ -931,7 +2891,47 @@
         "links-bare.png"
       ],
       "first": "AI-LINKS-001",
-      "last": "AI-LINKS-019"
+      "last": "AI-LINKS-019",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "links.png",
+          "size": [
+            242.0,
+            176.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "links-min.png",
+          "size": [
+            232.0,
+            142.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "links-wide.png",
+          "size": [
+            413.33,
+            247.33
+          ]
+        },
+        "icon": {
+          "screenshot": "links-fold.png",
+          "size": [
+            80.0,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-LINKS-001",
+          "AI-LINKS-002",
+          "AI-LINKS-003",
+          "AI-LINKS-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "颜色",
@@ -950,7 +2950,47 @@
         "color-tab-menu.png"
       ],
       "first": "AI-COLOR-001",
-      "last": "AI-COLOR-008"
+      "last": "AI-COLOR-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "color.png",
+          "size": [
+            240.0,
+            164.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "color-min.png",
+          "size": [
+            232.0,
+            164.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "color-wide.png",
+          "size": [
+            413.33,
+            269.33
+          ]
+        },
+        "icon": {
+          "screenshot": "color-fold.png",
+          "size": [
+            39.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-COLOR-001",
+          "AI-COLOR-002",
+          "AI-COLOR-003",
+          "AI-COLOR-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "颜色参考",
@@ -969,7 +3009,47 @@
         "color-guide-tab-menu.png"
       ],
       "first": "AI-COLORGUIDE-001",
-      "last": "AI-COLORGUIDE-008"
+      "last": "AI-COLORGUIDE-008",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "color-guide.png",
+          "size": [
+            242.0,
+            201.33
+          ]
+        },
+        "afterInward": {
+          "screenshot": "color-guide-min.png",
+          "size": [
+            232.0,
+            201.33
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "color-guide-wide.png",
+          "size": [
+            413.33,
+            306.67
+          ]
+        },
+        "icon": {
+          "screenshot": "color-guide-fold.png",
+          "size": [
+            39.33,
+            83.33
+          ]
+        },
+        "cases": [
+          "AI-COLORGUIDE-001",
+          "AI-COLORGUIDE-002",
+          "AI-COLORGUIDE-003",
+          "AI-COLORGUIDE-005"
+        ],
+        "samePixelsAfterInward": false,
+        "samePixelsAfterOutward": false,
+        "change": "宽高均变"
+      }
     },
     {
       "name": "魔棒",
@@ -988,14 +3068,273 @@
         "magic-wand-tab-menu.png"
       ],
       "first": "AI-WAND-001",
-      "last": "AI-WAND-028"
+      "last": "AI-WAND-028",
+      "sizeViews": {
+        "scope": "floating panel",
+        "normal": {
+          "screenshot": "magic-wand.png",
+          "size": [
+            232.0,
+            186.67
+          ]
+        },
+        "afterInward": {
+          "screenshot": "magic-wand-min.png",
+          "size": [
+            232.0,
+            186.67
+          ]
+        },
+        "afterOutward": {
+          "screenshot": "magic-wand-wide.png",
+          "size": [
+            232.0,
+            186.67
+          ]
+        },
+        "icon": {
+          "screenshot": "magic-wand-fold.png",
+          "size": [
+            79.33,
+            55.33
+          ]
+        },
+        "cases": [
+          "AI-WAND-006",
+          "AI-WAND-010",
+          "AI-WAND-011",
+          "AI-WAND-012"
+        ],
+        "samePixelsAfterInward": true,
+        "samePixelsAfterOutward": true,
+        "change": "宽高未变"
+      }
     }
   ],
-  "menuSummary": "本轮补量 44 个面板或栏的 120 个弹出菜单。面板菜单 42 个，子菜单 33 个，标签右键菜单 45 个，共 1001 个非分隔行。按出现位置计数，相同命令可以出现在多个面板。上下文任务栏的更多选项另见该页。",
+  "menuSummary": "本轮补量 44 个面板或栏的 157 个弹出菜单。面板菜单 79 个，子菜单 33 个，标签右键菜单 45 个，共 1247 个非分隔行。按出现位置计数，相同命令可以出现在多个面板。属性和上下文任务栏内部的更多选项另见各页。",
   "menuCount": {
-    "面板菜单": 42,
-    "条目": 1001,
+    "面板菜单": 79,
+    "条目": 1247,
     "标签右键": 45,
     "子菜单": 33
-  }
+  },
+  "sizeSummary": [
+    "共 43 个浮动面板。单位为系统 100% 下的 px，由系统 150% 的截图尺寸除以 1.5。依次列出起始外框、向内拖后、接着向外拖后、折叠成图标后的宽 × 高。两次拖量见各页。这里记录实际停下的位置，未据此推定允许的最小值或最大值。",
+    "三次测量中，14 个面板的外框与画面像素都没变，2 个只变高，27 个宽高均有变化。分类按三次实测尺寸统计。只在一个方向拖动过的面板，另一方向能否调整仍需另测。",
+    "魔棒用恢复描边和透明选项后的五行状态。最初打开时高 186，重新显示两组选项后高 186.67。折叠后的尺寸包含同组的其他标签。",
+    "浮窗记录中的 sizeViews.cases 与四个状态按顺序对应。samePixelsAfterInward 比较起始与向内拖后，samePixelsAfterOutward 比较向内与向外拖后。"
+  ],
+  "sizeCounts": {
+    "宽高均变": 27,
+    "宽高未变": 14,
+    "只变高": 2
+  },
+  "behaviorComparisons": [
+    {
+      "operation": "框住矩形 A 的左上角",
+      "check": "原来选中外层组。框选后只选中整个 A。",
+      "record": "selection.md",
+      "cases": [
+        "AI-SELECT-010"
+      ]
+    },
+    {
+      "operation": "框住 A 的左上角，再按住 Shift 框住 B 的左上角",
+      "check": "第一次只选中 A 的一个锚点。第二次两个矩形各选中一个锚点。",
+      "record": "direct-selection.md",
+      "cases": [
+        "AI-DIRECT-009",
+        "AI-DIRECT-010"
+      ]
+    },
+    {
+      "operation": "先框住 A 的左上角，再从 E 外框到 F 左侧",
+      "check": "第一次选中 A 的四个锚点。第二次完整覆盖 E，只碰到 F 左侧，结果选中整个内层组。",
+      "record": "group-selection.md",
+      "cases": [
+        "AI-GROUP-018",
+        "AI-GROUP-019"
+      ]
+    },
+    {
+      "operation": "分别圈住和单击 A 的左上角",
+      "check": "从空选区开始。圈住时只选中左上角的锚点。只单击该处时选区仍为空。",
+      "record": "lasso.md",
+      "cases": [
+        "AI-LASSO-002",
+        "AI-LASSO-004"
+      ]
+    },
+    {
+      "operation": "单击 A 或从空白处拖过 A、B",
+      "check": "单击 A 选中同色的 A、C，跳过锁定项和隐藏项。已选 E 时从空白处拖过 A、B，松手后选区为空。",
+      "record": "magic-wand.md",
+      "cases": [
+        "AI-WAND-014",
+        "AI-WAND-025"
+      ]
+    },
+    {
+      "operation": "点名称、目标圈、选区列",
+      "check": "蓝底标的是列表行。双圈和右端红方块可以在另一行出现，文档选区单独读取。",
+      "record": "layers.md",
+      "cases": [
+        "AI-LAYERS-018",
+        "AI-LAYERS-022",
+        "AI-LAYERS-024",
+        "AI-LAYERS-025"
+      ]
+    },
+    {
+      "operation": "整层选择",
+      "check": "本例有七项。点整层目标圈选中五项。点选区列或 Alt 点层名选中七项，包含仍隐藏、仍锁定的项。",
+      "record": "layers.md",
+      "cases": [
+        "AI-LAYERS-037",
+        "AI-LAYERS-038",
+        "AI-LAYERS-047",
+        "AI-LAYERS-048"
+      ]
+    },
+    {
+      "operation": "从 A 行拖到 C 的上缘",
+      "check": "按 Esc 取消。按住 Alt 到松开鼠标会复制，提前松 Alt 则重新排序。撤销菜单名称随之变化。",
+      "record": "layers.md",
+      "cases": [
+        "AI-LAYERS-057",
+        "AI-LAYERS-058",
+        "AI-LAYERS-059",
+        "AI-LAYERS-064",
+        "AI-LAYERS-066"
+      ]
+    },
+    {
+      "operation": "单击或双击画板编号",
+      "check": "单击改活动画板。双击同时更新视图中心，并按目标画板调整缩放。",
+      "record": "artboards.md",
+      "cases": [
+        "AI-ARTBOARDS-015",
+        "AI-ARTBOARDS-020",
+        "AI-ARTBOARDS-038"
+      ]
+    },
+    {
+      "operation": "三块画板中选两块、全选、只选中间一块",
+      "check": "选首尾时上下移动灰显，删除可用。全选后删除也灰显。单选中间一块时四个按钮均亮。",
+      "record": "artboards.md",
+      "cases": [
+        "AI-ARTBOARDS-016",
+        "AI-ARTBOARDS-018",
+        "AI-ARTBOARDS-019"
+      ]
+    },
+    {
+      "operation": "新建、拖行和撤销",
+      "check": "新行在当前行之后。画布上的新画板在最右。撤销新建保留视图中心。拖行只改编号次序。",
+      "record": "artboards.md",
+      "cases": [
+        "AI-ARTBOARDS-031",
+        "AI-ARTBOARDS-032",
+        "AI-ARTBOARDS-036",
+        "AI-ARTBOARDS-037"
+      ]
+    },
+    {
+      "operation": "改数后按 Esc、Tab 或 Shift+Tab",
+      "check": "在 X 或宽度框中按 Esc 会应用输入。X 按 Tab 进入 Y，Shift+Tab 则进入倾斜。",
+      "record": "transform.md",
+      "cases": [
+        "AI-TRANSFORM-026",
+        "AI-TRANSFORM-027",
+        "AI-TRANSFORM-029",
+        "AI-TRANSFORM-039"
+      ]
+    },
+    {
+      "operation": "间距框输入 -20 后按 Enter，再点水平分布间距",
+      "check": "Enter 后位置和撤销菜单均未改变。点分布间距后两矩形重叠 20 pt。",
+      "record": "align.md",
+      "cases": [
+        "AI-ALIGN-060",
+        "AI-ALIGN-061"
+      ]
+    },
+    {
+      "operation": "普通单击和 Alt 单击交集",
+      "check": "普通结果为 80 × 60 pt 的蓝色路径。Alt 结果是可扩展的复合形状，脚本外框为 180 × 180 pt。",
+      "record": "pathfinder.md",
+      "cases": [
+        "AI-PATHFINDER-018",
+        "AI-PATHFINDER-028"
+      ]
+    },
+    {
+      "operation": "单个矩形建立、两条路径扩展",
+      "check": "单个矩形也可以建立复合形状。对相交的两个矩形，扩展按钮与菜单命令得到相同的 8 个锚点。",
+      "record": "pathfinder.md",
+      "cases": [
+        "AI-PATHFINDER-046",
+        "AI-PATHFINDER-048",
+        "AI-PATHFINDER-050",
+        "AI-PATHFINDER-051"
+      ]
+    },
+    {
+      "operation": "换边角或把描边对齐到内外侧",
+      "check": "换成圆角和斜角后，限制框空白但属性仍为 10。内外侧切换可改变可见外框。",
+      "record": "stroke.md",
+      "cases": [
+        "AI-STROKE-019",
+        "AI-STROKE-020",
+        "AI-STROKE-021",
+        "AI-STROKE-022"
+      ]
+    },
+    {
+      "operation": "勾选虚线并依次填写间隙和虚线",
+      "check": "第一框自动出现 12 pt。之后每一次 Enter 独立成为一个可撤销的描边步骤。",
+      "record": "stroke.md",
+      "cases": [
+        "AI-STROKE-025",
+        "AI-STROKE-026",
+        "AI-STROKE-027",
+        "AI-STROKE-028",
+        "AI-STROKE-029",
+        "AI-STROKE-030"
+      ]
+    },
+    {
+      "operation": "编辑 2 pt 粗细",
+      "check": "Esc 会应用 6 pt。另一次输入 5 后按 Tab 进入限制。Shift+↑ 直接到 10 pt，Shift+↓ 临时关闭描边。",
+      "record": "stroke.md",
+      "cases": [
+        "AI-STROKE-034",
+        "AI-STROKE-035",
+        "AI-STROKE-038",
+        "AI-STROKE-041"
+      ]
+    },
+    {
+      "operation": "比较框中数值与对象不透明度",
+      "check": "40% 和 100% 混选显示 0%。输入 63.5 并按 Enter 后显示 64%，对象保留 63.5%。",
+      "record": "transparency.md",
+      "cases": [
+        "AI-TRANSPARENCY-016",
+        "AI-TRANSPARENCY-017",
+        "AI-TRANSPARENCY-018",
+        "AI-TRANSPARENCY-023"
+      ]
+    },
+    {
+      "operation": "释放、停用、取消链接蒙版",
+      "check": "释放后恢复两条路径的选择。停用显示红叉。取消链接显示带斜线的链条，蒙版仍在。",
+      "record": "transparency.md",
+      "cases": [
+        "AI-TRANSPARENCY-029",
+        "AI-TRANSPARENCY-032",
+        "AI-TRANSPARENCY-035",
+        "AI-TRANSPARENCY-038"
+      ]
+    }
+  ]
 }

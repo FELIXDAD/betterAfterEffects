@@ -5,7 +5,6 @@
 //! prepare frame N+2 while a second thread builds the graph for N+1 and
 //! the render thread encodes N. The UI presents completed frames.
 
-use crate::disk_frames::DiskFrames;
 use crate::gpu_preview::{PreviewEffects, PreviewImage, PreviewSources, RenderEngine};
 use crate::preview_snapshot::PreviewSnapshot;
 use bae_anim::{AttrError, Evaluator, FrameReads};
@@ -18,6 +17,7 @@ use bae_gpu::{
 use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
 use bae_render::cache::{FrameCache, FrameKey};
 use bae_render::{AnimEvaluator, IRect, OutputTarget, RenderPurpose};
+use bae_ui_panels::disk_frames::DiskFrames;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -2768,7 +2768,7 @@ fn cache_worker(
     rx: Arc<Mutex<std::sync::mpsc::Receiver<CacheWrite>>>,
     recycle: std::sync::mpsc::SyncSender<ram::Buffers>,
 ) {
-    use crate::disk_frames::SaveImage;
+    use bae_ui_panels::disk_frames::SaveImage;
     loop {
         // Drop the receiver lock before mapping or copying any pixels.
         let received = rx.lock().unwrap().recv();

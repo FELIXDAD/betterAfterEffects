@@ -18,6 +18,7 @@ use bae_vector::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
 use egui::{Color32, CursorIcon, Modifiers, Pos2, Stroke, Ui, vec2};
 use serde_json::{Value as Json, json};
 
+use super::guides::{Guides, told};
 use crate::state::DrawState;
 
 /// Points of the screen: a handle each way, how near one has to be, and how far outside of a corner
@@ -120,6 +121,9 @@ enum Doing {
     },
     Moving {
         from: Point,
+        /// Where all of it is before, and the anchor of it that was taken hold of.
+        area: Option<Rect>,
+        grabbed: Option<Point>,
     },
     Framing {
         from: Point,
@@ -246,6 +250,7 @@ fn done(does: &Json) -> Option<Affine> {
 pub struct Select {
     doing: Doing,
     dragged: Dragged,
+    guides: Guides,
     /// The outlines of the selection, at which revision, in the drawing.
     outlines: Option<(u64, Vec<PrimPath>, Vec<bae_vector::kurbo::BezPath>)>,
 }
@@ -292,6 +297,10 @@ impl Select {
                         inside,
                     },
                 };
+                if let Doing::Scaling { .. } = self.doing {
+                    let area = seen(response.rect, screen);
+                    (self.guides).begin(cx.stage, state, units, area, &selection);
+                }
             }
             return;
         }
@@ -325,7 +334,15 @@ impl Select {
                                 false => vec![hit],
                             });
                         }
-                        Doing::Moving { from }
+                        let goes = state.selection(cx.stage);
+                        let area = seen(response.rect, screen);
+                        (self.guides).begin(cx.stage, state, units, area, &goes);
+                        let frame = state.frame(cx.stage);
+                        Doing::Moving {
+                            from,
+                            area: frame.map(|f| f.to.transform_rect_bbox(f.area)),
+                            grabbed: grabbed(cx.stage, &goes, from, REACH / screen.zoom),
+                        }
                     }
                 };
             } else if !down {
@@ -362,14 +379,38 @@ impl Select {
                 }
                 return;
             }
-            Doing::Moving { from } => {
+            Doing::Moving {
+                from,
+                area,
+                grabbed,
+            } => {
                 let mut by = point - *from;
+                let mut free = [true; 2];
                 if modifiers.shift {
                     by = along(by, 45.0);
+                    // (On the way it goes, and not off it.)
+                    free = [by.y.abs() < 1e-9, by.x.abs() < 1e-9];
                 }
+                if let Some(area) = area {
+                    let grabbed = grabbed.map(|at| at + by);
+                    by += self
+                        .guides
+                        .hold(*area + by, grabbed, screen, free, modifiers);
+                }
+                let units = state.units(cx.stage);
+                (self.guides).tell(told(&[("dX", by.x), ("dY", by.y)], &units));
                 json!({"move": [by.x, by.y]})
             }
-            Doing::Scaling { frame, handle } => scaled(frame, *handle, point, modifiers),
+            Doing::Scaling { frame, handle } => {
+                let free = handle.map(|v| v != 0.5 && frame.turned == 0.0 && !modifiers.shift);
+                let to = self.guides.hold_point(point, screen, free);
+                let does = scaled(frame, *handle, to, modifiers);
+                let of = |k: usize| does["scale"][k].as_f64().unwrap_or(100.0).abs() / 100.0;
+                let size = [frame.area.width() * of(0), frame.area.height() * of(1)];
+                let units = state.units(cx.stage);
+                (self.guides).tell(told(&[("W", size[0]), ("H", size[1])], &units));
+                does
+            }
             Doing::Turning { frame, from } => {
                 let middle = frame.at([0.5; 2]);
                 let angle = |p: Point| (p - middle).atan2().to_degrees();
@@ -387,6 +428,7 @@ impl Select {
         dragged.step(ui, cx, units, state, &selection, does, copies, down);
         if !down {
             self.doing = Doing::Nothing;
+            self.guides.end();
         }
     }
 
@@ -394,6 +436,7 @@ impl Select {
     pub fn stop(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
         self.dragged.stop(cx, state);
         self.doing = Doing::Nothing;
+        self.guides.end();
     }
 
     /// Whether something is being dragged.
@@ -419,9 +462,14 @@ impl Select {
                 return Doing::Turning { frame, from };
             }
         }
+        let guide = match state.guide_lines.locked {
+            true => None,
+            false => state.lines.hit(from, REACH / screen.zoom),
+        };
         Doing::Pressed {
             from,
-            hit: pick::at(units, stage, from, REACH / screen.zoom),
+            // (Guides are over everything.)
+            hit: guide.or_else(|| pick::at(units, stage, from, REACH / screen.zoom)),
             more,
             inside: false,
         }
@@ -485,6 +533,7 @@ impl Select {
             p.rect_stroke(frame, 0.0, dim, egui::StrokeKind::Middle);
             return;
         }
+        self.guides.paint(p, screen, pointer);
         let Some(frame) = state.frame(stage).filter(|_| boxed) else {
             return;
         };
@@ -590,6 +639,28 @@ pub fn along(by: Vec2, step: f64) -> Vec2 {
     let angle = (by.atan2().to_degrees() / step).round() * step;
     let way = Vec2::from_angle(angle.to_radians());
     way * by.dot(way)
+}
+
+/// What of the drawing is on a canvas that is at `area` on the screen.
+pub fn seen(area: egui::Rect, screen: Screen) -> Rect {
+    let corners = [
+        area.left_top(),
+        area.right_top(),
+        area.right_bottom(),
+        area.left_bottom(),
+    ];
+    let [a, b, c, d] = corners.map(|p| screen.point_at(p));
+    Rect::from_points(a, b).union(Rect::from_points(c, d))
+}
+
+/// The anchor of `objects` that is at `at`.
+fn grabbed(stage: &Stage, objects: &[PrimPath], at: Point, reach: f64) -> Option<Point> {
+    let mut all = Vec::new();
+    objects.iter().for_each(|o| outlines(stage, o, &mut all));
+    let ends = all.iter().flat_map(|path| path.elements());
+    let ends = ends.filter_map(|el| el.end_point());
+    let near = ends.filter(|p| (*p - at).hypot() <= reach);
+    near.min_by(|a, b| (*a - at).hypot().total_cmp(&(*b - at).hypot()))
 }
 
 /// The command for a handle dragged to `to`: Alt: about the middle, Shift: as wide as high.

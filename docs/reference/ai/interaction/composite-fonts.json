@@ -141,56 +141,67 @@
       "controls": [
         {
           "label": "复合字体",
+          "english": "Composite Fonts",
           "value": "[ 默认集 ]",
           "rect": [87.33, 52.0, 173.33, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [540.0, 52.0, 68.0, 21.33]
         },
         {
           "label": "字体表",
+          "english": "Font table",
           "value": "6 行，选中日本汉字",
           "rect": [22.0, 82.67, 586.0, 200.67]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 292.67, 72.0, 21.33]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "删除字体",
+          "english": "Delete font",
           "value": "灰显",
           "rect": [176.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "灰显",
           "rect": [459.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "自定…",
+          "english": "Custom...",
           "value": "灰显",
           "rect": [536.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "显示示例",
+          "english": "Show Sample",
           "value": "折叠",
           "rect": [22.0, 324.0, 84.0, 21.33]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [419.33, 384.67, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [516.0, 384.67, 92.67, 26.0]
         }
@@ -334,71 +345,85 @@
       "controls": [
         {
           "label": "复合字体",
+          "english": "Composite Fonts",
           "value": "[ 默认集 ]",
           "rect": [87.33, 52.0, 173.33, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [540.0, 52.0, 68.0, 21.33]
         },
         {
           "label": "字体表",
+          "english": "Font table",
           "value": "6 行，选中日本汉字",
           "rect": [22.0, 82.67, 586.0, 200.67]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 292.67, 72.0, 21.33]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "删除字体",
+          "english": "Delete font",
           "value": "灰显",
           "rect": [176.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "灰显",
           "rect": [459.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "自定…",
+          "english": "Custom...",
           "value": "灰显",
           "rect": [536.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "隐藏示例",
+          "english": "Hide Sample",
           "value": "展开",
           "rect": [22.0, 324.0, 84.0, 21.33]
         },
         {
           "label": "示例图例",
+          "english": "Sample legend",
           "value": "7 项",
           "rect": [26.67, 360.0, 234.0, 16.67]
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "value": "100%",
           "rect": [525.33, 354.67, 83.33, 21.33]
         },
         {
           "label": "示例区",
+          "english": "Sample area",
           "value": "空",
           "rect": [22.67, 386.0, 586.0, 200.0]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [419.33, 616.0, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [516.0, 616.0, 92.67, 26.0]
         }
@@ -540,71 +565,85 @@
       "controls": [
         {
           "label": "复合字体",
+          "english": "Composite Fonts",
           "value": "[ 默认集 ]",
           "rect": [87.33, 52.0, 173.33, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [540.0, 52.0, 68.0, 21.33]
         },
         {
           "label": "字体表",
+          "english": "Font table",
           "value": "6 行，选中日本汉字",
           "rect": [22.0, 82.67, 586.0, 200.67]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 292.67, 72.0, 21.33]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "删除字体",
+          "english": "Delete font",
           "value": "灰显",
           "rect": [176.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "灰显",
           "rect": [459.33, 292.67, 72.0, 21.33]
         },
         {
           "label": "自定…",
+          "english": "Custom...",
           "value": "灰显",
           "rect": [536.0, 292.67, 72.67, 21.33]
         },
         {
           "label": "隐藏示例",
+          "english": "Hide Sample",
           "value": "展开",
           "rect": [22.0, 324.0, 84.0, 21.33]
         },
         {
           "label": "示例图例",
+          "english": "Sample legend",
           "value": "7 项",
           "rect": [26.67, 360.0, 234.0, 16.67]
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "value": "100%",
           "rect": [525.33, 354.67, 83.33, 21.33]
         },
         {
           "label": "示例区",
+          "english": "Sample area",
           "value": "空",
           "rect": [22.67, 386.0, 586.0, 200.0]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [419.33, 616.0, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [516.0, 616.0, 92.67, 26.0]
         }
@@ -746,71 +785,85 @@
       "controls": [
         {
           "label": "复合字体",
+          "english": "Composite Fonts",
           "value": "[ 默认集 ]",
           "rect": [87.33, 52.0, 173.33, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [820.0, 52.0, 68.0, 21.33]
         },
         {
           "label": "字体表",
+          "english": "Font table",
           "value": "6 行，选中日本汉字",
           "rect": [22.0, 90.67, 866.0, 232.67]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 332.67, 72.0, 30.67]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 332.67, 72.0, 30.67]
         },
         {
           "label": "删除字体",
+          "english": "Delete font",
           "value": "灰显",
           "rect": [176.0, 332.67, 72.67, 30.67]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "灰显",
           "rect": [739.33, 332.67, 72.0, 30.67]
         },
         {
           "label": "自定…",
+          "english": "Custom...",
           "value": "灰显",
           "rect": [816.0, 332.67, 72.67, 30.67]
         },
         {
           "label": "隐藏示例",
+          "english": "Hide Sample",
           "value": "展开",
           "rect": [22.0, 378.0, 84.0, 21.33]
         },
         {
           "label": "示例图例",
+          "english": "Sample legend",
           "value": "7 项",
           "rect": [26.67, 418.0, 234.0, 16.67]
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "value": "100%",
           "rect": [805.33, 412.67, 83.33, 21.33]
         },
         {
           "label": "示例区",
+          "english": "Sample area",
           "value": "空",
           "rect": [22.67, 448.0, 866.0, 205.33]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [699.33, 726.67, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [796.0, 726.67, 92.67, 26.0]
         }
@@ -900,5 +953,6 @@
       "result": "关闭窗口，回到文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

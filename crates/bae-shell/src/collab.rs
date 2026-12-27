@@ -11,6 +11,7 @@
 //! edits show up on the other machines within about a second. A `.bae`
 //! folder of an earlier version has the logs in itself.
 
+pub use bae_host::files::{others_edit, read_shared, was_shared};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -19,6 +20,7 @@ use bae_sync::{
     Access, ClientId, ConnectionState, ConnectionStatus, Failure, PeerPresence, Playhead,
     PresenceState, PropertyRef,
 };
+use bae_ui::craft::{Crafts, name_of};
 use bae_ui::presence::Collaborator;
 use bae_ui::{Invocation, ToolbarBadge};
 use egui::{Color32, Ui};
@@ -58,12 +60,6 @@ pub fn is_command(id: &str) -> bool {
     )
 }
 
-/// A folder that has been shared: the logs of the people editing it
-/// (`Document::share` makes the folder for them).
-pub fn was_shared(project: &Path) -> bool {
-    project.join("updates").is_dir()
-}
-
 /// Whoever opens a BAE project edits it together with the others who have
 /// it open: there is nothing to share or join (a `.bae` folder saved before
 /// that, without `updates/`, becomes one the first time it is opened). An
@@ -73,13 +69,6 @@ pub fn is_team_project(location: &Path) -> bool {
     !location
         .extension()
         .is_some_and(|x| x.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
-}
-
-/// Somebody has the project at `location` open, or it is a `.bae` folder
-/// with edits of others since its last save: it may not be replaced by
-/// another project. Touches the disk.
-pub fn others_edit(location: &Path) -> bool {
-    was_shared(location) || bae_sync::is_open(location)
 }
 
 /// The open project joins the others editing it ([`is_team_project`])
@@ -113,58 +102,6 @@ pub struct SoloView {
 pub const SAVE_AS_FOLDER_TO_SHARE: &str = "Save it as .bae or .baez to edit it together with others at the same time; when it is done, save it as an AE project for those who use AE.";
 
 pub use bae_platform::disk::on_network_volume;
-
-/// Merge into `stage` (and `history`) the edits of everyone sharing the
-/// project at `path` since its last save: they are in the logs next to it
-/// (`bae_sync::read_logs`, sync spec 4.9). For reading a
-/// project without joining its sharing: `bae render`, `bae export-json`,
-/// `bae mcp`, `bae pack`, `bae --headless`. The folder is only read, so
-/// whoever shares it does not notice. Nothing to do for a project that is
-/// not a shared folder. Blocks while the folder is read. Without `history`
-/// the folder's is read all the same: it says where the sublayers made while
-/// shared go (sync spec 2.5).
-pub fn read_shared(
-    path: &Path,
-    stage: &mut bae_model::Stage,
-    history: Option<&mut bae_sync::History>,
-) -> Result<(), bae_sync::SyncError> {
-    let folder = crate::document::project_path(path);
-    let mut own = None;
-    let history = match history {
-        Some(history) => Some(history),
-        None if was_shared(&folder) || folder.is_file() => Some(own.insert(
-            bae_sync::History::load(&folder).unwrap_or_else(|error| {
-                tracing::warn!("{}: {error}", folder.display());
-                bae_sync::History::new()
-            }),
-        )),
-        None => None,
-    };
-    let read = bae_sync::read_logs(&folder, stage, history, None)?;
-    if !read.incomplete.is_empty() {
-        tracing::warn!(
-            "{}: some edits are in no file of the shared folder (a log was deleted or cut              short after others read it): {:?} lack them",
-            folder.display(),
-            read.incomplete
-        );
-    }
-    if !read.skipped.is_empty() {
-        tracing::warn!(
-            "{}: files left out because they are damaged: {:?}",
-            folder.display(),
-            read.skipped
-        );
-    }
-    for (layer, existing) in &read.not_added {
-        tracing::warn!(
-            "{}: sublayer {layer} left out: its name differs from {existing}'s only in case or \
-             Unicode form, so the two would share their files (spec sync 4.1); its edits are not \
-             in what is read",
-            folder.display()
-        );
-    }
-    Ok(())
-}
 
 /// This program's ID in shared folders: the installation's
 /// ([`installation_id`]), with the program's name after it in BAI and BPR.
@@ -560,6 +497,7 @@ pub struct EditingTold(Vec<(String, PrimPath, String)>);
 /// blocked (both edits merge, the conflict notices explain the result); each
 /// person and property once, until that person stops changing it.
 pub fn editing_notice(
+    crafts: &Crafts,
     stage: &bae_model::Stage,
     mine: &[PropertyRef],
     others: &[Collaborator],
@@ -579,19 +517,12 @@ pub fn editing_notice(
             }
             told.0.push(key);
             if notice.is_none() {
-                let owner = bae_motion::query::owning_layer(stage, &m.path)
-                    .unwrap_or_else(|| m.path.clone());
+                let (owner, property) = name_of(crafts, stage, &m.path, &m.attr);
                 notice = Some(
                     tr("{name} is editing {layer} ▸ {property}")
                         .replace("{name}", &c.name)
-                        .replace(
-                            "{layer}",
-                            &bae_motion::query::display_name_of(stage, &owner),
-                        )
-                        .replace(
-                            "{property}",
-                            &bae_ui_motion::attr_display_name(stage, &m.path, &m.attr),
-                        ),
+                        .replace("{layer}", &owner)
+                        .replace("{property}", &property),
                 );
             }
         }
@@ -776,12 +707,13 @@ pub const AGENT_POINTER_IDLE: std::time::Duration = std::time::Duration::from_se
 /// itself or what has no position), saying what it does (`label`: the
 /// command's title, "Set Value": "Set Value · Position").
 pub fn agent_pointer(
+    crafts: &Crafts,
     stage: &bae_model::Stage,
     touch: &crate::document::AgentTouch,
     time: bae_model::Time,
     label: Option<&str>,
 ) -> Vec<bae_ui::pointers::Pointer> {
-    agent_pointer_viewer(stage, touch, time, label)
+    agent_pointer_viewer(crafts, stage, touch, time, label)
         .into_iter()
         .flat_map(|viewer| {
             // And on the row: the property it changed (the Timeline,
@@ -815,6 +747,7 @@ pub fn agent_pointer(
 
 /// [`agent_pointer`] in the viewer.
 fn agent_pointer_viewer(
+    crafts: &Crafts,
     stage: &bae_model::Stage,
     touch: &crate::document::AgentTouch,
     time: bae_model::Time,
@@ -837,7 +770,7 @@ fn agent_pointer_viewer(
     let what = touch
         .attr
         .as_deref()
-        .map(|attr| bae_ui_motion::attr_display_name(stage, &touch.path, attr))
+        .map(|attr| name_of(crafts, stage, &touch.path, attr).1)
         .unwrap_or_else(|| bae_motion::query::display_name_of(stage, &touch.path));
     let doing = match label.and_then(|l| l.split_once(": ").map(|(_, t)| t).or(Some(l))) {
         Some(title) if !title.is_empty() => format!("{} · {what}", tr(title)),
@@ -1386,8 +1319,10 @@ fn details(view: &SyncView) -> Option<String> {
 /// The connection's state in the toolbar, left of the workspaces; a click
 /// shows the folder, Details and Retry. An AE project says it is
 /// edited by one person at a time. The others' faces
-/// follow it on the left ([`bae_ui_motion::presence::faces`]).
-pub struct Badge;
+/// follow it on the left ([`bae_ui_panels::people::faces`]).
+///
+/// Its field: who says where they are.
+pub struct Badge(pub Arc<Crafts>);
 
 impl ToolbarBadge for Badge {
     fn ui(
@@ -1475,7 +1410,7 @@ impl ToolbarBadge for Badge {
             && ui.available_width()
                 >= width(&line(false).0)
                     + ui.spacing().item_spacing.x
-                    + bae_ui_motion::presence::ONE_FACE_W;
+                    + bae_ui_panels::people::ONE_FACE_W;
         let (text, dot) = line(!faces_fit);
         let full = line(true).0;
         let galley = ui.painter().layout_no_wrap(
@@ -1564,7 +1499,10 @@ impl ToolbarBadge for Badge {
         });
         // The others' faces, left of the status.
         let faces = faces_fit
-            .then(|| bae_ui_motion::presence::faces(ui, resources, stage))
+            .then(|| {
+                let place = |who: &_| bae_ui::craft::place_of(&self.0, stage, who);
+                bae_ui_panels::people::faces(ui, resources, &place)
+            })
             .flatten();
         out.or(faces)
     }
@@ -2616,26 +2554,27 @@ mod tests {
             },
             ..Default::default()
         };
+        let crafts = crate::testing::crafts();
         let mut told = EditingTold::default();
-        let first = editing_notice(&stage, &mine, &[xiaolin(true)], &mut told);
+        let first = editing_notice(&crafts, &stage, &mine, &[xiaolin(true)], &mut told);
         assert_eq!(
             first.as_deref(),
             Some("小林 is editing Shape Layer 1 ▸ Position")
         );
         assert_eq!(
-            editing_notice(&stage, &mine, &[xiaolin(true)], &mut told),
+            editing_notice(&crafts, &stage, &mine, &[xiaolin(true)], &mut told),
             None
         );
         // Not changing anything this user changes: nothing.
         assert_eq!(
-            editing_notice(&stage, &[], &[xiaolin(true)], &mut told),
+            editing_notice(&crafts, &stage, &[], &[xiaolin(true)], &mut told),
             None
         );
         // They stopped, then started again.
         assert_eq!(
-            editing_notice(&stage, &mine, &[xiaolin(false)], &mut told),
+            editing_notice(&crafts, &stage, &mine, &[xiaolin(false)], &mut told),
             None
         );
-        assert!(editing_notice(&stage, &mine, &[xiaolin(true)], &mut told).is_some());
+        assert!(editing_notice(&crafts, &stage, &mine, &[xiaolin(true)], &mut told).is_some());
     }
 }

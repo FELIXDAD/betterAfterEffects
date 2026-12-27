@@ -1,9 +1,13 @@
 //! The canvas: the picture of the open document ([`crate::pictures`]), that can be moved about,
 //! zoomed and turned; around it rulers and the status bar.
 
+use std::sync::Arc;
+
 use bae_blocks::{Blocks, OpenBlocks};
+use bae_gpu::GpuContext;
+use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{PrimPath, Stage};
-use bae_photo::commands::StrokeParams;
+use bae_photo::commands::{Painter, StrokeParams};
 use bae_photo::query::{self, PhotoInfo};
 use bae_photo::tiles::SIDE;
 use bae_ui::dock::{DocumentTab, DocumentTabAction, TabInfo};
@@ -20,7 +24,8 @@ use serde_json::json;
 
 use crate::brushes;
 use crate::painting::{Asks, Painting};
-use crate::pictures::Pictures;
+use crate::pictures::{self, Pictures};
+use crate::screen::{Card, Drew, Seen};
 use crate::state::{self, SharedPhoto};
 use crate::status::{self, Status};
 
@@ -52,6 +57,9 @@ fn steps(fine: f64) -> Vec<f64> {
 pub struct Canvas {
     state: SharedPhoto,
     pictures: Pictures,
+    /// Where there is a graphics card. It draws, if `by_card`; else the processor does.
+    screen: Option<Card>,
+    by_card: bool,
     painting: Painting,
     /// Where the last stroke ended: with Shift the next one begins there.
     last: Option<(PrimPath, [f64; 2])>,
@@ -71,6 +79,8 @@ impl Canvas {
         Canvas {
             state,
             pictures: Pictures::default(),
+            screen: screen(spawn.resources),
+            by_card: false,
             painting: Painting::default(),
             last: None,
             sizes: None,
@@ -149,16 +159,60 @@ impl Canvas {
             let off = (pos - on_screen[0]) / 16.0;
             pos2(off.x, off.y)
         };
-        let inside = |x: f64, y: f64, _| pos2(x as f32, y as f32);
-        for (level, at) in self.pictures.empty() {
-            p.extend(quad(checks, level, at, &squares).map(egui::Shape::mesh));
+        let mut all = match &self.screen {
+            Some(screen) if self.by_card => screen.all(),
+            _ => Vec::new(),
+        };
+        if all.is_empty() {
+            for (level, at) in self.pictures.empty() {
+                p.extend(quad(checks, level, at, &squares).map(egui::Shape::mesh));
+            }
+            let whole = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+            let made = self.pictures.all().into_iter();
+            all = made.map(|(key, texture)| (key, texture, whole)).collect();
+        } else {
+            self.pictures.rest();
         }
-        for ((level, at), texture) in self.pictures.all() {
+        for ((level, at), texture, uv) in all {
+            let inside = |x: f64, y: f64, _| uv.lerp_inside(vec2(x as f32, y as f32));
             p.extend(quad(checks, level, at, &squares).map(egui::Shape::mesh));
             p.extend(quad(texture, level, at, &inside).map(egui::Shape::mesh));
         }
         let edge = Stroke::new(1.0, Color32::from_rgb(0x0a, 0x0a, 0x0a));
         p.add(egui::Shape::closed_line(on_screen.to_vec(), edge));
+    }
+
+    /// `false`: it did not, the processor has to.
+    fn draw_by_card(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        info: &PhotoInfo,
+        look: Screen,
+    ) -> bool {
+        let by_processor = self.painting.is_by_card() == Some(false);
+        let blocks = cx.resources.get::<OpenBlocks>().and_then(OpenBlocks::get);
+        let (Some(screen), Some(blocks), false) = (&mut self.screen, blocks, by_processor) else {
+            return false;
+        };
+        let Some((_, plan, _)) = self.pictures.seen() else {
+            return false;
+        };
+        let near = pictures::level(look.zoom * f64::from(ui.pixels_per_point()));
+        for level in near..=pictures::FARTHEST {
+            let tiles = pictures::seen(info, look, self.area, level);
+            let seen = Seen {
+                plan: &plan,
+                level,
+                tiles: &tiles,
+            };
+            match screen.draw(ui.ctx(), &blocks, &seen) {
+                Drew::All => return true,
+                Drew::TooMuch => {}
+                Drew::No => return false,
+            }
+        }
+        false
     }
 
     /// The brush and the eraser. `tool`: which, if the pointer is theirs.
@@ -209,20 +263,28 @@ impl Canvas {
                 } if self.painting.is_down() => {
                     let at = on(screen, pos);
                     points.push(pen(at));
-                    self.painting.go(std::mem::take(&mut points));
+                    let some = std::mem::take(&mut points);
+                    self.painting.go(some, self.screen.as_mut());
                     self.painting.end();
                     self.last = Some((info.path.clone(), at));
                 }
                 _ => {}
             }
         }
-        self.painting.go(points);
+        self.painting.go(points, self.screen.as_mut());
         // (Released where nobody saw it: over another window, or while a dialog came.)
         if self.painting.is_down() && !ui.input(|i| i.pointer.primary_down()) {
             self.painting.end();
         }
         self.painting.look(cx.stage, &self.pictures);
-        for asks in self.painting.take(ui, &blocks, &mut self.pictures) {
+        let screen_of = self
+            .screen
+            .as_mut()
+            .filter(|_| self.painting.is_by_card() == Some(true));
+        let asked = self
+            .painting
+            .take(ui, &blocks, &mut self.pictures, screen_of);
+        for asks in asked {
             match asks {
                 Asks::Put(params) => cx.invoke_with("photo.put_pixels", params),
                 Asks::NotHere => cx.notice(tr(NOT_HERE)),
@@ -271,8 +333,14 @@ impl Canvas {
         };
         let step = if erases { "Eraser Tool" } else { "Brush Tool" };
         drop(state);
+        // (Those that are open are shown by one or the other, and this one with them.)
+        let by_card = self.painting.is_by_card().unwrap_or(self.by_card);
+        let screen = self.screen.as_mut().filter(|_| by_card);
+        let pictures = &self.pictures;
+        let painter = Painter::begin(cx.stage, blocks.clone(), &params);
+        let painter = painter.map_err(|e| e.to_string())?;
         self.painting
-            .begin(ui.ctx(), cx.stage, blocks, &self.pictures, &params, step)
+            .begin(ui.ctx(), painter, blocks, pictures, screen, step)
     }
 
     /// With Alt the brush is a pipette (PS-BRUSHTOOL-012).
@@ -383,6 +451,14 @@ pub const ZH: &[(&str, &str)] = &[
     (NO_PIXELS, "这个图层没有自己的像素，画不上去"),
     (HIDDEN, "图层是隐藏的，画不上去"),
 ];
+
+/// `BAE_PHOTO_PROCESSOR=1`: the processor draws, for comparing.
+fn screen(resources: &bae_app::Resources) -> Option<Card> {
+    let gpu = resources.get::<Arc<GpuContext>>()?.clone();
+    let registry = resources.get::<Arc<ViewportTextureRegistry>>()?.clone();
+    let not = std::env::var_os("BAE_PHOTO_PROCESSOR").is_some();
+    (!not).then(|| Card::new(gpu, registry))
+}
 
 /// Left, top, right, bottom of the canvas, as the layers count.
 pub fn bounds(info: &PhotoInfo) -> [f64; 4] {
@@ -510,11 +586,15 @@ impl Panel for Canvas {
             state.pointer = at.map(|p| [p.x, p.y]);
             (screen, taken)
         };
-        self.painting.settle(&mut self.pictures);
+        self.painting
+            .settle(&mut self.pictures, self.screen.as_mut());
         self.pictures.look(cx.stage, &info);
         let paints = brushes::paints(tool).filter(|_| !taken);
         self.paint_with(ui, cx, &info, &response, screen, paints);
-        self.pictures.make(ui, cx, &info, screen, area);
+        self.by_card = self.draw_by_card(ui, cx, &info, screen);
+        if !self.by_card {
+            self.pictures.make(ui, cx, &info, screen, area);
+        }
         self.paint(ui, &info, screen);
         if let Some(tool) = paints {
             self.cursor(ui, &response, screen, tool);
@@ -530,7 +610,10 @@ impl Panel for Canvas {
             zoom: screen.zoom * fine,
             tool,
             lacks: self.pictures.lacks(),
-            waits: self.pictures.waits(),
+            waits: match &self.screen {
+                Some(screen) if self.by_card => screen.waits(),
+                _ => self.pictures.waits(),
+            },
         };
         if let Some(zoom) = self.status.ui(ui, cx, foot, &below)
             && let Some(look) = self.state.lock().looks.get_mut(&info.path)

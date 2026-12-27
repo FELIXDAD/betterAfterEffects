@@ -93,62 +93,74 @@
     {
       "label": "模式",
       "rect": [107.33, 52.0, 90.0, 21.33],
-      "value": "正片叠底"
+      "value": "正片叠底",
+      "english": "Mode"
     },
     {
       "label": "不透明度",
       "rect": [107.33, 83.33, 88.67, 20.67],
-      "value": "75%"
+      "value": "75%",
+      "english": "Opacity"
     },
     {
       "label": "X 位移",
       "rect": [107.33, 114.0, 88.67, 21.33],
-      "value": "7 pt"
+      "value": "7 pt",
+      "english": "X Offset"
     },
     {
       "label": "Y 位移",
       "rect": [107.33, 145.33, 88.67, 20.67],
-      "value": "7 pt"
+      "value": "7 pt",
+      "english": "Y Offset"
     },
     {
       "label": "模糊",
       "rect": [107.33, 176.0, 88.67, 21.33],
-      "value": "5 pt"
+      "value": "5 pt",
+      "english": "Blur"
     },
     {
       "label": "颜色",
       "rect": [108.67, 211.33, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Color"
     },
     {
       "label": "色块",
       "rect": [186.0, 208.67, 18.0, 18.0],
-      "value": "#000000"
+      "value": "#000000",
+      "english": "Color swatch"
     },
     {
       "label": "暗度",
       "rect": [216.0, 210.67, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Darkness"
     },
     {
       "label": "暗度数值",
       "rect": [292.0, 206.67, 52.67, 21.33],
-      "value": "100%，灰"
+      "value": "100%，灰",
+      "english": "Darkness value"
     },
     {
       "label": "预览",
       "rect": [23.33, 256.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [155.33, 250.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [252.0, 250.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -179,5 +191,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -200,11 +200,7 @@ impl Look<'_> {
             false => Stroke::new(1.0, colors::SEPARATOR),
         };
         p.rect_stroke(body, 2.0, line, StrokeKind::Inside);
-        for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
-            if let Some(t) = t {
-                self.transition(p, clip, t, comes, rect);
-            }
-        }
+        self.transitions(p, clip, rect);
         if self.shows.clip_markers && body.width() > 12.0 {
             let p = p.with_clip_rect(body.intersect(p.clip_rect()));
             for m in markers::on_clip(self.session, self.stage, clip) {
@@ -266,6 +262,15 @@ impl Look<'_> {
             return String::new();
         };
         crate::name_of(self.stage, source)
+    }
+
+    /// Those of a clip, over its small picture too.
+    pub fn transitions(&self, p: &Painter, clip: &Clip, row: Rect) {
+        for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
+            if let Some(t) = t {
+                self.transition(p, clip, t, comes, row);
+            }
+        }
     }
 
     fn transition(&self, p: &Painter, clip: &Clip, t: &Transition, comes: bool, row: Rect) {

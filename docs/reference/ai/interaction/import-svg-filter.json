@@ -43,56 +43,67 @@
   "controls": [
     {
       "label": "前进和后退",
+      "english": "Forward and Back",
       "state": "导航区",
       "rect": [11.33, 38.0, 97.33, 32.0]
     },
     {
       "label": "向上",
+      "english": "Up",
       "state": "导航区",
       "rect": [108.67, 34.67, 36.67, 36.67]
     },
     {
       "label": "地址栏",
+      "english": "Address bar",
       "state": "内容略",
       "rect": [145.33, 30.0, 829.33, 46.67]
     },
     {
       "label": "搜索",
+      "english": "Search",
       "state": "内容略",
       "rect": [981.33, 36.0, 204.0, 36.0]
     },
     {
       "label": "目录树",
+      "english": "Folder tree",
       "state": "内容略",
       "rect": [9.33, 110.67, 154.0, 515.33]
     },
     {
       "label": "文件列表",
+      "english": "File list",
       "state": "未选文件",
       "rect": [167.33, 110.67, 912.0, 515.33]
     },
     {
       "label": "文件名",
+      "english": "File name",
       "state": "空",
       "rect": [205.33, 642.0, 769.33, 22.0]
     },
     {
       "label": "文件类型",
+      "english": "File type",
       "state": "所有文件 (*.*)",
       "rect": [986.67, 642.0, 188.0, 21.33]
     },
     {
       "label": "打开",
+      "english": "Open",
       "state": "未点",
       "rect": [986.67, 669.33, 88.0, 26.0]
     },
     {
       "label": "取消",
+      "english": "Cancel",
       "state": "用 Esc 返回",
       "rect": [1086.67, 669.33, 88.0, 26.0]
     },
     {
       "label": "调整大小",
+      "english": "Resize",
       "state": "右下角",
       "rect": [1175.33, 695.33, 17.33, 17.33]
     }
@@ -120,5 +131,6 @@
       "result": "返回原文档。矩形仍选中，路径数仍为 9。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }
