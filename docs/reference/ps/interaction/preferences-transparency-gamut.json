@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESTRANSPARENCYGAMUT-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Grid Size"
         },
         {
           "kind": "ComboBox",
@@ -80,7 +82,9 @@
             116.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Medium",
+          "display": "中"
         },
         {
           "kind": "Static",
@@ -96,7 +100,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Grid Colors"
         },
         {
           "kind": "ComboBox",
@@ -107,7 +112,9 @@
             116.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Light",
+          "display": "淡"
         },
         {
           "kind": "Static",
@@ -123,7 +130,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Static",
@@ -139,7 +147,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -155,7 +164,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "display": "100",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -171,7 +183,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -187,7 +200,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -203,7 +217,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -219,7 +234,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -235,7 +251,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -255,7 +272,8 @@
             124.67,
             42.67,
             42.67
-          ]
+          ],
+          "en": "White"
         },
         {
           "label": "灰色",
@@ -264,7 +282,8 @@
             124.67,
             42.67,
             42.67
-          ]
+          ],
+          "en": "Gray"
         },
         {
           "label": "网格预览",
@@ -273,7 +292,8 @@
             68.0,
             96.0,
             96.0
-          ]
+          ],
+          "en": "Grid Preview"
         },
         {
           "label": "色域警告颜色",
@@ -282,18 +302,22 @@
             214.0,
             42.67,
             42.67
-          ]
+          ],
+          "en": "Gamut Warning Color"
         }
       ],
       "screenshot": "preferences-transparency-gamut.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,

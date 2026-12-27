@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESGUIDESGRIDSLICES-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Canvas"
         },
         {
           "kind": "ComboBox",
@@ -80,7 +82,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Cyan",
+          "display": "青色"
         },
         {
           "kind": "ComboBox",
@@ -91,7 +95,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Solid",
+          "display": "实线"
         },
         {
           "kind": "Static",
@@ -107,7 +113,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Artboards"
         },
         {
           "kind": "ComboBox",
@@ -118,7 +125,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Light Blue",
+          "display": "浅蓝色"
         },
         {
           "kind": "ComboBox",
@@ -129,7 +138,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Solid",
+          "display": "实线"
         },
         {
           "kind": "Button",
@@ -146,7 +157,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Inactive Artboard Guides"
         },
         {
           "kind": "Static",
@@ -162,7 +174,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Inactive Artboards"
         },
         {
           "kind": "ComboBox",
@@ -173,7 +186,9 @@
             180.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Light Blue",
+          "display": "浅蓝色"
         },
         {
           "kind": "ComboBox",
@@ -184,7 +199,9 @@
             150.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Dashed",
+          "display": "虚线"
         },
         {
           "kind": "Static",
@@ -200,7 +217,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Smart Guides"
         },
         {
           "kind": "ComboBox",
@@ -211,7 +229,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Magenta",
+          "display": "洋红"
         },
         {
           "kind": "Static",
@@ -227,7 +247,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Line Color"
         },
         {
           "kind": "ComboBox",
@@ -238,7 +259,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Light Blue",
+          "display": "浅蓝色"
         },
         {
           "kind": "Edit",
@@ -254,7 +277,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Layer Bounds Line Width",
+          "display": "1 像素",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -270,7 +296,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Panel Color"
         },
         {
           "kind": "ComboBox",
@@ -281,7 +308,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Light Blue",
+          "display": "浅蓝色"
         },
         {
           "kind": "Static",
@@ -297,7 +326,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "ComboBox",
@@ -308,7 +338,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Custom",
+          "display": "自定"
         },
         {
           "kind": "ComboBox",
@@ -319,7 +351,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Solid",
+          "display": "实线"
         },
         {
           "kind": "Static",
@@ -335,7 +369,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gridline Every"
         },
         {
           "kind": "Edit",
@@ -351,7 +386,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gridline Every",
+          "display": "25",
+          "unit": "mm"
         },
         {
           "kind": "ComboBox",
@@ -362,7 +400,9 @@
             120.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Millimeters",
+          "display": "毫米"
         },
         {
           "kind": "Static",
@@ -378,7 +418,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Subdivisions"
         },
         {
           "kind": "Edit",
@@ -394,7 +435,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Subdivisions",
+          "display": "4"
         },
         {
           "kind": "Static",
@@ -410,7 +453,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Line Color"
         },
         {
           "kind": "ComboBox",
@@ -421,7 +465,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Light Blue",
+          "display": "浅蓝色"
         },
         {
           "kind": "Button",
@@ -438,7 +484,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Slice Numbers"
         },
         {
           "kind": "Static",
@@ -454,7 +501,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Path Options"
         },
         {
           "kind": "ComboBox",
@@ -465,7 +513,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认值"
         },
         {
           "kind": "Edit",
@@ -481,7 +531,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Path Width",
+          "display": "1 像素",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -497,7 +550,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Control Color"
         },
         {
           "kind": "ComboBox",
@@ -508,7 +562,9 @@
             180.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认值"
         },
         {
           "kind": "Button",
@@ -524,7 +580,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -540,7 +597,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -556,7 +614,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -572,7 +631,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -592,7 +652,8 @@
             62.0,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Guide Swatch"
         },
         {
           "label": "画板色样",
@@ -601,7 +662,8 @@
             102.0,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Artboard Guide Swatch"
         },
         {
           "label": "非现用画板色样",
@@ -610,7 +672,8 @@
             168.67,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Inactive Artboard Guide Swatch"
         },
         {
           "label": "智能参考线色样",
@@ -619,7 +682,8 @@
             208.67,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Smart Guide Swatch"
         },
         {
           "label": "图层边界色样",
@@ -628,7 +692,8 @@
             280.67,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Layer Bounds Swatch"
         },
         {
           "label": "网格色样",
@@ -637,30 +702,39 @@
             380.67,
             32.0,
             32.0
-          ]
+          ],
+          "en": "Grid Swatch"
         }
       ],
       "screenshot": "preferences-guides-grid-slices.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "图层边界线宽",
-          "display": "1 像素"
+          "display": "1 像素",
+          "en": "Layer Bounds Line Width",
+          "unit": "px"
         },
         {
           "label": "网格线间隔",
-          "display": "25"
+          "display": "25",
+          "en": "Gridline Every",
+          "unit": "mm"
         },
         {
           "label": "子网格",
-          "display": "4"
+          "display": "4",
+          "en": "Subdivisions"
         },
         {
           "label": "路径线宽",
-          "display": "1 像素"
+          "display": "1 像素",
+          "en": "Path Width",
+          "unit": "px"
         }
       ],
       "styleResizable": false,
