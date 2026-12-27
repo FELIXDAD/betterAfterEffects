@@ -220,6 +220,23 @@ fn pins(p: &Painter, at: Rect) {
     }
 }
 
+/// A wave of sound, and what to do under it.
+fn guide(p: &Painter, at: Rect, text: &str) {
+    let middle = pos2(at.center().x, at.top() + 26.0);
+    for (i, high) in [10.0, 22.0, 34.0, 22.0, 38.0, 18.0, 8.0]
+        .into_iter()
+        .enumerate()
+    {
+        let x = middle.x + 6.0 * (i as f32 - 3.0);
+        let bar = Rect::from_center_size(pos2(x, middle.y), vec2(3.0, high));
+        p.rect_filled(bar, 1.5, colors::ICON);
+    }
+    let font = theme::font(15.0);
+    let text = p.layout(text.to_owned(), font, colors::TEXT, at.width() - 24.0);
+    let place = pos2(at.center().x - text.size().x / 2.0, at.top() + 54.0);
+    p.galley(place, text, colors::TEXT);
+}
+
 /// How bright the interface can be.
 fn themes(p: &Painter, at: Rect) {
     let names = ["Darkest", "Dark", "Light"];
@@ -293,6 +310,7 @@ pub(crate) fn own(ui: &mut Ui, habits: &Habits, part: &Part) -> bool {
     };
     let known = [
         "picture",
+        "guide",
         "scopes",
         "look_picture",
         "tint_wheels",
@@ -342,6 +360,7 @@ pub(crate) fn own(ui: &mut Ui, habits: &Habits, part: &Part) -> bool {
             }
         }
         "scopes" => scopes(&p, at),
+        "guide" => guide(&p, at, name),
         "tint_wheels" => wheels(&p, at, &["Shadow Tint", "Highlight Tint"]),
         "color_wheels" => wheels(&p, at, &["Shadows", "Midtones", "Highlights"]),
         "correction_wheels" => wheels(&p, at, &["Midtones"]),
