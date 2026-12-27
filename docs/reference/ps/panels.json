@@ -713,7 +713,8 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
-        "paragraph"
+        "paragraph",
+        "paragraph-hyphen"
       ],
       "en": "Paragraph",
       "enSource": "menu"

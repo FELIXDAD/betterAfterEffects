@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 346 对记录、2211 条用例。337 对包含 layout 数组，共 1447 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 347 对记录、2219 条用例。338 对包含 layout 数组，共 1454 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -36,7 +36,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 导航器 | `static.navigator` | 可用 | [navigator](interaction/navigator.md)、[navigator-options](interaction/navigator-options.md) |
 | 预览 | `static.patchmatchfillpreview` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md)、[content-aware-fill-limits](interaction/content-aware-fill-limits.md) |
 | 字符 | `static.textcharacter` | 可用 | [character](interaction/character.md) |
-| 段落 | `static.textparagraph` | 可用 | [paragraph](interaction/paragraph.md) |
+| 段落 | `static.textparagraph` | 可用 | [paragraph](interaction/paragraph.md)、[paragraph-hyphen](interaction/paragraph-hyphen.md) |
 | 字符样式 | `static.textcharstyle` | 可用 | [character-styles](interaction/character-styles.md) |
 | 段落样式 | `static.textparastyle` | 可用 | [paragraph-style-options](interaction/paragraph-style-options.md)、[paragraph-styles](interaction/paragraph-styles.md) |
 | 字形 | `static.textglyphspanel` | 可用 | [glyphs](interaction/glyphs.md) |
@@ -285,6 +285,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [形状与图框选项栏范围](interaction/option-limits-shape.md) | 31 | 31 | 0 | 0 | — |
 | [选项栏下拉列表](interaction/option-lists.md) | 56 | 56 | 0 | 0 | — |
 | [选项栏](interaction/options.md) | 70 | 70 | 0 | 0 | — |
+| [连字符连接](interaction/paragraph-hyphen.md) | 8 | 7 | 0 | 0 | — |
 | [段落样式选项](interaction/paragraph-style-options.md) | 13 | 12 | 0 | 0 | — |
 | [段落样式](interaction/paragraph-styles.md) | 5 | 4 | 1 | 1 | 12 |
 | [段落](interaction/paragraph.md) | 14 | 11 | 0 | 0 | 17 |
