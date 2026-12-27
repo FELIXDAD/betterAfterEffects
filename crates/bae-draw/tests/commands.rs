@@ -1094,3 +1094,124 @@ fn an_offset_path_is_below_its_own() {
     let gone = json!({"objects": new["paths"], "offset": -50.0});
     assert!(me.tries("art.offset_path", gone).is_err());
 }
+
+/// Measured in Illustrator 30.4 with the menu's Clear: which anchors and pieces were selected, and
+/// what was left, the topmost first.
+#[test]
+fn points_are_deleted_as_in_illustrator() {
+    let square = [
+        [100.0, 100.0],
+        [100.0, 200.0],
+        [200.0, 200.0],
+        [200.0, 100.0],
+    ];
+    let line = [
+        [100.0, 100.0],
+        [150.0, 200.0],
+        [200.0, 100.0],
+        [250.0, 200.0],
+        [300.0, 100.0],
+    ];
+    type Parts<'a> = &'a [&'a [usize]];
+    let cases: [(bool, &[usize], &[usize], Parts<'_>); 13] = [
+        (true, &[], &[0], &[&[1, 2, 3, 0]]),
+        (true, &[1], &[], &[&[2, 3, 0]]),
+        (true, &[1, 2], &[], &[&[3, 0]]),
+        (true, &[0, 2], &[], &[&[1], &[3]]),
+        (true, &[2], &[0], &[&[1], &[3, 0]]),
+        (true, &[], &[0, 2], &[&[1, 2], &[3, 0]]),
+        (false, &[], &[1], &[&[0, 1], &[2, 3, 4]]),
+        (false, &[], &[0], &[&[0], &[1, 2, 3, 4]]),
+        (false, &[2], &[], &[&[0, 1], &[3, 4]]),
+        (false, &[1], &[], &[&[0], &[2, 3, 4]]),
+        (false, &[0], &[], &[&[1, 2, 3, 4]]),
+        (false, &[4], &[], &[&[0, 1, 2, 3]]),
+        (true, &[0, 1, 2, 3], &[], &[]),
+    ];
+    let corners = |all: &[[f64; 2]]| all.iter().map(|p| vec![p[0], p[1]]).collect::<Vec<_>>();
+    for (closed, anchors, pieces, wanted) in cases {
+        let mut me = Person::new("me");
+        let made = me.run("drawing.create", json!({}));
+        let points: &[[f64; 2]] = if closed { &square } else { &line };
+        let path =
+            json!({"kind": "path", "outline": [{"closed": closed, "anchors": corners(points)}]});
+        let objects = json!([
+            rectangle("above", [0.0; 2], [9.0; 2]),
+            path,
+            rectangle("below", [0.0; 2], [9.0; 2])
+        ]);
+        let new = me.run(
+            "art.create",
+            json!({"within": made["layer"], "objects": objects}),
+        );
+        let before = me.text();
+        let of = |all: &[usize]| all.iter().map(|a| [0, *a]).collect::<Vec<_>>();
+        let points_of =
+            json!({"path": new["paths"][1], "anchors": of(anchors), "pieces": of(pieces)});
+        let out = me.run(
+            "art.delete_points",
+            json!({"points": [points_of], "prims": ["path_x"]}),
+        );
+        let all = me.stage.children(&p(&made["layer"]));
+        assert_eq!(all.first(), Some(&p(&new["paths"][0])));
+        assert_eq!(all.last(), Some(&p(&new["paths"][2])));
+        let left = &all[1..all.len() - 1];
+        let said: Vec<PrimPath> = out["paths"].as_array().unwrap().iter().map(p).collect();
+        assert_eq!(left, said, "{anchors:?} {pieces:?}");
+        // The last one is what it was.
+        assert!(left.last().is_none_or(|l| *l == p(&new["paths"][1])));
+        let is = |path: &PrimPath| {
+            let outline = shape::outline(&me.stage.prim(path).unwrap()).unwrap();
+            assert_eq!(outline.contours.len(), 1);
+            assert!(!outline.contours[0].closed);
+            let to = place::in_drawing(&me.stage, path);
+            let at = |a: &bae_model::outline::Anchor| {
+                let p = to * bae_vector::kurbo::Point::new(a.at[0], a.at[1]);
+                points
+                    .iter()
+                    .position(|q| (q[0] - p.x).hypot(q[1] - p.y) < 1e-6)
+            };
+            outline
+                .anchors()
+                .map(|a| at(a).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            left.iter().map(is).collect::<Vec<_>>(),
+            wanted,
+            "{anchors:?} {pieces:?}"
+        );
+        me.undo();
+        assert_eq!(me.text(), before);
+    }
+}
+
+#[test]
+fn a_compound_path_keeps_its_parts_and_whole_objects_go() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let ring = json!({"kind": "path", "outline": [
+        {"closed": true, "anchors": [[0, 0], [0, 90], [90, 90], [90, 0]]},
+        {"closed": true, "anchors": [[20, 20], [20, 50], [50, 50], [50, 20]]},
+    ]});
+    let objects = json!([ring, rectangle("whole", [0.0; 2], [9.0; 2])]);
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let points =
+        json!([{"path": new["paths"][0], "anchors": [[1, 1]], "pieces": [[0, 0], [0, 2]]}]);
+    let all = json!({"points": points, "objects": [new["paths"][1]]});
+    let out = me.run("art.delete_points", all);
+    assert_eq!(out["paths"], json!([new["paths"][0]]));
+    let left = me.stage.children(&p(&made["layer"]));
+    assert_eq!(left, [p(&new["paths"][0])]);
+    let outline = shape::outline(&me.stage.prim(&left[0]).unwrap()).unwrap();
+    let is = outline.contours.iter().map(|c| (c.closed, c.anchors.len()));
+    assert_eq!(is.collect::<Vec<_>>(), [(false, 2), (false, 2), (false, 3)]);
+    let wrong = json!([{"path": new["paths"][0], "anchors": [[7, 0]]}]);
+    assert!(
+        me.tries("art.delete_points", json!({"points": wrong}))
+            .is_err()
+    );
+}

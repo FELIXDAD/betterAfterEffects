@@ -697,3 +697,47 @@ fn a_project_is_read_as_they_are() {
     }
     assert_eq!(newer, 12);
 }
+
+/// At 8K, as blurred and as fast as they go, a push and a roll are drawn all the same: what is
+/// blurred is no longer than the graphics card has pictures.
+#[test]
+fn the_fastest_at_8k_are_drawn() {
+    let Some(gpu) = context() else { return };
+    let frame = IRect::from_size(7680, 4320);
+    let small = IRect::from_size(320, 180);
+    let [a, b] = [0.3, 0.8].map(|blue| {
+        // (Pictures of a corner: what is beyond is transparent.)
+        Pixels::new(small, |x, y| {
+            [x as f32 / 320.0, y as f32 / 180.0, blue, 1.0]
+        })
+        .upload(&gpu, F16)
+    });
+    let all = |id| (id, Value::Float(100.0));
+    let cases = [
+        ("AE_Impact_Push", vec![all(6), all(29), all(30)]),
+        ("AE_Impact_Roll", vec![all(6), all(30), all(31)]),
+    ];
+    for (name, params) in cases {
+        for to in [1.0, 3.0] {
+            let mut params = params.clone();
+            params.push((5, Value::Float(to)));
+            let inst = instance(name, params);
+            let mut target = Standalone::new(gpu.clone(), F16);
+            target.set_effect_inputs(vec![(LayerDependency::comes(), b.clone())], Vec::new());
+            let p = EffectParams {
+                layer_bounds: frame,
+                transition: Some(TransitionAt {
+                    progress: 0.5,
+                    step: 0.04,
+                    sides: TransitionSides::Both,
+                }),
+                ..EffectParams::new(&inst)
+            };
+            let fx = transitions::get(name).unwrap();
+            let out = fx.render(&mut target, &p, &a, frame).unwrap();
+            target.finish().unwrap();
+            assert_eq!(out.rect, frame, "{name}");
+        }
+    }
+    assert!(!gpu.is_lost());
+}

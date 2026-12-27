@@ -43,6 +43,12 @@ impl Turns {
         self.down.is_some_and(|down| down.moved)
     }
 
+    /// Nothing comes of what is being done.
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
+        self.dragged.stop(cx);
+        self.down = None;
+    }
+
     fn about(&self, stage: &Stage, selection: &[PrimPath]) -> Option<Point> {
         match &self.about {
             Some((of, about)) if of == selection => Some(*about),
@@ -90,9 +96,7 @@ impl Turns {
             return;
         };
         if escape {
-            self.dragged.stop(cx);
-            self.down = None;
-            return;
+            return self.stop(cx);
         }
         begun.moved |= (screen.place_of(begun.at) - at).length() > FAR;
         self.down = down.then_some(begun);

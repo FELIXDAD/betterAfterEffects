@@ -416,6 +416,29 @@ fn an_undo_leaves_what_others_did_since() {
     assert_eq!(points(&back)[2], [11.0, 11.0]);
 }
 
+/// Those beside a deleted one can be gone as well: they all come back into the same contour, in
+/// their order, whatever others deleted meanwhile.
+#[test]
+fn an_undo_brings_back_many_beside_each_other() {
+    let from = first(&traced(12)).value();
+    for (at, count) in [(0, 3), (0, 11), (4, 5), (9, 3), (1, 1), (0, 12)] {
+        let mut to = from.clone();
+        to.contours[0].anchors.drain(at..at + count);
+        let undo = Change::between(&from, &to).inverse();
+        assert_eq!(undo.on(&to), from, "{at} {count}");
+        // One that stayed is gone, too.
+        if to.contours[0].anchors.len() > 1 {
+            let mut later = to.clone();
+            let gone = later.contours[0].anchors.remove(0);
+            let back = undo.on(&later);
+            let mut expected = points(&from);
+            expected.retain(|p| *p != gone.at);
+            assert_eq!(back.contours.len(), 1, "{at} {count}");
+            assert_eq!(points(&back), expected, "{at} {count}");
+        }
+    }
+}
+
 /// An undo of a large outline's anchor has that anchor, not two outlines.
 #[test]
 fn an_undo_is_as_large_as_what_was_changed() {
