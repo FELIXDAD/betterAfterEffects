@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESTOOLS-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Button",
@@ -70,7 +71,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Enable Gestures"
         },
         {
           "kind": "Button",
@@ -87,7 +89,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Use Shift Key for Tool Switch"
         },
         {
           "kind": "Button",
@@ -104,7 +107,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Overscroll"
         },
         {
           "kind": "Button",
@@ -121,7 +125,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Enable Flick Panning"
         },
         {
           "kind": "Button",
@@ -138,7 +143,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Double-click Mask for Select and Mask"
         },
         {
           "kind": "Button",
@@ -155,7 +161,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Vertical Drag Adjusts Hardness"
         },
         {
           "kind": "Button",
@@ -172,7 +179,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Arrow Keys Rotate Brush Tip"
         },
         {
           "kind": "Button",
@@ -189,7 +197,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Stylus Eraser Options"
         },
         {
           "kind": "Button",
@@ -206,7 +215,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Snap Vector Tools and Transforms"
         },
         {
           "kind": "Button",
@@ -223,7 +233,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Transform Reference Point"
         },
         {
           "kind": "Button",
@@ -240,7 +251,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Spring-loaded Tool Shortcuts"
         },
         {
           "kind": "Static",
@@ -256,7 +268,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Timing Sensitivity"
         },
         {
           "kind": "Edit",
@@ -272,7 +285,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Timing Sensitivity",
+          "display": "200",
+          "unit": "ms"
         },
         {
           "kind": "Static",
@@ -288,7 +304,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Milliseconds"
         },
         {
           "kind": "Button",
@@ -305,7 +322,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Zoom with Scroll Wheel"
         },
         {
           "kind": "Button",
@@ -322,7 +340,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Animated Zoom"
         },
         {
           "kind": "Button",
@@ -339,7 +358,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Zoom Resizes Windows"
         },
         {
           "kind": "Button",
@@ -356,7 +376,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Center on Zoom"
         },
         {
           "kind": "Static",
@@ -372,7 +393,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Show Transformation Values"
         },
         {
           "kind": "ComboBox",
@@ -383,7 +405,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Top Right",
+          "display": "右上"
         },
         {
           "kind": "Button",
@@ -399,7 +423,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -415,7 +440,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -431,7 +457,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -447,7 +474,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -464,11 +492,14 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "计时敏感度",
-          "display": "200"
+          "display": "200",
+          "en": "Timing Sensitivity",
+          "unit": "ms"
         }
       ],
       "styleResizable": false,

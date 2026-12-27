@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESCURSORS-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Button",
@@ -70,7 +71,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Standard"
         },
         {
           "kind": "Button",
@@ -87,7 +89,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Precise"
         },
         {
           "kind": "Button",
@@ -104,7 +107,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Normal Brush Tip"
         },
         {
           "kind": "Button",
@@ -121,7 +125,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Full Size Brush Tip"
         },
         {
           "kind": "Static",
@@ -137,7 +142,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Brush Tip Outline"
         },
         {
           "kind": "ComboBox",
@@ -148,7 +154,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Bold",
+          "display": "粗体"
         },
         {
           "kind": "Button",
@@ -165,7 +173,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Crosshair in Brush Tip"
         },
         {
           "kind": "Button",
@@ -182,7 +191,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Crosshair Only While Painting"
         },
         {
           "kind": "Button",
@@ -199,7 +209,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Hide While Painting"
         },
         {
           "kind": "Button",
@@ -216,7 +227,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Brush Leash"
         },
         {
           "kind": "Static",
@@ -232,7 +244,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Leash Color"
         },
         {
           "kind": "Button",
@@ -249,7 +262,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Standard"
         },
         {
           "kind": "Button",
@@ -266,7 +280,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Precise"
         },
         {
           "kind": "Static",
@@ -282,7 +297,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Button",
@@ -298,7 +314,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -314,7 +331,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -330,7 +348,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -346,7 +365,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -366,7 +386,8 @@
             62.0,
             66.67,
             42.0
-          ]
+          ],
+          "en": "Painting Cursor Example"
         },
         {
           "label": "其他光标示例",
@@ -375,7 +396,8 @@
             55.33,
             76.0,
             54.0
-          ]
+          ],
+          "en": "Other Cursor Example"
         },
         {
           "label": "画笔预览",
@@ -384,7 +406,8 @@
             62.0,
             42.67,
             42.67
-          ]
+          ],
+          "en": "Brush Preview"
         },
         {
           "label": "画笔带色样",
@@ -393,14 +416,16 @@
             308.0,
             42.0,
             34.0
-          ]
+          ],
+          "en": "Leash Color Swatch"
         }
       ],
       "screenshot": "preferences-cursors.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         }
       ],
       "styleResizable": false,
