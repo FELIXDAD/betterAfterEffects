@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESINTERFACE-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Theme"
         },
         {
           "kind": "Static",
@@ -85,7 +87,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Highlight Color"
         },
         {
           "kind": "ComboBox",
@@ -96,7 +99,9 @@
             68.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认值"
         },
         {
           "kind": "Button",
@@ -113,7 +118,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Neutral Color Mode"
         },
         {
           "kind": "Static",
@@ -129,7 +135,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Theme Note"
         },
         {
           "kind": "Static",
@@ -145,7 +152,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Standard Screen Mode"
         },
         {
           "kind": "Static",
@@ -161,7 +169,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Full Screen with Menus"
         },
         {
           "kind": "Static",
@@ -177,7 +186,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Full Screen"
         },
         {
           "kind": "Static",
@@ -193,7 +203,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Artboards"
         },
         {
           "kind": "Static",
@@ -209,7 +220,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "ComboBox",
@@ -220,7 +232,9 @@
             120.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认"
         },
         {
           "kind": "ComboBox",
@@ -231,7 +245,9 @@
             120.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认"
         },
         {
           "kind": "ComboBox",
@@ -242,7 +258,9 @@
             120.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Black",
+          "display": "黑色"
         },
         {
           "kind": "ComboBox",
@@ -253,7 +271,9 @@
             120.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认"
         },
         {
           "kind": "Static",
@@ -269,7 +289,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Border"
         },
         {
           "kind": "ComboBox",
@@ -280,7 +301,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Drop Shadow",
+          "display": "投影"
         },
         {
           "kind": "ComboBox",
@@ -291,7 +314,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Drop Shadow",
+          "display": "投影"
         },
         {
           "kind": "ComboBox",
@@ -302,7 +327,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "None",
+          "display": "无"
         },
         {
           "kind": "ComboBox",
@@ -313,7 +340,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Line",
+          "display": "直线"
         },
         {
           "kind": "Static",
@@ -329,7 +358,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Artboard Note"
         },
         {
           "kind": "Static",
@@ -345,7 +375,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "UI Language"
         },
         {
           "kind": "ComboBox",
@@ -356,7 +387,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Simplified Chinese",
+          "display": "简体中文"
         },
         {
           "kind": "Static",
@@ -372,7 +405,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "UI Scaling"
         },
         {
           "kind": "ComboBox",
@@ -383,7 +417,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Automatic",
+          "display": "自动"
         },
         {
           "kind": "Static",
@@ -399,7 +435,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "UI Font Size"
         },
         {
           "kind": "ComboBox",
@@ -410,7 +447,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Medium",
+          "display": "中"
         },
         {
           "kind": "Button",
@@ -427,7 +466,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Scale UI to Font"
         },
         {
           "kind": "Static",
@@ -443,7 +483,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restart Note"
         },
         {
           "kind": "Button",
@@ -460,7 +501,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show Channels in Color"
         },
         {
           "kind": "Button",
@@ -477,7 +519,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Show Menu Colors"
         },
         {
           "kind": "Button",
@@ -494,7 +537,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Dynamic Color Sliders"
         },
         {
           "kind": "Button",
@@ -511,7 +555,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Simplified Menus"
         },
         {
           "kind": "Button",
@@ -527,7 +572,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -543,7 +589,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -559,7 +606,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -575,7 +623,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -595,14 +644,16 @@
             63.33,
             146.0,
             34.0
-          ]
+          ],
+          "en": "Four Theme Swatches"
         }
       ],
       "screenshot": "preferences-interface.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         }
       ],
       "styleResizable": false,
