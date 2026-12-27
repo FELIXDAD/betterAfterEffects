@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused, refuse};
-use crate::edits::{Fit, Guest, Move, Put, STILL, Trim, Way, part_of, three_points};
+use crate::edits::{Fit, Guest, Move, Put, Retime, STILL, Trim, Way, part_of, three_points};
 use crate::paste::PasteClips;
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
@@ -961,11 +961,12 @@ pub struct SetSpeed;
 #[derive(Deserialize, JsonSchema)]
 pub struct SpeedParams {
     pub clips: Vec<PrimPath>,
-    /// Percent.
-    #[serde(default = "hundred")]
-    pub speed: f64,
-    #[serde(default)]
-    pub reverse: bool,
+    /// Percent. Each keeps its own when left out.
+    pub speed: Option<f64>,
+    /// As fast as makes each of them this long, where no speed is given.
+    pub duration: Option<Time>,
+    /// Each stays as it is when left out.
+    pub reverse: Option<bool>,
     /// What follows moves along; otherwise a clip that gets longer ends where
     /// the next one begins.
     #[serde(default)]
@@ -976,10 +977,6 @@ pub struct SpeedParams {
     pub sync_lock: bool,
 }
 
-fn hundred() -> f64 {
-    100.0
-}
-
 impl Command for SetSpeed {
     type Params = SpeedParams;
     type Output = ();
@@ -988,15 +985,13 @@ impl Command for SetSpeed {
     const DESCRIPTION: &'static str = "Play the same part of a clip's source faster, slower or backwards; the clip gets shorter or longer.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: SpeedParams) -> Result<(), CommandError> {
+        let how = Retime {
+            speed: p.speed,
+            duration: p.duration,
+            reverse: p.reverse,
+        };
         edit(tx, &first(&p.clips)?.clone(), |draft| {
-            draft.retime(
-                &p.clips,
-                p.linked,
-                p.speed,
-                p.reverse,
-                p.ripple,
-                p.sync_lock,
-            )
+            draft.retime(&p.clips, p.linked, how, p.ripple, p.sync_lock)
         })
     }
 }
