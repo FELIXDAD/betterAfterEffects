@@ -233,6 +233,7 @@ pub fn runs(cx: &PanelContext<'_>, window: &str, v: &Map<String, Json>) -> Optio
             new["name"] = text("name").into();
         }
         new["color_mode"] = text("color_mode").into();
+        new["swatches"] = crate::swatches::basic(text("color_mode") == "cmyk");
         new["resolution"] = json!(text("raster_ppi").parse::<f64>().unwrap_or(300.0));
         new["units"] = text("units").into();
         new["bleed"] = json!(bleed());

@@ -10,7 +10,7 @@ use bae_draw::units::Units;
 use bae_model::{PrimType, Stage, Value};
 use bae_ui::PanelContext;
 use bae_ui_panels::view::Screen;
-use bae_vector::kurbo::{Affine, Point, Vec2};
+use bae_vector::kurbo::{Affine, Point, Rect, Vec2};
 use egui::{Color32, CursorIcon, Key, Modifiers, Stroke, Ui};
 use serde_json::{Map, Value as Json, json};
 
@@ -50,6 +50,9 @@ impl New {
 
     /// The parameters of `art.create`, painted with `paint`.
     fn params(&self, within: &Json, name: &str, paint: &BTreeMap<String, Value>) -> Json {
+        let mut paint = paint.clone();
+        let [w, h] = self.size.map(f64::abs);
+        crate::gradient::lay(&mut paint, Rect::from_center_size(Point::ZERO, (w, h)));
         let mut set: Map<String, Json> = paint
             .iter()
             .map(|(attr, value)| (attr.clone(), json!(value)))
@@ -226,7 +229,19 @@ pub fn follow_paint(state: &mut DrawState, stage: &Stage) {
         let Some(view) = stage.prim(&art) else {
             continue;
         };
-        if view.is_a(&PrimType::ART_PATH) || view.is_a(&PrimType::ART_TEXT) {
+        if view.is_a(&PrimType::ART_TEXT) {
+            let all = [
+                "fill:kind",
+                "fill:color",
+                "stroke:kind",
+                "stroke:color",
+                "stroke:width",
+            ];
+            let of = |attr: &&str| Some((attr.to_string(), crate::paint::of_text(&view, attr)?));
+            state.paint = all.iter().filter_map(of).collect();
+            break;
+        }
+        if view.is_a(&PrimType::ART_PATH) {
             let names = view.attr_names().into_iter();
             let paint = names.filter(|n| n.starts_with("fill:") || n.starts_with("stroke:"));
             let paint = paint.filter_map(|n| Some((n.to_owned(), view.value(n)?.clone())));

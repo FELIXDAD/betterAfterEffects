@@ -25,8 +25,9 @@ use super::appearance::{self, Item, Looks};
 use super::drawing::{self, OpenedDrawing, Ranges};
 use super::engine::Engine;
 use super::image;
-use super::look::{BLENDS, Ramp, UP};
+use super::look::{BLENDS, Ink, Ramp, UP};
 use super::moved::Move;
+use super::palette;
 use super::parts::{self, Part, PartKind};
 use super::ramps::{self, Ramps};
 use super::setup::Setup;
@@ -131,6 +132,15 @@ pub(crate) fn save(
         }
     }
     out.looks.write(&mut out.out);
+    let was = out.was.clone();
+    let was = (&was.stage, &was.drawing);
+    palette::write(
+        &mut out.out,
+        (stage, drawing),
+        was,
+        out.cmyk,
+        &mut out.ramps,
+    );
     out.ramps.write(&mut out.out);
     out.lost.sort_unstable();
     out.lost.dedup();
@@ -518,10 +528,29 @@ impl<'p> Save<'_, 'p> {
             of.map(str::to_owned)
         };
         same_self(&a, &b, without)
+            && self.same_swatches(&a, &b)
             && inside.len() == before.len()
             && inside.iter().zip(&before).all(|(a, b)| {
                 number(self.stage, a) == number(&self.was.stage, b) && self.same(a, b)
             })
+    }
+
+    /// Whether the colors of the document that they are painted with are the same.
+    fn same_swatches(&self, now: &PrimView<'_>, was: &PrimView<'_>) -> bool {
+        let names = now.attr_names().into_iter();
+        let mut items = names.filter_map(|n| n.strip_suffix(":swatch"));
+        items.all(|item| {
+            self.swatch(self.stage, now, item) == self.swatch(&self.was.stage, was, item)
+        })
+    }
+
+    /// The color with a name that `item` is painted with.
+    fn swatch(&self, stage: &Stage, view: &PrimView<'_>, item: &str) -> Option<palette::Said> {
+        let of = |what: &str| view.value(&look::attr(item, what));
+        let is = of("kind").and_then(Value::as_str) == Some("swatch");
+        let swatch = of("swatch").filter(|_| is)?.as_prim_ref()?;
+        let tint = of("tint").and_then(Value::as_f64).unwrap_or(100.0);
+        palette::said(stage, swatch, tint, self.cmyk)
     }
 
     /// An object or a layer. `within`: from where it is in to the drawing.
@@ -1142,7 +1171,9 @@ impl<'p> Save<'_, 'p> {
         // Only what is about it is another: its name, whether it is locked.
         let same_look = was.as_ref().filter(|(own, was)| {
             let there = close(to, place::in_drawing(&before.stage, &own.path));
-            there && same_self(view, was, &["name", "visible", "locked"])
+            there
+                && same_self(view, was, &["name", "visible", "locked"])
+                && self.same_swatches(view, was)
         });
         if let Some((own, _)) = same_look {
             let drawn = own.part.all.start..own.part.about.start;
@@ -1308,7 +1339,7 @@ impl<'p> Save<'_, 'p> {
                 |attr: &str| same_value(view.static_value(attr), kept.was.static_value(attr));
             let mut names = view.attr_names();
             names.extend(kept.was.attr_names());
-            names.into_iter().filter(of_look).all(same)
+            names.into_iter().filter(of_look).all(same) && self.same_swatches(view, &kept.was)
         });
         let own = own.filter(|own| own.part.kind == PartKind::Styled && was.is_some());
         let called = own.and_then(|own| {
@@ -1429,19 +1460,16 @@ impl<'p> Save<'_, 'p> {
             same_value(view.static_value(&attr), was.static_value(&attr))
         };
         let all = ["kind", "color", "ink", "swatch", "tint", "pattern"];
-        all.iter().all(same) && pattern(self.stage, view) == pattern(&self.was.stage, was)
+        let swatch = |stage: &Stage, view: &PrimView<'_>| self.swatch(stage, view, item);
+        all.iter().all(same)
+            && pattern(self.stage, view) == pattern(&self.was.stage, was)
+            && swatch(self.stage, view) == swatch(&self.was.stage, was)
     }
 
     /// The color of `item`, and its inks.
     fn color(&self, view: &PrimView<'_>, item: &str) -> ([f64; 3], Option<[f64; 4]>) {
         let of = |what: &str| view.value(&look::attr(item, what));
-        let swatch = of("swatch").and_then(Value::as_prim_ref);
-        let swatch = swatch.and_then(|s| self.stage.prim(s));
-        let swatch = swatch.filter(|_| of("kind").and_then(Value::as_str) == Some("swatch"));
-        let (color, ink) = match &swatch {
-            Some(swatch) => (swatch.value("color"), swatch.value("ink")),
-            None => (of("color"), of("ink")),
-        };
+        let (color, ink) = (of("color"), of("ink"));
         let rgb = match color {
             Some(Value::Color([r, g, b, _])) => [*r, *g, *b],
             _ => [0.5; 3],
@@ -1450,12 +1478,7 @@ impl<'p> Save<'_, 'p> {
             Some(Value::FloatList(v)) => <[f64; 4]>::try_from(v.as_slice()).ok(),
             _ => None,
         };
-        let tint = of("tint").and_then(Value::as_f64).unwrap_or(100.0);
-        let part = tint.clamp(0.0, 100.0) / 100.0;
-        (
-            rgb.map(|v| 1.0 - (1.0 - v) * part),
-            inks.map(|all| all.map(|v| v * part)),
-        )
+        (rgb, inks)
     }
 
     /// The gradient of `item` where it is in the drawing.
@@ -1545,15 +1568,15 @@ impl<'p> Save<'_, 'p> {
                 if kind == "pattern" {
                     self.lose(LostKind::Paint, name(view));
                 }
-                let (rgb, inks) = self.color(view, item);
-                let list = |v: &[f64]| v.iter().map(|v| number(*v)).collect::<Vec<_>>().join(" ");
-                match self.cmyk {
-                    true => {
-                        let inks = inks.unwrap_or_else(|| plain_inks(rgb));
-                        format!("{} {}", list(&inks), ["k", "K"][which])
-                    }
-                    false => format!("0 0 0 0 {} {}", list(&rgb), ["Xa", "XA"][which]),
+                if let Some(swatch) = self.swatch(self.stage, view, item) {
+                    return swatch.line(which == 1);
                 }
+                let (rgb, inks) = self.color(view, item);
+                let ink = match self.cmyk {
+                    true => Ink::Cmyk(inks.unwrap_or_else(|| plain_inks(rgb))),
+                    false => Ink::Rgb(rgb),
+                };
+                ink.line(which == 1)
             });
             want.line(&line);
         }

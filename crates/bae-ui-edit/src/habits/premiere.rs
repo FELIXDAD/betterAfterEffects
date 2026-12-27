@@ -47,6 +47,21 @@ pub static PREMIERE: Habits = Habits {
             ]),
         ),
     ]),
+    beside: &[
+        (&["edit_source", "edit_effect_controls"], &[]),
+        (
+            &["edit_project", "edit_effects"],
+            &[
+                "edit_markers",
+                "edit_timecode",
+                "pr.media_browser",
+                "pr.events",
+                "pr.progress",
+                "pr.search",
+            ],
+        ),
+        (&["edit_timeline"], &["pr.export"]),
+    ],
     tools: &[
         (Tool::Selection, "Selection Tool"),
         (Tool::TrackForward, "Track Select Forward Tool"),

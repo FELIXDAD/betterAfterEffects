@@ -10,6 +10,8 @@ menubar ai.menus "Menu Bar" "菜单栏"
     line
     item close "Close" "关闭" key=Cmd+W runs=window.close_panel
     item close_all "Close All" "关闭全部" key=Cmd+Alt+W
+    # (Not one of Illustrator's: a document that is closed stays in the project.)
+    item reopen "Reopen Closed Document" "重新打开关闭的文档"
     item save "Save" "存储" key=Cmd+S runs=file.save
     item save_as "Save As..." "存储为..." key=Cmd+Shift+S runs=file.save_as
     item save_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=file.save_a_copy

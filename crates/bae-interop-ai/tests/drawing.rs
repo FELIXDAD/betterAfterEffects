@@ -602,7 +602,13 @@ impl Shown {
                     "transform:r",
                 ];
                 let own = ["path", "points", "look"].iter().any(|p| n.starts_with(p));
-                let placed = [":start_point", ":end_point", ":pattern_at", ":pattern"];
+                let placed = [
+                    ":start_point",
+                    ":end_point",
+                    ":pattern_at",
+                    ":pattern",
+                    ":swatch",
+                ];
                 let placed = placed.iter().any(|p| n.ends_with(p)) || n.contains(":gradient_");
                 !own && !placed && !not.iter().any(|p| n.starts_with(p))
             };
@@ -1662,4 +1668,142 @@ fn masks_are_saved() {
         let of = |shown: &Shown, mask: &PrimPath| at(shown, &query::artwork(&shown.0, mask)[0]);
         assert_eq!(of(&again, &mask), of(&shown, &was), "{inside}");
     }
+}
+
+/// The Swatches panel of a file, and what is painted with its colors.
+#[test]
+fn swatches_are_read_and_saved() {
+    use bae_draw::swatches::{self, Entry};
+
+    let glo = "0.2 0.8 0.9 0 0.8 0.2 0.1 (Glo \\(bal\\)) 0 1 Xk";
+    let spot = |tint: f64, op: &str| format!("0.8 0.4 0 0 0.1 0.5 0.8 (Spotty) {tint} 1 {op}");
+    let ramp = "Bb\n2 (Mine) 0 0 0 1 1 0 0 1 0 0 1 Bg\n0 BB\n(Mine)\nPc\n";
+    let own = format!(
+        "0 0 0 0 0.9 0.9 0.9 0 ([All]) 0 1 Xz\n([All])\nPc\n0 0 0 0 1 1 1 Xa\n(White)\nPc\n\
+         {ramp}{glo}\n(Glo \\(bal\\))\nPc\n{}\n(Spotty)\nPc\n{}\n(Spotty)\nPc\n",
+        spot(0.0, "Xx"),
+        spot(0.6, "Xx"),
+    );
+    // (For its own version and for others: the same.)
+    let palette = format!(
+        "%AI5_BeginPalette\n0 0 Pb\n%AI17_Begin_Content_if_version_gt:24 15\n{own}\
+         %AI17_Alternate_Content\n{own}%AI17_End_Versioned_Content\n\
+         1 (Greys) 1 Pg\n0 0 0 0 0.5 0.5 0.5 Xa\n(R=128 G=128 B=128)\nPc\nPB\n%AI5_EndPalette\n"
+    );
+    let art = [
+        format!(
+            "{glo}\n{}\n5 w\n{}",
+            spot(0.5, "XX"),
+            rectangle([0.0, 0.0, 40.0, 30.0], "b", "both")
+        ),
+        format!(
+            "{}\n{}",
+            spot(0.7, "Xx"),
+            rectangle([60.0, 0.0, 40.0, 30.0], "f", "tint")
+        ),
+    ];
+    let file = file(&[layer("Art", USUAL, &art.concat())]);
+    let palette = format!("{palette}%%EndSetup\n").replace('\n', "\r");
+    let file = file.replace("%%EndSetup\r", &palette);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+
+    let named = |s: &Shown, path: &PrimPath| {
+        let view = s.0.prim(path).unwrap();
+        view.value("name")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_owned()
+    };
+    let list = |s: &Shown| {
+        let one = |path: &PrimPath| {
+            let view = s.0.prim(path).unwrap();
+            let kind = view
+                .value("swatch_kind")
+                .and_then(Value::as_str)
+                .unwrap_or("process");
+            let mut text = format!("{} {kind}", named(s, path));
+            if let Some((Some(Value::Color([r, g, b, _])), _, tint)) = swatches::shown(&s.0, path)
+                && kind != "gradient"
+            {
+                text += &format!(" {r:.2} {g:.2} {b:.2} {tint}%");
+            }
+            if let Some(Value::FloatList(colors)) = view.value("colors") {
+                text += &format!(" {}", colors.len());
+            }
+            text
+        };
+        let all = swatches::entries(&s.0, &s.1).into_iter();
+        all.map(|entry| match entry {
+            Entry::Swatch(path) => one(&path),
+            Entry::Group(path, inside) => {
+                let inside: Vec<_> = inside.iter().map(one).collect();
+                format!("{}: {}", named(s, &path), inside.join(", "))
+            }
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        list(&shown),
+        [
+            "White process 1.00 1.00 1.00 100%",
+            "Mine gradient 14",
+            "Glo (bal) process 0.80 0.20 0.10 100%",
+            "Spotty spot 0.10 0.50 0.80 100%",
+            "Spotty process 0.10 0.50 0.80 40%",
+            "Greys: R=128 G=128 B=128 process 0.50 0.50 0.50 100%",
+        ]
+    );
+    let painted = |s: &Shown, name: &str, item: &str| {
+        let of = |what: &str| s.of(name, &format!("{item}:{what}"));
+        assert_eq!(of("kind"), Some(Value::Enum("swatch".into())));
+        let Some(Value::PrimRef(swatch)) = of("swatch") else {
+            panic!("{:?}", of("swatch"));
+        };
+        let tint = of("tint").and_then(|t| t.as_f64()).unwrap_or(100.0);
+        let named = named(s, &swatch);
+        format!("{named} {tint}")
+    };
+    assert_eq!(painted(&shown, "both", "fill"), "Glo (bal) 100");
+    assert_eq!(painted(&shown, "both", "stroke"), "Spotty 50");
+    assert_eq!(painted(&shown, "tint", "fill"), "Spotty 30");
+    // As it was.
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert!(saved.data == file.as_bytes() && saved.lost.is_empty());
+
+    // Another color, a new one, a new gradient in a new group, one gone.
+    let all = swatches::all(&shown.0, &shown.1);
+    let color = |c: [f64; 3]| json!({"type": "color", "value": [c[0], c[1], c[2], 1.0]});
+    let green =
+        json!({"swatch": all[2], "name": "Green one", "set": {"color": color([0.1, 0.7, 0.3])}});
+    shown.run("swatch.update", green);
+    let ramp = json!({"swatch_kind": {"type": "enum", "value": "gradient"},
+        "gradient_type": {"type": "enum", "value": "radial"},
+        "colors": {"type": "float_list", "value": [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0]}});
+    let new = json!({"drawing": shown.1, "group": "New ones", "swatches": [
+        {"set": {"color": color([1.0, 0.5, 0.0])}},
+        {"name": "Mine", "set": ramp},
+    ]});
+    shown.run("swatch.create", new);
+    shown.run("swatch.delete", json!({"swatches": [all[0]]}));
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert_eq!(saved.lost, []);
+    for_illustrator(&shown, "swatches.ai");
+    let again = Shown::new(open_drawing(&saved.data).unwrap());
+    let mut wanted = list(&shown);
+    assert_eq!(wanted[1], "Green one process 0.10 0.70 0.30 100%");
+    // (Illustrator has no gradient in a color group: it is before them. Of two gradients with one
+    // name the second has another.)
+    wanted[4] = wanted[4].replace("Mine gradient", "Mine 2 gradient");
+    assert_eq!(wanted[4].matches("Mine 2").count(), 1, "{wanted:?}");
+    assert_eq!(list(&again), wanted);
+    assert_eq!(painted(&again, "both", "fill"), "Green one 100");
+    assert_eq!(painted(&again, "both", "stroke"), "Spotty 50");
+    let text = String::from_utf8(saved.data).unwrap();
+    assert_eq!(text.matches("0.1 0.7 0.3 (Green one) 0 1 Xk").count(), 2);
+    let new = save_drawing(&shown.0, &shown.1, &NoSources, None).unwrap();
+    let new = String::from_utf8(new.data).unwrap();
+    let at = |what: &str| new.find(what).unwrap();
+    assert!(at("%AI5_BeginGradient") < at("%AI5_BeginPalette"));
+    // What nothing changed of is there as it was.
+    assert!(text.contains(&spot(0.7, "Xx")));
 }

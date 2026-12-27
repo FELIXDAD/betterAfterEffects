@@ -4,7 +4,7 @@ use bae_ui::a11y::Accessible as _;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::i18n::tr;
 use bae_ui::theme::{self, color, metrics};
-use bae_ui::widgets::{self, HotNumber};
+use bae_ui::widgets::{self, HotNumber, NumberKeys};
 use bae_ui::{PanelContext, dialog, form, icons};
 use egui::{Align2, Color32, Id, PointerButton, Response, Sense, Ui, Vec2, WidgetType, vec2};
 
@@ -546,10 +546,21 @@ impl Draw<'_, '_> {
             .field_width(wide)
             .mixed(mixed)
             .text(&written, &read)
+            .keys(self.window.keys)
+            .live(n.live)
             .label(part.name.get());
+        let hot = match self.window.keys {
+            NumberKeys::Illustrator => hot.round(Id::new(self.window.id), n.turn),
+            NumberKeys::AfterEffects => hot,
+        };
         let field = ui.add(hot);
         going |= field.dragged_by(PointerButton::Primary);
         ends |= field.drag_stopped_by(PointerButton::Primary);
+        if n.live {
+            let typed = widgets::is_typed(ui, &field);
+            going |= typed;
+            ends |= dragged.is_some() && !going;
+        }
         let value = |v: f64| Value::Number(v / unit.times);
         if ends {
             ui.data_mut(|d| d.remove::<f64>(key));
@@ -701,8 +712,16 @@ impl Draw<'_, '_> {
                     };
                     let can = !matches!(is, Is::NotDone | Is::Idle(_)) && self.is_so(part.when);
                     let on = is == Is::Now(Value::On(true));
-                    let line = egui::Button::selectable(on, part.name.get());
+                    // (What is on has a check mark behind it, not the bar of what is pointed at.)
+                    let line = egui::Button::selectable(false, part.name.get());
+                    let line = if on { line.right_text("      ") } else { line };
                     let mut line = ui.add_enabled(can, line);
+                    if on {
+                        let at = line.rect.right_center() - vec2(10.0, 0.0);
+                        let at = egui::Rect::from_center_size(at, vec2(12.0, 12.0));
+                        widgets::paint_check(ui.painter(), at, color::TEXT_STRONG);
+                        line = line.labeled_toggle(WidgetType::Checkbox, part.name.get(), on);
+                    }
                     if is == Is::NotDone {
                         line = line.on_disabled_hover_text(tr("Not done yet"));
                     }

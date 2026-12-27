@@ -45,6 +45,20 @@ impl Ramps {
         name
     }
 
+    /// The same for a swatch that is called `name`, which it has if no other gradient does.
+    pub fn called(&mut self, name: &str, ramp: Ramp) -> String {
+        let mut free = name.to_owned();
+        for number in 2.. {
+            match self.known.iter().find(|(known, _)| *known == free) {
+                Some((_, known)) if known.is_like(&ramp) => return free,
+                Some(_) => free = format!("{name} {number}"),
+                None => break,
+            }
+        }
+        self.known.push((free.clone(), ramp));
+        free
+    }
+
     /// Puts what is new into the list, before what is in it.
     pub fn write(&self, data: &mut Vec<u8>) {
         let new = &self.known[self.new..];
@@ -57,7 +71,8 @@ impl Ramps {
         }
         let first = parts::find(data, 0, b"%AI5_BeginGradient: ");
         let at = first.or_else(|| {
-            // (Looks are painted with them: Illustrator opens no file that has them later.)
+            // (Looks and swatches are painted with them: Illustrator opens no file that has them
+            // later.)
             if let Some(styles) = parts::find(data, 0, b"%AI9_BeginArtStyles") {
                 let begin = b"%AI5_Begin_NonPrinting";
                 let before = data[..styles]
@@ -65,7 +80,11 @@ impl Ramps {
                     .rposition(|w| w == begin);
                 return Some(before.unwrap_or(styles));
             }
-            let after = [&b"%AI9_BeginDocumentData"[..], b"%%EndSetup"];
+            let after = [
+                &b"%AI5_BeginPalette"[..],
+                b"%AI9_BeginDocumentData",
+                b"%%EndSetup",
+            ];
             after.iter().find_map(|line| parts::find(data, 0, line))
         });
         let Some(at) = at else { return };
@@ -88,7 +107,43 @@ impl Ramps {
 impl Ramp {
     /// The colors of `item` of a path.
     pub fn read(view: &PrimView<'_>, item: &str, cmyk: bool) -> Self {
-        let of = |what: &str| view.value(&bae_draw::look::attr(item, what));
+        Self::of(|what| view.value(&bae_draw::look::attr(item, what)), cmyk)
+    }
+
+    /// What a drawing has for it.
+    pub fn values(&self, setup: &Setup) -> Vec<(&'static str, Value)> {
+        // Colours, opacities, and where between two of them it is half of each.
+        let stops = &self.stops;
+        let mut out = Vec::with_capacity(5);
+        let clear = stops.iter().any(|s| s.opacity < 1.0);
+        let even = stops.iter().all(|s| s.middle == 0.5);
+        let mut list = Vec::with_capacity(stops.len() * 8);
+        for s in stops {
+            let [r, g, b] = setup.rgb(s.ink);
+            list.extend([s.at, r, g, b]);
+        }
+        if clear || !even {
+            stops.iter().for_each(|s| list.extend([s.at, s.opacity]));
+            let between = stops.len().saturating_sub(1);
+            for _ in 0..2 {
+                list.extend(stops[..between].iter().map(|s| s.middle));
+            }
+            out.push(("opacity_stops", Value::Int(stops.len() as i64)));
+        }
+        out.push(("colors", Value::FloatList(list)));
+        out.push(("color_stops", Value::Int(stops.len() as i64)));
+        let inks = stops.iter().map(|s| match s.ink {
+            Ink::Cmyk(inks) => Some(inks),
+            Ink::Rgb(_) => None,
+        });
+        if let (Some(inks), true) = (inks.collect::<Option<Vec<_>>>(), setup.is_cmyk()) {
+            out.push(("color_inks", Value::FloatList(inks.concat())));
+        }
+        out
+    }
+
+    /// `of`: the values of a gradient, by their names without `fill:`.
+    pub fn of<'v>(of: impl Fn(&str) -> Option<&'v Value>, cmyk: bool) -> Self {
         let count = |what: &str, or: f64| {
             let count = of(what).and_then(Value::as_f64).unwrap_or(or);
             count.max(0.0) as usize

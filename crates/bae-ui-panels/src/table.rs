@@ -34,6 +34,7 @@ mod tools;
 
 use bae_ui::PanelContext;
 use bae_ui::i18n::{Lang, lang};
+use bae_ui::widgets::NumberKeys;
 use egui::Ui;
 use serde_json::{Value as Json, json};
 
@@ -93,6 +94,8 @@ pub struct Window {
     /// How far from one tool to the next, and a single column of them is in the middle; 0: as
     /// usual, from the left.
     pub cell: f32,
+    /// What the keys do in its numbers.
+    pub keys: NumberKeys,
     pub parts: Vec<Part>,
 }
 
@@ -202,6 +205,10 @@ pub struct Number {
     pub by: f64,
     pub unit: &'static str,
     pub slider: bool,
+    /// What is typed is seen at once, before it is entered.
+    pub live: bool,
+    /// When it is its turn with Tab, where that is not as they are drawn.
+    pub turn: u8,
 }
 
 /// A control with this id is, or is not, on or this choice.
@@ -355,6 +362,11 @@ impl Tables {
                     return Err(format!("{name}: there are two windows `{}`", window.id));
                 }
                 windows.push(window);
+            }
+        }
+        for (name, text) in files {
+            if let Some(keys) = read::keys(text).map_err(|e| format!("{name}:{e}"))? {
+                windows.iter_mut().for_each(|w| w.keys = keys);
             }
         }
         Ok(Tables { windows })

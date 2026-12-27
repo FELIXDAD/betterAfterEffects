@@ -100,6 +100,7 @@ impl Units {
         // The pieces that are drawn again; or, for another order, other groups: all are looked for.
         let mut again: HashSet<&PrimPath> = HashSet::new();
         let mut look_for_all = false;
+        let mut swatches: HashSet<PrimPath> = HashSet::new();
         for change in changes {
             let path = change.path();
             let from = match change {
@@ -113,6 +114,10 @@ impl Units {
                     *self = Self::read(stage, drawing, &painter, None);
                     return Changed::Everything;
                 }
+                continue;
+            }
+            if folder(drawing, path) == Some(crate::SWATCHES) {
+                swatches.extend([path.clone(), from.clone()]);
                 continue;
             }
             if path == drawing || is_shared(drawing, path) {
@@ -134,6 +139,20 @@ impl Units {
                 }
                 _ => look_for_all = true,
             }
+        }
+        let users = match swatches.is_empty() {
+            true => HashMap::new(),
+            false => crate::swatches::users(stage, drawing, &swatches),
+        };
+        for path in users.keys() {
+            // (In a symbol or a pattern: whatever shows that.)
+            if folder(drawing, path) != Some(crate::LAYERS) {
+                *self = Self::read(stage, drawing, &painter, None);
+                return Changed::Everything;
+            }
+            let mut above = path.self_and_ancestors();
+            let unit = above.find_map(|p| self.places.get(&PrimPath::new(p).ok()?));
+            again.extend(unit.map(|i| &self.list[*i as usize].path));
         }
         let again: Vec<PrimPath> = again.into_iter().cloned().collect();
         // A group may be seen as a whole from now on, or no more.
@@ -394,9 +413,9 @@ fn folder<'p>(drawing: &PrimPath, path: &'p PrimPath) -> Option<&'p str> {
     inside.split('/').nth(1)
 }
 
-/// Swatches, symbols, patterns: many objects may show it.
+/// Symbols, patterns: many objects may show it.
 fn is_shared(drawing: &PrimPath, path: &PrimPath) -> bool {
-    let shared = [crate::SWATCHES, crate::SYMBOLS, crate::PATTERNS];
+    let shared = [crate::SYMBOLS, crate::PATTERNS];
     folder(drawing, path).is_some_and(|f| shared.contains(&f))
 }
 

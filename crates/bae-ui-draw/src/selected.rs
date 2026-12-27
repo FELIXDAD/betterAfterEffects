@@ -11,7 +11,7 @@
 // Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
 // Covers in part: `ai:panel/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bae_draw::{look, query};
@@ -20,6 +20,7 @@ use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::theme::color;
 use bae_ui::{Panel, PanelContext, PanelSpawn, TabInfo};
+use bae_ui_panels::colors::{Mixed, Tile};
 use bae_ui_panels::table::{self, Is, Part, Side, Step, Unit, Value as Shown, Window};
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 use serde_json::{Value as Json, json};
@@ -27,6 +28,7 @@ use serde_json::{Value as Json, json};
 use crate::canvas::select::Frame;
 use crate::i18n::tr;
 use crate::live::Live;
+use crate::paint::{self, Paint, Painted, Shows};
 use crate::state::{self, SharedDraw};
 use crate::windows::unit;
 
@@ -47,7 +49,7 @@ const OBJECT: &[(&str, &str)] = &[
 ];
 const DASHES: &str = "stroke:dashes";
 /// The buttons of the Align panel, as the command calls them.
-const ALIGN: &[(&str, &str)] = &[
+pub const ALIGN: &[(&str, &str)] = &[
     ("left", "left"),
     ("center", "center"),
     ("right", "right"),
@@ -179,6 +181,10 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
     let mut all = objects.iter().take(MOST).map(|o| {
         let view = stage.prim(o)?;
         let value = view.static_value(attr);
+        let value = match view.is_a(&PrimType::ART_TEXT) {
+            true => paint::of_text(&view, attr).or(value),
+            false => value,
+        };
         // (No dashes at all are none of them.)
         value.or_else(|| (attr == DASHES).then(|| Value::FloatList(Vec::new())))
     });
@@ -193,6 +199,8 @@ pub struct Selected {
     /// The command that is being shown.
     shown: Option<Json>,
     live: Live,
+    painted: Painted,
+    shows: Shows,
     /// Where all was before a number began to be dragged.
     before: Option<Frame>,
     /// Width and height go together.
@@ -213,6 +221,8 @@ impl Selected {
             frame: None,
             shown: None,
             live: Live::default(),
+            painted: Painted::default(),
+            shows: Shows::default(),
             before: None,
             linked: false,
             to_artboard: false,
@@ -251,8 +261,15 @@ impl Selected {
     }
 
     fn set_look(&mut self, cx: &mut PanelContext<'_>, objects: &[PrimPath], set: Json, step: Step) {
-        let params = json!({"objects": objects, "set": set});
-        self.run(cx, "art.set_look", params, step);
+        let set: BTreeMap<String, Value> = serde_json::from_value(set).unwrap_or_default();
+        let mut names = set.keys();
+        let is_paint = names.all(|n| n.starts_with("fill") || n.starts_with("stroke"));
+        let all = match is_paint {
+            true => paint::commands(cx.stage, objects, &set),
+            // (Of the objects themselves: of a text as of all others.)
+            false => vec![("art.set_look", json!({"objects": objects, "set": set}))],
+        };
+        self.shows.run(cx, all, step);
     }
 
     /// The point of the frame that the numbers are about.
@@ -352,50 +369,45 @@ impl Selected {
 
     /// The color of the fill or the stroke; of what is drawn next while nothing is selected.
     pub fn paint(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, item: &str, name: &str) {
-        let attrs = ["kind", "color"].map(|what| look::attr(item, what));
-        let selected = !self.seen.painted.is_empty();
-        let [kind, now] = attrs.each_ref().map(|attr| match selected {
-            true => self.seen.values.get(attr).cloned().flatten(),
-            false => self.state.lock().paint.get(attr).cloned(),
-        });
-        let mut rgba = match now {
-            Some(Value::Color(c)) => c,
-            _ => [0.0, 0.0, 0.0, 1.0],
-        };
-        let is = match kind.as_ref().and_then(Value::as_str) {
-            None if selected => tr("Mixed"),
-            None | Some("none") => tr("None"),
-            Some("gradient") => tr("Gradient"),
-            Some("pattern") => tr("Pattern"),
-            Some("swatch") => tr("Swatch"),
-            Some(_) => "",
+        self.painted.look(&self.state, cx.stage);
+        let stroke = item == "stroke";
+        let paint = self.painted.front(stroke).cloned();
+        let is = match &paint {
+            None => tr("Mixed"),
+            Some(Paint::None) => tr("None"),
+            Some(Paint::Gradient(_)) => tr("Gradient"),
+            Some(Paint::Pattern) => tr("Pattern"),
+            Some(Paint::Color(_, Some(_))) => tr("Swatch"),
+            Some(Paint::Color(_, None)) => "",
         };
         let says = match is {
             "" => name.to_owned(),
             is => format!("{name} · {is}"),
         };
+        let [r, g, b] = match paint.map(|p| p.tile()) {
+            Some(Tile::Color(rgb)) => rgb,
+            _ => [0.0; 3],
+        };
+        let mut rgba = [r, g, b, 1.0];
         let size = vec2(26.0, 18.0);
         let edit = color_picker::color_button(ui, item, &mut rgba, size, name, &says);
         let (rgba, step) = match edit {
             ColorEdit::None => return,
             ColorEdit::Live(c) => (c, Step::Going),
             ColorEdit::Commit(c) => (c, Step::Done),
-            ColorEdit::Cancel => (rgba, Step::Back),
+            ColorEdit::Cancel => return self.shows.run(cx, Vec::new(), Step::Back),
         };
-        if !selected {
-            if step == Step::Done {
-                let paint = &mut self.state.lock().paint;
-                let [kind, color] = attrs;
-                paint.insert(kind, Value::Enum("color".into()));
-                paint.insert(color, Value::Color(rgba));
-            }
+        // (Of what is drawn next nothing is seen before it is chosen.)
+        if self.painted.objects.is_empty() && step == Step::Going {
             return;
         }
-        let set = json!({
-            look::attr(item, "kind"): {"type": "enum", "value": "color"},
-            look::attr(item, "color"): {"type": "color", "value": rgba},
-        });
-        self.set_look(cx, &self.seen.painted.clone(), set, step);
+        let color = Mixed {
+            rgb: [rgba[0], rgba[1], rgba[2]],
+            ink: None,
+        };
+        let all = paint::values(color, self.painted.cmyk);
+        let all = self.painted.set(cx.stage, &self.state, stroke, all);
+        self.shows.run(cx, all, step);
     }
 }
 
@@ -517,7 +529,8 @@ impl Side for Selected {
         let selection = json!(self.seen.selection);
         if let Some((_, how)) = ALIGN.iter().find(|(button, _)| *button == id) {
             let mut params = json!({"objects": selection, "how": how});
-            if self.to_artboard {
+            // (One alone goes to the artboard: AI-ALIGN-062 to 067.)
+            if self.to_artboard || self.seen.selection.len() == 1 {
                 params["to"] = json!(self.state.lock().board(cx.stage));
             }
             return cx.invoke_with("art.align", params);
