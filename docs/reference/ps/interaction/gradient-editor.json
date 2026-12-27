@@ -61,14 +61,15 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "预设滚动条",
           "rect": [
             320.0,
             64.0,
             16.0,
             148.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Presets Scroll Bar"
         },
         {
           "kind": "Button",
@@ -84,7 +85,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -100,7 +102,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -116,7 +119,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -132,7 +136,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Export…"
         },
         {
           "kind": "Static",
@@ -148,7 +153,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -164,7 +170,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name",
+          "display": "前景色到背景色渐变",
+          "field": "名称"
         },
         {
           "kind": "Button",
@@ -180,7 +189,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New"
         },
         {
           "kind": "Static",
@@ -196,7 +206,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gradient Type"
         },
         {
           "kind": "ComboBox",
@@ -207,7 +218,10 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Gradient Type",
+          "display": "实底",
+          "field": "类型"
         },
         {
           "kind": "Static",
@@ -223,7 +237,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness"
         },
         {
           "kind": "Edit",
@@ -239,7 +254,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness",
+          "field": "平滑度"
         },
         {
           "kind": "Static",
@@ -255,7 +272,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -271,7 +289,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "field": "不透明度"
         },
         {
           "kind": "Static",
@@ -287,7 +307,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -303,7 +324,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity Stop Location",
+          "field": "不透明度位置"
         },
         {
           "kind": "Static",
@@ -319,7 +342,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Static",
@@ -335,7 +359,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -351,7 +376,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Stop Location",
+          "field": "颜色位置"
         }
       ],
       "frequentColors": [
@@ -371,7 +398,8 @@
             42.67,
             33.33,
             10.67
-          ]
+          ],
+          "en": "Preset Options"
         },
         {
           "label": "预设列表",
@@ -380,7 +408,8 @@
             62.0,
             308.67,
             151.33
-          ]
+          ],
+          "en": "Presets"
         },
         {
           "label": "渐变条",
@@ -389,7 +418,8 @@
             352.67,
             394.67,
             25.33
-          ]
+          ],
+          "en": "Gradient Ramp"
         },
         {
           "label": "起始色标",
@@ -398,7 +428,8 @@
             378.67,
             10.67,
             16.67
-          ]
+          ],
+          "en": "Start Color Stop"
         },
         {
           "label": "结束色标",
@@ -407,7 +438,8 @@
             378.67,
             10.67,
             16.67
-          ]
+          ],
+          "en": "End Color Stop"
         },
         {
           "label": "色标颜色",
@@ -416,7 +448,8 @@
             464.67,
             55.33,
             22.0
-          ]
+          ],
+          "en": "Stop Color"
         },
         {
           "label": "不透明度删除",
@@ -425,7 +458,8 @@
             433.33,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Opacity Stop"
         },
         {
           "label": "颜色删除",
@@ -434,30 +468,36 @@
             469.33,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Color Stop"
         }
       ],
       "screenshot": "gradient-editor.png",
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": "前景色到背景色渐变",
+          "en": "Name"
         },
         {
           "label": "平滑度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Smoothness"
         },
         {
           "label": "不透明度",
-          "display": null
+          "display": null,
+          "en": "Opacity"
         },
         {
           "label": "不透明度位置",
-          "display": null
+          "display": null,
+          "en": "Opacity Stop Location"
         },
         {
           "label": "颜色位置",
-          "display": null
+          "display": null,
+          "en": "Color Stop Location"
         }
       ],
       "styleResizable": true,
@@ -494,7 +534,143 @@
           "color": "#737373",
           "pixels": 586
         }
-      ]
+      ],
+      "presetRows": [
+        {
+          "label": "基础",
+          "en": "Basics",
+          "textRect": [
+            73.33,
+            72.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            72.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蓝色",
+          "en": "Blues",
+          "textRect": [
+            73.33,
+            102.0,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            101.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "紫色",
+          "en": "Purples",
+          "textRect": [
+            73.33,
+            130.67,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            130.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "粉色",
+          "en": "Pinks",
+          "textRect": [
+            73.33,
+            160.0,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            159.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "红色",
+          "en": "Reds",
+          "textRect": [
+            73.33,
+            188.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            188.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        }
+      ],
+      "rampSample": {
+        "rectPx": [
+          50,
+          529,
+          592,
+          38
+        ],
+        "yPx": 548,
+        "points": [
+          {
+            "xPx": 50,
+            "color": "#3669AD"
+          },
+          {
+            "xPx": 124,
+            "color": "#4A78B6"
+          },
+          {
+            "xPx": 198,
+            "color": "#648BC1"
+          },
+          {
+            "xPx": 272,
+            "color": "#7EA0CD"
+          },
+          {
+            "xPx": 346,
+            "color": "#98B3D7"
+          },
+          {
+            "xPx": 419,
+            "color": "#B2C7E2"
+          },
+          {
+            "xPx": 493,
+            "color": "#CEDBED"
+          },
+          {
+            "xPx": 567,
+            "color": "#E9EFF7"
+          },
+          {
+            "xPx": 641,
+            "color": "#FFFFFF"
+          }
+        ],
+        "maxChannelSpreadPerColumn": 1,
+        "gapToStopsPx": 1
+      }
     },
     {
       "sizePx": [
@@ -508,14 +684,15 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "预设滚动条",
           "rect": [
             572.67,
             64.0,
             16.0,
             295.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Presets Scroll Bar"
         },
         {
           "kind": "Button",
@@ -531,7 +708,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -547,7 +725,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -563,7 +742,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -579,7 +759,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Export…"
         },
         {
           "kind": "Static",
@@ -595,7 +776,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -611,7 +793,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name",
+          "display": "前景色到背景色渐变",
+          "field": "名称"
         },
         {
           "kind": "Button",
@@ -627,7 +812,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New"
         },
         {
           "kind": "Static",
@@ -643,7 +829,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gradient Type"
         },
         {
           "kind": "ComboBox",
@@ -654,7 +841,10 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Gradient Type",
+          "display": "实底",
+          "field": "类型"
         },
         {
           "kind": "Static",
@@ -670,7 +860,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness"
         },
         {
           "kind": "Edit",
@@ -686,7 +877,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness",
+          "field": "平滑度"
         },
         {
           "kind": "Static",
@@ -702,7 +895,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -718,7 +912,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "field": "不透明度"
         },
         {
           "kind": "Static",
@@ -734,7 +930,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -750,7 +947,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity Stop Location",
+          "field": "不透明度位置"
         },
         {
           "kind": "Static",
@@ -766,7 +965,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Static",
@@ -782,7 +982,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -798,7 +999,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Stop Location",
+          "field": "颜色位置"
         }
       ],
       "frequentColors": [
@@ -818,7 +1021,8 @@
             42.67,
             33.33,
             10.67
-          ]
+          ],
+          "en": "Preset Options"
         },
         {
           "label": "预设列表",
@@ -827,7 +1031,8 @@
             62.0,
             561.33,
             298.0
-          ]
+          ],
+          "en": "Presets"
         },
         {
           "label": "渐变条",
@@ -836,7 +1041,8 @@
             499.33,
             647.33,
             24.67
-          ]
+          ],
+          "en": "Gradient Ramp"
         },
         {
           "label": "起始色标",
@@ -845,7 +1051,8 @@
             525.33,
             10.67,
             16.67
-          ]
+          ],
+          "en": "Start Color Stop"
         },
         {
           "label": "结束色标",
@@ -854,7 +1061,8 @@
             525.33,
             10.67,
             16.67
-          ]
+          ],
+          "en": "End Color Stop"
         },
         {
           "label": "色标颜色",
@@ -863,7 +1071,8 @@
             611.33,
             55.33,
             22.0
-          ]
+          ],
+          "en": "Stop Color"
         },
         {
           "label": "不透明度删除",
@@ -872,7 +1081,8 @@
             580.0,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Opacity Stop"
         },
         {
           "label": "颜色删除",
@@ -881,30 +1091,36 @@
             616.0,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Color Stop"
         }
       ],
       "screenshot": "gradient-editor-wide.png",
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": "前景色到背景色渐变",
+          "en": "Name"
         },
         {
           "label": "平滑度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Smoothness"
         },
         {
           "label": "不透明度",
-          "display": null
+          "display": null,
+          "en": "Opacity"
         },
         {
           "label": "不透明度位置",
-          "display": null
+          "display": null,
+          "en": "Opacity Stop Location"
         },
         {
           "label": "颜色位置",
-          "display": null
+          "display": null,
+          "en": "Color Stop Location"
         }
       ],
       "styleResizable": true,
@@ -941,7 +1157,228 @@
           "color": "#737373",
           "pixels": 604
         }
-      ]
+      ],
+      "presetRows": [
+        {
+          "label": "基础",
+          "en": "Basics",
+          "textRect": [
+            73.33,
+            72.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            72.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蓝色",
+          "en": "Blues",
+          "textRect": [
+            73.33,
+            102.0,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            101.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "紫色",
+          "en": "Purples",
+          "textRect": [
+            73.33,
+            130.67,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            130.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "粉色",
+          "en": "Pinks",
+          "textRect": [
+            73.33,
+            160.0,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            159.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "红色",
+          "en": "Reds",
+          "textRect": [
+            73.33,
+            188.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            188.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "橙色",
+          "en": "Oranges",
+          "textRect": [
+            72.67,
+            218.0,
+            24.0,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            217.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "绿色",
+          "en": "Greens",
+          "textRect": [
+            73.33,
+            246.67,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            246.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "灰色",
+          "en": "Grays",
+          "textRect": [
+            73.33,
+            276.0,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            275.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "云彩",
+          "en": "Clouds",
+          "textRect": [
+            73.33,
+            304.67,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            304.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "彩虹色",
+          "en": "Iridescent",
+          "textRect": [
+            73.33,
+            334.0,
+            35.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            333.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        }
+      ],
+      "rampSample": {
+        "rectPx": [
+          50,
+          749,
+          971,
+          37
+        ],
+        "yPx": 767,
+        "points": [
+          {
+            "xPx": 50,
+            "color": "#3669AD"
+          },
+          {
+            "xPx": 171,
+            "color": "#4B78B6"
+          },
+          {
+            "xPx": 292,
+            "color": "#638BC1"
+          },
+          {
+            "xPx": 414,
+            "color": "#7E9FCD"
+          },
+          {
+            "xPx": 535,
+            "color": "#99B3D8"
+          },
+          {
+            "xPx": 656,
+            "color": "#B3C6E2"
+          },
+          {
+            "xPx": 778,
+            "color": "#CFDBED"
+          },
+          {
+            "xPx": 899,
+            "color": "#E9EFF7"
+          },
+          {
+            "xPx": 1020,
+            "color": "#FFFFFF"
+          }
+        ],
+        "maxChannelSpreadPerColumn": 1,
+        "gapToStopsPx": 2
+      }
     },
     {
       "sizePx": [
@@ -955,14 +1392,15 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "预设滚动条",
           "rect": [
             319.33,
             64.0,
             16.0,
             148.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Presets Scroll Bar"
         },
         {
           "kind": "Button",
@@ -978,7 +1416,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -994,7 +1433,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1010,7 +1450,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -1026,7 +1467,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Export…"
         },
         {
           "kind": "Static",
@@ -1042,7 +1484,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -1058,7 +1501,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name",
+          "display": "前景色到背景色渐变",
+          "field": "名称"
         },
         {
           "kind": "Button",
@@ -1074,7 +1520,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New"
         },
         {
           "kind": "Static",
@@ -1090,7 +1537,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gradient Type"
         },
         {
           "kind": "ComboBox",
@@ -1101,7 +1549,10 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Gradient Type",
+          "display": "实底",
+          "field": "类型"
         },
         {
           "kind": "Static",
@@ -1117,7 +1568,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness"
         },
         {
           "kind": "Edit",
@@ -1133,7 +1585,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Smoothness",
+          "field": "平滑度"
         },
         {
           "kind": "Static",
@@ -1149,7 +1603,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -1165,7 +1620,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "field": "不透明度"
         },
         {
           "kind": "Static",
@@ -1181,7 +1638,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -1197,7 +1655,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity Stop Location",
+          "field": "不透明度位置"
         },
         {
           "kind": "Static",
@@ -1213,7 +1673,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Static",
@@ -1229,7 +1690,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Location"
         },
         {
           "kind": "Edit",
@@ -1245,7 +1707,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Stop Location",
+          "field": "颜色位置"
         }
       ],
       "frequentColors": [
@@ -1265,7 +1729,8 @@
             42.67,
             33.33,
             10.67
-          ]
+          ],
+          "en": "Preset Options"
         },
         {
           "label": "预设列表",
@@ -1274,7 +1739,8 @@
             62.0,
             308.0,
             151.33
-          ]
+          ],
+          "en": "Presets"
         },
         {
           "label": "渐变条",
@@ -1283,7 +1749,8 @@
             352.67,
             394.0,
             25.33
-          ]
+          ],
+          "en": "Gradient Ramp"
         },
         {
           "label": "起始色标",
@@ -1292,7 +1759,8 @@
             378.67,
             10.67,
             16.67
-          ]
+          ],
+          "en": "Start Color Stop"
         },
         {
           "label": "结束色标",
@@ -1301,7 +1769,8 @@
             378.67,
             10.67,
             16.67
-          ]
+          ],
+          "en": "End Color Stop"
         },
         {
           "label": "色标颜色",
@@ -1310,7 +1779,8 @@
             464.67,
             55.33,
             22.0
-          ]
+          ],
+          "en": "Stop Color"
         },
         {
           "label": "不透明度删除",
@@ -1319,7 +1789,8 @@
             433.33,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Opacity Stop"
         },
         {
           "label": "颜色删除",
@@ -1328,30 +1799,36 @@
             469.33,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Color Stop"
         }
       ],
       "screenshot": "gradient-editor-min.png",
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": "前景色到背景色渐变",
+          "en": "Name"
         },
         {
           "label": "平滑度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Smoothness"
         },
         {
           "label": "不透明度",
-          "display": null
+          "display": null,
+          "en": "Opacity"
         },
         {
           "label": "不透明度位置",
-          "display": null
+          "display": null,
+          "en": "Opacity Stop Location"
         },
         {
           "label": "颜色位置",
-          "display": null
+          "display": null,
+          "en": "Color Stop Location"
         }
       ],
       "styleResizable": true,
@@ -1388,7 +1865,143 @@
           "color": "#737373",
           "pixels": 586
         }
-      ]
+      ],
+      "presetRows": [
+        {
+          "label": "基础",
+          "en": "Basics",
+          "textRect": [
+            73.33,
+            72.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            72.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蓝色",
+          "en": "Blues",
+          "textRect": [
+            73.33,
+            102.0,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            101.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "紫色",
+          "en": "Purples",
+          "textRect": [
+            73.33,
+            130.67,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            130.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "粉色",
+          "en": "Pinks",
+          "textRect": [
+            73.33,
+            160.0,
+            23.33,
+            11.33
+          ],
+          "iconRect": [
+            38.67,
+            159.33,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "红色",
+          "en": "Reds",
+          "textRect": [
+            73.33,
+            188.67,
+            23.33,
+            10.67
+          ],
+          "iconRect": [
+            38.67,
+            188.67,
+            25.33,
+            11.33
+          ],
+          "expanded": false
+        }
+      ],
+      "rampSample": {
+        "rectPx": [
+          50,
+          529,
+          591,
+          38
+        ],
+        "yPx": 548,
+        "points": [
+          {
+            "xPx": 50,
+            "color": "#3669AD"
+          },
+          {
+            "xPx": 124,
+            "color": "#4A78B6"
+          },
+          {
+            "xPx": 198,
+            "color": "#648BC1"
+          },
+          {
+            "xPx": 271,
+            "color": "#7E9FCD"
+          },
+          {
+            "xPx": 345,
+            "color": "#99B3D8"
+          },
+          {
+            "xPx": 419,
+            "color": "#B2C7E2"
+          },
+          {
+            "xPx": 492,
+            "color": "#CEDBED"
+          },
+          {
+            "xPx": 566,
+            "color": "#E9EFF7"
+          },
+          {
+            "xPx": 640,
+            "color": "#FFFFFE"
+          }
+        ],
+        "maxChannelSpreadPerColumn": 1,
+        "gapToStopsPx": 1
+      }
     }
   ]
 }
