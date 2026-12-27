@@ -1,0 +1,22 @@
+name: tmp bpr ab
+on: { push: { branches: ['tmp/bpr-*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bpr-ubuntu-latest }
+      - if: '!cancelled()'
+        run: 'sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libwayland-dev libxkbcommon-dev libfontconfig1-dev libfreetype-dev >/dev/null'
+      - if: '!cancelled()'
+        run: 'git fetch -q --depth 1 origin 10938179fce3838bf521cce0d70c1e6b18ac0abe 4a69e8d77e6ca6a4e4b34ca8e286e38169217d3a && git checkout -q 10938179fce3838bf521cce0d70c1e6b18ac0abe && CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --release -p bae-ui-edit --example timeline_frames && cp target/release/examples/timeline_frames /tmp/before'
+      - if: '!cancelled()'
+        run: 'git checkout -q 4a69e8d77e6ca6a4e4b34ca8e286e38169217d3a && CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 cargo build --locked --release -p bae-ui-edit --example timeline_frames && cp target/release/examples/timeline_frames /tmp/after'
+      - if: '!cancelled()'
+        run: 'for i in 1 2; do echo "== before $i"; /tmp/before; echo "== after $i"; /tmp/after; done'
