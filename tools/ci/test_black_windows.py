@@ -13,14 +13,25 @@ IMPORTED = re.compile(r"^\s*use std::process::(\{[^}]*\b)?Command\b", re.M)
 FUNCTION = re.compile(r"\s*(pub(\(.*?\))? )?((const|async|unsafe) )*fn ")
 # These have a window, or are not there on Windows.
 FINE = re.compile(r'"(/.*|open|xdg-open|explorer)"')
-# BAE itself, once more (after a change that needs it): it has a window.
-ITSELF = {"crates/bae-shell/src/shell/mod.rs"}
+# BAE itself, once more (after a change that needs it, or as the new version): it has a window.
+ITSELF = {"crates/bae-shell/src/shell/mod.rs", "crates/bae-update/src/step.rs"}
 TESTS = re.compile(r"(^|/)(tests?|benche?s?|acceptance|examples|testing)(/|\.rs$)|_(tests?|perf)\.rs$")
 
 
 def without_tests(text):
     """The program's own part of a file: the tests in it are at its end."""
     return re.split(r"^#\[cfg\((?:all\()?test\b.*\)\]\n(?:#\[.*\]\n)*(?:pub(?:\(.*\))? )?mod \w+ \{", text, flags=re.M)[0]
+
+
+def not_on_windows(lines, at):
+    """Whether line `at` is in a block under `#[cfg(unix)]`."""
+    for n in range(at - 1, -1, -1):
+        if lines[n].strip() == "#[cfg(unix)]":
+            end = re.match(r"\s*", lines[n])[0] + "}"
+            return not any(line.startswith(end) for line in lines[n + 1 : at])
+        if FUNCTION.match(lines[n]):
+            return False
+    return False
 
 
 def seen(path, text):
@@ -31,6 +42,8 @@ def seen(path, text):
         if not (match[1] or imported) or match[2] and FINE.fullmatch(match[2]):
             continue
         at = text.count("\n", 0, match.start())
+        if not_on_windows(lines, at):
+            continue
         first = next((n for n in range(at, -1, -1) if FUNCTION.match(lines[n])), 0)
         end = re.match(r"\s*", lines[first])[0] + "}"
         last = next((n for n in range(first + 1, len(lines)) if lines[n] == end), len(lines))
@@ -61,6 +74,9 @@ class BlackWindows(unittest.TestCase):
         # Said in another function does not count; a program with a window needs nothing.
         self.assertEqual(seen("a.rs", start + "fn other() {\n    without_console(&mut c);\n}\n"), ["a.rs:3"])
         self.assertEqual(seen("a.rs", start.replace('"cmd"', '"explorer"')), [])
+        block = "use std::process::Command;\nfn ask() {\n    #[cfg(unix)]\n    let out = {\n        Command::new(p)\n    };\n"
+        self.assertEqual(seen("a.rs", block + "}\n"), [])
+        self.assertEqual(seen("a.rs", block + "    Command::new(p);\n}\n"), ["a.rs:7"])
         self.assertEqual(seen("a.rs", "#[cfg(test)]\nmod tests {\n" + start + "}\n"), [])
 
 
