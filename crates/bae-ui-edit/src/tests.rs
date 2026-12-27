@@ -9,7 +9,7 @@ use bae_ui::{Invocation, Panel, PanelContext, PanelId};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
 use serde_json::{Value, json};
 
-use bae_ui_panels::table::{DialogSide as _, Value as Said, Values};
+use bae_ui_panels::table::{DialogSide as _, Listed, Value as Said, Values};
 
 use crate::session::{SharedEdit, Tool};
 use crate::timeline::TimelinePanel;
@@ -1287,6 +1287,32 @@ fn dialogs_do_what_they_say() {
         [3840, 2160]
     );
     assert_eq!(b.dialog("pr.new_sequence", &[("name", text("  "))]), None);
+    // One of the presets says the size and the rate.
+    let side = dialogs::Dialogs::new(b.session.clone());
+    let window = windows::tables().get("pr.new_sequence").unwrap();
+    let list = window.part("presets").unwrap();
+    let mut requests = PanelRequests::default();
+    let mut cx = PanelContext::new(
+        &b.id,
+        "Timeline",
+        &b.stage,
+        &b.author,
+        &b.resources,
+        &mut requests,
+    );
+    let mut values = Values::new();
+    side.opens(&cx, window, &mut values);
+    assert_eq!(side.rows(&cx, list, &values), 6 + 5);
+    let open = Listed::Open {
+        row: "UHD (4K)".into(),
+        open: true,
+    };
+    side.listed(&mut cx, list, open, &mut values);
+    assert_eq!(side.rows(&cx, list, &values), 6 + 5 + 5);
+    let one = Listed::Select(vec!["UHD (4K) 50 fps".into()]);
+    side.listed(&mut cx, list, one, &mut values);
+    assert_eq!(values["width"], Said::Number(3840.0));
+    assert_eq!(values["rate"], text("50"));
 }
 
 /// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind
