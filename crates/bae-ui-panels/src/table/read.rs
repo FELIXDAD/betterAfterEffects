@@ -358,7 +358,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
     let deep = line.number("deep").map_err(at)?.unwrap_or(0.0) as f32;
     let runs = match kind {
-        Kind::Item | Kind::Tool => Runs {
+        Kind::Item | Kind::Tool | Kind::Button => Runs {
             opens: line.take("opens"),
             action: line.take("runs"),
             key: line.take("key"),
@@ -367,7 +367,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         _ => Runs::default(),
     };
     let bare = line.flag("bare");
-    let down = kind == Kind::Radio && line.flag("down");
+    let down = matches!(kind, Kind::Radio | Kind::Icons) && line.flag("down");
     let ends = kind == Kind::Button && line.flag("ends");
     let name = line.names().map_err(at)?;
     line.done().map_err(at)?;
