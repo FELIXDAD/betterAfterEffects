@@ -1,6 +1,6 @@
 //! The Appearance panel: all fills and strokes of what is selected, the topmost first, and how
 //! it is seen as a whole.
-// Covers in part: `ai:panel/Style Palette`: no effects, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Style Palette`: effects of one object only, not of an item, no thumbnail, no styles, opacity of an item without its blending, not compared with Illustrator in a window yet
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -16,6 +16,7 @@ use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window};
 use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Map, Value as Json, json};
 
+use crate::effects;
 use crate::i18n::tr;
 use crate::state::{self, SharedDraw};
 
@@ -358,6 +359,55 @@ impl Appearance {
         rect
     }
 
+    /// An effect of all of it: eye and name; two clicks open its dialog.
+    fn effect(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, effect: &effects::Row) {
+        let id = effect.path.as_str();
+        let chosen = self.chosen.as_deref() == Some(id);
+        let (rect, response) = self.row(ui, chosen);
+        let kind = egui::WidgetType::SelectableLabel;
+        let response = response.labeled_toggle(kind, &effect.title, chosen);
+        if response.clicked() {
+            self.chosen = Some(id.to_owned());
+        }
+        if bae_ui::clicks::double_clicked(&response) && effect.opens {
+            effects::edit(cx, &effect.path);
+        }
+        let ink = match effect.on {
+            true => color::TEXT,
+            false => color::TEXT_DIM,
+        };
+        let at = pos2(rect.left() + NAME, rect.center().y);
+        let font = bae_ui::theme::body();
+        let p = ui.painter();
+        p.text(at, egui::Align2::LEFT_CENTER, &effect.title, font, ink);
+        let right = pos2(rect.right() - 12.0, rect.center().y);
+        let mark = Rect::from_center_size(right, vec2(14.0, 14.0));
+        bae_ui::icons::paint(p, mark, Icon::Fx, color::TEXT_DIM);
+        if self.eye(ui, rect, effect.on, id) {
+            let params = json!({"effects": [effect.path], "enabled": !effect.on});
+            cx.invoke_with("art.set_effect", params);
+        }
+    }
+
+    /// `effect` once more.
+    fn again(&self, stage: &Stage, effect: &PrimPath) -> Option<Json> {
+        let set = bae_draw::effects::Set::read_any(stage, effect)?;
+        let params: Map<String, Json> = set
+            .params()
+            .map(|(k, v)| (k.to_owned(), json!(v)))
+            .collect();
+        Some(json!({"objects": self.of, "effect": set.name, "params": params}))
+    }
+
+    /// The effect that is chosen in the list.
+    fn chosen_effect(&self, stage: &Stage) -> Option<PrimPath> {
+        let chosen = self.chosen.as_deref()?;
+        let all = effects::rows(stage, self.of.first()?);
+        all.into_iter()
+            .map(|e| e.path)
+            .find(|p| p.as_str() == chosen)
+    }
+
     /// Of an item, or of all of it.
     fn opacity(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, item: Option<&Item>) {
         let (rect, _) = self.row(ui, false);
@@ -411,6 +461,11 @@ impl Appearance {
             return;
         };
         let rows: Vec<Rect> = items.iter().map(|i| self.item(ui, cx, i)).collect();
+        if let [one] = self.of.as_slice() {
+            for effect in effects::rows(cx.stage, one) {
+                self.effect(ui, cx, &effect);
+            }
+        }
         self.opacity(ui, cx, None);
         self.drop(ui, cx, &items, &rows);
     }
@@ -489,11 +544,25 @@ impl Side for Appearance {
         if !known.contains(&control.id) {
             return Is::NotDone;
         }
+        if let Some(effect) = self.chosen_effect(cx.stage) {
+            match control.id {
+                "remove" => return Is::Now(Shown::On(false)),
+                "duplicate" if self.again(cx.stage, &effect).is_none() => return Is::Idle(None),
+                "duplicate" => return Is::Now(Shown::On(false)),
+                _ => {}
+            }
+        }
         let does = match control.id {
             "duplicate" => self.duplicate(cx.stage),
             id => self.items.as_ref().and_then(|items| self.does(id, items)),
         };
+        let effects = || {
+            self.of
+                .iter()
+                .any(|o| !effects::rows(cx.stage, o).is_empty())
+        };
         match does {
+            None if control.id == "reduce" && effects() => Is::Now(Shown::On(false)),
             Some(_) => Is::Now(Shown::On(false)),
             None => Is::Idle(None),
         }
@@ -505,13 +574,48 @@ impl Side for Appearance {
     }
 
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
+        if let Some(effect) = self.chosen_effect(cx.stage) {
+            match control.id {
+                "remove" => {
+                    self.chosen = None;
+                    return cx.invoke_with("art.remove_effects", json!({"effects": [effect]}));
+                }
+                "duplicate" => {
+                    if let Some(again) = self.again(cx.stage, &effect) {
+                        cx.invoke_with(effects::COMMAND, again);
+                    }
+                    return;
+                }
+                // (New items are on top.)
+                _ => self.chosen = None,
+            }
+        }
         let does = match control.id {
             "duplicate" => self.duplicate(cx.stage),
             id => self.items.as_ref().and_then(|items| self.does(id, items)),
         };
-        if let Some(does) = does {
+        // Nothing but a fill and a stroke is left: the effects go, too.
+        let gone: Vec<PrimPath> = match control.id {
+            "clear" | "reduce" => {
+                let all = self.of.iter().flat_map(|o| effects::rows(cx.stage, o));
+                all.map(|effect| effect.path).collect()
+            }
+            _ => Vec::new(),
+        };
+        if gone.is_empty() {
+            if let Some(does) = does {
+                self.run(cx, does, Step::Done);
+            }
+            return;
+        }
+        let group = json!(bae_model::UndoGroup::new());
+        if let Some(mut does) = does {
+            does[bae_model::UNDO_GROUP] = group.clone();
             self.run(cx, does, Step::Done);
         }
+        let mut gone = json!({ "effects": gone });
+        gone[bae_model::UNDO_GROUP] = group;
+        cx.invoke_with("art.remove_effects", gone);
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, control: &Part) -> bool {
@@ -565,6 +669,30 @@ pub const ZH: &[(&str, &str)] = &[
 mod tests {
     use super::*;
     use crate::testing::{Desk, rectangle};
+
+    #[test]
+    fn effects_are_listed_and_go_with_the_rest() {
+        let mut desk = Desk::new(vec![rectangle([0.0, 0.0, 9.0, 9.0], &[])]);
+        let objects = desk.objects.clone();
+        desk.state.lock().select(objects.clone());
+        let effect = json!({"objects": objects, "effect": "Adobe Round Corners",
+            "params": {"radius": 2.0}});
+        desk.go(|cx| cx.invoke_with(effects::COMMAND, effect));
+        let mut panel = Appearance::new(desk.state.clone());
+        let rows = |desk: &Desk| effects::rows(&desk.stage, &objects[0]);
+        assert_eq!(rows(&desk).len(), 1);
+        desk.go(|cx| panel.look(cx));
+        panel.chosen = Some(rows(&desk)[0].path.to_string());
+        press(&mut desk, &mut panel, "duplicate");
+        let all = bae_draw::effects::sets(&desk.stage, &objects[0]);
+        assert_eq!((all.len(), &all[0]), (2, &all[1]));
+        press(&mut desk, &mut panel, "remove");
+        assert_eq!(rows(&desk).len(), 1);
+        press(&mut desk, &mut panel, "clear");
+        assert!(rows(&desk).is_empty());
+        desk.undo();
+        assert_eq!(rows(&desk).len(), 1);
+    }
 
     fn names(desk: &Desk) -> Vec<String> {
         let all = items(&desk.stage, &desk.objects).unwrap();

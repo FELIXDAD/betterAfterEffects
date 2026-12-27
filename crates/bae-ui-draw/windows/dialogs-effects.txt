@@ -257,13 +257,16 @@ dialog ai.fx.drop_shadow "Drop Shadow" "投影" runs=art.add_effect preview
     - color "Color:" "颜色："
     - darkness "Darkness:" "暗度："
   color color "Color" "颜色" when=paint:color
-  number darkness "Darkness:" "暗度：" 0..100 in=percent is=100 when=paint:darkness
+  number darkness "Darkness:" "暗度：" 0..100 in=percent is=50 when=paint:darkness
 
 dialog ai.fx.round_corners "Round Corners" "圆角" runs=art.add_effect preview
   number radius "Radius:" "半径：" 0..16383 in=length decimals=4 is=10
 
 dialog ai.fx.feather "Feather" "羽化" runs=art.add_effect preview
   number radius "Radius:" "半径：" 0.1..250 in=length decimals=2 is=5
+
+dialog ai.fx.gaussian_blur "Gaussian Blur" "高斯模糊" runs=art.add_effect preview
+  number radius "Radius:" "半径：" 0.1..250 in=px decimals=1 is=5 slider
 
 dialog ai.fx.scribble "Scribble Options" "涂抹选项" runs=art.add_effect preview
   choice settings "Settings:" "设置："

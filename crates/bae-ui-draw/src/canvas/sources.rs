@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use bae_draw::effects::Soft;
 use bae_draw::scene::Sources;
 use bae_interop_ai::drawn::Drawn;
 use bae_model::{AssetFile, AssetResolver, PrimPath, Stage, TextDocument};
@@ -49,5 +50,9 @@ impl Sources for CanvasSources {
 
     fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
         None
+    }
+
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        self.drawn.soft(items, soft, resolution)
     }
 }

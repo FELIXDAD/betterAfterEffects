@@ -51,6 +51,7 @@ fn hand(tool: Tool) -> Hand {
         name: Some(name.to_owned()),
         set: [].into(),
         mask: None,
+        effects: Vec::new(),
     };
     let and = |set: &[(&'static str, Value)], attr, value| {
         let more = [(attr, Value::Bool(value))];
