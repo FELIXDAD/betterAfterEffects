@@ -1467,7 +1467,7 @@ mod tests {
         let mut commands = bae_model::CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut commands);
         let user = bae_model::AuthorId::new("user:test").unwrap();
-        let mut run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
+        let run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
             commands.execute(stage, &user, id, params).unwrap().output
         };
         let main = serde_json::json!({"name": "Main", "width": 320, "height": 180, "fps": 25});
