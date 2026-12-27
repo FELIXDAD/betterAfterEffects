@@ -165,6 +165,10 @@ fn shown(
         let to =
             |[x, y]: [f64; 2]| outer([m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13]]);
         let much = much * layer.opacity;
+        if let Some(mix) = &layer.transition {
+            let name = &mix.effect.match_name;
+            out.push(format!("{name} {:.3}", mix.progress));
+        }
         match &layer.source {
             LayerSource::Asset { time, .. } => {
                 let frame = FrameRate::FPS_24.time_to_frame(*time);
@@ -231,4 +235,32 @@ fn only_what_was_chosen() {
         film.run("comp.from_clips", json!({"clips": ["/film"]}))
             .is_err()
     );
+}
+
+/// Two clips that a transition joins stay together, with it.
+#[test]
+fn a_transition_comes_along() {
+    let mut film = Film::new();
+    let done = film.stage.transact(&film.author, "test", |tx| {
+        let fade = [
+            (
+                "match_name",
+                Value::String("ADBE Cross Dissolve New".into()),
+            ),
+            ("before", Value::Time(s(0.48))),
+            ("after", Value::Time(s(0.52))),
+        ];
+        create(tx, "/cut/v1/b/transition_in", PrimType::TRANSITION, &fade);
+        Ok::<(), ModelError>(())
+    });
+    done.unwrap();
+    const NEAR: [f64; 6] = [2.0, 2.6, 2.96, 3.0, 3.4, 4.4];
+    let before = NEAR.map(|t| film.seen(t));
+    assert!(before[2].iter().any(|l| l.contains("Dissolve")));
+    let clips = ["v1/a", "v1/b", "v2/d"].map(|c| format!("/cut/{c}"));
+    let made = film.run("comp.from_clips", json!({"clips": clips}));
+    assert_eq!(made.unwrap()["layers"].as_array().unwrap().len(), 2);
+    for (seconds, before) in NEAR.into_iter().zip(before) {
+        assert_eq!(film.seen(seconds), before, "{seconds}");
+    }
 }
