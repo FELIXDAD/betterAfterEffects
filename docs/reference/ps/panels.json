@@ -242,7 +242,8 @@
       ],
       "visible": false,
       "observations": [
-        "info"
+        "info",
+        "info-options"
       ],
       "en": "Info",
       "enSource": "menu"
