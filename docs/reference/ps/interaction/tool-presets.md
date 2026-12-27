@@ -1,6 +1,6 @@
 # 工具预设 · Tool Presets
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 4 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 5 条。
 
 基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。
 
@@ -12,6 +12,7 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | PS-TOOLPRESETS-002 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向右拖左边缘到最窄，使面板组宽度达到 318 物理像素 | 318 × 233 物理像素。折算 212.0 × 155.33 px。 |
 | PS-TOOLPRESETS-003 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向左拖左边缘拉宽，使面板组宽度达到 783 物理像素 | 783 × 233 物理像素。折算 522.0 × 155.33 px。 |
 | PS-TOOLPRESETS-004 | 前述文档，工具预设在前 | 单击组右边缘向左 12 px、顶边向下 14.67 px 处 | 显示 22 项。弹层折算 152.67 × 524.67 px。按 Esc 收起。 |
+| PS-TOOLPRESETS-005 | 普通像素层 A，无选区，工具预设在前 | 单击面板菜单按钮 (3277, 839) | 共 22 项，灰显 4 项，另有 9 条分隔线。 |
 
 覆盖 `ps:panel/static.toolpresets`、`ps:menu/window-4210`。
 
@@ -72,3 +73,36 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | --- | --- | --- | --- | --- |
 | OWL.ResizeGripper | — | 506.0, 139.33, 15.33, 15.33 | 是 | 没看清 |
 | ScrollBar | — | 504.67, 34.0, 16.0, 94.67 | 是 | 没看清 |
+
+## 普通像素层选中时的面板菜单
+
+1280 × 900 px，RGB 8 位，白底上另有一个像素层。点击坐标是屏幕物理像素，尺寸折算到 100%。菜单的行、分隔线和可见文字边界见 JSON。下表按行序列出，灰表示禁用，✓ 表示勾选，› 表示右箭头。英文为对照译名。数字为本次系统菜单返回的命令号，快捷键表引用对应 shortcuts.json 的 panels 项。未给出引用的项目未建立一对一匹配。
+
+| 弹层 | 本机截图 | 宽 × 高（px） | 主要底色 |
+| --- | --- | --- | --- |
+| 面板菜单 | popup-tool-presets.png | 152.67 × 524.67 | #F0F0F0 |
+
+| 所在层级 | 中文与状态 | 英文对照 | 命令号 | 快捷键表引用 |
+| --- | --- | --- | --- | --- |
+| 面板菜单 | 新建工具预设... | New Tool Preset | 4212 | panels-088 |
+| 面板菜单 | 灰 重命名工具预设... | Rename Tool Preset | 4216 | panels-089 |
+| 面板菜单 | 灰 删除工具预设 | Delete Tool Preset | 4214 | panels-090 |
+| 面板菜单 | ✓ 按工具排序 | Sort by Tool | 4242 | panels-091 |
+| 面板菜单 | 显示所有工具预设 | Show All Tool Presets | 4237 | panels-092 |
+| 面板菜单 | ✓ 显示当前工具预设 | Show Current Tool Presets | 4238 | panels-093 |
+| 面板菜单 | 仅文本 | Text Only | 4226 | panels-094 |
+| 面板菜单 | ✓ 小列表 | Small List | 4228 | panels-095 |
+| 面板菜单 | 大列表 | Large List | 4230 | panels-096 |
+| 面板菜单 | 复位工具 | Reset Tool | 4232 | panels-097 |
+| 面板菜单 | 复位所有工具 | Reset All Tools | 4234 | panels-098 |
+| 面板菜单 | 预设管理器... | Preset Manager | 4240 | panels-099 |
+| 面板菜单 | 复位工具预设... | Reset Tool Presets | 4218 | panels-100 |
+| 面板菜单 | 载入工具预设... | Load Tool Presets | 4220 | panels-101 |
+| 面板菜单 | 存储工具预设... | Save Tool Presets | 4222 | panels-102 |
+| 面板菜单 | 替换工具预设... | Replace Tool Presets | 4224 | panels-103 |
+| 面板菜单 | 灰 转换为画笔预设 | Convert to Brush Preset | 4261 | panels-104 |
+| 面板菜单 | 灰 全部转换为画笔预设... | Convert All to Brush Presets | 4489 | panels-105 |
+| 面板菜单 | 裁切和选框 | Crop and Marquee | -873 | panels-106 |
+| 面板菜单 | 文字 | Type | -874 | panels-107 |
+| 面板菜单 | 关闭 | Close | 7978 | panels-108 |
+| 面板菜单 | 关闭选项卡组 | Close Tab Group | 7979 | panels-109 |
