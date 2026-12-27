@@ -1,18 +1,24 @@
-//! The Properties panel of a caption: what it says, and how it looks. (Of clips and graphics the
-//! panel is only to be seen so far; what a clip has is in Effect Controls.) Where things are was
-//! measured (`docs/reference/pr/interaction/properties.md`, PR-PROPERTIES-115 to 117).
+//! The Properties panel of a caption, what it says and how it looks, and of a graphic
+//! ([`graphic`]). (Of other clips the panel is only to be seen so far; what they have is in
+//! Effect Controls.) Where things are was measured
+//! (`docs/reference/pr/interaction/properties.md`, PR-PROPERTIES-115 to 117).
+
+mod graphic;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use bae_anim::Evaluator;
 use bae_edit::captions::Look;
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Time};
 use bae_ui::theme::color as colors;
 use bae_ui::{PanelContext, tr, widgets};
 use bae_ui_panels::fonts;
-use bae_ui_panels::table::{Is, Part, Row, Side, Step, Value};
+use bae_ui_panels::table::{Is, Listed, Part, Row, Side, Step, Value};
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
+
+use graphic::Graphic;
 
 use crate::captions::{self, CAPTION};
 use crate::session::SharedEdit;
@@ -48,7 +54,17 @@ pub(crate) struct Properties {
     says: Option<(PrimPath, String)>,
     /// The fonts that were chosen last.
     recent: Vec<String>,
+    /// The graphic that is selected, and what it was read for: a version of the project, its
+    /// clip, the playhead and the layer.
+    graphic: RefCell<(Option<Read>, Option<Arc<Graphic>>)>,
+    eval: RefCell<Evaluator>,
+    /// The layer of a graphic that is selected.
+    layer: Option<PrimPath>,
+    /// Both sides of it are scaled together.
+    uniform: bool,
 }
+
+type Read = (u64, PrimPath, Time, Option<PrimPath>);
 
 /// Where in the frame it is: its column and its line.
 fn place(area: &str) -> (usize, usize) {
@@ -158,7 +174,32 @@ impl Properties {
             going: None,
             says: None,
             recent: Vec::new(),
+            graphic: RefCell::default(),
+            eval: RefCell::new(Evaluator::new()),
+            layer: None,
+            uniform: true,
         }
+    }
+
+    fn graphic(&self, cx: &PanelContext<'_>) -> Option<Arc<Graphic>> {
+        let session = self.session.lock();
+        let t = session.timeline()?;
+        let clip = graphic::chosen(cx.stage, &session, t)?;
+        let now = session.playhead();
+        let of = (
+            cx.stage.revision(),
+            clip.path.clone(),
+            now,
+            self.layer.clone(),
+        );
+        let mut known = self.graphic.borrow_mut();
+        if known.0.as_ref() != Some(&of) {
+            let frame = t.sequence.frame_rate.frame_duration();
+            let mut eval = self.eval.borrow_mut();
+            let own = Graphic::of(cx.stage, &mut eval, (clip, now, frame), self.layer.as_ref());
+            *known = (Some(of), own.map(Arc::new));
+        }
+        known.1.clone()
     }
 
     /// The captions that are selected and how they look, worked out once for a version of the
@@ -241,7 +282,10 @@ impl Properties {
 
     /// The family and the face of its font.
     fn font(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, shown: &Shown) {
-        let Some(font) = shown.looks.first().map(|l| l.text.style.font.clone()) else {
+        let graphic = self.graphic(cx);
+        let layer = graphic.as_ref().and_then(|g| g.text.as_ref());
+        let caption = shown.looks.first().map(|l| &l.text);
+        let Some(font) = caption.or(layer).map(|t| t.style.font.clone()) else {
             return;
         };
         let catalog = fonts::catalog();
@@ -269,9 +313,25 @@ impl Properties {
             self.recent.retain(|f| *f != family);
             self.recent.insert(0, family);
             self.recent.truncate(10);
-            self.change(cx, json!({ "font": face }));
+            self.set_font(cx, face);
         } else if let Some(face) = face {
-            self.change(cx, json!({ "font": face }));
+            self.set_font(cx, face);
+        }
+    }
+
+    fn has_text(&self, cx: &PanelContext<'_>) -> bool {
+        let graphic = self.graphic(cx);
+        !self.shown(cx).looks.is_empty() || graphic.is_some_and(|g| g.text.is_some())
+    }
+
+    fn set_font(&self, cx: &mut PanelContext<'_>, face: String) {
+        match self.graphic(cx) {
+            Some(graphic) => {
+                if let Some((id, params)) = graphic.meant("font", &Value::Text(face), true) {
+                    cx.invoke_with(id, params);
+                }
+            }
+            None => self.change(cx, json!({ "font": face })),
         }
     }
 
@@ -325,19 +385,26 @@ const NAMES: [[&str; 3]; 3] = [
 
 impl Side for Properties {
     fn is(&self, cx: &PanelContext<'_>, control: &Part) -> Is {
+        if let Some((id, value)) = &self.going
+            && *id == control.id
+        {
+            return Is::Now(value.clone());
+        }
         let shown = self.shown(cx);
         let Some(first) = shown.looks.first() else {
-            return Is::NotDone;
+            let Some(graphic) = self.graphic(cx) else {
+                return Is::NotDone;
+            };
+            return match control.id {
+                "layers" => Is::Now(Value::On(false)),
+                "uniform" => Is::Now(Value::On(self.uniform)),
+                id => graphic.now(id).map_or(Is::NotDone, Is::Now),
+            };
         };
         match control.id {
             "caption" | "to_track" => return Is::Now(Value::On(true)),
             "edit_caption" => return Is::Now(Value::On(false)),
             _ => {}
-        }
-        if let Some((id, value)) = &self.going
-            && *id == control.id
-        {
-            return Is::Now(value.clone());
         }
         let Some(value) = now(first, control.id) else {
             return Is::NotDone;
@@ -359,6 +426,12 @@ impl Side for Properties {
             Step::Done if control.id == "edit_caption" => {
                 let first = self.shown(cx).clips.first().cloned();
                 cx.invoke_with(CAPTION, json!({"what": "write", "clip": first}));
+            }
+            Step::Done if control.id == "uniform" => self.uniform = value == Value::On(true),
+            Step::Done if let Some(graphic) = self.graphic(cx) => {
+                if let Some((id, params)) = graphic.meant(control.id, &value, self.uniform) {
+                    cx.invoke_with(id, params);
+                }
             }
             Step::Done => {
                 let shown = self.shown(cx);
@@ -384,7 +457,7 @@ impl Side for Properties {
         let shown = self.shown(cx);
         match part.id {
             "caption" => self.caption(ui, cx, &shown),
-            "caption_font" => self.font(ui, cx, &shown),
+            "font" if self.has_text(cx) => self.font(ui, cx, &shown),
             "area" => self.area(ui, cx, &shown),
             _ => {
                 let habits = self.session.lock().habits;
@@ -394,11 +467,31 @@ impl Side for Properties {
         true
     }
 
-    fn rows(&self, _: &PanelContext<'_>, part: &Part) -> usize {
-        still::rows(part).len()
+    fn rows(&self, cx: &PanelContext<'_>, part: &Part) -> usize {
+        match self.graphic(cx) {
+            Some(graphic) if part.id == "layers" => graphic.layers.len(),
+            _ => still::rows(part).len(),
+        }
     }
 
-    fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize) -> Row {
-        still::rows(part).swap_remove(i)
+    fn row(&self, cx: &PanelContext<'_>, part: &Part, i: usize) -> Row {
+        match self.graphic(cx) {
+            Some(graphic) if part.id == "layers" => graphic.row(i),
+            _ => still::rows(part).swap_remove(i),
+        }
+    }
+
+    fn listed(&mut self, cx: &mut PanelContext<'_>, _: &Part, did: Listed) {
+        match did {
+            Listed::Select(own) => {
+                self.layer = own.last().and_then(|p| PrimPath::new(p).ok());
+            }
+            Listed::Switch { row, on, .. } => {
+                let value = bae_model::Value::Bool(on);
+                let params = json!({"path": row, "attr": "enabled", "value": value});
+                cx.invoke_with("attr.set", params);
+            }
+            _ => {}
+        }
     }
 }

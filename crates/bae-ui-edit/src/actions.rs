@@ -86,6 +86,8 @@ pub(crate) const OPEN_ORIGINAL: &str = "edit.open_original";
 pub(crate) const FIT_FRAME: &str = "edit.fit_frame";
 const REPLACE: &str = "edit.replace";
 const SUBSEQUENCE: &str = "edit.subsequence";
+/// Text in the sequence.
+const GRAPHIC: &str = "edit.graphic";
 /// How long a segment is that goes in.
 const HELD: Time = Time(2 * Time::FLICKS_PER_SECOND);
 
@@ -911,6 +913,27 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
             session.awaits_comp(cx.stage);
             cx.invoke_with("comp.from_clips", json!({ "clips": own }));
+        }
+        GRAPHIC => {
+            // Into the graphic that is selected, else into a new one above all that is there.
+            let own = session.timeline().map(|t| {
+                let own = chosen.iter().filter_map(|c| t.clip(c)).map(|(_, c)| c);
+                let is = |c: &&Clip| {
+                    let source = c.source.as_ref();
+                    source.is_some_and(|s| bae_motion::graphics::is_graphic(cx.stage, s))
+                };
+                own.filter(is).map(|c| c.path.clone()).next()
+            });
+            let own = own.flatten();
+            let at = session.playhead();
+            let params = json!({
+                "sequence": sequence, "at": at, "clip": own, "text": bae_ui::tr("New text layer"),
+                "vertical": word("what") == Some("vertical_text"),
+            });
+            if own.is_none() {
+                session.pasted(at, at + bae_motion::graphics::USUAL);
+            }
+            cx.invoke_with("graphic.add_text", params);
         }
         OPEN_ORIGINAL => {
             let now = session.playhead();

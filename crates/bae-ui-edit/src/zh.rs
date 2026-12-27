@@ -36,6 +36,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Export captions", "导出字幕"),
     ("Exported:", "已导出："),
     ("Create captions", "创建字幕"),
+    (
+        "There is no text in the graphics of this sequence.",
+        "这条序列里没有带文字的图形。",
+    ),
     ("Replace with", "替换为"),
     ("Replace", "替换"),
     ("Replace All", "全部替换"),

@@ -64,6 +64,13 @@ impl Bench {
         }
     }
 
+    /// Commands about text, too.
+    fn text_commands(&mut self, requests: PanelRequests) {
+        for Invocation { id, params } in requests.invocations {
+            self.run(&id, params);
+        }
+    }
+
     fn has(&self, word: &str) -> bool {
         self.words.iter().any(|w| w == word)
     }
@@ -362,4 +369,93 @@ fn how_captions_look_is_in_properties() {
         assert!(said.iter().any(|w| w == word), "{word}: {said:?}");
     }
     assert!(said.iter().all(|w| w != "Crop"), "{said:?}");
+}
+
+/// Text of the sequence's own: with Ctrl+T, read and written in the Text panel, looked after in
+/// Properties.
+#[test]
+fn text_in_the_sequence() {
+    use bae_motion::graphics::texts;
+    use bae_ui_panels::table::{Is, Side, Step};
+
+    use crate::properties::{PANEL, Properties};
+
+    let mut b = Bench::new();
+    b.film(0.0, 8.0);
+    b.plain();
+    b.session.lock().go_to(s(2.0));
+    let new = json!({"what": "text"});
+    b.action("edit.graphic", new.clone());
+    b.frame(Vec::new());
+    assert_eq!(b.picture()[..2], ["V1 0-8@4", "V2 2-7@0"]);
+    assert_eq!(b.selected(), 1);
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+    // On the clip is what it says.
+    assert!(b.has("New text layer"), "{:?}", b.words);
+    // While it is selected another one is in the same graphic.
+    b.action("edit.graphic", new);
+    assert_eq!(b.picture()[..2], ["V1 0-8@4", "V2 2-7@0"]);
+
+    let mut panel = Text::new(b.session.clone());
+    let part = windows::table(captions::TEXT).part("page").unwrap();
+    let resources = Resources::default();
+    let mut requests = PanelRequests::default();
+    let mut cx = PanelContext::new(
+        &b.id,
+        "Text",
+        &b.stage,
+        &b.author,
+        &resources,
+        &mut requests,
+    );
+    panel.set(&mut cx, part, Said::Number(2.0), Step::Done);
+    b.text(&mut panel, Vec::new());
+    let both = |b: &Bench| b.words.iter().filter(|w| *w == "New text layer").count();
+    assert_eq!(both(&b), 2, "{:?}", b.words);
+    assert!(b.has("00:00:02:00") && b.has("00:00:07:00"));
+
+    // The upper one is the first in Properties; what is changed there is its own.
+    let mut look = Properties::new(b.session.clone());
+    let window = windows::table(PANEL);
+    let part = |id: &str| window.part(id).unwrap_or_else(|| panic!("{id}"));
+    let mut tell = |b: &mut Bench, id: &str, value: Option<Said>| -> Is {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Properties",
+            &b.stage,
+            &b.author,
+            &resources,
+            &mut requests,
+        );
+        if let Some(value) = value {
+            look.set(&mut cx, part(id), value, Step::Done);
+        }
+        let is = look.is(&cx, part(id));
+        b.text_commands(requests);
+        is
+    };
+    let number = |n: f64| Is::Now(Said::Number(n));
+    assert_eq!(tell(&mut b, "size", None), number(100.0));
+    assert_eq!(tell(&mut b, "x", None), number(960.0));
+    assert_eq!(tell(&mut b, "caption", None), Is::NotDone);
+    tell(&mut b, "size", Some(Said::Number(64.0)));
+    tell(&mut b, "x", Some(Said::Number(100.0)));
+    tell(&mut b, "stroke", Some(Said::On(true)));
+    tell(&mut b, "scale", Some(Said::Number(50.0)));
+    assert_eq!(tell(&mut b, "size", None), number(64.0));
+    assert_eq!(tell(&mut b, "x", None), number(100.0));
+    assert_eq!(tell(&mut b, "stroke", None), Is::Now(Said::On(true)));
+    assert_eq!(tell(&mut b, "stroke_width", None), number(4.0));
+    assert_eq!(tell(&mut b, "scale_width", None), number(50.0));
+    let comp = b.stage.prims_of(&bae_model::PrimType::COMP)[0].clone();
+    let layers = texts(&b.stage, &comp);
+    let size = |b: &Bench, i: usize| {
+        let view = b.stage.prim(&layers[i].0).unwrap();
+        match view.value("text:source") {
+            Some(bae_model::Value::TextDocument(doc)) => doc.style.font_size,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!((size(&b, 0), size(&b, 1)), (64.0, 100.0));
 }

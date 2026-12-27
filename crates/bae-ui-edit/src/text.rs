@@ -1,10 +1,14 @@
-//! The Text panel: what the captions of a track say, one below the other, to be read, looked for
-//! and written there. Where things are was measured (`docs/reference/pr/interaction/text.md`,
-//! PR-TEXT-109 to 121), in points; its other two pages are only to be seen.
+//! The Text panel: what the captions of a track say, and the text of the graphics, one below the
+//! other, to be read, looked for and written there. Where things are was measured
+//! (`docs/reference/pr/interaction/text.md`, PR-TEXT-109 to 121), in points; the page of the
+//! transcript is only to be seen.
+
+use std::sync::Arc;
 
 use bae_edit::Timeline;
 use bae_edit::query::Clip;
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Stage, Time, UNDO_GROUP, UndoGroup};
+use bae_motion::graphics::{is_graphic, texts};
 use bae_ui::icons::Icon;
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{PanelContext, tr};
@@ -33,12 +37,40 @@ const TEXT: f32 = 143.3;
 const LINES: [f32; 2] = [19.0, 39.7];
 const SELECTED: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
 const HERE: Color32 = Color32::from_rgb(0x1d, 0x80, 0xf5);
-/// The page of the captions.
+/// The pages of the captions and of the graphics.
 const CAPTIONS: usize = 1;
+const GRAPHICS: usize = 2;
 
-/// A caption whose text is written.
-struct Writes {
+/// Something that is said: a caption, or a text layer of a graphic.
+#[derive(Clone, Debug, PartialEq)]
+struct Line {
+    /// From 1, in the order of their times.
+    number: usize,
     clip: PrimPath,
+    from: Time,
+    to: Time,
+    enabled: bool,
+    says: Arc<str>,
+    layer: Option<PrimPath>,
+}
+
+impl Line {
+    /// The same one, whatever it says.
+    fn is(&self, other: &(PrimPath, Option<PrimPath>)) -> bool {
+        (&self.clip, &self.layer) == (&other.0, &other.1)
+    }
+}
+
+/// All of them, as of a version of the project.
+#[derive(Default)]
+struct Known {
+    of: Option<(u64, usize, PrimPath)>,
+    lines: Arc<[Line]>,
+}
+
+/// One whose text is written.
+struct Writes {
+    of: (PrimPath, Option<PrimPath>),
     text: String,
     /// It has not begun yet.
     fresh: bool,
@@ -54,6 +86,7 @@ pub(crate) struct Text {
     /// it went to last.
     scrolls: bool,
     went: Option<PrimPath>,
+    known: Known,
 }
 
 impl Text {
@@ -66,7 +99,32 @@ impl Text {
             writes: None,
             scrolls: true,
             went: None,
+            known: Known::default(),
         }
+    }
+
+    /// What the page lists.
+    fn lines(&mut self, stage: &Stage, session: &EditSession, t: &Timeline) -> Arc<[Line]> {
+        let track = captions::active(session, t).filter(|_| self.page == CAPTIONS);
+        let whose = track.map_or(&t.sequence.path, |t| &t.info.path).clone();
+        let of = Some((stage.revision(), self.page, whose));
+        if self.known.of != of {
+            let mut lines = match self.page {
+                GRAPHICS => graphics(stage, t),
+                _ => { track.into_iter() }
+                    .flat_map(|t| t.clips())
+                    .map(said)
+                    .collect(),
+            };
+            for (i, line) in lines.iter_mut().enumerate() {
+                line.number = i + 1;
+            }
+            self.known = Known {
+                of,
+                lines: lines.into(),
+            };
+        }
+        self.known.lines.clone()
     }
 
     /// Above the list: the search, what is done with captions, and which track it is.
@@ -80,6 +138,9 @@ impl Text {
         // (PR-TEXT-118.)
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
             self.search.clear();
+        }
+        if self.page != CAPTIONS {
+            return;
         }
         let own = captions::chosen(session, t);
         let track = captions::active(session, t);
@@ -154,7 +215,7 @@ impl Text {
     }
 
     /// While something is looked for: what comes in its place.
-    fn replace(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, found: &[&Clip], all: &[&Clip]) {
+    fn replace(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, found: &[&Line], all: &[&Line]) {
         ui.horizontal(|ui| {
             let field = egui::TextEdit::singleline(&mut self.with).hint_text(tr("Replace with"));
             ui.add_sized(vec2(150.0, 24.0), field);
@@ -162,12 +223,11 @@ impl Text {
             for (title, of) in [("Replace", one), ("Replace All", all)] {
                 let button = egui::Button::new(tr(title));
                 if ui.add_enabled(!of.is_empty(), button).clicked() {
-                    let new = |c: &&Clip| {
-                        let says = c.caption.as_deref().unwrap_or_default();
-                        json!({"clip": c.path, "text": replaced(says, &self.search, &self.with)})
+                    let new = |line: &&Line| {
+                        let says = replaced(&line.says, &self.search, &self.with);
+                        ((*line).clone(), says)
                     };
-                    let new: Vec<_> = of.iter().map(new).collect();
-                    cx.invoke_with("caption.write", json!({ "captions": new }));
+                    write(cx, of.iter().map(new).collect());
                 }
             }
             let count = tr("{n} found").replace("{n}", &all.len().to_string());
@@ -215,20 +275,21 @@ impl Text {
         cx: &mut PanelContext<'_>,
         session: &mut EditSession,
         t: &Timeline,
-        (number, clip): (usize, &Clip),
+        line: &Line,
         rect: Rect,
     ) {
-        let r = ui.interact(rect, ui.id().with(&clip.path), Sense::click());
-        let says = clip.caption.as_deref().unwrap_or_default();
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, says));
-        let on = session.selected.contains(&clip.path);
-        let here = clip.place.contains(session.playhead());
+        let id = ui.id().with((&line.clip, &line.layer));
+        let r = ui.interact(rect, id, Sense::click());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &*line.says));
+        let on = session.selected.contains(&line.clip);
+        let now = session.playhead();
+        let here = line.from <= now && now < line.to;
         let p = ui.painter_at(rect);
-        let (row, line) = rect.split_top_bottom_at_y(rect.bottom() - 1.0);
+        let (row, below) = rect.split_top_bottom_at_y(rect.bottom() - 1.0);
         if on {
             p.rect_filled(row, 0.0, SELECTED);
         }
-        p.rect_filled(line, 0.0, colors::SEPARATOR);
+        p.rect_filled(below, 0.0, colors::SEPARATOR);
         let x = |points: f32| rect.left() + points;
         if on || here {
             let bar = Rect::from_x_y_ranges(x(0.0)..=x(BAR), row.y_range().shrink(7.0));
@@ -240,50 +301,50 @@ impl Text {
             let at = pos2(x, y);
             p.text(at, Align2::LEFT_CENTER, text, small.clone(), ink);
         };
-        say(x(NUMBER), y, number.to_string(), colors::TEXT_DIM);
+        say(x(NUMBER), y, line.number.to_string(), colors::TEXT_DIM);
         let zero = t.sequence.start_timecode;
-        for (line, time) in LINES.iter().zip([clip.place.start(), clip.place.end()]) {
+        for (down, time) in LINES.iter().zip([line.from, line.to]) {
             let text = timecode(t.sequence.frame_rate, time + zero);
-            say(x(TIMES), rect.top() + line, text, colors::TEXT_DIM);
+            say(x(TIMES), rect.top() + down, text, colors::TEXT_DIM);
         }
         let place = Rect::from_x_y_ranges(
             x(TEXT)..=(rect.right() - 20.0).max(x(TEXT) + 40.0),
             row.y_range().shrink(9.0),
         );
-        if self.write(ui, cx, clip, place) {
+        if self.write(ui, cx, line, place) {
             return;
         }
-        let ink = match clip.enabled {
+        let ink = match line.enabled {
             true => colors::TEXT,
             false => colors::TEXT_DISABLED,
         };
-        let text = p.layout(says.to_owned(), theme::body(), ink, place.width());
+        let text = p.layout(line.says.to_string(), theme::body(), ink, place.width());
         let own = p.with_clip_rect(place.intersect(p.clip_rect()));
         own.galley(place.min, text, ink);
         if bae_ui::clicks::double_clicked(&r) && self.writes.is_none() {
-            self.begins(clip);
+            self.begins(line);
         } else if r.clicked() {
             let more = ui.input(|i| session.habits.held.more.on(i.modifiers));
-            session.select(&clip.path, more, true);
-            self.went = Some(clip.path.clone());
-            if !more {
-                session.go_to(clip.place.start());
+            session.select(&line.clip, more, true);
+            self.went = Some(line.clip.clone());
+            if !more && !here {
+                session.go_to(line.from);
             }
         }
     }
 
-    fn begins(&mut self, clip: &Clip) {
+    fn begins(&mut self, line: &Line) {
         self.writes = Some(Writes {
-            clip: clip.path.clone(),
-            text: clip.caption.as_deref().unwrap_or_default().to_owned(),
+            of: (line.clip.clone(), line.layer.clone()),
+            text: line.says.to_string(),
             fresh: true,
         });
     }
 
     /// The field of a caption that is written: Return begins a line, Escape and a click elsewhere
     /// end it, and what was written stays (PR-TEXT-119 to 121). `false`: it is not this one.
-    fn write(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, clip: &Clip, place: Rect) -> bool {
-        let Some(writes) = self.writes.as_mut().filter(|w| w.clip == clip.path) else {
+    fn write(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, line: &Line, place: Rect) -> bool {
+        let Some(writes) = self.writes.as_mut().filter(|w| line.is(&w.of)) else {
             return false;
         };
         let id = ui.id().with("writes");
@@ -299,9 +360,8 @@ impl Text {
         } else if r.lost_focus() || !r.has_focus() {
             let text = std::mem::take(&mut writes.text);
             self.writes = None;
-            if Some(text.as_str()) != clip.caption.as_deref() {
-                let new = json!({"captions": [{"clip": clip.path, "text": text}]});
-                cx.invoke_with("caption.write", new);
+            if text != *line.says {
+                write(cx, vec![(line.clone(), text)]);
             }
         }
         true
@@ -314,60 +374,50 @@ impl Text {
         session: &mut EditSession,
         t: &Timeline,
     ) {
-        let track = captions::active(session, t);
-        let clips = track.map(|t| t.clips()).unwrap_or_default();
-        if clips.is_empty() {
-            return self.empty(ui, track.is_some());
+        let lines = self.lines(cx.stage, session, t);
+        if lines.is_empty() {
+            return match self.page {
+                GRAPHICS => _ = ui.weak(tr("There is no text in the graphics of this sequence.")),
+                _ => self.empty(ui, captions::active(session, t).is_some()),
+            };
         }
         if let Some(clip) = session.says.take()
-            && let Some(clip) = clips.iter().find(|c| c.path == clip)
+            && let Some(line) = lines.iter().find(|l| l.clip == clip)
         {
-            self.begins(clip);
+            self.begins(line);
         }
-        if self
-            .writes
-            .as_ref()
-            .is_some_and(|w| clips.iter().all(|c| c.path != w.clip))
-        {
+        let writes = self.writes.as_ref();
+        if writes.is_some_and(|w| !lines.iter().any(|l| l.is(&w.of))) {
             self.writes = None;
         }
         let needle = self.search.to_lowercase();
-        let has = |c: &&Clip| {
-            let says = c.caption.as_deref().unwrap_or_default();
-            needle.is_empty() || says.to_lowercase().contains(&needle)
-        };
-        let shown: Vec<(usize, &Clip)> = {
-            let all = clips.iter().enumerate().map(|(i, c)| (i + 1, c));
-            // (Where nothing has it all of them stay: PR-TEXT-117.)
-            let found: Vec<_> = all.clone().filter(|(_, c)| has(c)).collect();
-            if found.is_empty() {
-                all.collect()
-            } else {
-                found
-            }
-        };
+        let has = |l: &&Line| needle.is_empty() || l.says.to_lowercase().contains(&needle);
+        let found: Vec<&Line> = lines.iter().filter(has).collect();
         if !needle.is_empty() {
-            let found: Vec<&Clip> = clips.iter().filter(has).collect();
-            let on = |c: &&&Clip| session.selected.contains(&c.path);
+            let on = |l: &&&Line| session.selected.contains(&l.clip);
             let first = found.iter().find(on).or(found.first());
-            let first: Vec<&Clip> = first.into_iter().copied().collect();
+            let first: Vec<&Line> = first.into_iter().copied().collect();
             self.replace(ui, cx, &first, &found);
         }
+        // (Where nothing has it all of them stay: PR-TEXT-117.)
+        let shown = match found.is_empty() {
+            true => lines.iter().collect(),
+            false => found,
+        };
         // To what is selected, and while it plays to what is said.
         let now = session.playhead();
-        let plays = session.plays().is_some();
-        let to = match plays {
-            true => shown.iter().position(|(_, c)| c.place.contains(now)),
-            false => shown
+        let to = match session.plays() {
+            Some(_) => shown.iter().position(|l| l.from <= now && now < l.to),
+            None => shown
                 .iter()
-                .position(|(_, c)| session.selected.contains(&c.path)),
+                .position(|l| session.selected.contains(&l.clip)),
         };
-        let to = to.filter(|i| self.scrolls && self.went.as_ref() != Some(&shown[*i].1.path));
+        let to = to.filter(|i| self.scrolls && self.went.as_ref() != Some(&shown[*i].clip));
         if let Some(to) = to {
-            self.went = Some(shown[to].1.path.clone());
+            self.went = Some(shown[to].clip.clone());
         }
         let writes = self.writes.as_ref();
-        let writes = writes.and_then(|w| shown.iter().position(|(_, c)| c.path == w.clip));
+        let writes = writes.and_then(|w| shown.iter().position(|l| l.is(&w.of)));
         // Where a row begins: one of them is higher.
         let top = |i: usize| {
             let more = writes.is_some_and(|w| w < i);
@@ -393,6 +443,54 @@ impl Text {
                 self.row(ui, cx, session, t, shown[i], row(i));
             }
         });
+    }
+}
+
+fn said(clip: &Clip) -> Line {
+    Line {
+        number: 0,
+        clip: clip.path.clone(),
+        from: clip.place.start(),
+        to: clip.place.end(),
+        enabled: clip.enabled,
+        says: clip.caption.clone().unwrap_or_default(),
+        layer: None,
+    }
+}
+
+/// The text layers of the graphics there are, by when their clips begin.
+fn graphics(stage: &Stage, t: &Timeline) -> Vec<Line> {
+    let clips = t.clips().map(|(_, c)| c);
+    let own = clips.filter_map(|c| Some((c, c.source.as_ref()?)));
+    let own = own.filter(|(_, comp)| is_graphic(stage, comp));
+    let own = own.flat_map(|(clip, comp)| {
+        texts(stage, comp).into_iter().map(|(layer, says)| Line {
+            says: says.into(),
+            layer: Some(layer),
+            ..said(clip)
+        })
+    });
+    let mut own: Vec<Line> = own.collect();
+    own.sort_by_key(|l| l.from);
+    own
+}
+
+/// What they say from now on, one step to undo.
+fn write(cx: &mut PanelContext<'_>, new: Vec<(Line, String)>) {
+    let group = UndoGroup::new();
+    let mut captions = Vec::new();
+    for (line, text) in new {
+        match line.layer {
+            None => captions.push(json!({"clip": line.clip, "text": text})),
+            Some(layer) => {
+                let mut params = json!({"layer": layer, "text": text});
+                params[UNDO_GROUP] = json!(group);
+                cx.invoke_with("text.set_text", params);
+            }
+        }
+    }
+    if !captions.is_empty() {
+        cx.invoke_with("caption.write", json!({ "captions": captions }));
     }
 }
 
@@ -450,7 +548,7 @@ impl Side for Text {
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
-        if part.id != "captions" {
+        if !matches!(part.id, "captions" | "graphics") {
             return false;
         }
         let shared = self.session.clone();

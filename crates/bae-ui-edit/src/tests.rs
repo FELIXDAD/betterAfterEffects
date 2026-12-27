@@ -194,6 +194,7 @@ impl Bench {
                 "key.",
                 "clip.",
                 "caption.",
+                "graphic.",
                 "gap.",
                 "track.",
                 "sequence.",

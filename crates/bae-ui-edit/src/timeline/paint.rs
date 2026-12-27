@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
 use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
+use bae_motion::graphics::{is_graphic, texts};
 use bae_ui::theme::{self, color as colors};
 use bae_ui_panels::rail::step;
 use egui::{
@@ -266,6 +267,12 @@ impl Look<'_> {
         let Some(source) = &clip.source else {
             return String::new();
         };
+        if is_graphic(self.stage, source)
+            && let Some((_, says)) = texts(self.stage, source).into_iter().next()
+        {
+            let says = says.chars().take(200);
+            return says.map(|c| if c == '\n' { ' ' } else { c }).collect();
+        }
         crate::name_of(self.stage, source)
     }
 

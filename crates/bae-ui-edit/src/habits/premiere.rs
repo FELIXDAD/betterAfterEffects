@@ -142,6 +142,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.replace", "Replace With Clip"),
         ("edit.subsequence", "Make Subsequence"),
         ("edit.caption", "Captions"),
+        ("edit.graphic", "New Text Layer"),
         ("edit.go_to_gap", "Go to Gap"),
         ("edit.close_gap", "Close Gap"),
     ],
@@ -442,6 +443,14 @@ pub static PREMIERE: Habits = Habits {
             ("edit.caption", r#"{"what":"previous"}"#),
         ),
         ("head_text", ("edit.caption", r#"{"what":"panel"}"#)),
+        (
+            "graphics_and_titles_new_layer_text",
+            ("edit.graphic", r#"{"what":"text"}"#),
+        ),
+        (
+            "graphics_and_titles_new_layer_vertical_text",
+            ("edit.graphic", r#"{"what":"vertical_text"}"#),
+        ),
         ("head_rename", ("timeline.head", r#"{"what":"rename"}"#)),
         ("head_add", ("timeline.head", r#"{"what":"add"}"#)),
         ("head_delete", ("timeline.head", r#"{"what":"delete"}"#)),
@@ -501,6 +510,10 @@ pub static PREMIERE: Habits = Habits {
         ("tracks_largest", ("edit.track_height", r#"{"by":1}"#)),
     ],
     variants: &[
+        (
+            ("edit.graphic", r#"{"what":"vertical_text"}"#),
+            "New Vertical Text Layer",
+        ),
         (
             ("edit.caption", r#"{"what":"add"}"#),
             "Add Caption at Playhead",
@@ -736,6 +749,7 @@ pub static PREMIERE: Habits = Habits {
         ("Shift+M", ("edit.marker", r#"{"what":"next"}"#)),
         ("Cmd+Shift+M", ("edit.marker", r#"{"what":"previous"}"#)),
         ("Cmd+Alt+C", ("edit.caption", r#"{"what":"add"}"#)),
+        ("Cmd+T", ("edit.graphic", r#"{"what":"text"}"#)),
         ("Cmd+Alt+Down", ("edit.caption", r#"{"what":"next"}"#)),
         ("Cmd+Alt+Up", ("edit.caption", r#"{"what":"previous"}"#)),
         ("Alt+S", ("edit.caption", r#"{"what":"split"}"#)),
@@ -1535,6 +1549,9 @@ const ZH: &[(&str, &str)] = &[
     ("Create new caption track", "创建新字幕轨"),
     ("Import captions from file", "从文件导入说明性字幕"),
     ("New caption", "新建字幕"),
+    ("New Text Layer", "新建文本图层"),
+    ("New Vertical Text Layer", "新建直排文本图层"),
+    ("New text layer", "新建文本图层"),
     ("No picture is selected.", "没有选中画面。"),
     (
         "Nothing is selected in the project panel.",

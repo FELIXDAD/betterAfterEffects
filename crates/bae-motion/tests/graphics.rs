@@ -89,11 +89,11 @@ fn as_it_was_measured() {
     assert_eq!(cut.place(&made["clip"]), "V2 2-7");
     // In the middle of the frame, white, 100 high, and it is seen.
     let mut eval = Evaluator::new();
-    let now = eval.evaluate(&cut.stage, &cut.sequence, s(3.0)).unwrap();
+    let now = eval.evaluate_comp(&cut.stage, &cut.sequence, s(3.0)).unwrap();
     assert_eq!(now.layers.len(), 2);
     let comp = PrimPath::new(made["comp"].as_str().unwrap()).unwrap();
     assert!(is_graphic(&cut.stage, &comp) && cut.sequence.is_prefix_of(&comp));
-    let inside = eval.evaluate(&cut.stage, &comp, s(1.0)).unwrap();
+    let inside = eval.evaluate_comp(&cut.stage, &comp, s(1.0)).unwrap();
     let doc = inside.layers[0].text.as_ref().unwrap();
     assert_eq!(
         (doc.text.as_str(), doc.style.font_size),

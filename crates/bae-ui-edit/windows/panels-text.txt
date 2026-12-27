@@ -14,13 +14,7 @@ panel pr.text "Text" "文本"
     tab "Captions" "字幕"
       own captions "Captions" "字幕"
     tab "Graphics" "图形"
-      row
-        text find_graphics "Search" "搜索" bare wide=210
-        button filter_graphics "Filter" "过滤"
-      list graphics "Graphics" "图形"
-        - time "Time" "时间" wide=90 bare
-        - text "Text" "文本" bare
-      number size "Size" "大小" 0..100 slider bare
+      own graphics "Graphics" "图形"
   menu more "More" "更多"
     menu export "Export" "导出"
       item export_txt "Export to Text File..." "导出到文本文件..."
@@ -40,11 +34,7 @@ panel pr.properties "Properties" "属性"
     - shown "Visible" "可见" wide=28 icon=Eye bare
     - name "Name" "名称" bare
   fold "Text" "文本"
-    own caption_font "Font" "字体" high=52 shown=caption
-    choice font "Font" "字体" bare wide=300 shown=!caption
-      - lucida "Lucida Console"
-    choice style "Font Style" "字形" bare wide=244 shown=!caption
-      - regular "Regular"
+    own font "Font" "字体" high=52
     number size "Font Size" "字体大小" 1..1000 is=100 slider bare
     row
       icons align "Align" "对齐" bare
