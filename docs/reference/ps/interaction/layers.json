@@ -51,6 +51,39 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 15 项。弹层折算 207.33 × 358.0 px。按 Esc 收起。",
       "screenshot": "layers-menu.png"
+    },
+    {
+      "id": "PS-LAYERS-005",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "普通像素层 A，无选区，图层在前",
+      "action": "单击面板菜单按钮 (3822, 935)",
+      "result": "共 27 项，灰显 0 项，另有 11 条分隔线。对比仅背景层的 15 项，出现删除图层、向下合并、创建剪贴蒙版等。",
+      "screenshot": "popup-layers.png"
+    },
+    {
+      "id": "PS-LAYERS-006",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "图层菜单展开",
+      "action": "移到“筛选选项” (3817, 1746)，停留 780 毫秒",
+      "result": "向左展开。共 2 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-layers-32.png"
+    },
+    {
+      "id": "PS-LAYERS-007",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "图层菜单展开",
+      "action": "移到“动画选项” (3817, 1777)，停留 780 毫秒",
+      "result": "向左展开。共 3 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-layers-33.png"
     }
   ],
   "layout": [
@@ -733,6 +766,1123 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        311,
+        964
+      ],
+      "size": [
+        207.33,
+        642.67
+      ],
+      "origin": [
+        2352.67,
+        624.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1099,
+          "label": "新建图层",
+          "en": "New Layer",
+          "submenu": false,
+          "ellipsis": true,
+          "keyHint": "Shift+Ctrl+N",
+          "shortcutRef": "panels-288"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2976,
+          "label": "新建组",
+          "en": "New Group",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "G",
+          "shortcutRef": "panels-300"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1135,
+          "label": "复制图层",
+          "en": "Duplicate Layer",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1100,
+          "label": "删除图层",
+          "en": "Delete Layer",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            84.67,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3446,
+          "label": "快速导出为 PNG",
+          "en": "Quick Export as PNG",
+          "submenu": false,
+          "keyHint": "Shift+Ctrl+'",
+          "shortcutRef": "panels-298"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3447,
+          "label": "导出为",
+          "en": "Export As",
+          "submenu": false,
+          "ellipsis": true,
+          "keyHint": "Alt+Shift+Ctrl+'",
+          "shortcutRef": "panels-299"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            133.33,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1166,
+          "label": "向下合并",
+          "en": "Merge Down",
+          "submenu": false,
+          "accessKey": "E",
+          "keyHint": "Ctrl+E"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1139,
+          "label": "合并可见图层",
+          "en": "Merge Visible",
+          "submenu": false,
+          "keyHint": "Shift+Ctrl+E",
+          "shortcutRef": "panels-321"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1141,
+          "label": "拼合图像",
+          "en": "Flatten Image",
+          "submenu": false,
+          "accessKey": "F",
+          "shortcutRef": "panels-322"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            202.67,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2957,
+          "label": "锁定图层",
+          "en": "Lock Layers",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "L",
+          "keyHint": "Ctrl+/",
+          "shortcutRef": "panels-309"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2983,
+          "label": "重命名图层",
+          "en": "Rename Layer",
+          "submenu": false,
+          "ellipsis": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            251.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1114,
+          "label": "隐藏图层",
+          "en": "Hide Layer",
+          "submenu": false,
+          "accessKey": "R",
+          "keyHint": "Ctrl+,"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            272.0,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1331,
+          "label": "混合选项",
+          "en": "Blending Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-314"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            300.0,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            307.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2956,
+          "label": "从图层新建组",
+          "en": "New Group from Layers",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "A",
+          "shortcutRef": "panels-301"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            328.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9252,
+          "label": "来自图层的画框",
+          "en": "Frame from Layers",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-306"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            348.67,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            356.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9220,
+          "label": "新建画板",
+          "en": "New Artboard",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-303"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            376.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9222,
+          "label": "来自图层的画板",
+          "en": "Artboard from Layers",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-305"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            397.33,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            404.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2980,
+          "label": "转换为智能对象",
+          "en": "Convert to Smart Object",
+          "submenu": false,
+          "accessKey": "S",
+          "shortcutRef": "panels-310"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            425.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 22100,
+          "label": "遮住所有对象",
+          "en": "Mask All Objects",
+          "submenu": false,
+          "shortcutRef": "panels-308"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            446.0,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            453.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2972,
+          "label": "创建剪贴蒙版",
+          "en": "Create Clipping Mask",
+          "submenu": false,
+          "accessKey": "C",
+          "keyHint": "Alt+Ctrl+G"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            474.0,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            481.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3439,
+          "label": "复制 CSS",
+          "en": "Copy CSS",
+          "submenu": false,
+          "shortcutRef": "panels-289"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            502.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3438,
+          "label": "复制 SVG",
+          "en": "Copy SVG",
+          "submenu": false,
+          "shortcutRef": "panels-290"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            522.67,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            530.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "筛选选项",
+          "en": "Filter Options",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            550.67,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "动画选项",
+          "en": "Animation Options",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            571.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1132,
+          "label": "面板选项",
+          "en": "Panel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-328"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            592.0,
+            203.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            599.33,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7962,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-329"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            620.0,
+            203.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7963,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-330"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            170.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            27.33,
+            59.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            71.33,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            68.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            88.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            169.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            169.33,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            2.0,
+            136.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            20.0,
+            145.33,
+            169.33,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            170.0,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            61.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            206.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            214.0,
+            170.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            235.33,
+            66.67,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            256.0,
+            169.33,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            2.0,
+            275.33,
+            203.33,
+            0.67
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            284.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            303.33,
+            203.33,
+            0.67
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            312.0,
+            94.67,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            332.0,
+            90.67,
+            11.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            352.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            18.67,
+            360.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            381.33,
+            90.67,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            2.0,
+            400.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            408.67,
+            97.33,
+            12.67
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            429.33,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            2.0,
+            449.33,
+            203.33,
+            0.67
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            458.0,
+            170.0,
+            12.0
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            2.0,
+            477.33,
+            203.33,
+            0.67
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            486.0,
+            47.33,
+            10.67
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            19.33,
+            506.0,
+            49.33,
+            10.67
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            2.0,
+            526.0,
+            203.33,
+            1.33
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            534.67,
+            180.67,
+            12.67
+          ]
+        },
+        {
+          "index": 33,
+          "rect": [
+            19.33,
+            554.67,
+            180.67,
+            14.0
+          ]
+        },
+        {
+          "index": 34,
+          "rect": [
+            19.33,
+            576.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 35,
+          "rect": [
+            2.0,
+            595.33,
+            203.33,
+            0.67
+          ]
+        },
+        {
+          "index": 36,
+          "rect": [
+            19.33,
+            604.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 37,
+          "rect": [
+            19.33,
+            624.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-LAYERS-005",
+      "screenshot": "popup-layers.png",
+      "originPx": [
+        3529,
+        936
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#873600",
+        "#F0F0CE"
+      ]
+    },
+    {
+      "sizePx": [
+        89,
+        68
+      ],
+      "size": [
+        59.33,
+        45.33
+      ],
+      "origin": [
+        2295.33,
+        1152.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 1271,
+          "label": "显示",
+          "en": "Show",
+          "submenu": false,
+          "shortcutRef": "panels-323"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1272,
+          "label": "隐藏",
+          "en": "Hide",
+          "submenu": false,
+          "shortcutRef": "panels-324"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.67,
+            36.0,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            24.67,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-LAYERS-006",
+      "screenshot": "popup-layers-32.png",
+      "originPx": [
+        3443,
+        1728
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#0060AB",
+        "#003687",
+        "#873600"
+      ]
+    },
+    {
+      "sizePx": [
+        125,
+        99
+      ],
+      "size": [
+        83.33,
+        66.0
+      ],
+      "origin": [
+        2271.33,
+        1172.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            79.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 1208,
+          "label": "自动",
+          "en": "Automatic",
+          "submenu": false,
+          "shortcutRef": "panels-325"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            79.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1209,
+          "label": "总是显示",
+          "en": "Always Show",
+          "submenu": false,
+          "shortcutRef": "panels-326"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            79.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1210,
+          "label": "总是隐藏",
+          "en": "Always Hide",
+          "submenu": false,
+          "shortcutRef": "panels-327"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            48.67,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-LAYERS-007",
+      "screenshot": "popup-layers-33.png",
+      "originPx": [
+        3407,
+        1759
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#A0A0A0",
+        "#003586",
+        "#863500",
+        "#F0F0CE"
       ]
     }
   ],
