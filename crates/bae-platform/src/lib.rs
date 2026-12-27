@@ -32,6 +32,7 @@ pub mod programs;
 pub mod registry;
 pub mod settings;
 pub mod single_instance;
+pub mod sound;
 mod stack;
 mod time;
 pub mod watch;

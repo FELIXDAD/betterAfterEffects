@@ -7,7 +7,7 @@ use bae_model::asset::{AssetFile, Passes};
 
 use crate::audio::sample_to_time;
 use crate::time::Time;
-use crate::{AudioSource, FileAudio, MediaError};
+use crate::{AudioInfo, AudioSource, FileAudio, MediaError};
 
 /// What an item makes of its file's sound.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -16,6 +16,22 @@ pub struct ItemSound {
     passes: Option<Passes>,
     /// The file starts at this time of a pass ([`AssetFile::trim_start`]).
     file_start: Time,
+}
+
+/// A file's sound as it is read.
+pub(crate) trait Samples {
+    fn info(&self) -> &AudioInfo;
+    /// `count` sample frames from `start` on, interleaved; fewer at the end.
+    fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError>;
+}
+
+impl Samples for FileAudio {
+    fn info(&self) -> &AudioInfo {
+        AudioSource::info(self)
+    }
+    fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError> {
+        FileAudio::read_window(self, start, count)
+    }
 }
 
 /// The sample frame at `time`, at `rate` a second.
@@ -60,7 +76,7 @@ impl ItemSound {
     /// than its picture) it is silent. `joined` holds what is not one piece.
     pub(crate) fn read<'a>(
         self,
-        file: &'a mut FileAudio,
+        file: &'a mut impl Samples,
         joined: &'a mut Vec<f32>,
         start: u64,
         count: u64,

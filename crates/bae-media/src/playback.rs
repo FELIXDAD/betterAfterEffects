@@ -1,6 +1,8 @@
 //! Native preview and CTI scrubbing. One producer fills an SPSC ring. The device
 //! callback copies those samples and publishes the DAC clock without taking locks.
 mod clock;
+#[cfg(test)]
+mod measure;
 mod producer;
 
 use crate::audio::sample_to_time;
@@ -10,7 +12,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use rtrb::{Consumer, RingBuffer};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 
 const BLOCK_FRAMES: usize = 512;
@@ -45,6 +47,8 @@ struct Monitor {
     video_wait: AtomicBool,
     /// Another mix waits to be heard ([`AudioOutput::swap`]).
     coming: AtomicBool,
+    /// How many blocks wait for the device where somebody mixes; 0: as many as fit.
+    short: AtomicUsize,
     /// The epoch the producer has sound for.
     ready_epoch: AtomicU64,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
@@ -258,15 +262,10 @@ impl AudioOutput {
             frames = requested_frames.clamp(min, max);
             stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
         }
-        // The ring only feeds the device buffer: no latency of its own.
-        let (writer, reader) = RingBuffer::new(
-            (frames as usize)
-                .div_ceil(BLOCK_FRAMES)
-                .saturating_mul(2)
-                .max(4),
-        );
+        let (writer, reader) = RingBuffer::new(queued(frames, rate));
         let monitor = Arc::new(Monitor {
             gain: AtomicU32::new(1.0_f32.to_bits()),
+            short: AtomicUsize::new(at_least(frames)),
             ..Monitor::default()
         });
         let sink = Sink {
@@ -452,6 +451,24 @@ impl AudioOutput {
     }
 }
 
+/// How much sound waits for the device, in milliseconds: what the thread that mixes
+/// can be held up by without anybody hearing it. A seek, and a stop, pass over it.
+const QUEUED_MS: u64 = 250;
+
+/// How many blocks wait for a device that takes `frames` at once.
+fn queued(frames: u32, rate: u32) -> usize {
+    let spare = u64::from(rate) * QUEUED_MS / 1000;
+    at_least(frames).max(spare.div_ceil(BLOCK_FRAMES as u64) as usize)
+}
+
+/// How many it cannot do without.
+fn at_least(frames: u32) -> usize {
+    (frames as usize)
+        .div_ceil(BLOCK_FRAMES)
+        .saturating_mul(2)
+        .max(4)
+}
+
 /// The buffer the device picks on its own (a silent probe stream).
 fn default_buffer_frames(
     device: &cpal::Device,
@@ -497,7 +514,7 @@ mod tests {
     /// is the new one. One that cannot be read yet is waited for while the old one plays on.
     #[test]
     fn another_mix_comes_without_a_gap() {
-        use crate::mix::aside::made;
+        use crate::mix::opening::made;
 
         let folder = tempfile::tempdir().unwrap();
         let [old, new] = [("old", 0.25), ("new", 0.75)].map(|(name, value)| {

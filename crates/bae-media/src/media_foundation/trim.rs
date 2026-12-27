@@ -199,9 +199,9 @@ impl Source {
         let zero = self.start + anchor.presentation;
         let end = self.start + timestamp(plan.last_frame + 1, self.rate);
 
-        let reader: IMFSourceReader =
-            self.platform
-                .open_url(&CLSID_MFSourceReader, path, &self.platform.attributes()?)?;
+        let reader = self
+            .platform
+            .open_reader(path, &self.platform.attributes()?)?;
         let [video, audio] = first_streams(&reader)?;
         let (video_index, video_type) = video.ok_or_else(|| unsure("no video stream"))?;
         // (An audio format the MPEG-4 sink cannot store fails here, and the

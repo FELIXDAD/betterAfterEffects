@@ -78,6 +78,7 @@ mod share;
 mod source;
 mod staging;
 pub mod still;
+mod system_sound;
 pub mod time;
 pub mod timing;
 pub mod trim;
