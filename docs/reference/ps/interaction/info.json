@@ -111,6 +111,265 @@
         30.0,
         250.0,
         247.33
+      ],
+      "ink": [
+        {
+          "label": "信息文字",
+          "en": "Info Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "第一吸管",
+          "en": "First Eyedropper",
+          "rect": [
+            7.33,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "RGB R 标签",
+          "en": "RGB R Label",
+          "rect": [
+            33.33,
+            45.33,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB G 标签",
+          "en": "RGB G Label",
+          "rect": [
+            32.67,
+            58.67,
+            16.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB B 标签",
+          "en": "RGB B Label",
+          "rect": [
+            33.33,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第一位深",
+          "en": "First Bit Depth",
+          "rect": [
+            28.0,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "坐标标记",
+          "en": "Position Icon",
+          "rect": [
+            7.33,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "X 标签",
+          "en": "X Label",
+          "rect": [
+            33.33,
+            124.67,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "Y 标签",
+          "en": "Y Label",
+          "rect": [
+            33.33,
+            138.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第二吸管",
+          "en": "Second Eyedropper",
+          "rect": [
+            131.33,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "CMYK C 标签",
+          "en": "CMYK C Label",
+          "rect": [
+            157.33,
+            45.33,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK M 标签",
+          "en": "CMYK M Label",
+          "rect": [
+            155.33,
+            58.67,
+            18.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK Y 标签",
+          "en": "CMYK Y Label",
+          "rect": [
+            157.33,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK K 标签",
+          "en": "CMYK K Label",
+          "rect": [
+            157.33,
+            84.67,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第二位深",
+          "en": "Second Bit Depth",
+          "rect": [
+            152.0,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "尺寸标记",
+          "en": "Dimension Icon",
+          "rect": [
+            131.33,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "W 标签",
+          "en": "W Label",
+          "rect": [
+            154.0,
+            124.67,
+            19.33,
+            8.0
+          ]
+        },
+        {
+          "label": "H 标签",
+          "en": "H Label",
+          "rect": [
+            156.67,
+            138.0,
+            16.67,
+            8.0
+          ]
+        },
+        {
+          "label": "文档大小",
+          "en": "Document Sizes",
+          "rect": [
+            12.67,
+            163.33,
+            96.67,
+            12.0
+          ]
+        },
+        {
+          "label": "工具提示",
+          "en": "Tool Hint",
+          "rect": [
+            12.67,
+            193.33,
+            215.33,
+            24.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "上区中线",
+          "en": "Upper Divider",
+          "rect": [
+            124.67,
+            32.0,
+            0.67,
+            77.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "下区中线",
+          "en": "Lower Divider",
+          "rect": [
+            124.67,
+            112.67,
+            0.67,
+            40.0
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
@@ -159,6 +418,265 @@
         30.0,
         250.0,
         247.33
+      ],
+      "ink": [
+        {
+          "label": "信息文字",
+          "en": "Info Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "第一吸管",
+          "en": "First Eyedropper",
+          "rect": [
+            7.33,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "RGB R 标签",
+          "en": "RGB R Label",
+          "rect": [
+            33.33,
+            45.33,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB G 标签",
+          "en": "RGB G Label",
+          "rect": [
+            32.67,
+            58.67,
+            16.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB B 标签",
+          "en": "RGB B Label",
+          "rect": [
+            33.33,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第一位深",
+          "en": "First Bit Depth",
+          "rect": [
+            28.0,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "坐标标记",
+          "en": "Position Icon",
+          "rect": [
+            7.33,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "X 标签",
+          "en": "X Label",
+          "rect": [
+            33.33,
+            124.67,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "Y 标签",
+          "en": "Y Label",
+          "rect": [
+            33.33,
+            138.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第二吸管",
+          "en": "Second Eyedropper",
+          "rect": [
+            131.33,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "CMYK C 标签",
+          "en": "CMYK C Label",
+          "rect": [
+            157.33,
+            45.33,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK M 标签",
+          "en": "CMYK M Label",
+          "rect": [
+            155.33,
+            58.67,
+            18.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK Y 标签",
+          "en": "CMYK Y Label",
+          "rect": [
+            157.33,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK K 标签",
+          "en": "CMYK K Label",
+          "rect": [
+            157.33,
+            84.67,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第二位深",
+          "en": "Second Bit Depth",
+          "rect": [
+            152.0,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "尺寸标记",
+          "en": "Dimension Icon",
+          "rect": [
+            131.33,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "W 标签",
+          "en": "W Label",
+          "rect": [
+            154.0,
+            124.67,
+            19.33,
+            8.0
+          ]
+        },
+        {
+          "label": "H 标签",
+          "en": "H Label",
+          "rect": [
+            156.67,
+            138.0,
+            16.67,
+            8.0
+          ]
+        },
+        {
+          "label": "文档大小",
+          "en": "Document Sizes",
+          "rect": [
+            12.67,
+            163.33,
+            96.67,
+            12.0
+          ]
+        },
+        {
+          "label": "工具提示",
+          "en": "Tool Hint",
+          "rect": [
+            12.67,
+            193.33,
+            215.33,
+            24.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "上区中线",
+          "en": "Upper Divider",
+          "rect": [
+            124.67,
+            32.0,
+            0.67,
+            77.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "下区中线",
+          "en": "Lower Divider",
+          "rect": [
+            124.67,
+            112.67,
+            0.67,
+            40.0
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
@@ -207,6 +725,265 @@
         30.0,
         500.0,
         247.33
+      ],
+      "ink": [
+        {
+          "label": "信息文字",
+          "en": "Info Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            456.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            474.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            485.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "第一吸管",
+          "en": "First Eyedropper",
+          "rect": [
+            7.33,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "RGB R 标签",
+          "en": "RGB R Label",
+          "rect": [
+            33.33,
+            45.33,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB G 标签",
+          "en": "RGB G Label",
+          "rect": [
+            32.67,
+            58.67,
+            16.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB B 标签",
+          "en": "RGB B Label",
+          "rect": [
+            33.33,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第一位深",
+          "en": "First Bit Depth",
+          "rect": [
+            28.0,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "坐标标记",
+          "en": "Position Icon",
+          "rect": [
+            7.33,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "X 标签",
+          "en": "X Label",
+          "rect": [
+            33.33,
+            124.67,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "Y 标签",
+          "en": "Y Label",
+          "rect": [
+            33.33,
+            138.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "第二吸管",
+          "en": "Second Eyedropper",
+          "rect": [
+            256.67,
+            55.33,
+            14.67,
+            14.67
+          ]
+        },
+        {
+          "label": "CMYK C 标签",
+          "en": "CMYK C Label",
+          "rect": [
+            282.67,
+            45.33,
+            15.33,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK M 标签",
+          "en": "CMYK M Label",
+          "rect": [
+            280.67,
+            58.67,
+            17.33,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK Y 标签",
+          "en": "CMYK Y Label",
+          "rect": [
+            282.0,
+            72.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "CMYK K 标签",
+          "en": "CMYK K Label",
+          "rect": [
+            282.67,
+            84.67,
+            15.33,
+            8.0
+          ]
+        },
+        {
+          "label": "第二位深",
+          "en": "Second Bit Depth",
+          "rect": [
+            276.67,
+            96.0,
+            21.33,
+            11.33
+          ],
+          "display": "8 位"
+        },
+        {
+          "label": "尺寸标记",
+          "en": "Dimension Icon",
+          "rect": [
+            256.67,
+            128.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "W 标签",
+          "en": "W Label",
+          "rect": [
+            279.33,
+            124.67,
+            18.67,
+            8.0
+          ]
+        },
+        {
+          "label": "H 标签",
+          "en": "H Label",
+          "rect": [
+            282.0,
+            138.0,
+            16.0,
+            8.0
+          ]
+        },
+        {
+          "label": "文档大小",
+          "en": "Document Sizes",
+          "rect": [
+            12.67,
+            163.33,
+            96.67,
+            12.0
+          ]
+        },
+        {
+          "label": "工具提示",
+          "en": "Tool Hint",
+          "rect": [
+            12.67,
+            193.33,
+            365.33,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "上区中线",
+          "en": "Upper Divider",
+          "rect": [
+            250.0,
+            32.0,
+            0.67,
+            77.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "下区中线",
+          "en": "Lower Divider",
+          "rect": [
+            250.0,
+            112.67,
+            0.67,
+            40.0
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
