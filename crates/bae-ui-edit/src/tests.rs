@@ -1034,6 +1034,82 @@ fn clips_are_cut_and_pasted() {
     assert_eq!(places(&b, audio.unwrap()), places(&b, 0));
 }
 
+/// PR-TIMELINE-036, 107, 110 and 117: only on the tracks that are targeted, and on all of them where
+/// none is.
+#[test]
+fn what_is_targeted() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    b.action("edit.target", json!({"of": "audio"}));
+    b.session.lock().go_to(s(2.0));
+    b.action("edit.select_at_playhead", Value::Null);
+    assert_eq!(b.selected(), 1);
+    b.action("edit.deselect_all", Value::Null);
+    b.action("edit.add_edit", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-2@4 2-4@6", "A1 0-4@4"]);
+    // The sound stays with the first half.
+    let linked: Vec<usize> = {
+        let t = b.timeline();
+        let own = t.tracks.iter().find(|t| t.info.kind == TrackKind::Video);
+        let own = own.unwrap().clips().iter();
+        own.map(|c| t.linked(&c.path).len()).collect()
+    };
+    assert_eq!(linked, [2, 1]);
+    assert!(b.stage.undo(&b.author).is_some());
+    // (Once for all of them, once for none.)
+    for _ in 0..2 {
+        b.action("edit.target", json!({"of": "video"}));
+    }
+    assert!(b.session.lock().targets().is_empty());
+    b.action("edit.add_edit", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-2@4 2-4@6", "A1 0-2@4 2-4@6"]);
+    b.action("edit.select_at_playhead", Value::Null);
+    assert_eq!(b.selected(), 2);
+}
+
+/// PR-TIMELINE-051 and 054: what was pasted is selected, and a transition over a cut came along only
+/// with both clips of it.
+#[test]
+fn what_is_pasted() {
+    let mut b = Bench::new();
+    b.film(0.0, 3.0);
+    b.film(3.0, 6.0);
+    b.plain();
+    let second = b.timeline().tracks[0].clips()[1].path.clone();
+    b.run(
+        "transition.add",
+        json!({"ends": [{"clip": second, "edge": "in"}], "match_name": "AE_Impact_Dissolve", "duration": s(1.0)}),
+    );
+    b.session.lock().sync(&b.stage);
+    let fades = |b: &Bench| -> usize {
+        let t = b.timeline();
+        let own = t.tracks[0].clips().iter();
+        own.filter(|c| c.transition_in.is_some() || c.transition_out.is_some())
+            .count()
+    };
+    assert_eq!(fades(&b), 1);
+    for (clip, at_end, all) in [(4.5, 6.0, 1), (1.0, 9.0, 1)] {
+        b.click(at("V1", clip));
+        b.action("edit.copy", Value::Null);
+        b.session.lock().go_to(s(at_end));
+        b.action("edit.paste", Value::Null);
+        b.session.lock().sync(&b.stage);
+        assert_eq!(fades(&b), all);
+        assert_eq!(b.session.lock().playhead(), s(at_end + 3.0));
+        let t = b.timeline();
+        let chosen = b.session.lock().chosen();
+        assert_eq!(chosen.len(), 2);
+        let starts = chosen.iter().map(|c| t.clip(c).unwrap().1.place.start());
+        assert!(starts.into_iter().all(|start| start == s(at_end)));
+    }
+    b.action("edit.select_all", Value::Null);
+    b.action("edit.copy", Value::Null);
+    b.session.lock().go_to(s(12.0));
+    b.action("edit.paste", Value::Null);
+    assert_eq!(fades(&b), 2);
+}
+
 /// What a menu is about is selected when it opens: a clip with what it is linked with, unless it is
 /// selected already, or an edit point.
 #[test]
