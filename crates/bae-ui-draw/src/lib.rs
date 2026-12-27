@@ -364,6 +364,7 @@ const ZH: &[(&str, &str)] = &[
     ("Release Compound Path", "释放复合路径"),
     ("Divide Objects Below", "分割下方对象"),
     ("Outline Stroke", "轮廓化描边"),
+    ("Expand Appearance", "扩展外观"),
     ("Group Objects", "编组"),
     ("Ungroup Objects", "取消编组"),
 ];

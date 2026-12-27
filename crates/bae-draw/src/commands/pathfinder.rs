@@ -260,6 +260,14 @@ pub(super) fn look_of(stage: &Stage, art: &PrimPath) -> Result<Look, CommandErro
 }
 
 impl Look {
+    /// What it paints is elsewhere in the drawing now.
+    pub(super) fn moved(&self, by: Affine) -> Self {
+        Look {
+            set: self.set.clone(),
+            to: by * self.to,
+        }
+    }
+
     /// For an object with these attributes whose coordinates come to the drawing by `to`: its
     /// gradients stay where they were.
     fn at(&self, to: Affine) -> BTreeMap<String, Value> {

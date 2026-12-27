@@ -41,40 +41,45 @@ impl Command for CreateOutlines {
         texts.dedup();
         let mut paths = Vec::new();
         for art in in_order(tx.stage(), texts) {
-            let view = tx.stage().require_prim(&art)?;
-            let Some(Value::TextDocument(text)) = view.value("text:source") else {
-                continue;
-            };
-            // (A group cannot clip, and no mask can be taken along.)
-            let along = Along::of(tx.stage(), &art);
-            let clips = view.value("clips") == Some(&Value::Bool(true));
-            if clips || query::mask(tx.stage(), &art).is_some() {
-                continue;
+            if let Some(group) = as_letters(tx.stage(), &art)? {
+                paths.extend(replace(tx, &art, vec![group])?);
             }
-            let (within, _) = home(tx.stage(), &art);
-            let around = place::in_drawing(tx.stage(), &within);
-            let to = place::in_drawing(tx.stage(), &art);
-            let letters = letters(text, along.as_ref(), to, around);
-            if letters.is_empty() {
-                continue;
-            }
-            let whole = ["transform:opacity", "blend_mode", "isolated", "knockout"];
-            let whole = whole.into_iter();
-            let whole = whole.filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())));
-            let group = NewArt {
-                set: whole.collect(),
-                kind: NewKind::Group { objects: letters },
-                name: None,
-                mask: None,
-                effects: Vec::new(),
-            };
-            paths.extend(replace(tx, &art, vec![group])?);
         }
         match paths.is_empty() {
             true => Err(fail("there is no text in it that can become outlines")),
             false => Ok(ArtOutput { paths }),
         }
     }
+}
+
+/// The text `art` as a group of its letters. `None`: there are none, or they would not be seen as
+/// they are.
+pub(super) fn as_letters(stage: &Stage, art: &PrimPath) -> Result<Option<NewArt>, CommandError> {
+    let view = stage.require_prim(art)?;
+    let Some(Value::TextDocument(text)) = view.value("text:source") else {
+        return Ok(None);
+    };
+    // (A group cannot clip, and no mask can be taken along.)
+    let along = Along::of(stage, art);
+    let clips = view.value("clips") == Some(&Value::Bool(true));
+    if clips || query::mask(stage, art).is_some() {
+        return Ok(None);
+    }
+    let (within, _) = home(stage, art);
+    let around = place::in_drawing(stage, &within);
+    let to = place::in_drawing(stage, art);
+    let letters = letters(text, along.as_ref(), to, around);
+    let whole = ["transform:opacity", "blend_mode", "isolated", "knockout"];
+    let whole = whole.into_iter();
+    let whole = whole.filter_map(|a| Some((a.to_owned(), view.value(a)?.clone())));
+    let set = whole.collect();
+    Ok((!letters.is_empty()).then_some(NewArt {
+        set,
+        kind: NewKind::Group { objects: letters },
+        name: None,
+        mask: None,
+        effects: Vec::new(),
+    }))
 }
 
 /// The letters of `text`, the last one first, in what comes to the drawing by `around`. `to`: from

@@ -80,6 +80,8 @@ pub const ITEMS: &[Item] = &[
     item("draw.divide_below", true),
     // Covers in part: `ai:menu/OffsetPath v22`: not of texts, not compared in a window yet
     item("draw.outline_stroke", true),
+    // Covers in part: `ai:menu/expandStyle`: shadows, glows, feathers and blurs stay effects, not of brushes, not compared in a window yet
+    item("draw.expand_look", true),
     // Covers in part: `ai:menu/compoundPath`: not compared in a window yet
     item("draw.compound_make", true),
     // Covers in part: `ai:menu/noCompoundPath`: not compared in a window yet
@@ -279,6 +281,10 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         "draw.outline_stroke" => {
             state.select_new_after(stage);
             run("art.outline_stroke", json!({"objects": selection}));
+        }
+        "draw.expand_look" => {
+            state.select_new_after(stage);
+            run("art.expand_appearance", json!({"objects": selection}));
         }
         "draw.compound_make" => run("art.make_compound", json!({"objects": selection})),
         "draw.compound_release" => {

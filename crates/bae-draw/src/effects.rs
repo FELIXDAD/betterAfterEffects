@@ -331,7 +331,8 @@ pub fn shown(path: &BezPath, effects: &[Set], around: f64) -> Vec<(BezPath, Affi
     reshaped(std::slice::from_ref(path), effects, around)
 }
 
-fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(BezPath, Affine)> {
+/// The same of several outlines of one object.
+pub(crate) fn reshaped(paths: &[BezPath], effects: &[Set], around: f64) -> Vec<(BezPath, Affine)> {
     let item = |path: &BezPath| {
         DrawItem::Stroke(StrokeDraw {
             path: path.clone(),

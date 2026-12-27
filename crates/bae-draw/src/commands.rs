@@ -10,6 +10,7 @@ mod colors;
 mod cut;
 mod drawing;
 mod effect;
+mod expand;
 mod guides;
 mod live;
 mod look;
@@ -91,6 +92,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(text::SetArtTextStyle)?;
     to.register(text::TypeOnPath)?;
     to.register(outlines::CreateOutlines)?;
+    to.register(expand::ExpandAppearance)?;
     to.register(paths::JoinPaths)?;
     to.register(paths::AddAnchors)?;
     to.register(paths::ReversePaths)?;

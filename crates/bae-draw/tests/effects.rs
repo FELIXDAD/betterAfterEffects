@@ -351,3 +351,103 @@ fn letters_are_objects() {
     }
     assert_eq!(count, 5);
 }
+
+/// As measured in Illustrator 30.4 what is there afterwards; and it looks as before.
+#[test]
+fn an_appearance_becomes_paths() {
+    let (mut me, drawing, layer) = me();
+    let kind = json!({"type": "enum", "value": "color"});
+    let red = json!({"type": "color", "value": [1.0, 0.0, 0.0, 1.0]});
+    let fill = json!({"fill:kind": kind, "fill:color": red});
+    let mut both = fill.clone();
+    both["stroke:kind"] = kind.clone();
+    both["stroke:width"] = json!({"type": "float", "value": 4.0});
+    both["transform:opacity"] = json!({"type": "float", "value": 50.0});
+    let square = |name: &str, x: f64, set: &Json| {
+        json!({"kind": "shape", "shape": "rectangle", "at": [x, 50.0], "size": [100.0, 60.0],
+            "name": name, "set": set})
+    };
+    let objects = json!([
+        square("fill", 100.0, &fill),
+        square("both", 300.0, &both),
+        {"kind": "group", "name": "group",
+            "objects": [square("h", 500.0, &both), square("i", 700.0, &fill)]},
+        square("plain", 900.0, &both),
+        square("shadow", 1100.0, &fill),
+        square("copies", 1300.0, &fill),
+    ]);
+    let made = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let all: Vec<PrimPath> = (0..6)
+        .map(|i| PrimPath::new(made["paths"][i].as_str().unwrap()).unwrap())
+        .collect();
+    let mut add = |of: &[usize], effect: &str, params: Json| {
+        let objects: Vec<&PrimPath> = of.iter().map(|i| &all[*i]).collect();
+        let params = json!({"objects": objects, "effect": effect, "params": params});
+        me.run("art.add_effect", params);
+    };
+    add(
+        &[0, 1, 2, 4],
+        effects::ROUND_CORNERS,
+        json!({"radius": 10.0}),
+    );
+    add(&[4], effects::SHADOW, json!({}));
+    let turn = json!({"moveH_Pts": 0.0, "moveV_Pts": -80.0, "numCopies": 2.0});
+    add(&[5], effects::TRANSFORM, turn);
+    let look = |me: &Me, art: &PrimPath| -> String {
+        let view = me.stage.prim(art).unwrap();
+        let name = view.value("name").and_then(Value::as_str).unwrap_or("");
+        let inside = query::artwork(&me.stage, art);
+        let inside: Vec<String> = inside
+            .iter()
+            .map(|path| {
+                let view = me.stage.prim(path).unwrap();
+                let has = |kind: &str| view.value(&format!("{kind}:kind")).is_some();
+                let has = ["stroke", "fill"].into_iter().filter(|k| has(k));
+                let name = view.value("name").and_then(Value::as_str).unwrap_or("");
+                format!("{name}{}", has.collect::<Vec<_>>().join("+"))
+            })
+            .collect();
+        let opacity = view.value("transform:opacity").and_then(Value::as_f64);
+        let effects = effects::of(&me.stage, art).len();
+        let opacity = opacity.map_or(String::new(), |v| format!(" {v}%"));
+        format!("{name}[{}]{opacity} {effects}", inside.join(" "))
+    };
+    let seen = |me: &Me, art: &PrimPath| -> Vec<Vec<[i64; 2]>> {
+        let near = |p: Point| [p.x, p.y].map(|v| (v * 100.0).round() as i64);
+        let all = me.drawn(&drawing, art);
+        let ends = |path: &BezPath| {
+            let points = path.elements().iter().filter_map(|el| el.end_point());
+            let mut points: Vec<[i64; 2]> = points.map(near).collect();
+            // (Where a closed one begins can be said twice.)
+            while points.len() > 1 && points.first() == points.last() {
+                points.pop();
+            }
+            points
+        };
+        all.iter().map(ends).collect()
+    };
+    let before: Vec<_> = all.iter().map(|art| seen(&me, art)).collect();
+    let out = me.run("art.expand_appearance", json!({"objects": all}));
+    let now: Vec<PrimPath> = query::artwork(&me.stage, &layer);
+    let looks: Vec<String> = now.iter().map(|art| look(&me, art)).collect();
+    assert_eq!(
+        looks,
+        [
+            "fill[] 0",
+            "both[stroke fill] 50% 0",
+            "group[hstroke+fill ifill] 0",
+            "plain[] 50% 0",
+            "shadow[] 1",
+            "copies[fill fill fill] 0",
+        ]
+    );
+    // (The plain one is as it was.)
+    assert_eq!(out["paths"].as_array().unwrap().len(), 5);
+    for i in [0, 1, 2, 3, 5] {
+        assert_eq!(seen(&me, &now[i]), before[i], "{}", looks[i]);
+    }
+    me.undo();
+    assert_eq!(query::artwork(&me.stage, &layer), all);
+    let again: Vec<_> = all.iter().map(|art| seen(&me, art)).collect();
+    assert_eq!(again, before);
+}
