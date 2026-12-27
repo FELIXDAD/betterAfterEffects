@@ -12,6 +12,49 @@ def scale(values):
     return [round(v * 96 / 144, 2) for v in values]
 
 
+def selected_tile(image, label, en):
+    """Locate the entire selection independently of the recorded click position."""
+    if image.size != (834, 2082):
+        raise ValueError("Expected the two right columns of the gallery at 144 DPI")
+    hits = []
+    for left in (13, 136, 259):
+        ys = [y for y in range(58, 810) if image.getpixel((left + 1, y)) == (71, 71, 71)]
+        if ys:
+            top, bottom = ys[0], ys[-1] + 1
+            if bottom - top not in (106, 107) or len(ys) != bottom - top:
+                raise ValueError(f"Unexpected selection height for {label}")
+            if image.crop((left, bottom - 1, left + 123, bottom)).getcolors(1) != [
+                (123, (71, 71, 71))
+            ]:
+                raise ValueError(f"Unexpected selection width for {label}")
+            hits.append((left, top, left + 123, bottom))
+    if len(hits) != 1:
+        raise ValueError(f"Expected one selected tile for {label}")
+    x, y, end_x, end_y = hits[0]
+    preview = ink_bounds(image, (x, y, end_x, y + 65), 144, background=71)
+    caption = ink_bounds(image, (x, y + 65, end_x, end_y), 144, background=71)
+    if not caption or not preview or preview[2:] != [64, 42]:
+        raise ValueError(f"Missing preview or caption for {label}")
+    return [
+        dict(label="选中格", en="Selected Tile", background="#474747",
+             rect=scale([x, y, end_x - x, end_y - y])),
+        dict(label="缩览图", en="Preview", rect=preview),
+        dict(label=label, en=en, rect=caption),
+    ]
+
+
+def initial_thumb(image, track):
+    """Measure the full visible thumb, including its antialiased edges."""
+    y = round(track["rect"][1] * 144 / 96)
+    left, top = 445, y - 10
+    red = image.crop((left, top, 786, y + 16)).getchannel("R")
+    bounds = red.point([255 if v > 96 else 0 for v in range(256)]).getbbox()
+    if not bounds:
+        raise ValueError(f"Missing thumb on {track['label']}")
+    x0, y0, x1, y1 = bounds
+    return scale([left + x0, top + y0, x1 - x0, y1 - y0])
+
+
 def endpoint_view(shots, name, values, side):
     # The capture covers the right-hand controls, excluding artwork and thumbnail tiles.
     image = Image.open(shots / name).convert("RGB")
