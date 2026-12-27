@@ -24,6 +24,7 @@ struct Newer {
     // For a push: where the one that goes has got to (xy), the one that comes (zw).
     moved: vec4<f32>,
     // Its blur: a step (xy), how many there are to either side (z), how much of them matters (w).
+    // Of one drawn narrow, or made wide again: along x or y (xy), 0, how many pixels one is (w).
     blur: vec4<f32>,
 }
 
@@ -36,6 +37,8 @@ const LINE: u32 = 0u;
 const CLOCK: u32 = 1u;
 const ROUND: u32 = 2u;
 const PUSH: u32 = 3u;
+const NARROW: u32 = 4u;
+const WIDE: u32 = 5u;
 const VIDEO: f32 = 2.4;
 const TURN: f32 = 6.283185307;
 // How soft an edge without feather is, in pixels: where one ends, where the next one begins.
@@ -190,6 +193,26 @@ fn pushed(p: vec2<i32>) -> vec4<f32> {
     return numbers(c / all_of + light(still) * (1.0 - there / all_of));
 }
 
+// A push along which a pixel is several of the frame's: what they are on average.
+fn narrow(p: vec2<i32>) -> vec4<f32> {
+    let corner = vec2<i32>(u.edge.xy);
+    let way = vec2<i32>(u.blur.xy);
+    let k = i32(u.blur.w);
+    let first = corner + (p - corner) * (1 + (k - 1) * way);
+    var c = vec4(0.0);
+    for (var i = 0; i < k; i++) { c += light(pushed(first + i * way)); }
+    return numbers(c / f32(k));
+}
+
+// That one, smooth by now, in the frame's pixels again.
+fn wide(p: vec2<i32>) -> vec4<f32> {
+    let k = mix(vec2(1.0), vec2(u.blur.w), u.blur.xy);
+    let q = (vec2<f32>(p) - u.edge.xy + 0.5) / k - 0.5 + u.edge.xy;
+    let at = vec2<i32>(floor(q));
+    let t = dot(q - floor(q), u.blur.xy);
+    return mix(goes(at), goes(at + vec2<i32>(u.blur.xy)), t);
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(vec2<i32>(id.xy) >= u.dst.zw) { return; }
@@ -197,6 +220,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     var c: vec4<f32>;
     if u.modes.w == PUSH {
         c = pushed(p);
+    } else if u.modes.w == NARROW {
+        c = narrow(p);
+    } else if u.modes.w == WIDE {
+        c = wide(p);
     } else {
         let m = part(vec2<f32>(p) + 0.5);
         if m <= 0.0 {

@@ -89,7 +89,7 @@ dialog pr.mismatch "Clip Mismatch Warning" "剪辑不匹配警告" runs=clip.pla
   button keep "Keep existing settings" "保持现有设置" ends
   check always "Always ask" "始终询问" is=on
 
-dialog pr.sequence_settings "Sequence Settings" "序列设置" wide=566
+dialog pr.sequence_settings "Sequence Settings" "序列设置" runs=attr.set_many wide=566
   tabs page
     tab "General" "常规"
       choice mode "Editing Mode:" "编辑模式:" is=custom wide=470
@@ -172,7 +172,7 @@ dialog pr.sequence_settings "Sequence Settings" "序列设置" wide=566
         number horizontal "Horizontal" "水平" 0..360 in=angle is=360 wide=60 when=projection:equirectangular
         number vertical "Vertical" "垂直" 0..180 in=angle is=180 wide=60 when=projection:equirectangular
 
-dialog pr.add_tracks "Add Tracks" "添加轨道" wide=276
+dialog pr.add_tracks "Add Tracks" "添加轨道" runs=track.add wide=276
   group "Video Tracks" "视频轨道"
     number video "Add:" "添加:" 0..99 is=1 wide=45
     choice video_at "Placement:" "放置:" wide=200
@@ -198,7 +198,7 @@ dialog pr.add_tracks "Add Tracks" "添加轨道" wide=276
       - adaptive "Adaptive" "自适应"
       - mono "Mono" "单声道"
 
-dialog pr.delete_tracks "Delete Tracks" "删除轨道" wide=280
+dialog pr.delete_tracks "Delete Tracks" "删除轨道" runs=track.remove wide=280
   group "Video Tracks" "视频轨道"
     check video "Delete Video Track(s)" "删除视频轨道"
     choice video_which "Video Tracks" "视频轨道" bare wide=260
@@ -277,7 +277,7 @@ dialog pr.simplify_sequence "Simplify Sequence" "简化序列" wide=406
   own markers "Remove Sequence Markers:" "删除序列标记:" high=24
 
 # The clip is shorter or longer than what is marked in the sequence.
-dialog pr.fit "Fit Clip" "适合剪辑" wide=262
+dialog pr.fit "Fit Clip" "适合剪辑" runs=clip.place wide=262
   note "The source is shorter than the destination." "源比目标短。"
   group "Options" "选项"
     radio fit down is=change_speed
@@ -288,7 +288,7 @@ dialog pr.fit "Fit Clip" "适合剪辑" wide=262
       - ignore_sequence_out "Ignore Sequence Out Point" "忽略序列出点"
   check always "Always use this choice" "总是使用此选择"
 
-dialog pr.start_time "Start Time" "开始时间" wide=160
+dialog pr.start_time "Start Time" "开始时间" runs=attr.set_many wide=160
   text start "Start Time" "开始时间" bare is=00:00:00:00 wide=96
   check default "Set as default value for future sequences" "设置为未来序列的默认值"
   check from_clip "Set from first clip" "由第一个剪辑设置"

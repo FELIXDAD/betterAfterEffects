@@ -6,17 +6,18 @@ use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
 use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{three_points, wants_fit};
-use bae_model::Time;
+use bae_edit::{Fit, three_points, wants_fit};
+use bae_model::{Stage, Time};
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
+use crate::dialogs;
 use crate::effects;
 use crate::habits::Habits;
 use crate::markers;
 use crate::project;
 use crate::session::{Deck, EditSession, SharedEdit, Tool};
-use crate::timeline::{fit, zoom};
+use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
 
 pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
@@ -367,6 +368,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "mode": if insert { "insert" } else { "overwrite" },
             });
             cx.invoke_with("clip.paste", params);
+            session.pasted(at, at + long);
             session.go_to(at + long);
         }
         ENABLE => {
@@ -382,19 +384,19 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
         }
         ADD_EDIT => {
-            // Of what is selected, else on the tracks that are targeted.
+            // Of what is selected, else on the tracks that are targeted, and there alone; where
+            // none is, on all of them (PR-TIMELINE-036, 109 and 117).
             let at = session.playhead();
-            let mut params = json!({"sequence": sequence, "at": at, "linked": linked});
+            let mut params = json!({"sequence": sequence, "at": at, "linked": false});
             let every = action.params.get("all").and_then(Value::as_bool);
             if every != Some(true) {
                 let tracks: BTreeSet<_> = match chosen.is_empty() {
                     true => session.targets().into_iter().collect(),
                     false => chosen.iter().filter_map(|c| c.parent()).collect(),
                 };
-                if tracks.is_empty() {
-                    return true;
+                if !tracks.is_empty() {
+                    params["tracks"] = json!(tracks);
                 }
-                params["tracks"] = json!(tracks);
             }
             cx.invoke_with("clip.razor", params);
         }
@@ -469,14 +471,14 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
                 patch.off = !on;
             }
         }
+        // All of them, each as high as the others.
+        _ if half.is_none() => {
+            view.high.clear();
+            view.zoom = [if by > 0 { LARGE } else { LOW } / ROW; 2];
+        }
         _ => {
-            for (i, zoom) in view.zoom.iter_mut().enumerate() {
-                *zoom = match half {
-                    Some(half) if half != i => *zoom,
-                    Some(_) => (*zoom * 1.25_f32.powi(by as i32)).clamp(0.4, 12.0),
-                    None if by > 0 => 2.5,
-                    None => 0.6,
-                };
+            if let Some(zoom) = half.and_then(|half| view.zoom.get_mut(half)) {
+                *zoom = (*zoom * 1.25_f32.powi(by as i32)).clamp(LOW / ROW, HIGH / ROW);
             }
         }
     }
@@ -506,41 +508,62 @@ pub(crate) fn run_in_source(
     run(if own { source } else { program }, action, cx)
 }
 
-/// Puts what the source monitor shows into the sequence, by the in and out points of both.
-fn place(session: &mut EditSession, mode: &str, cx: &mut PanelContext<'_>) {
-    let Some(source) = session.source.clone() else {
-        return;
-    };
+/// Why what the source monitor shows is not put into the sequence.
+pub(crate) enum No {
+    /// There are four points, and they do not agree: the user says which one gives way.
+    Fits,
+    Says(String),
+}
+
+/// What puts what the source monitor shows into the sequence, by the in and out points of both,
+/// and where it ends there.
+pub(crate) fn placing(
+    session: &EditSession,
+    mode: &str,
+    fit: Option<Fit>,
+    stage: &Stage,
+) -> Result<(Value, Time), No> {
+    let says = |why: &str| No::Says(why.to_owned());
+    let source = session.source.clone();
+    let source = source.ok_or_else(|| says("Nothing is open in the source monitor."))?;
     let mut source = source.lock();
-    source.sync(cx.stage);
+    source.sync(stage);
     let item = source.active.clone();
-    let Some(item) = item.filter(|_| session.timeline().is_some()) else {
-        cx.notice("Nothing is open in the source monitor.");
-        return;
-    };
+    let item = item.filter(|_| session.timeline().is_some());
+    let item = item.ok_or_else(|| says("Nothing is open in the source monitor."))?;
     let long = source.timeline().map(|t| t.duration());
     let (own, there) = (source.marks(), session.marks());
-    if wants_fit(own, there) {
-        // (Which of the points gives way is for the user to say.)
-        return cx.notice(
-            "The source and the sequence are marked for different lengths. The Fit Clip window is not made yet: clear one of the four points.",
-        );
+    if fit.is_none() && wants_fit(own, there) {
+        return Err(No::Fits);
     }
-    let points = three_points(own, long, there, session.playhead(), None);
-    let points = match points {
-        Ok(points) => points,
-        Err(why) => return cx.notice(&why.0),
-    };
+    let points = three_points(own, long, there, session.playhead(), fit);
+    let points = points.map_err(|why| No::Says(why.0))?;
     let [video, audio] = session.patched();
     if video.is_none() && audio.is_none() {
-        return cx.notice("No track is patched to the source.");
+        return Err(says("No track is patched to the source."));
     }
-    let params = json!({
+    let mut params = json!({
         "source": item, "source_in": points.source_in, "source_out": points.source_out,
         "at": points.at, "mode": mode, "clear_marks": there != (None, None),
         "video": video, "audio": audio,
     });
-    cx.invoke_with("clip.place", params);
-    // On to where it ends, for the next one.
-    session.go_to(points.end);
+    if fit == Some(Fit::ChangeSpeed) {
+        (params["until"], params["fit"]) = (json!(points.end), json!(fit));
+    }
+    Ok((params, points.end))
+}
+
+fn place(session: &mut EditSession, mode: &'static str, cx: &mut PanelContext<'_>) {
+    match placing(session, mode, None, cx.stage) {
+        Ok((params, end)) => {
+            cx.invoke_with("clip.place", params);
+            // On to where it ends, for the next one.
+            session.go_to(end);
+        }
+        Err(No::Fits) => {
+            session.fits = Some(mode);
+            cx.invoke(dialogs::FIT);
+        }
+        Err(No::Says(why)) => cx.notice(&why),
+    }
 }

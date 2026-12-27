@@ -3,6 +3,7 @@
 //! Stretch change a layer's speed and pitch together, as in AE.
 mod aside;
 mod clips;
+pub use clips::level_at;
 mod loudness;
 mod nested;
 mod remap;

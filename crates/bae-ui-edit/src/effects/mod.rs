@@ -295,24 +295,46 @@ pub(crate) fn put_effect(lists: &Lists, name: &str, clips: &[PrimPath], cx: &mut
 /// Puts a transition on ends of clips.
 pub(crate) fn put_transition(
     name: &str,
-    ends: &[(PrimPath, Edge)],
+    of: &[(PrimPath, Edge)],
     long: Time,
     align: bae_edit::Align,
     cx: &mut PanelContext<'_>,
 ) {
-    if ends.is_empty() {
+    if of.is_empty() {
         return cx.notice("No edit point is selected.");
     }
     let end = |(clip, edge): &(PrimPath, Edge)| {
         let edge = if *edge == Edge::In { "in" } else { "out" };
         json!({ "clip": clip, "edge": edge })
     };
-    let ends: Vec<_> = ends.iter().map(end).collect();
+    let ends: Vec<_> = of.iter().map(end).collect();
     let params = json!({
         "ends": ends, "match_name": name, "duration": long, "align": align,
         "when_short": WhenShort::Repeat,
     });
     cx.invoke_with("transition.add", params);
+    // (Premiere says so in a window; whichever way that is closed the transition is there:
+    // PR-TIMELINE-052 and 053.)
+    let short = |(clip, edge): &(PrimPath, Edge)| {
+        let t = bae_edit::Timeline::read(cx.stage, &bae_edit::query::sequence_of(cx.stage, clip)?)?;
+        let wish = bae_edit::Wish {
+            long,
+            align,
+            when_short: WhenShort::Repeat,
+            own: false,
+            new: true,
+        };
+        Some(
+            bae_edit::lay(cx.stage, &t, clip, *edge, &wish)
+                .ok()?
+                .repeats,
+        )
+    };
+    if of.iter().any(|end| short(end) == Some(true)) {
+        cx.notice(tr(
+            "There is too little of the sources beyond the cut: frames of them are shown again.",
+        ));
+    }
 }
 
 /// Whether a transition is one of sounds.

@@ -45,6 +45,9 @@ pub struct Wish {
     pub when_short: WhenShort,
     /// Of this clip alone, also where another one follows.
     pub own: bool,
+    /// It is a new one: where another one is in its way it stays a frame away from that
+    /// (PR-TIMELINE-063).
+    pub new: bool,
 }
 
 /// Where a transition goes.
@@ -127,8 +130,18 @@ pub fn lay(
         Align::End => (long, Time::ZERO),
     };
     // Not further than the clips go, nor into a transition at their other ends.
-    let mut before = before.min(goes.place.duration() - taken(clips, goes, false));
-    let mut after = after.min(comes.place.duration() - taken(clips, comes, true));
+    let room = |clip: &Clip, comes: bool, wanted: Time| {
+        let other = taken(clips, clip, comes);
+        let left = clip.place.duration() - other;
+        let apart = wish.new && other > Time::ZERO && wanted > left;
+        wanted.min(if apart {
+            left - rate.frame_duration()
+        } else {
+            left
+        })
+    };
+    let mut before = room(goes, false, before);
+    let mut after = room(comes, true, after);
     let ((spare_before, _), (_, spare_after)) = (spare(stage, comes), spare(stage, goes));
     let mut repeats = before > spare_before || after > spare_after;
     if wish.when_short == WhenShort::Shorten {
@@ -209,6 +222,7 @@ impl Command for AddTransition {
             align: p.align,
             when_short: p.when_short,
             own: p.own,
+            new: true,
         };
         let mut out: Vec<PrimPath> = Vec::new();
         for end in &p.ends {
@@ -329,6 +343,7 @@ impl Command for SetTransition {
                 align,
                 when_short: p.when_short,
                 own: !own.both,
+                new: false,
             };
             // (Without itself: it does not stand in its own way.)
             let edge = if comes { Edge::In } else { Edge::Out };

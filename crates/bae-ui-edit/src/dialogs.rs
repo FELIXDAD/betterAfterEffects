@@ -1,0 +1,638 @@
+//! What the dialogs of the tables (`windows/dialogs-*.txt`) do: what they say when they open, and
+//! the one command OK runs. What a dialog has and nobody has made yet is grey ([`missing`]).
+
+use std::sync::{Mutex, PoisonError};
+
+use bae_edit::query::{Clip, TrackKind};
+use bae_edit::{Fit, Timeline};
+use bae_model::{FrameRate, PrimPath, Time};
+use bae_ui::theme::color as colors;
+use bae_ui::{Invocation, PanelContext, tr};
+use bae_ui_panels::table::{DialogSide, Part, Value, Values, Window};
+use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
+use serde_json::{Map, Value as Json, json};
+
+use crate::actions;
+use crate::markers;
+use crate::session::SharedEdit;
+use crate::timecode::{timecode, typed};
+
+pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
+/// The Fit Clip window, which opens by itself.
+pub(crate) const FIT: &str = "pr.fit";
+/// The Marker window, which opens where a marker is already.
+pub(crate) const MARKER: &str = "pr.marker";
+
+// Covers in part: `pr:menu/file.new.sequence`: its size, its rate and how many tracks only
+// Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
+// Covers in part: `pr:menu/clip.audio-options.audio-gain`: not the two that have to listen first
+// Covers in part: `pr:menu/sequence.sequence-settings`: size, rate, pixels and sample rate only
+// Covers in part: `pr:menu/sequence.add-tracks`, `pr:menu/sequence.delete-tracks`: no kinds of tracks
+// Covers in part: `pr:menu/markers.edit-marker`: no names and values of a cue point
+/// The controls a dialog has and nobody has made yet; `*`: every one that is not named here with
+/// a `+`.
+fn missing(window: &str) -> &'static [&'static str] {
+    match window {
+        "pr.speed" => &["linked", "pitch", "interpolation"],
+        "pr.new_sequence" => &[
+            "*",
+            "+mode",
+            "+rate",
+            "+width",
+            "+height",
+            "+video_tracks",
+            "+audio_tracks",
+            "+name",
+        ],
+        "pr.sequence_settings" => &["*", "+rate", "+width", "+height", "+pixels", "+sample_rate"],
+        "pr.add_tracks" => &["audio_kind", "submix_at", "submix_kind"],
+        "pr.delete_tracks" => &["submix", "submix_which", "caption", "caption_which"],
+        "pr.start_time" => &["default", "from_clip"],
+        "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
+        "pr.fit" => &["always"],
+        "pr.mismatch" => &["*"],
+        _ => &[],
+    }
+}
+
+fn is_missing(window: &str, control: &str) -> bool {
+    let all = missing(window);
+    match all.first() {
+        Some(&"*") => !all.iter().any(|m| m.strip_prefix('+') == Some(control)),
+        _ => all.contains(&control),
+    }
+}
+
+/// What a dialog remembers beside its values while it is open.
+struct About {
+    rate: FrameRate,
+    /// How long the clips would be at 100 %, where that is the same for all of them.
+    long: Option<Time>,
+    /// The values there were at first: only what is another one afterwards is written.
+    first: Values,
+    /// What several clips have several values of.
+    mixed: Vec<&'static str>,
+    marker: Option<PrimPath>,
+    /// Where what is placed ends.
+    end: Option<Time>,
+}
+
+impl Default for About {
+    fn default() -> Self {
+        About {
+            rate: FrameRate::FPS_25,
+            long: None,
+            first: Values::new(),
+            mixed: Vec::new(),
+            marker: None,
+            end: None,
+        }
+    }
+}
+
+pub(crate) struct Dialogs {
+    program: SharedEdit,
+    about: Mutex<About>,
+}
+
+/// `23.976` as it is meant. `None`: it is none of the list's; what has it keeps it.
+fn rate_of(name: &str) -> Option<FrameRate> {
+    let whole = |n| FrameRate { num: n, den: 1 };
+    let less = |n: u32| FrameRate {
+        num: n * 1000,
+        den: 1001,
+    };
+    match name {
+        "23.976" => Some(less(24)),
+        "29.97" => Some(less(30)),
+        "59.94" => Some(less(60)),
+        _ => name.parse().ok().filter(|n| *n > 0).map(whole),
+    }
+}
+
+fn name_of(rate: FrameRate) -> String {
+    let fps = rate.as_f64();
+    match fps.fract() == 0.0 {
+        true => format!("{fps}"),
+        false => format!("{}", (fps * 1000.0).round() / 1000.0),
+    }
+}
+
+const PIXELS: &[(&str, f64)] = &[("square", 1.0)];
+
+/// The one value all have; `None`: they have several, or there are none.
+fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
+    let first = all.next()?;
+    all.all(|v| v == first).then_some(first)
+}
+
+/// The tracks of a kind, by their number, as a list says them.
+fn tracks(t: &Timeline, kind: TrackKind) -> impl Iterator<Item = (usize, &PrimPath, String)> {
+    let name = match kind {
+        TrackKind::Audio => "Audio",
+        _ => "Video",
+    };
+    let own = t.tracks.iter().filter(move |t| t.info.kind == kind);
+    own.map(move |t| {
+        let info = &t.info;
+        let name = format!("{} {}", tr(name), info.number);
+        (info.number, &info.path, name)
+    })
+}
+
+/// Set as many attributes of one thing at once, at no time in particular.
+fn set(path: &PrimPath, all: Vec<(&str, bae_model::Value)>) -> Invocation {
+    let one = |(attr, value): (&str, bae_model::Value)| json!({"path": path, "attr": attr, "time": Time::ZERO, "value": value});
+    let edits: Vec<_> = all.into_iter().map(one).collect();
+    Invocation::with_params("attr.set_many", json!({ "edits": edits }))
+}
+
+impl Dialogs {
+    pub(crate) fn new(program: SharedEdit) -> Self {
+        Dialogs {
+            program,
+            about: Mutex::default(),
+        }
+    }
+
+    fn about(&self) -> std::sync::MutexGuard<'_, About> {
+        self.about.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn show_marker(&self, cx: &PanelContext<'_>, values: &mut Values) {
+        let session = self.program.lock();
+        let mut about = self.about();
+        let Some(view) = about.marker.as_ref().and_then(|m| cx.stage.prim(m)) else {
+            return;
+        };
+        about.rate = session
+            .timeline()
+            .map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
+        let text = |attr: &str| {
+            let own = view.value(attr).and_then(|v| Some(v.as_str()?.to_owned()));
+            Value::Text(own.unwrap_or_default())
+        };
+        let time = |attr: &str| {
+            let own = view.value(attr).and_then(bae_model::Value::as_time);
+            own.unwrap_or_default()
+        };
+        let label = view.value("label").and_then(bae_model::Value::as_f64);
+        let kind = match text("marker:type") {
+            Value::Text(kind) if kind == "flash_cue" => "flash".to_owned(),
+            Value::Text(kind) if !kind.is_empty() => kind,
+            _ => "comment".to_owned(),
+        };
+        values.extend([
+            ("name", text("name")),
+            ("comments", text("comment")),
+            (
+                "duration",
+                Value::Text(timecode(about.rate, time("duration"))),
+            ),
+            ("kind", Value::Text(kind)),
+            ("url", text("url")),
+            ("frame_target", text("frame_target")),
+            ("color", Value::Number(label.unwrap_or(0.0))),
+        ]);
+    }
+}
+
+/// What the controls say.
+struct Said<'a>(&'a Map<String, Json>);
+
+impl Said<'_> {
+    fn text(&self, id: &str) -> &str {
+        self.0.get(id).and_then(Json::as_str).unwrap_or_default()
+    }
+
+    fn number(&self, id: &str) -> f64 {
+        self.0.get(id).and_then(Json::as_f64).unwrap_or(0.0)
+    }
+
+    fn on(&self, id: &str) -> bool {
+        self.0.get(id).and_then(Json::as_bool).unwrap_or(false)
+    }
+}
+
+impl DialogSide for Dialogs {
+    fn knows(&self, _: &str) -> bool {
+        true
+    }
+
+    fn has(&self, window: &Window, control: &Part) -> bool {
+        !is_missing(window.id, control.id)
+    }
+
+    fn is_mixed(&self, _: &Window, control: &Part) -> bool {
+        self.about().mixed.contains(&control.id)
+    }
+
+    fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
+        if window.id == MARKER {
+            let marker = markers::in_front(&self.program.lock(), cx.stage).1;
+            self.about().marker = marker;
+            return self.show_marker(cx, values);
+        }
+        let session = self.program.lock();
+        let mut about = self.about();
+        about.mixed.clear();
+        let t = session.timeline();
+        about.rate = t.map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
+        let numbered = |name: &str| {
+            let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
+            Value::Text(format!("{} {:02}", tr(name), known + 1))
+        };
+        let clip = |c: &PrimPath| Some(t?.clip(c)?.1);
+        match window.id {
+            "pr.speed" => {
+                let chosen = session.chosen();
+                let places: Vec<_> = chosen.iter().filter_map(clip).map(|c| c.place).collect();
+                let long = |p: &bae_edit::Place| p.duration().0 as f64 * p.speed / 100.0;
+                let long = |p| Time(long(p).round() as i64);
+                about.long = one(places.iter().map(long));
+                let speed = one(places.iter().map(|p| p.speed));
+                let reverse = one(places.iter().map(|p| p.reverse));
+                let duration = one(places.iter().map(|p| p.duration()));
+                let duration = duration.map(|d| Value::Text(timecode(about.rate, d)));
+                for (id, value) in [
+                    ("speed", speed.map(Value::Number)),
+                    ("duration", duration),
+                    ("reverse", reverse.map(Value::On)),
+                ] {
+                    match value {
+                        Some(value) => _ = values.insert(id, value),
+                        None => {
+                            values.remove(id);
+                            about.mixed.push(id);
+                        }
+                    }
+                }
+            }
+            "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
+            "pr.new_sequence" => _ = values.insert("name", numbered("Sequence")),
+            "pr.add_tracks" => {
+                let Some(t) = t else { return };
+                for (at, kind) in [
+                    ("video_at", TrackKind::Video),
+                    ("audio_at", TrackKind::Audio),
+                ] {
+                    let last = tracks(t, kind).count();
+                    values.insert(at, Value::Text(last.to_string()));
+                }
+            }
+            "pr.start_time" => {
+                let Some(t) = t else { return };
+                let start = timecode(about.rate, t.sequence.start_timecode);
+                values.insert("start", Value::Text(start));
+            }
+            "pr.sequence_settings" => {
+                let Some(t) = t else { return };
+                let own = &t.sequence;
+                let pixels = PIXELS.iter().find(|(_, a)| *a == own.pixel_aspect);
+                values.extend([
+                    ("rate", Value::Text(name_of(own.frame_rate))),
+                    ("width", Value::Number(own.size[0].into())),
+                    ("height", Value::Number(own.size[1].into())),
+                    (
+                        "pixels",
+                        Value::Text(pixels.map_or("", |(name, _)| name).to_owned()),
+                    ),
+                    (
+                        "sample_rate",
+                        Value::Text(own.audio_sample_rate.to_string()),
+                    ),
+                ]);
+            }
+            _ => {}
+        }
+        about.first.clone_from(values);
+    }
+
+    fn changed(&self, _: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
+        let mut about = self.about();
+        let long = about.long.map(|l| l.0 as f64);
+        let number = |values: &Values, id| values.get(id).and_then(Value::number);
+        match (window.id, control.id) {
+            // The one follows from the other: the same part of the source is shown. Where the
+            // clips are of several lengths it is another one for each.
+            ("pr.speed", "speed") => {
+                let speed = number(values, "speed").unwrap_or(100.0).max(0.01);
+                match long {
+                    Some(long) => {
+                        let long = Time((long * 100.0 / speed).round() as i64);
+                        values.insert("duration", Value::Text(timecode(about.rate, long)));
+                    }
+                    None => {
+                        values.remove("duration");
+                        about.mixed.push("duration");
+                    }
+                }
+            }
+            ("pr.speed", "duration") => {
+                let text = values.get("duration").and_then(Value::text);
+                let to = text.and_then(|t| typed(about.rate, t, Time::ZERO, Time::ZERO));
+                match (to.filter(|to| *to > Time::ZERO), long) {
+                    (Some(to), Some(long)) => {
+                        let speed = long * 100.0 / to.0 as f64;
+                        values.insert("speed", Value::Number((speed * 100.0).round() / 100.0));
+                        values.insert("duration", Value::Text(timecode(about.rate, to)));
+                    }
+                    (Some(to), None) => {
+                        values.remove("speed");
+                        about.mixed.push("speed");
+                        values.insert("duration", Value::Text(timecode(about.rate, to)));
+                    }
+                    // (It says again what it was.)
+                    (None, _) => match about.first.get("duration") {
+                        Some(was) => _ = values.insert("duration", was.clone()),
+                        None => _ = values.remove("duration"),
+                    },
+                }
+            }
+            ("pr.new_sequence", "mode") => {
+                let size = match values.get("mode").and_then(Value::text) {
+                    Some("hd1080") => [1920.0, 1080.0],
+                    Some("uhd") => [3840.0, 2160.0],
+                    Some("social") => [1080.0, 1920.0],
+                    _ => return,
+                };
+                values.insert("width", Value::Number(size[0]));
+                values.insert("height", Value::Number(size[1]));
+            }
+            ("pr.new_sequence", "width" | "height") => {
+                values.insert("mode", Value::Text("custom".into()));
+            }
+            _ => {}
+        }
+    }
+
+    fn runs(
+        &self,
+        cx: &PanelContext<'_>,
+        window: &Window,
+        command: &str,
+        values: Map<String, Json>,
+    ) -> Option<Invocation> {
+        let said = Said(&values);
+        let session = self.program.lock();
+        let mut about = self.about();
+        let does = |params| Some(Invocation::with_params(command, params));
+        let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
+        let chosen = session.chosen();
+        match window.id {
+            "pr.speed" if !chosen.is_empty() => {
+                // (What is empty stays what it is for each of them.)
+                let mut params = json!({
+                    "clips": chosen, "ripple": said.on("ripple"), "linked": session.linked,
+                });
+                for id in ["speed", "reverse"] {
+                    if let Some(value) = said.0.get(id) {
+                        params[id] = value.clone();
+                    }
+                }
+                if !said.0.contains_key("speed")
+                    && let Some(long) = time("duration").filter(|t| *t > Time::ZERO)
+                {
+                    params["duration"] = json!(long);
+                }
+                does(params)
+            }
+            "pr.nest" if !chosen.is_empty() && !said.text("name").trim().is_empty() => {
+                let name = said.text("name").trim();
+                does(json!({"clips": chosen, "name": name, "linked": session.linked}))
+            }
+            "pr.new_sequence" if !said.text("name").trim().is_empty() => does(json!({
+                "name": said.text("name").trim(), "width": said.0["width"], "height": said.0["height"],
+                "frame_rate": rate_of(said.text("rate"))?,
+                "video_tracks": said.0["video_tracks"], "audio_tracks": said.0["audio_tracks"],
+            })),
+            "pr.gain" => {
+                let t = session.timeline()?.clone();
+                let sound = |c: &PrimPath| {
+                    let (track, clip) = t.clip(c)?;
+                    let is = t.tracks[track].info.kind == TrackKind::Audio;
+                    is.then_some(clip)
+                };
+                let own = |c: &Clip| {
+                    let view = cx.stage.prim(&c.path);
+                    let own = view.and_then(|v| v.value("audio:gain")?.as_f64());
+                    own.unwrap_or(0.0)
+                };
+                let to = |c: &Clip| match said.text("how") {
+                    "set" => Some(said.number("set")),
+                    "adjust" => Some(own(c) + said.number("adjust")),
+                    // (How loud it is somebody has to listen to first.)
+                    _ => None,
+                };
+                let one = |c: &Clip| {
+                    let gain = bae_model::Value::Float(to(c)?.clamp(-96.0, 96.0));
+                    Some(
+                        json!({"path": c.path, "attr": "audio:gain", "time": Time::ZERO, "value": gain}),
+                    )
+                };
+                let edits: Vec<_> = chosen.iter().filter_map(sound).filter_map(one).collect();
+                if edits.is_empty() {
+                    return None;
+                }
+                does(json!({ "edits": edits }))
+            }
+            "pr.add_tracks" => {
+                let sequence = &session.timeline()?.sequence.path;
+                let kinds = ["video", "audio", "submix"].map(|kind| {
+                    let after = said.text(&format!("{kind}_at")).parse::<usize>().ok();
+                    json!({"kind": kind, "count": said.0.get(kind), "after": after})
+                });
+                let some = kinds
+                    .into_iter()
+                    .filter(|k| k["count"].as_f64() > Some(0.0));
+                let some: Vec<_> = some.collect();
+                (!some.is_empty()).then(|| does(json!({"sequence": sequence, "all": some})))?
+            }
+            "pr.delete_tracks" => {
+                let t = session.timeline()?;
+                let mut gone: Vec<&PrimPath> = Vec::new();
+                for (kind, name) in [(TrackKind::Video, "video"), (TrackKind::Audio, "audio")] {
+                    if !said.on(name) {
+                        continue;
+                    }
+                    match said.text(&format!("{name}_which")) {
+                        "empty" => {
+                            let own = t.tracks.iter().filter(|t| t.info.kind == kind);
+                            let empty = own.filter(|t| t.clips().is_empty());
+                            gone.extend(empty.map(|t| &t.info.path));
+                        }
+                        number => gone.extend(
+                            tracks(t, kind)
+                                .filter(|(n, ..)| n.to_string() == number)
+                                .map(|(_, path, _)| path),
+                        ),
+                    }
+                }
+                (!gone.is_empty()).then(|| does(json!({ "tracks": gone })))?
+            }
+            "pr.start_time" => {
+                let start = bae_model::Value::Time(time("start")?);
+                Some(set(
+                    &session.timeline()?.sequence.path,
+                    vec![("start_timecode", start)],
+                ))
+            }
+            "pr.sequence_settings" => {
+                use bae_model::Value::{Float, FrameRate, Int};
+                // Only what is another one now: a rate the list does not have stays, too.
+                let is_new = |id: &str| {
+                    let first = about.first.get(id).map(Value::json);
+                    first.as_ref() != said.0.get(id)
+                };
+                let whole = |id: &str| Some(Int(said.number(id) as i64));
+                let pixels = PIXELS.iter().find(|(name, _)| *name == said.text("pixels"));
+                let all = [
+                    ("width", "width", whole("width")),
+                    ("height", "height", whole("height")),
+                    (
+                        "rate",
+                        "frame_rate",
+                        rate_of(said.text("rate")).map(FrameRate),
+                    ),
+                    (
+                        "sample_rate",
+                        "audio_sample_rate",
+                        said.text("sample_rate").parse().ok().map(Int),
+                    ),
+                    ("pixels", "pixel_aspect", pixels.map(|(_, a)| Float(*a))),
+                ];
+                let new = all.into_iter().filter(|(id, ..)| is_new(id));
+                let new = new.filter_map(|(_, attr, value)| Some((attr, value?)));
+                let new: Vec<_> = new.collect();
+                // (Nothing new is nothing to undo.)
+                Some(set(&session.timeline()?.sequence.path, new))
+            }
+            MARKER => {
+                let kind = match said.text("kind") {
+                    "flash" => "flash_cue",
+                    kind => kind,
+                };
+                does(json!({
+                    "path": about.marker.as_ref()?, "name": said.text("name"),
+                    "comment": said.text("comments"), "duration": time("duration")?.max(Time::ZERO),
+                    "kind": kind, "url": said.text("url"), "frame_target": said.text("frame_target"),
+                    "label": said.0["color"],
+                }))
+            }
+            FIT => {
+                let fit: Fit = serde_json::from_value(json!(said.text("fit"))).ok()?;
+                let mode = session.fits?;
+                let (params, end) = actions::placing(&session, mode, Some(fit), cx.stage).ok()?;
+                about.end = Some(end);
+                does(params)
+            }
+            _ => None,
+        }
+    }
+
+    fn ran(&self, cx: &mut PanelContext<'_>, done: &Invocation) {
+        if done.id == "sequence.create" {
+            self.program.lock().awaits(cx.stage);
+        }
+        if done.id == "clip.place" {
+            let mut session = self.program.lock();
+            session.fits = None;
+            // On to where it ends, for the next one.
+            if let Some(end) = self.about().end.take() {
+                session.go_to(end);
+            }
+        }
+    }
+
+    fn takes(&self, control: &Part) -> bool {
+        matches!(control.id, "previous" | "next" | "delete")
+    }
+
+    fn press(&self, cx: &mut PanelContext<'_>, control: &Part, values: &mut Values) {
+        let marker = self.about().marker.clone();
+        let (all, _) = markers::in_front(&self.program.lock(), cx.stage);
+        let all: Vec<PrimPath> = all.into_iter().map(|m| m.path).collect();
+        let now = all.iter().position(|m| Some(m) == marker.as_ref());
+        let to = match (control.id, now) {
+            ("previous", Some(i)) => i.checked_sub(1).and_then(|i| all.get(i)),
+            ("next", Some(i)) => all.get(i + 1),
+            ("delete", Some(i)) => {
+                cx.invoke_with("marker.delete", json!({ "markers": [all[i]] }));
+                all.get(i + 1).or_else(|| all.get(i.checked_sub(1)?))
+            }
+            _ => None,
+        };
+        if to.is_some() || control.id == "delete" {
+            self.about().marker = to.cloned();
+            self.show_marker(cx, values);
+        }
+    }
+
+    fn own(&self, ui: &mut Ui, _: &mut PanelContext<'_>, part: &Part, values: &mut Values) -> bool {
+        match part.id {
+            "comments" => {
+                let mut text = values
+                    .get("comments")
+                    .and_then(Value::text)
+                    .unwrap_or_default()
+                    .to_owned();
+                let edit = egui::TextEdit::multiline(&mut text).desired_rows(6);
+                let edit = edit.desired_width(ui.available_width());
+                if ui.add(edit).changed() {
+                    values.insert("comments", Value::Text(text));
+                }
+                true
+            }
+            "color" => {
+                let all = &self.program.lock().habits.markers;
+                let now = values.get("color").and_then(Value::number);
+                let now = now.unwrap_or(0.0) as usize % all.len();
+                ui.horizontal(|ui| {
+                    for (i, (color, name)) in all.iter().enumerate() {
+                        let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                        ui.painter().rect_filled(rect.shrink(4.0), 2.0, *color);
+                        if i == now {
+                            let line = Stroke::new(1.5, colors::TEXT_STRONG);
+                            let around = rect.shrink(1.5);
+                            ui.painter()
+                                .rect_stroke(around, 3.0, line, StrokeKind::Inside);
+                        }
+                        r.widget_info(|| {
+                            let kind = egui::WidgetType::RadioButton;
+                            egui::WidgetInfo::selected(kind, true, i == now, tr(name))
+                        });
+                        if r.on_hover_text(tr(name)).clicked() {
+                            values.insert("color", Value::Number(i as f64));
+                        }
+                    }
+                });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn choices(&self, _: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        let kind = match control.id {
+            "video_at" | "video_which" => TrackKind::Video,
+            "audio_at" | "audio_which" => TrackKind::Audio,
+            _ => return None,
+        };
+        let session = self.program.lock();
+        let t = session.timeline()?;
+        let all = tracks(t, kind);
+        Some(match control.id.ends_with("_at") {
+            true => {
+                let first = ("0".to_owned(), tr("Before First Track").to_owned());
+                let after = |name: String| tr("After {}").replace("{}", &name);
+                let rest = all.map(|(n, _, name)| (n.to_string(), after(name)));
+                std::iter::once(first).chain(rest).collect()
+            }
+            false => {
+                let empty = ("empty".to_owned(), tr("All Empty Tracks").to_owned());
+                let rest = all.map(|(n, _, name)| (n.to_string(), name));
+                std::iter::once(empty).chain(rest).collect()
+            }
+        })
+    }
+}

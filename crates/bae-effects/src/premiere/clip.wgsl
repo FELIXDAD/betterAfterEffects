@@ -19,6 +19,7 @@ struct Clip {
     b: vec4<f32>,
     c: vec4<f32>,
     d: vec4<f32>,
+    e: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> u: Clip;
@@ -33,6 +34,9 @@ const MATRIX: u32 = 4u;
 const CDL: u32 = 5u;
 const ALPHA: u32 = 6u;
 const LUMA: u32 = 7u;
+const LEVELS: u32 = 8u;
+const EXTRACT: u32 = 9u;
+const WIPE: u32 = 10u;
 
 fn at(p: vec2<i32>) -> vec4<f32> {
     let q = p - u.src.xy;
@@ -57,6 +61,14 @@ fn between(p: vec2<f32>) -> vec4<f32> {
 }
 
 fn straight(c: vec4<f32>) -> vec3<f32> { return c.rgb / max(c.a, 1e-6); }
+
+// From a (w: of all three) on, times b, to a power (e), times d and c more: what goes in first of
+// all three, what comes out of them last.
+fn levels(rgb: vec3<f32>) -> vec3<f32> {
+    let all = saturate((rgb - u.a.w) * u.b.w);
+    let own = pow(saturate((all - u.a.xyz) * u.b.xyz), u.e.xyz * u.e.w) * u.d.xyz + u.c.xyz;
+    return own * u.d.w + u.c.w;
+}
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -111,6 +123,28 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
             var a = select(c.a, 1.0, u.a.y > 0.0);
             a = select(a, 1.0 - a, u.a.z > 0.0) * u.a.x;
             c = vec4(select(rgb, vec3(a), u.a.w > 0.0) * a, a);
+        }
+        case LEVELS: {
+            c = at(p);
+            c = vec4(levels(straight(c)) * c.a, c.a);
+        }
+        case EXTRACT: {
+            c = at(p);
+            // White between two brightnesses (a.xy), with a slope across each (a.z), or black.
+            // (Between two of the 256 it is the upper one's.)
+            let y = dot(straight(c), vec3(0.299, 0.587, 0.114)) + 0.5 / 255.0;
+            let part = saturate((vec2(y - u.a.x, u.a.y - y)) / u.a.z + 0.5);
+            let white = part.x * part.y;
+            c = vec4(vec3(select(white, 1.0 - white, u.a.w > 0.0)) * c.a, c.a);
+        }
+        case WIPE: {
+            // How far beyond a line (a: the way it goes, how far it is from the middle) a pixel
+            // is; the line is as soft as a.w. One that is not soft (0) takes a sixteenth of the
+            // pixel it begins with.
+            let far = dot(q - u.layer.zw / 2.0, u.a.xy) - u.a.z;
+            let part = saturate(far / max(u.a.w, 1.0) + 0.5);
+            let hard = saturate(far + 0.5 - 1.0 / 16.0);
+            c = at(p) * select(part * part * (3.0 - 2.0 * part), hard, u.a.w <= 0.0);
         }
         case LUMA, default: {
             c = at(p);

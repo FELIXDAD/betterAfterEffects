@@ -82,6 +82,7 @@ impl TimelinePanel {
                     align,
                     when_short: Default::default(),
                     own: false,
+                    new: true,
                 };
                 let Ok(laid) = lay(cx.stage, t, &clip.path, edge, &wish) else {
                     return;

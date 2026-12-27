@@ -11,7 +11,7 @@ use crate::commands::{Edited, add_tracks, edit};
 use crate::draft::{Draft, Refused, refuse};
 use crate::edits::Way;
 use crate::place::Place;
-use crate::query::{self, TrackKind};
+use crate::query::{self, Clip, TRANSITION_IN, TRANSITION_OUT, TrackKind, Transition};
 use crate::timeline::Timeline;
 use crate::write::{tree, usual};
 
@@ -63,13 +63,40 @@ pub fn copied(stage: &Stage, timeline: &Timeline, clips: &[PrimPath]) -> Vec<Cop
         let own = all.iter().filter(|c| c.0 == kind);
         own.map(|c| c.1).min().unwrap_or(1)
     };
-    let of = all.iter().map(|(kind, number, start, path)| Copied {
-        kind: kind.as_str().to_owned(),
-        up: number - lowest(*kind),
-        after: *start - first,
-        clip: tree(stage, path),
+    let of = all.iter().map(|(kind, number, start, path)| {
+        let mut clip = tree(stage, path);
+        // (A transition over a cut goes along with both clips of it only: PR-TIMELINE-054.)
+        let cut = cuts(timeline, path, clips);
+        clip.children.retain(|c| !cut.contains(&c.name.as_str()));
+        Copied {
+            kind: kind.as_str().to_owned(),
+            up: number - lowest(*kind),
+            after: *start - first,
+            clip,
+        }
     });
     of.collect()
+}
+
+/// The transitions of a clip that are half another one's, which is not among `clips`.
+fn cuts(timeline: &Timeline, clip: &PrimPath, clips: &[PrimPath]) -> Vec<&'static str> {
+    let Some((track, own)) = timeline.clip(clip) else {
+        return Vec::new();
+    };
+    let all = timeline.tracks[track].clips();
+    let alone = |there: &dyn Fn(&Clip) -> bool| {
+        let other = all.iter().find(|c| there(c));
+        other.is_some_and(|c| !clips.contains(&c.path))
+    };
+    let mut out = Vec::new();
+    let both = |t: &Option<Transition>| t.as_ref().is_some_and(|t| t.both);
+    if both(&own.transition_in) && alone(&|c| c.place.end() == own.place.start()) {
+        out.push(TRANSITION_IN);
+    }
+    if both(&own.transition_out) && alone(&|c| c.place.start() == own.place.end()) {
+        out.push(TRANSITION_OUT);
+    }
+    out
 }
 
 /// Where a clip was that is no longer there.

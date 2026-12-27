@@ -32,6 +32,12 @@ pub trait DialogSide: Send + Sync + 'static {
         true
     }
 
+    /// Whether what is selected has several values of this one: it is empty then, and stays out of
+    /// what OK runs until somebody gives it one. Only asked where `values` has none.
+    fn is_mixed(&self, _: &Window, _: &Part) -> bool {
+        false
+    }
+
     /// `control` got another value: what goes with it (the other sides, while they are linked).
     fn changed(&self, _: &PanelContext<'_>, _: &Window, _: &Part, _: &mut Values) {}
 
@@ -153,6 +159,7 @@ impl Side for Draft<'_> {
         match (self.values.get(control.id), control.kind) {
             _ if !self.works || !self.side.has(self.window, control) => Is::NotDone,
             (Some(value), _) => Is::Now(value.clone()),
+            _ if self.side.is_mixed(self.window, control) => Is::Mixed,
             (_, Kind::Button)
                 if control.ends || control.id == RESET || self.side.takes(control) =>
             {

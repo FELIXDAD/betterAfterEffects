@@ -557,7 +557,7 @@ pub struct TabInfo {
     /// In a stack, the panel is as tall as its contents (AE's Properties);
     /// the other expanded panels share what is left.
     pub fit_height: bool,
-    /// Alone in its frame it has no tab: only a grip above it (Premiere's Tools and Audio
+    /// Alone in its frame it has no tab: only an empty strip above it (Premiere's Tools and Audio
     /// Meters).
     pub bare: bool,
     /// Colors of the collaborators who have this panel's comp open (a
@@ -1642,7 +1642,7 @@ impl Dock {
         }
     }
 
-    /// What a panel without a tab has above it ([`TabInfo::bare`]): a strip to drag it by, with
+    /// What a panel without a tab has above it ([`TabInfo::bare`]): an empty strip to drag it by, with
     /// the menu of its tab; returns the content rect below it.
     fn bare_top(
         &mut self,
@@ -1660,13 +1660,6 @@ impl Dock {
         if resp.drag_started() {
             let title = tab.info.title.clone();
             self.start_drag(ui, Dragged::Group(frame.id), frame.id, title);
-        }
-        if resp.hovered() || resp.dragged() {
-            let center = grip.center();
-            for i in -2..=2 {
-                let at = center + vec2(4.0 * i as f32, 0.0);
-                ui.painter().circle_filled(at, 1.0, color::TAB_INACTIVE);
-            }
         }
         self.panel_menu(&resp, frame, tab.panel_index, host, true);
         self.store_tab_rects(ui, frame.id, Vec::new());

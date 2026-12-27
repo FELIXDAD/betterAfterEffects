@@ -16,8 +16,9 @@ use crate::session::{Deck, EditSession};
 /// How far apart the buttons are, and how much a space is.
 const PITCH: f32 = 32.0;
 const SPACE: f32 = 17.0;
-/// Those in the middle stay when there is no room for all of them.
-const MIDDLE: f32 = 70.0;
+/// This much of the panel at both of its sides is free of them: the two buttons for more of them
+/// are there. What goes beyond is behind the arrows (PR-PROGRAM-MONITOR-104 and 301 to 307).
+const SIDES: f32 = 66.0;
 
 /// Of the editor: the first of its buttons from its upper left corner, how far apart they are,
 /// and what is below the last row.
@@ -61,6 +62,11 @@ fn placed(habits: &Habits, row: &[&'static str]) -> Vec<(f32, Option<&'static Bu
     }
     let middle = middle.unwrap_or((at - PITCH) / 2.0);
     out.into_iter().map(|(at, b)| (at - middle, b)).collect()
+}
+
+/// Whether there is room for one so far from the middle.
+fn fits(at: f32, room: f32) -> bool {
+    at.abs() + PITCH / 2.0 <= room
 }
 
 fn invocation(button: &Button) -> Option<Invocation> {
@@ -114,21 +120,19 @@ impl Buttons {
         row: Rect,
         right: f32,
     ) -> Option<Invocation> {
+        let room = row.width() / 2.0 + right - SIDES;
         if self.before.is_some() {
-            self.change(ui, session, row);
+            self.change(ui, session, row, room);
+            _ = self.more(ui, session, (row, right), room);
             self.editor(ui, session, row);
             return None;
         }
         let middle = row.center();
         let all = placed(session.habits, &self.row);
-        let widest = all.iter().map(|(at, _)| at.abs()).fold(0.0, f32::max);
-        // (The last ones on the right are always there.)
-        let narrow = widest + 60.0 > row.width() / 2.0;
         let mut pressed = None;
         let all = all.into_iter().filter_map(|(at, b)| Some((at, b?)));
-        let (shown, hidden): (Vec<_>, Vec<_>) =
-            all.partition(|(at, _)| !narrow || at.abs() < MIDDLE);
-        for (i, (at, b)) in shown.into_iter().enumerate() {
+        let shown = all.filter(|(at, _)| fits(*at, room));
+        for (i, (at, b)) in shown.enumerate() {
             let cell = Rect::from_center_size(pos2(middle.x + at, middle.y), vec2(30.0, 26.0));
             let r = ui.interact(cell, ui.id().with((b.id, i)), Sense::click());
             let on = b.id == "loop" && session.repeat;
@@ -159,21 +163,7 @@ impl Buttons {
             let at = pos2(row.right() + right - from_right, middle.y);
             Rect::from_center_size(at, vec2(18.0, 20.0))
         };
-        if narrow {
-            let place = egui::UiBuilder::new().max_rect(cell(52.0));
-            ui.scope_builder(place, |ui| {
-                let menu = bae_ui::widgets::menu_button(ui, "»", |ui| {
-                    for (_, b) in hidden {
-                        let line = ui.add_enabled(b.does.is_some(), egui::Button::new(tr(b.title)));
-                        if line.clicked() {
-                            pressed = invocation(b);
-                            ui.close();
-                        }
-                    }
-                });
-                menu.response.on_hover_text(tr("More"));
-            });
-        }
+        pressed = self.more(ui, session, (row, right), room).or(pressed);
         let plus = ui.interact(cell(31.0), ui.id().with("editor"), Sense::click());
         let title = tr("Button Editor");
         plus.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
@@ -188,9 +178,41 @@ impl Buttons {
         pressed
     }
 
+    /// Those there is no room for, from the left to the right, behind two arrows.
+    fn more(
+        &self,
+        ui: &mut Ui,
+        session: &EditSession,
+        (row, right): (Rect, f32),
+        room: f32,
+    ) -> Option<Invocation> {
+        let all = placed(session.habits, &self.row).into_iter();
+        let hidden = all.filter_map(|(at, b)| b.filter(|_| !fits(at, room)));
+        let hidden: Vec<&Button> = hidden.collect();
+        if hidden.is_empty() {
+            return None;
+        }
+        let mut pressed = None;
+        let at = pos2(row.right() + right - 52.0, row.center().y);
+        let place = egui::UiBuilder::new().max_rect(Rect::from_center_size(at, vec2(18.0, 20.0)));
+        ui.scope_builder(place, |ui| {
+            let menu = bae_ui::widgets::menu_button(ui, "»", |ui| {
+                for b in hidden {
+                    let line = ui.add_enabled(b.does.is_some(), egui::Button::new(tr(b.title)));
+                    if line.clicked() {
+                        pressed = invocation(b);
+                        ui.close();
+                    }
+                }
+            });
+            menu.response.on_hover_text(tr("More"));
+        });
+        pressed
+    }
+
     /// The row while it is changed: its buttons are taken out of it or to another place, others
     /// come in.
-    fn change(&mut self, ui: &Ui, session: &EditSession, row: Rect) {
+    fn change(&mut self, ui: &Ui, session: &EditSession, row: Rect, room: f32) {
         let p = ui.painter();
         p.rect_stroke(
             row,
@@ -201,6 +223,9 @@ impl Buttons {
         let middle = row.center();
         let all = placed(session.habits, &self.row);
         for (i, (at, b)) in all.iter().enumerate() {
+            if !fits(*at, room) {
+                continue;
+            }
             let wide = if b.is_some() { 30.0 } else { SPACE - 2.0 };
             let cell = Rect::from_center_size(pos2(middle.x + at, middle.y), vec2(wide, 24.0));
             let r = ui.interact(cell, ui.id().with(("change", i)), Sense::drag());

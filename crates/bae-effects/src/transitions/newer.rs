@@ -146,6 +146,29 @@ impl Push {
         by_height(size.y) * self.blur.max(0.0) * self.speed
     }
 
+    /// How long `r` is that way.
+    fn along(self, r: IRect) -> u32 {
+        if self.to > 1 { r.width() } else { r.height() }
+    }
+
+    /// `r` where along the way, from the frame's corner on, a pixel is `k`: all of it.
+    fn narrow(self, r: IRect, frame: IRect, k: i32) -> IRect {
+        let of = |low: i32, high: i32, corner: i32| {
+            let first = (low - corner).div_euclid(k);
+            (
+                corner + first,
+                corner + (high - corner - 1).div_euclid(k) + 1,
+            )
+        };
+        let mut narrow = r;
+        if self.to > 1 {
+            (narrow.x0, narrow.x1) = of(r.x0, r.x1, frame.x0);
+        } else {
+            (narrow.y0, narrow.y1) = of(r.y0, r.y1, frame.y0);
+        }
+        narrow
+    }
+
     /// Whether the two follow each other without a gap, both on the move.
     fn together(self) -> bool {
         self.slides == 0 || self.rolls >= 1.0
@@ -202,6 +225,10 @@ impl Push {
 pub(super) enum Newer {
     Wipe(Wipe),
     Push(Push),
+    /// A push drawn narrow: along its way a pixel is this many of the frame's.
+    Narrow(Push, u32),
+    /// The first picture, which is as narrow, as wide as it was.
+    Wide(Push, u32),
 }
 
 pub(super) fn kernel(
@@ -245,39 +272,94 @@ pub(super) fn draw(
     match what {
         // One picture as wide as two goes on: drawn where it is, then blurred as one.
         Newer::Push(push) if push.together() && push.width(size) >= 0.3 => {
-            // (The part of a Gaussian to 2.25 of its widths is as wide as that to 2.4 of a
-            // slightly narrower one.)
-            let width = 1.02 * push.width(size);
-            let sigma = (push.way() * width).abs();
-            let reach = (sigma * 4.0).ceil().as_ivec2() + sigma.ceil().as_ivec2().min(IVec2::ONE);
-            let mut around = IRect {
-                x0: roi.x0 - reach.x,
-                y0: roi.y0 - reach.y,
-                x1: roi.x1 + reach.x,
-                y1: roi.y1 + reach.y,
-            };
-            if push.rolls < 1.0 {
-                // (Beyond both there is nothing.)
-                let by = (push.way() * (size * push.way()).length() * push.at).round();
-                let back = by - push.way() * size;
-                let (low, high) = (by.min(back).as_ivec2(), by.max(back).as_ivec2());
-                around = around.intersect(&IRect {
-                    x0: frame.x0 + low.x,
-                    y0: frame.y0 + low.y,
-                    x1: frame.x1 + high.x,
-                    y1: frame.y1 + high.y,
-                });
-            }
-            let sharp = Newer::Push(Push { blur: 0.0, ..push });
-            let one = drawn(target, Store::All, pictures, frame, sharp, around)?;
-            let sigma = sigma.to_array();
-            blur::plan_shape(Shape::ShortGaussian, one.rect, sigma, Edge::Repeat, roi)
-                .in_linear_light(2.4)
-                .stored(params.store())
-                .encode(target, &one)
+            // (No longer than the graphics card has pictures, nor than is worth its memory.)
+            let limit = target.gpu().limits().max_texture_dimension_2d;
+            let most = limit.min(3 * push.along(frame));
+            strip(target, params.store(), pictures, frame, push, roi, most)
         }
         what => drawn(target, params.store(), pictures, frame, what, roi),
     }
+}
+
+/// A push of two pictures that follow each other: drawn as one, which is blurred. It is no
+/// longer than `most`. Where it would be, a pixel of it is several of the frame's: that blurred
+/// nobody sees every one of them.
+fn strip(
+    target: &mut dyn EffectTarget,
+    store: Store,
+    pictures: [&GpuImage; 2],
+    frame: IRect,
+    push: Push,
+    roi: IRect,
+    most: u32,
+) -> Result<GpuImage, RenderError> {
+    let size = dvec2(f64::from(frame.width()), f64::from(frame.height()));
+    // (The part of a Gaussian to 2.25 of its widths is as wide as that to 2.4 of a slightly
+    // narrower one.)
+    let width = 1.02 * push.width(size);
+    let sigma = (push.way() * width).abs();
+    let reach = (sigma * 4.0).ceil().as_ivec2() + sigma.ceil().as_ivec2().min(IVec2::ONE);
+    let mut around = IRect {
+        x0: roi.x0 - reach.x,
+        y0: roi.y0 - reach.y,
+        x1: roi.x1 + reach.x,
+        y1: roi.y1 + reach.y,
+    };
+    if push.rolls < 1.0 {
+        // (Beyond both there is nothing.)
+        let by = (push.way() * (size * push.way()).length() * push.at).round();
+        let back = by - push.way() * size;
+        let (low, high) = (by.min(back).as_ivec2(), by.max(back).as_ivec2());
+        around = around.intersect(&IRect {
+            x0: frame.x0 + low.x,
+            y0: frame.y0 + low.y,
+            x1: frame.x1 + high.x,
+            y1: frame.y1 + high.y,
+        });
+    }
+    let sharp = Push { blur: 0.0, ..push };
+    let blurred = |target: &mut dyn EffectTarget, one: GpuImage, sigma: DVec2, roi, store| {
+        blur::plan_shape(
+            Shape::ShortGaussian,
+            one.rect,
+            sigma.to_array(),
+            Edge::Repeat,
+            roi,
+        )
+        .in_linear_light(2.4)
+        .stored(store)
+        .encode(target, &one)
+    };
+    let mut steps = (0..16).map(|n| 1 << n);
+    let k = steps.clone().find(|k| push.along(around) / k + 2 <= most);
+    let k = k.or(steps.next_back()).unwrap_or(1);
+    if k == 1 {
+        let one = drawn(
+            target,
+            Store::All,
+            pictures,
+            frame,
+            Newer::Push(sharp),
+            around,
+        )?;
+        return blurred(target, one, sigma, roi, store);
+    }
+    let of = |r| push.narrow(r, frame, k as i32);
+    let what = Newer::Narrow(sharp, k);
+    let one = drawn(target, Store::All, pictures, frame, what, of(around))?;
+    // (Between two of its pixels there is one more to either side.)
+    let (mut there, more) = (of(roi), push.way().abs().as_ivec2());
+    (there.x0, there.y0) = (there.x0 - more.x, there.y0 - more.y);
+    (there.x1, there.y1) = (there.x1 + more.x, there.y1 + more.y);
+    let one = blurred(target, one, sigma / f64::from(k), there, Store::All)?;
+    drawn(
+        target,
+        store,
+        [&one, &one],
+        frame,
+        Newer::Wide(sharp, k),
+        roi,
+    )
 }
 
 fn drawn(
@@ -305,6 +387,17 @@ fn drawn(
     let told = match what {
         Newer::Wipe(wipe) => wipe.told(corner, size),
         Newer::Push(push) => push.told(corner, size),
+        Newer::Narrow(push, k) | Newer::Wide(push, k) => {
+            let mut told = push.told(corner, size);
+            let way = push.way().abs();
+            told.kind = if matches!(what, Newer::Wide(..)) {
+                5
+            } else {
+                4
+            };
+            told.numbers[4] = [way.x, way.y, 0.0, f64::from(k)];
+            told
+        }
     };
     let numbers: Vec<_> = told.numbers.concat().iter().map(|v| *v as f32).collect();
     let mut w = UniformWriter::with_size(UNIFORM as usize);
@@ -336,4 +429,86 @@ fn drawn(
         roi.size(),
     );
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Standalone;
+    use bae_gpu::{GpuContext, transfer};
+    use half::f16;
+
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+    /// A chequered picture as large as the frame.
+    fn picture(gpu: &GpuContext, frame: IRect, blue: f32) -> GpuImage {
+        let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+            label: Some("test input"),
+            size: wgpu::Extent3d {
+                width: frame.width(),
+                height: frame.height(),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: FORMAT,
+            usage: crate::IMAGE_USAGE,
+            view_formats: &[],
+        });
+        let places = (frame.y0..frame.y1).flat_map(|y| (frame.x0..frame.x1).map(move |x| (x, y)));
+        let colour = |(x, y): (i32, i32)| {
+            let square = if (x / 40 + y / 30) % 2 == 0 { 0.9 } else { 0.1 };
+            [square, x as f32 / 320.0, blue, 1.0]
+        };
+        let numbers = places.flat_map(colour);
+        let bytes: Vec<u8> = numbers
+            .flat_map(|v| f16::from_f32(v).to_le_bytes())
+            .collect();
+        let all = transfer::TextureRegion::full(&texture);
+        transfer::upload_texture(gpu, &texture, all, &bytes).unwrap();
+        Standalone::image(texture, frame, ImageAlpha::Opaque)
+    }
+
+    /// One drawn narrow, blurred and made wide again is what it is at its full length.
+    #[test]
+    fn a_narrow_one_is_as_the_long_one() {
+        let descriptor = bae_gpu::GpuContextDescriptor::default().with_env();
+        let Ok(gpu) = GpuContext::new_headless(descriptor) else {
+            return;
+        };
+        let frame = IRect::from_size(320, 180);
+        let two = [0.2, 0.7].map(|blue| picture(&gpu, frame, blue));
+        for to in 0..4 {
+            let push = Push {
+                to,
+                slides: 0,
+                rolls: 1.0,
+                blur: 8.0,
+                at: 0.37,
+                speed: 16.0,
+            };
+            let drawn = |most| {
+                let mut target = Standalone::new(gpu.clone(), FORMAT);
+                let two = [&two[0], &two[1]];
+                let out = strip(&mut target, Store::All, two, frame, push, frame, most).unwrap();
+                target.finish().unwrap();
+                let read = transfer::read_texture(&gpu, &out.texture).unwrap();
+                let places = (0..180).flat_map(|y| (0..320).map(move |x| (x, y)));
+                let numbers = places.flat_map(|(x, y)| {
+                    let pixel = read.pixel(x, y);
+                    [0, 1, 2, 3].map(|k| f16::from_le_bytes([pixel[2 * k], pixel[2 * k + 1]]))
+                });
+                numbers.map(f16::to_f32).collect::<Vec<_>>()
+            };
+            let (long, narrow) = (drawn(8192), drawn(3 * push.along(frame)));
+            for (i, (a, b)) in long.iter().zip(&narrow).enumerate() {
+                let at = (i / 4 % 320, i / 1280, i % 4);
+                assert!(
+                    (a - b).abs() < 1.5 / 255.0,
+                    "to {to}, {at:?}: {a}, narrow {b}"
+                );
+            }
+        }
+    }
 }

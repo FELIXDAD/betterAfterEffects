@@ -3,11 +3,9 @@
 //! (`docs/spec/pr/edit-model.md`). When that is and what it plays then is
 //! `bae-edit`'s to say.
 
-use std::f64::consts::LN_10;
-
 use bae_anim::{Curve, LayerTiming};
-use bae_edit::Timeline;
 use bae_edit::query::{Clip, TrackKind};
+use bae_edit::{Timeline, level};
 use bae_model::{PrimPath, PrimView, Stage, Time, Value};
 
 use super::loudness::{Fade, Loudness, Shape};
@@ -70,24 +68,29 @@ fn heard<'t>(track: &'t bae_edit::Track) -> Vec<Heard<'t>> {
     out
 }
 
-/// A level in dB as amplitudes: that is what goes evenly from key to key in
-/// Premiere's files.
-fn amplitudes(view: &PrimView<'_>, attr: &str) -> Option<Curve> {
+/// A level in dB as what goes evenly from key to key ([`bae_edit::level`]).
+fn even(view: &PrimView<'_>, attr: &str) -> Option<Curve> {
     let mut spec = view.attr(attr)?.clone();
     for key in spec.keyframes.values_mut() {
-        let amplitude = 10_f64.powf(key.value.as_f64()? / 20.0);
-        key.value = Value::Float(amplitude);
+        let decibels = key.value.as_f64()?;
+        key.value = Value::Float(level::even(decibels));
         for ease in key.ease_in.iter_mut().chain(&mut key.ease_out) {
-            ease.speed *= amplitude * LN_10 / 20.0;
+            ease.speed *= level::even_by_decibel(decibels);
         }
     }
     bae_anim::curve_of(view, attr, &spec)
 }
 
+/// The level `attr` of a clip or a track with keyframes has at a time, in dB. `None`: it has
+/// none.
+pub fn level_at(view: &PrimView<'_>, attr: &str, t: Time) -> Option<f64> {
+    Some(level::decibels(even(view, attr)?.sample(t).as_f64()?))
+}
+
 /// A level: its keys, or one number in dB.
-fn level(stage: &Stage, of: &PrimPath, attr: &str) -> (Option<Curve>, f64) {
+fn level_of(stage: &Stage, of: &PrimPath, attr: &str) -> (Option<Curve>, f64) {
     let view = stage.prim(of);
-    let curve = view.as_ref().and_then(|v| amplitudes(v, attr));
+    let curve = view.as_ref().and_then(|v| even(v, attr));
     let fixed = view.as_ref().and_then(|v| v.value(attr)?.as_f64());
     match curve {
         Some(curve) => (Some(curve), 0.0),
@@ -113,12 +116,12 @@ impl AudioMix {
         let frame = timeline.sequence.frame_rate.frame_duration();
         let mut tracks = Vec::new();
         for track in audio().filter(|t| !t.info.muted && (t.info.solo || !alone)) {
-            let (curve, fixed) = level(stage, &track.info.path, "audio:level");
+            let (curve, fixed) = level_of(stage, &track.info.path, "audio:level");
             for h in heard(track) {
                 let Some(input) = input(stage, h.clip, (place, solo), outer) else {
                     continue;
                 };
-                let (own, level) = level(stage, &h.clip.path, "audio:level");
+                let (own, level) = level_of(stage, &h.clip.path, "audio:level");
                 let view = stage.prim(&h.clip.path);
                 let number = |attr: &str| {
                     let v = view.as_ref().and_then(|v| v.value(attr)?.as_f64());

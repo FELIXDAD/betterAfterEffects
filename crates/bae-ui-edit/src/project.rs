@@ -20,6 +20,7 @@ use egui::{Color32, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::actions;
+use crate::dialogs;
 use crate::habits::Habits;
 use crate::session::SharedEdit;
 
@@ -112,15 +113,10 @@ fn folder(program: &SharedEdit, cx: &PanelContext<'_>) -> Option<PrimPath> {
 
 impl EditSide {
     /// A sequence with `items` in it, one behind the other.
-    fn sequence_of(cx: &mut PanelContext<'_>, items: &[PrimPath]) {
+    fn sequence_of(&self, cx: &mut PanelContext<'_>, items: &[PrimPath]) {
+        self.program.lock().awaits(cx.stage);
         let items: Vec<_> = items.iter().map(|i| json!({ "source": i })).collect();
         cx.invoke_with("sequence.from_items", json!({ "items": items }));
-    }
-
-    fn new_sequence(cx: &mut PanelContext<'_>) {
-        let known = cx.stage.prims_of(&PrimType::SEQUENCE).len();
-        let name = format!("{} {:02}", tr("Sequence"), known + 1);
-        cx.invoke_with("sequence.create", json!({ "name": name }));
     }
 }
 
@@ -259,7 +255,7 @@ impl ProjectSide for EditSide {
         let new = button(ui, right(1.0), Icon::Add, "New Sequence", true);
         footer.new_from = Some(new.rect);
         if new.clicked() {
-            Self::new_sequence(cx);
+            cx.invoke(dialogs::NEW_SEQUENCE);
         }
         footer.delete = button(ui, right(0.0), Icon::Trash, "Clear", true).clicked();
         footer
@@ -284,7 +280,7 @@ impl ProjectSide for EditSide {
                 });
                 line(ui, "New Sequence From Clip", &mut || {
                     let items = self.selected(cx);
-                    Self::sequence_of(cx, &items);
+                    self.sequence_of(cx, &items);
                 });
                 ui.separator();
             }
@@ -299,7 +295,7 @@ impl ProjectSide for EditSide {
             let into = folder(&self.program, cx);
             self.new_folder(cx, into.as_ref());
         });
-        line(ui, "New Sequence", &mut || Self::new_sequence(cx));
+        line(ui, "New Sequence", &mut || cx.invoke(dialogs::NEW_SEQUENCE));
         ui.separator();
         line(ui, "Import...", &mut || cx.invoke(actions::IMPORT));
         chosen
@@ -331,7 +327,7 @@ impl ProjectSide for EditSide {
         let usable = |i: &&PrimPath| query::source(cx.stage, i).is_some();
         let items: Vec<PrimPath> = items.iter().filter(usable).cloned().collect();
         if now && !items.is_empty() {
-            Self::sequence_of(cx, &items);
+            self.sequence_of(cx, &items);
         }
         !items.is_empty()
     }

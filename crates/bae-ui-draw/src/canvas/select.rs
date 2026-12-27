@@ -220,10 +220,9 @@ impl Select {
             }
             return;
         }
-        if escape {
-            self.dragged.stop(cx);
-            self.doing = Doing::Nothing;
-            return;
+        // (What is moved is not given up with it: AI-SELECT-046.)
+        if escape && !matches!(self.doing, Doing::Moving { .. }) {
+            return self.stop(cx);
         }
         if let Doing::Pressed {
             from,
@@ -315,6 +314,12 @@ impl Select {
         if !down {
             self.doing = Doing::Nothing;
         }
+    }
+
+    /// Nothing comes of what is being done.
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
+        self.dragged.stop(cx);
+        self.doing = Doing::Nothing;
     }
 
     /// Whether something is being dragged.

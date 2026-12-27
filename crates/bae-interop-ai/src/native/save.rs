@@ -55,6 +55,8 @@ pub enum LostKind {
     /// It is grey.
     Paint,
     Mask,
+    /// Artboards, units, bleed or resolution are as they were.
+    Document,
 }
 
 /// `drawing` with what was not changed since it was opened from `packed`: Illustrator's own data
@@ -78,7 +80,12 @@ pub(crate) fn save(
         Setup::of(stage, drawing).ok_or("there is no such drawing")
     };
     let before = setup(&was.stage, &was.drawing)?;
-    let head = setup(stage, drawing)?.write(&before, &data[cut.head.clone()]);
+    let now = setup(stage, drawing)?;
+    let head = now.write(&before, &data[cut.head.clone()]);
+    let document = (now != before && !now.is_said_in(&head)).then_some(Lost {
+        what: LostKind::Document,
+        object: None,
+    });
     let mut out = Save {
         stage,
         cmyk: was.cmyk,
@@ -87,7 +94,7 @@ pub(crate) fn save(
         out: head,
         now: Lines::default(),
         names,
-        lost: Vec::new(),
+        lost: document.into_iter().collect(),
         ruler: super::look::ruler(&String::from_utf8_lossy(&data[cut.head.clone()])),
         texts: None,
     };

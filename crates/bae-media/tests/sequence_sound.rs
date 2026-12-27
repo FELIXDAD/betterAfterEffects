@@ -196,7 +196,7 @@ fn how_loud_it_is() {
         ];
         clip(tx, "/cut/a1/quiet", "/tone", [0.0, 2.0, 4.0], &more);
         clip(tx, "/cut/a1/moves", "/tone", [2.0, 6.0, 4.0], &[]);
-        // From all of it to a tenth in two seconds of its source: the amplitude goes evenly.
+        // From all of it to a tenth in two seconds of its source: as in PR-TIMELINE-083.
         let keys = [(5.0, 0.0), (7.0, -20.0)];
         let keys = keys.map(|(t, v)| (s(t), Keyframe::linear(Value::Float(v))));
         let op = Op::SetAttr {
@@ -216,7 +216,7 @@ fn how_loud_it_is() {
     near(scene.left("/cut", [0.0, 1.0]), [0.1, 0.125]);
     near(
         scene.left("/cut", [2.5, 4.0, 5.5]),
-        [0.45, 0.6 * 0.55, 0.075],
+        [0.45, 0.6 * 0.4203, 0.075],
     );
     let [right, away] = scene.at("/cut", [6.0, 7.0]);
     near(right, [-0.2, -0.2]);

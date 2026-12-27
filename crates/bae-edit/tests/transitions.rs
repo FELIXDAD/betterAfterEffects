@@ -113,6 +113,23 @@ fn at_an_end_it_is_of_that_clip() {
     assert_eq!(there(&stage, 1, true), Some((12, 13, true)));
 }
 
+/// PR-TIMELINE-058, 059 and 063: a new one gives way to the one that is there, and leaves a frame
+/// between them where it is not gone from that clip altogether.
+#[test]
+fn a_new_one_gives_way() {
+    for (long, first, second) in [
+        (20.0, (12, 13, true), (6, 13, true)),
+        (10.0, (12, 10, true), (0, 13, true)),
+    ] {
+        let end = 3.0 + long / 25.0;
+        let mut stage = film(&[(0.0, 3.0), (3.0, end), (end, 6.0)]);
+        run(&mut stage, "transition.add", add(&[(1, "in")], json!({})));
+        run(&mut stage, "transition.add", add(&[(2, "in")], json!({})));
+        assert_eq!(there(&stage, 1, true), Some(first), "{long}");
+        assert_eq!(there(&stage, 2, true), Some(second), "{long}");
+    }
+}
+
 /// The second clip has a second of its film before it begins, the first six after it ends.
 #[test]
 fn where_there_is_no_more_of_the_source() {
