@@ -21,84 +21,98 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 829.33, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [981.33, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "目录树",
+          "english": "Folder tree",
           "value": "内容略",
           "rect": [9.33, 110.67, 154.0, 515.33],
           "enabled": true
         },
         {
           "label": "文件列表",
+          "english": "File list",
           "value": "内容略",
           "rect": [167.33, 110.67, 792.0, 515.33],
           "enabled": true
         },
         {
           "label": "链接",
+          "english": "Link",
           "value": "未选，灰显",
           "rect": [206.0, 630.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "模板",
+          "english": "Template",
           "value": "未选，灰显",
           "rect": [206.0, 652.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "替换",
+          "english": "Replace",
           "value": "未选，灰显",
           "rect": [206.0, 674.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "显示导入选项",
+          "english": "Show Import Options",
           "value": "未选",
           "rect": [206.0, 696.0, 135.33, 18.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "空",
           "rect": [205.33, 734.0, 769.33, 22.0],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "所有格式",
           "rect": [986.67, 734.0, 188.0, 21.33],
           "enabled": true
         },
         {
           "label": "置入",
+          "english": "Place",
           "value": "未点",
           "rect": [986.67, 761.33, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [1086.67, 761.33, 88.0, 26.0],
           "enabled": true
@@ -142,84 +156,98 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 254.67, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [406.67, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "目录树",
+          "english": "Folder tree",
           "value": "内容略",
           "rect": [9.33, 110.67, 154.0, 101.33],
           "enabled": true
         },
         {
           "label": "文件列表",
+          "english": "File list",
           "value": "内容略",
           "rect": [167.33, 110.67, 379.33, 101.33],
           "enabled": true
         },
         {
           "label": "链接",
+          "english": "Link",
           "value": "未选，灰显",
           "rect": [206.0, 216.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "模板",
+          "english": "Template",
           "value": "未选，灰显",
           "rect": [206.0, 238.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "替换",
+          "english": "Replace",
           "value": "未选，灰显",
           "rect": [206.0, 260.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "显示导入选项",
+          "english": "Show Import Options",
           "value": "未选",
           "rect": [206.0, 282.0, 135.33, 18.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "空",
           "rect": [205.33, 320.0, 194.67, 22.0],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "所有格式",
           "rect": [412.0, 320.0, 188.0, 21.33],
           "enabled": true
         },
         {
           "label": "置入",
+          "english": "Place",
           "value": "未点",
           "rect": [412.0, 347.33, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [512.0, 347.33, 88.0, 26.0],
           "enabled": true
@@ -263,84 +291,98 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 1109.33, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [1261.33, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "目录树",
+          "english": "Folder tree",
           "value": "内容略",
           "rect": [9.33, 110.67, 154.0, 671.33],
           "enabled": true
         },
         {
           "label": "文件列表",
+          "english": "File list",
           "value": "内容略",
           "rect": [167.33, 110.67, 792.0, 671.33],
           "enabled": true
         },
         {
           "label": "链接",
+          "english": "Link",
           "value": "未选，灰显",
           "rect": [206.0, 786.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "模板",
+          "english": "Template",
           "value": "未选，灰显",
           "rect": [206.0, 808.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "替换",
+          "english": "Replace",
           "value": "未选，灰显",
           "rect": [206.0, 830.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "显示导入选项",
+          "english": "Show Import Options",
           "value": "未选",
           "rect": [206.0, 852.0, 135.33, 18.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "空",
           "rect": [205.33, 890.0, 1049.33, 22.0],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "所有格式",
           "rect": [1266.67, 890.0, 188.0, 21.33],
           "enabled": true
         },
         {
           "label": "置入",
+          "english": "Place",
           "value": "未点",
           "rect": [1266.67, 917.33, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [1366.67, 917.33, 88.0, 26.0],
           "enabled": true
@@ -457,5 +499,6 @@
       "result": "关闭窗口，返回文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

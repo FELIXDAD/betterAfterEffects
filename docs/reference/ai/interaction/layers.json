@@ -12,7 +12,7 @@
   "panel": "图层",
   "english": "Layers",
   "method": "实机截图量可见边界，原生编辑区按窗口矩形读数。坐标原点在浮窗左上，排除阴影。系统缩放从 150% 换算到 100%，所有尺寸、位置和拖量均为 px，按实测除以 1.5。画布缩放不参与换算。",
-  "status": "本轮测外观。尚未逐项验证菜单执行、输入边界、快捷键焦点和撤销。",
+  "status": "已测列表高亮、目标圈、选区列、隐藏与锁定、嵌套组、拖动排序、复制、Esc 和撤销。未测过滤、重命名、跨层拖动、快捷键焦点与全部菜单命令。",
   "setup": "单画板 RGB，1200 × 720 pt。画布 47.06%，未选图稿。",
   "states": {
     "normal": {
@@ -261,6 +261,3206 @@
         [12.67, 29.33, 16.67, 16.67],
         [11.33, 56.0, 18.67, 18.67]
       ]
+    },
+    "layers-selection-empty": {
+      "screenshot": "layers-selection-empty.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-single": {
+      "screenshot": "layers-selection-single.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "A"
+        ]
+      }
+    },
+    "layers-selection-pair": {
+      "screenshot": "layers-selection-pair.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "layers-selection-stroke": {
+      "screenshot": "layers-selection-stroke.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "D"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "D"
+        ]
+      }
+    },
+    "layers-selection-expand": {
+      "screenshot": "layers-selection-expand.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-single-open": {
+      "screenshot": "layers-selection-single-open.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "A"
+        ]
+      }
+    },
+    "layers-selection-pair-open": {
+      "screenshot": "layers-selection-pair-open.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "layers-selection-none-open": {
+      "screenshot": "layers-selection-none-open.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-name-a": {
+      "screenshot": "layers-selection-name-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-name-ctrl-c": {
+      "screenshot": "layers-selection-name-ctrl-c.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-name-shift-d": {
+      "screenshot": "layers-selection-name-shift-d.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-after-context": {
+      "screenshot": "layers-selection-after-context.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-target-a": {
+      "screenshot": "layers-selection-target-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "A"
+        ]
+      }
+    },
+    "layers-selection-target-b-shift": {
+      "screenshot": "layers-selection-target-b-shift.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "B",
+          "A"
+        ]
+      }
+    },
+    "layers-selection-marker-c": {
+      "screenshot": "layers-selection-marker-c.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [
+        "C"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "C",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "C"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "C"
+        ]
+      }
+    },
+    "layers-selection-marker-d-shift": {
+      "screenshot": "layers-selection-marker-d-shift.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [
+        "D",
+        "C"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "D",
+          "大"
+        ],
+        [
+          "C",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "D",
+          "C"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "D",
+          "C"
+        ]
+      }
+    },
+    "layers-selection-target-locked": {
+      "screenshot": "layers-selection-target-locked.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-marker-locked": {
+      "screenshot": "layers-selection-marker-locked.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-marker-hidden": {
+      "screenshot": "layers-selection-marker-hidden.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-target-hidden": {
+      "screenshot": "layers-selection-target-hidden.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "D",
+        "C",
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-row-b": {
+      "screenshot": "layers-selection-row-b.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-selected-before-eye": {
+      "screenshot": "layers-selection-selected-before-eye.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "A"
+        ]
+      }
+    },
+    "layers-selection-eye-a": {
+      "screenshot": "layers-selection-eye-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H",
+          "A"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-restore-eye-a": {
+      "screenshot": "layers-selection-restore-eye-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-selected-before-lock": {
+      "screenshot": "layers-selection-selected-before-lock.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "A"
+        ]
+      }
+    },
+    "layers-selection-lock-a": {
+      "screenshot": "layers-selection-lock-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L",
+          "A"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-unlock-a": {
+      "screenshot": "layers-selection-unlock-a.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-target-first-layer": {
+      "screenshot": "layers-selection-target-first-layer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "D",
+          "大"
+        ],
+        [
+          "C",
+          "大"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-marker-first-layer": {
+      "screenshot": "layers-selection-marker-first-layer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "大"
+        ],
+        [
+          "H",
+          "大"
+        ],
+        [
+          "L",
+          "大"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "D",
+          "大"
+        ],
+        [
+          "C",
+          "大"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-target-outer": {
+      "screenshot": "layers-selection-target-outer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-open-outer": {
+      "screenshot": "layers-selection-open-outer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "G",
+        "Inner",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "G",
+          "大"
+        ],
+        [
+          "Inner",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-open-inner": {
+      "screenshot": "layers-selection-open-inner.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "G",
+        "Inner",
+        "F",
+        "E",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "G",
+          "大"
+        ],
+        [
+          "Inner",
+          "大"
+        ],
+        [
+          "F",
+          "大"
+        ],
+        [
+          "E",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-target-inner": {
+      "screenshot": "layers-selection-target-inner.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "G",
+        "Inner",
+        "F",
+        "E",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Inner"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "小"
+        ],
+        [
+          "Inner",
+          "大"
+        ],
+        [
+          "F",
+          "大"
+        ],
+        [
+          "E",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Inner"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-marker-inner": {
+      "screenshot": "layers-selection-marker-inner.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "G",
+        "Inner",
+        "F",
+        "E",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Inner"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "小"
+        ],
+        [
+          "Inner",
+          "大"
+        ],
+        [
+          "F",
+          "大"
+        ],
+        [
+          "E",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Inner"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-target-outer-nested": {
+      "screenshot": "layers-selection-target-outer-nested.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "G",
+        "Inner",
+        "F",
+        "E",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "G",
+          "大"
+        ],
+        [
+          "Inner",
+          "大"
+        ],
+        [
+          "F",
+          "大"
+        ],
+        [
+          "E",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-close-outer": {
+      "screenshot": "layers-selection-close-outer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-deselected": {
+      "screenshot": "layers-selection-deselected.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-marker-layer-empty": {
+      "screenshot": "layers-selection-marker-layer-empty.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "B"
+      ],
+      "doubleCircle": [
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "大"
+        ],
+        [
+          "H",
+          "大"
+        ],
+        [
+          "L",
+          "大"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "D",
+          "大"
+        ],
+        [
+          "C",
+          "大"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-alt-layer-name": {
+      "screenshot": "layers-selection-alt-layer-name.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Test"
+      ],
+      "doubleCircle": [
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "大"
+        ],
+        [
+          "H",
+          "大"
+        ],
+        [
+          "L",
+          "大"
+        ],
+        [
+          "Outer",
+          "大"
+        ],
+        [
+          "D",
+          "大"
+        ],
+        [
+          "C",
+          "大"
+        ],
+        [
+          "B",
+          "大"
+        ],
+        [
+          "A",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-alt-outer-name": {
+      "screenshot": "layers-selection-alt-outer-name.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "Outer"
+      ],
+      "doubleCircle": [
+        "Outer"
+      ],
+      "selectionMarkers": [
+        [
+          "Test",
+          "小"
+        ],
+        [
+          "Outer",
+          "大"
+        ]
+      ],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [
+          "Outer"
+        ],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": [
+          "Outer",
+          "G",
+          "Inner",
+          "F",
+          "E"
+        ]
+      }
+    },
+    "layers-selection-close-layer": {
+      "screenshot": "layers-selection-close-layer.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-open-all": {
+      "screenshot": "layers-selection-open-all.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-eye-b": {
+      "screenshot": "layers-selection-eye-b.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H",
+          "B"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-eye-b-undo": {
+      "screenshot": "layers-selection-eye-b-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-lock-c": {
+      "screenshot": "layers-selection-lock-c.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L",
+          "C"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-lock-c-undo": {
+      "screenshot": "layers-selection-lock-c-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-select-a-row": {
+      "screenshot": "layers-selection-select-a-row.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-reorder-above-c": {
+      "screenshot": "layers-selection-reorder-above-c.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-reorder-above-c-undo": {
+      "screenshot": "layers-selection-reorder-above-c-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-cancel-drag": {
+      "screenshot": "layers-selection-cancel-drag.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-shift-mid": {
+      "screenshot": "layers-selection-shift-mid.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-shift-mid-undo": {
+      "screenshot": "layers-selection-shift-mid-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-ctrl-mid": {
+      "screenshot": "layers-selection-ctrl-mid.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-ctrl-mid-undo": {
+      "screenshot": "layers-selection-ctrl-mid-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-alt-mid": {
+      "screenshot": "layers-selection-alt-mid.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-alt-mid-undo": {
+      "screenshot": "layers-selection-alt-mid-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-alt-release": {
+      "screenshot": "layers-selection-alt-release.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-alt-release-undo": {
+      "screenshot": "layers-selection-alt-release-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-shift-release": {
+      "screenshot": "layers-selection-shift-release.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-shift-release-undo": {
+      "screenshot": "layers-selection-shift-release-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-ctrl-release": {
+      "screenshot": "layers-selection-ctrl-release.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "A",
+        "C",
+        "B",
+        "隐藏层"
+      ],
+      "highlight": [
+        "A"
+      ],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "A",
+          "C",
+          "B"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
+    },
+    "layers-selection-ctrl-release-undo": {
+      "screenshot": "layers-selection-ctrl-release-undo.png",
+      "size": [272.0, 501.33],
+      "visibleRows": [
+        "Test",
+        "H",
+        "L",
+        "Outer",
+        "D",
+        "C",
+        "B",
+        "A",
+        "隐藏层"
+      ],
+      "highlight": [],
+      "doubleCircle": [],
+      "selectionMarkers": [],
+      "document": {
+        "layerCount": 2,
+        "activeLayerVisible": true,
+        "activeLayerLocked": false,
+        "selection": [],
+        "order": [
+          "H",
+          "L",
+          "Outer",
+          "D",
+          "C",
+          "B",
+          "A"
+        ],
+        "locked": [
+          "L"
+        ],
+        "hidden": [
+          "H"
+        ],
+        "selectedItems": []
+      }
     }
   },
   "layout": [
@@ -387,6 +3587,998 @@
       "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
       "status": "实测",
       "menuState": "layers-tab-menu"
+    },
+    {
+      "id": "AI-LAYERS-009",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 收起",
+      "action": "清空选区",
+      "result": "上层为蓝底，目标圈单圈。两层均无红方块。底栏定位对象灰显。",
+      "status": "实测",
+      "screenshot": "layers-selection-empty.png"
+    },
+    {
+      "id": "AI-LAYERS-010",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 收起",
+      "action": "单选 A",
+      "result": "Test 仍是单圈，右侧出现小红方块，定位对象亮起。",
+      "status": "实测",
+      "screenshot": "layers-selection-single.png"
+    },
+    {
+      "id": "AI-LAYERS-011",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "已选 A",
+      "action": "改选 A+B",
+      "result": "选区增加到两个。收起状态下整张面板与单选 A 相同。",
+      "status": "实测",
+      "screenshot": "layers-selection-pair.png"
+    },
+    {
+      "id": "AI-LAYERS-012",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "已选 A+B",
+      "action": "改为只选无填色的 D",
+      "result": "选区只剩 D。面板与单选 A 相同。",
+      "status": "实测",
+      "screenshot": "layers-selection-stroke.png"
+    },
+    {
+      "id": "AI-LAYERS-013",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "清空选区，Test 收起",
+      "action": "点 Test 的展开箭头 (63.33, 83.33)",
+      "result": "七个直接子项可见。H 没有眼睛，L 有锁。外层组仍收起。",
+      "status": "实测",
+      "screenshot": "layers-selection-expand.png",
+      "click": [63.33, 83.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-014",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 展开",
+      "action": "单选 A",
+      "result": "Test 为蓝底，右侧有小红方块。A 为双圈和大红方块。",
+      "status": "实测",
+      "screenshot": "layers-selection-single-open.png"
+    },
+    {
+      "id": "AI-LAYERS-015",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 展开，已选 A",
+      "action": "改选 A+B",
+      "result": "B 也出现双圈和大红方块。两条路径所在行均无蓝底。",
+      "status": "实测",
+      "screenshot": "layers-selection-pair-open.png"
+    },
+    {
+      "id": "AI-LAYERS-016",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 展开，已选 A+B",
+      "action": "点面板菜单 (260, 17.33)",
+      "result": "199.33 × 576。相对未选状态，定位对象可用。",
+      "status": "实测",
+      "menuState": "layers-selection-pair-menu",
+      "screenshot": "layers-selection-pair-menu.png"
+    },
+    {
+      "id": "AI-LAYERS-017",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 展开，已选 A+B",
+      "action": "清空选区",
+      "result": "行次序保持，双圈和红方块消失。",
+      "status": "实测",
+      "screenshot": "layers-selection-none-open.png"
+    },
+    {
+      "id": "AI-LAYERS-018",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 为蓝底，无选区",
+      "action": "点 A 名称 (132.67, 231.33)",
+      "result": "蓝底移到 A。文档选区仍为空。",
+      "status": "实测",
+      "screenshot": "layers-selection-name-a.png",
+      "click": [132.67, 231.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-019",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底",
+      "action": "Ctrl+点 C 名称 (128.67, 188.67)",
+      "result": "C、A 为蓝底，中间的 B 没亮。文档选区为空。",
+      "status": "实测",
+      "screenshot": "layers-selection-name-ctrl-c.png",
+      "click": [128.67, 188.67],
+      "modifier": "ctrl",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-020",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "C、A 为蓝底",
+      "action": "Shift+点 D 名称 (129.33, 168)",
+      "result": "D、C、A 为蓝底，B 仍没亮。文档选区为空。",
+      "status": "实测",
+      "screenshot": "layers-selection-name-shift-d.png",
+      "click": [129.33, 168.0],
+      "modifier": "shift",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-021",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "D、C、A 为蓝底",
+      "action": "右击 A 名称 (127.33, 230.67)",
+      "result": "没有读到原生右键菜单。原来的三行仍为蓝底，文档选区为空。",
+      "status": "实测",
+      "screenshot": "layers-selection-after-context.png",
+      "click": [127.33, 230.67],
+      "modifier": "",
+      "button": "right"
+    },
+    {
+      "id": "AI-LAYERS-022",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "D、C、A 为蓝底",
+      "action": "点 A 目标圈 (240, 231.33)",
+      "result": "文档只选 A。A 显示双圈和红方块，三行蓝底不变。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-a.png",
+      "click": [240.0, 231.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-023",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "文档只选 A",
+      "action": "Shift+点 B 目标圈 (240, 210)",
+      "result": "文档选 B、A。B 的行底仍是灰色。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-b-shift.png",
+      "click": [240.0, 210.0],
+      "modifier": "shift",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-024",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "文档选 B、A",
+      "action": "点 C 的选区列 (254, 188.67)",
+      "result": "改为只选 C，双圈和红方块转到 C。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-c.png",
+      "click": [254.0, 188.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-025",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "文档只选 C",
+      "action": "Shift+点 D 的选区列 (254, 168)",
+      "result": "文档选 D、C。蓝底仍在 D、C、A。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-d-shift.png",
+      "click": [254.0, 168.0],
+      "modifier": "shift",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-026",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "文档选 D、C",
+      "action": "点锁定的 L 的目标圈 (240, 125.33)",
+      "result": "原有选区清空。L 仍锁定，单圈。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-locked.png",
+      "click": [240.0, 125.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-027",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "无选区",
+      "action": "点 L 的选区列 (254, 125.33)",
+      "result": "L 仍锁定，未选中。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-locked.png",
+      "click": [254.0, 125.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-028",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "无选区",
+      "action": "点隐藏的 H 的选区列 (254, 104.67)",
+      "result": "H 仍隐藏，未选中。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-hidden.png",
+      "click": [254.0, 104.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-029",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "无选区",
+      "action": "点 H 的目标圈 (240, 104.67)",
+      "result": "H 仍隐藏，未选中。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-hidden.png",
+      "click": [240.0, 104.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-030",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "三行蓝底，无选区",
+      "action": "点 B 名称 (129.33, 209.33)",
+      "result": "蓝底只留在 B，文档仍未选择对象。",
+      "status": "实测",
+      "screenshot": "layers-selection-row-b.png",
+      "click": [129.33, 209.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-031",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "B 为蓝底",
+      "action": "单选 A",
+      "result": "文档选 A，B 仍为蓝底。",
+      "status": "实测",
+      "screenshot": "layers-selection-selected-before-eye.png",
+      "undoLabel": "还原",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-032",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "单选 A",
+      "action": "点 A 的眼睛 (16, 230.67)",
+      "result": "眼睛消失，A 隐藏，选区清空。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-eye-a.png",
+      "click": [16.0, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-033",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 隐藏",
+      "action": "再点同一位置 (16, 230.67)",
+      "result": "眼睛恢复，A 可见。选区仍为空。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-restore-eye-a.png",
+      "click": [16.0, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-034",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 恢复可见",
+      "action": "重新单选 A",
+      "result": "A 的双圈和红方块恢复。",
+      "status": "实测",
+      "screenshot": "layers-selection-selected-before-lock.png"
+    },
+    {
+      "id": "AI-LAYERS-035",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "单选 A",
+      "action": "点 A 的锁定列 (36.67, 230.67)",
+      "result": "锁出现，A 被锁定，选区清空。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-lock-a.png",
+      "click": [36.67, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-036",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 锁定",
+      "action": "再点同一位置 (36.67, 230.67)",
+      "result": "锁消失，A 已解锁。选区仍为空。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-unlock-a.png",
+      "click": [36.67, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-037",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "无选区，L 锁定，H 隐藏",
+      "action": "点 Test 的目标圈 (240, 83.33)",
+      "result": "选中 Outer 及 D、C、B、A。五行均有双圈和大红方块，Test 为单圈和小红方块。H、L 未选。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-first-layer.png",
+      "click": [240.0, 83.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-038",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "已用整层目标圈选中五项",
+      "action": "点 Test 的选区列 (254, 83.33)",
+      "result": "文档选区变成七项。H、L 也有双圈和红方块。H 仍隐藏，L 仍锁定。Test 的红方块变大。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-first-layer.png",
+      "click": [254.0, 83.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-039",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "文档选区为七项",
+      "action": "点 Outer 目标圈 (240, 146.67)",
+      "result": "文档只选 Outer。H 和 L 不再选中。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-outer.png",
+      "click": [240.0, 146.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-040",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Outer 收起并已选中",
+      "action": "点 Outer 展开箭头 (86, 146.67)",
+      "result": "出现 G 和 Inner，均有红方块。双圈只在 Outer，文档选区仍只有 Outer。",
+      "status": "实测",
+      "screenshot": "layers-selection-open-outer.png",
+      "click": [86.0, 146.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-041",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "已选 Outer，Inner 收起",
+      "action": "点 Inner 展开箭头 (106.67, 188.67)",
+      "result": "Inner 下出现 F、E。文档选区仍为 Outer，双圈只在 Outer。",
+      "status": "实测",
+      "screenshot": "layers-selection-open-inner.png",
+      "click": [106.67, 188.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-042",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "内外两组均展开",
+      "action": "点 Inner 的目标圈 (240, 188.67)",
+      "result": "文档只选 Inner。双圈移到 Inner。Test、Outer 为小红方块，Inner、F、E 为大红方块。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-inner.png",
+      "click": [240.0, 188.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-043",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "只选 Inner",
+      "action": "点 Inner 的选区列 (254, 188.67)",
+      "result": "选区仍为 Inner，F、E 的红方块保留。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-inner.png",
+      "click": [254.0, 188.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-044",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "只选 Inner",
+      "action": "点 Outer 的目标圈 (240, 146.67)",
+      "result": "选区改为 Outer，G 也出现红方块。",
+      "status": "实测",
+      "screenshot": "layers-selection-target-outer-nested.png",
+      "click": [240.0, 146.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-045",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "选中 Outer，两组展开",
+      "action": "点 Outer 展开箭头 (85.33, 146.67)",
+      "result": "Outer 收起，内层四行不再可见。选区保持。",
+      "status": "实测",
+      "screenshot": "layers-selection-close-outer.png",
+      "click": [85.33, 146.67],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-046",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Outer 收起且选中",
+      "action": "清空文档选区",
+      "result": "红方块和双圈消失，B 的行底仍为蓝色。",
+      "status": "实测",
+      "screenshot": "layers-selection-deselected.png"
+    },
+    {
+      "id": "AI-LAYERS-047",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "从无选区开始，B 行为蓝底",
+      "action": "点 Test 的选区列 (253.33, 83.33)",
+      "result": "七个直接子项均选中，包括 H、L。B 保持蓝底。",
+      "status": "实测",
+      "screenshot": "layers-selection-marker-layer-empty.png",
+      "click": [253.33, 83.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-048",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "清空选区",
+      "action": "Alt+点 Test 名称 (125.33, 83.33)",
+      "result": "Test 行变成蓝底。文档选中七项，包括仍隐藏的 H 和仍锁定的 L。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-layer-name.png",
+      "click": [125.33, 83.33],
+      "modifier": "alt",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-049",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "清空选区",
+      "action": "Alt+点 Outer 名称 (138.67, 146)",
+      "result": "Outer 行变成蓝底。文档只选 Outer。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-outer-name.png",
+      "click": [138.67, 146.0],
+      "modifier": "alt",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-050",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "清空选区，Outer 行为蓝底",
+      "action": "点 Test 展开箭头 (63.33, 83.33)",
+      "result": "Test 收起。蓝底没有转到上层。",
+      "status": "实测",
+      "screenshot": "layers-selection-close-layer.png",
+      "click": [63.33, 83.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-051",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "Test 收起，Outer 先前已收起",
+      "action": "Alt+点 Test 展开箭头 (63.33, 83.33)",
+      "result": "只显示 Test 的七个直接子项。Outer 依旧收起。没有蓝底行。",
+      "status": "实测",
+      "screenshot": "layers-selection-open-all.png",
+      "click": [63.33, 83.33],
+      "modifier": "alt",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-052",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "B 可见",
+      "action": "点 B 的眼睛 (16, 210)",
+      "result": "B 隐藏，旁边的眼睛消失。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-eye-b.png",
+      "click": [16.0, 210.0],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-053",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "B 已隐藏",
+      "action": "按 Ctrl+Z 一次",
+      "result": "B 恢复可见。编辑菜单为重做图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-eye-b-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做图层面板选项"
+    },
+    {
+      "id": "AI-LAYERS-054",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "C 未锁定",
+      "action": "点 C 的锁定列 (37.33, 188.67)",
+      "result": "C 锁定。还原图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-lock-c.png",
+      "click": [37.33, 188.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原图层面板选项",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-055",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "C 已锁定",
+      "action": "按 Ctrl+Z 一次",
+      "result": "C 恢复未锁定。编辑菜单为重做图层面板选项。",
+      "status": "实测",
+      "screenshot": "layers-selection-lock-c-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做图层面板选项"
+    },
+    {
+      "id": "AI-LAYERS-056",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 在 B 下方",
+      "action": "点 A 名称右侧的空位 (143.33, 231.33)",
+      "result": "只有 A 行为蓝底。文档选区为空。",
+      "status": "实测",
+      "screenshot": "layers-selection-select-a-row.png",
+      "click": [143.33, 231.33],
+      "modifier": "",
+      "button": "left"
+    },
+    {
+      "id": "AI-LAYERS-057",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，次序为 D、C、B、A",
+      "action": "在 A 行按下，拖至 C 上缘后松开。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "次序变为 D、A、C、B。蓝底随 A 上移，文档选区仍空。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-reorder-above-c.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": false,
+      "click": [148.0, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-058",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 已移到 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A。蓝底消失。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-reorder-above-c-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
+    },
+    {
+      "id": "AI-LAYERS-059",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动，到终点按 Esc 再松开鼠标。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "仍为 D、C、B、A。A 仍为蓝底。没有新增排序，重做重新排序仍可用。",
+      "status": "实测",
+      "screenshot": "layers-selection-cancel-drag.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": true,
+      "modifierReleased": false,
+      "click": [148.0, 230.67],
+      "modifier": "",
+      "button": "left",
+      "undoLabel": "还原",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-LAYERS-060",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Shift，保持至松开鼠标。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "变为 D、A、C、B。路径总数仍为 9。A 保持蓝底。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-shift-mid.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": false,
+      "click": [148.0, 230.67],
+      "modifier": "shift",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 9
+    },
+    {
+      "id": "AI-LAYERS-061",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 位于 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-shift-mid-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
+    },
+    {
+      "id": "AI-LAYERS-062",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Ctrl，保持至松开鼠标。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "变为 D、A、C、B。路径总数仍为 9。A 保持蓝底。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-ctrl-mid.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": false,
+      "click": [148.0, 230.67],
+      "modifier": "ctrl",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 9
+    },
+    {
+      "id": "AI-LAYERS-063",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 位于 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-ctrl-mid-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
+    },
+    {
+      "id": "AI-LAYERS-064",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Alt，保持至松开鼠标。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "C 上方和原位置各有一个 A。文档路径总数从 9 变成 10。没有蓝底。还原复制。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-mid.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": false,
+      "click": [148.0, 230.67],
+      "modifier": "alt",
+      "button": "left",
+      "undoLabel": "还原复制",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 10
+    },
+    {
+      "id": "AI-LAYERS-065",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "C 上方和末尾各有一个 A",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做复制。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-mid-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做复制"
+    },
+    {
+      "id": "AI-LAYERS-066",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Alt，提前松键。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "变为 D、A、C、B。路径总数仍为 9。A 保持蓝底。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-release.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": true,
+      "click": [148.0, 230.67],
+      "modifier": "alt",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 9,
+      "modifierUp": [147.33, 196.0]
+    },
+    {
+      "id": "AI-LAYERS-067",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 位于 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-alt-release-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
+    },
+    {
+      "id": "AI-LAYERS-068",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Shift，提前松键。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "变为 D、A、C、B。路径总数仍为 9。A 保持蓝底。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-shift-release.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": true,
+      "click": [148.0, 230.67],
+      "modifier": "shift",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 9,
+      "modifierUp": [147.33, 196.0]
+    },
+    {
+      "id": "AI-LAYERS-069",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 位于 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-shift-release-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
+    },
+    {
+      "id": "AI-LAYERS-070",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "A 为蓝底，文档选区为空",
+      "action": "拖动中按下 Ctrl，提前松键。终点 (147.33, 178.67)，位移 (-0.67, -52)，起点 (148, 230.67)",
+      "result": "变为 D、A、C、B。路径总数仍为 9。A 保持蓝底。还原重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-ctrl-release.png",
+      "dropPoint": [147.33, 178.67],
+      "delta": [-0.67, -52.0],
+      "escape": false,
+      "modifierReleased": true,
+      "click": [148.0, 230.67],
+      "modifier": "ctrl",
+      "button": "left",
+      "undoLabel": "还原重新排序",
+      "undoEnabled": true,
+      "modifierDown": [148.0, 212.67],
+      "pathCountAfter": 9,
+      "modifierUp": [147.33, 196.0]
+    },
+    {
+      "id": "AI-LAYERS-071",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/undo"
+      ],
+      "before": "A 位于 C 上方",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 D、C、B、A，路径总数 9。编辑菜单为重做重新排序。",
+      "status": "实测",
+      "screenshot": "layers-selection-ctrl-release-undo.png",
+      "undoCount": 1,
+      "redoLabel": "重做重新排序"
     }
   ],
   "menuMeasurements": {
@@ -825,7 +5017,382 @@
         ],
         "click": [22.0, 17.33],
         "title": "标签右键菜单 / Tab Menu"
+      },
+      "layers-selection-pair-menu": {
+        "screenshot": "layers-selection-pair-menu.png",
+        "offset": [52.0, 10.67],
+        "size": [199.33, 576.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建图层...",
+            "english": "New Layer...",
+            "rect": [2.0, 2.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "新建子图层...",
+            "english": "New Sublayer...",
+            "rect": [2.0, 25.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 83.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制当前层",
+            "english": "Duplicate Current Layer",
+            "rect": [2.0, 48.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除当前层",
+            "english": "Delete Current Layer",
+            "rect": [2.0, 72.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 73.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除隐藏图层",
+            "english": "Delete Hidden Layers",
+            "rect": [2.0, 95.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 101.33, 88.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 122.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "当前层的选项...",
+            "english": "Options for Current Layer...",
+            "rect": [2.0, 126.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 132.0, 94.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 149.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 152.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "建立剪切蒙版",
+            "english": "Make Clipping Mask",
+            "rect": [2.0, 156.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 162.0, 86.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "进入隔离模式",
+            "english": "Enter Isolation Mode",
+            "rect": [2.0, 180.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 185.33, 82.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "退出隔离模式",
+            "english": "Exit Isolation Mode",
+            "rect": [2.0, 203.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 208.67, 87.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "X",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 226.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 230.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "定位对象",
+            "english": "Locate Object",
+            "rect": [2.0, 234.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 240.0, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 257.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 260.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "合并所选图层",
+            "english": "Merge Selected",
+            "rect": [2.0, 264.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 270.67, 91.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "M",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "拼合图稿",
+            "english": "Flatten Artwork",
+            "rect": [2.0, 288.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 293.33, 62.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "F",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "收集到新图层中",
+            "english": "Collect in New Layer",
+            "rect": [2.0, 311.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 316.67, 103.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "W",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 334.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 338.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "释放到图层(顺序)",
+            "english": "Release to Layers (Sequence)",
+            "rect": [2.0, 342.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 348.0, 109.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Q",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "释放到图层(累积)",
+            "english": "Release to Layers (Build)",
+            "rect": [2.0, 365.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 371.33, 106.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Y",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "反向顺序",
+            "english": "Reverse Order",
+            "rect": [2.0, 388.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 394.67, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 412.0, 195.33, 7.33],
+            "visible": [
+              [8.67, 415.33, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "模板",
+            "english": "Template",
+            "rect": [2.0, 419.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 425.33, 38.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "显示所有图层",
+            "english": "Show All Layers",
+            "rect": [2.0, 442.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 448.67, 88.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "轮廓化其它图层",
+            "english": "Outline Others",
+            "rect": [2.0, 466.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 471.33, 100.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "锁定其它图层",
+            "english": "Lock Others",
+            "rect": [2.0, 489.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 494.67, 85.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 512.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 516.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "粘贴时记住图层",
+            "english": "Paste Remembers Layers",
+            "rect": [2.0, 520.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 526.0, 99.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 543.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 546.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "面板选项...",
+            "english": "Panel Options...",
+            "rect": [2.0, 550.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 556.67, 71.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          }
+        ],
+        "click": [260.0, 17.33],
+        "title": "选中两条路径 / Panel Menu"
       }
     }
+  },
+  "listReading": {
+    "size": [272.0, 501.33],
+    "origin": "侧边展开面板左上，系统缩放 100% 的 px。画布 47.06%。",
+    "columns": {
+      "visibility": 16,
+      "lock": 36.67,
+      "target": 240,
+      "selection": 253.33
+    },
+    "rowCenters": [
+      84.0,
+      104.67,
+      125.33,
+      146.67,
+      168.0,
+      188.67,
+      210.0,
+      230.67,
+      252.0
+    ],
+    "active": "#374E63",
+    "marker": "#FF4F4F",
+    "keys": "selection 是文档选区。selectedItems 按对象逐个读取，包含组内子项。highlight、doubleCircle、selectionMarkers 分别是蓝底、双圈和红方块。"
   }
 }

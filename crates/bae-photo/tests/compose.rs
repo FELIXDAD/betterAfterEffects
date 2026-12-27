@@ -8,7 +8,7 @@ use bae_model::{
     AuthorId, BlockName, CommandRegistry, Op, PrimPath, Stage, Sublayer, SublayerId, Tiles, Value,
 };
 use bae_photo::compose::{Missing, Plan};
-use bae_photo::query::{self, ColorMode};
+use bae_photo::query::{self, ColorMode, LayerKind};
 use bae_photo::tiles::{self, SIDE};
 use serde_json::{Value as Json, json};
 
@@ -342,6 +342,37 @@ fn what_a_stroke_was_painted_on_is_missing_too() {
     let picture = plan.tile([0, 0], &mut without);
     assert_eq!(picture.missing, [was]);
     assert!(picture.unfit.is_empty());
+}
+
+/// A text, a shape or a smart object out of a file is seen as the pixels that came with it, with its
+/// mode and its opacity. One without any is not, and that is said.
+#[test]
+fn what_came_with_its_pixels_is_seen() {
+    let mut desk = Desk::new();
+    let photo = desk.photo.clone();
+    desk.layer(&photo, [255, 255, 255, 255], 0, 200);
+    let red = desk.layer(&photo, [255, 0, 0, 255], 0, 100);
+    desk.set(&red, "blend_mode", Value::Enum("multiply".into()));
+    let seen = desk.pixel([9, 9]);
+    assert_eq!(seen, [255, 0, 0, 255]);
+    let empty = desk.run("photo.create_layer", json!({"within": photo}));
+    let empty = path(&empty["path"]);
+    for (kind, is) in [
+        ("text", LayerKind::Text),
+        ("shape", LayerKind::Shape),
+        ("smart", LayerKind::Smart),
+        ("fill", LayerKind::Fill),
+    ] {
+        desk.set(&red, "kind", Value::Enum(kind.into()));
+        assert_eq!(desk.pixel([9, 9]), seen, "{kind}");
+        let plan = Plan::of(&desk.stage, &photo).unwrap();
+        assert_eq!(plan.lacks(), [], "{kind}");
+        desk.set(&empty, "kind", Value::Enum(kind.into()));
+        let plan = Plan::of(&desk.stage, &photo).unwrap();
+        let what: Vec<_> = plan.lacks().iter().map(|l| (&l.of, l.what)).collect();
+        assert_eq!(what, [(&empty, Missing::Layer(is))]);
+        desk.set(&empty, "kind", Value::Enum("pixels".into()));
+    }
 }
 
 /// Whatever is not drawn as Photoshop does is said, and nothing else.

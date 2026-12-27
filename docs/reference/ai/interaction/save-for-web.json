@@ -162,206 +162,247 @@
       "controls": [
         {
           "label": "左侧工具",
+          "english": "Left toolbar",
           "rect": [17.33, 43.33, 30.0, 105.33],
           "value": "手形选中，下方为箭头、放大镜和滴管图形"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [21.33, 164.67, 21.33, 21.33],
           "value": "黑色"
         },
         {
           "label": "切片图形",
+          "english": "Slice icon",
           "rect": [22.0, 196.0, 19.33, 15.33],
           "value": "线框"
         },
         {
           "label": "原稿 / 优化 / 双联",
+          "english": "Original / Optimized / 2-Up",
           "rect": [1062.67, 34.67, 140.0, 21.33],
           "value": "优化选中"
         },
         {
           "label": "预览区域",
+          "english": "Preview area",
           "rect": [59.33, 63.33, 2146.67, 1142.67],
           "value": "100%，矩形图稿，透明格"
         },
         {
           "label": "格式和估算",
+          "english": "Format and estimate",
           "rect": [65.33, 1219.33, 28.0, 20.0],
           "value": "GIF，4.612K"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [52.67, 1276.0, 76.0, 20.67],
           "value": "100%"
         },
         {
           "label": "颜色读数",
+          "english": "Color readout",
           "rect": [150.0, 1281.33, 278.67, 12.67],
           "value": "R、G、B、Alpha、十六进制、索引，显示短横"
         },
         {
           "label": "浏览器仿色",
+          "english": "Browser Dither",
           "rect": [2130.67, 1280.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "预览…",
+          "english": "Preview...",
           "rect": [52.0, 1306.67, 92.67, 26.67],
           "value": "未点"
         },
         {
           "label": "预览图形",
+          "english": "Preview icon",
           "rect": [156.67, 1312.67, 14.67, 14.67],
           "value": "地球"
         },
         {
           "label": "预设区",
+          "english": "Presets",
           "rect": [2223.33, 46.67, 288.0, 194.0],
           "value": "名称下三对控件和透明、交错选项"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [2269.33, 59.33, 149.33, 20.67],
           "value": "[ 未命名 ]"
         },
         {
           "label": "预设菜单",
+          "english": "Preset menu",
           "rect": [2430.0, 65.33, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "文件格式",
+          "english": "File Format",
           "rect": [2233.33, 85.33, 89.33, 20.67],
           "value": "GIF"
         },
         {
           "label": "损耗",
+          "english": "Lossy",
           "rect": [2388.67, 85.33, 82.67, 20.67],
           "value": "0"
         },
         {
           "label": "调板",
+          "english": "Palette",
           "rect": [2233.33, 111.33, 89.33, 20.67],
           "value": "可选择"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [2388.67, 111.33, 80.67, 20.67],
           "value": "256"
         },
         {
           "label": "仿色方式",
+          "english": "Dither method",
           "rect": [2233.33, 137.33, 89.33, 20.67],
           "value": "扩散"
         },
         {
           "label": "仿色",
+          "english": "Dither",
           "rect": [2388.67, 137.33, 80.67, 20.67],
           "value": "100%"
         },
         {
           "label": "透明度",
+          "english": "Transparency",
           "rect": [2234.0, 166.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "杂边",
+          "english": "Matte",
           "rect": [2388.67, 163.33, 89.33, 20.67],
           "value": "白色"
         },
         {
           "label": "杂边色块",
+          "english": "Matte swatch",
           "rect": [2481.33, 166.0, 15.33, 15.33],
           "value": "白"
         },
         {
           "label": "透明选项",
+          "english": "Transparency options",
           "rect": [2233.33, 189.33, 89.33, 20.67],
           "value": "无透明…，后段被裁"
         },
         {
           "label": "数量",
+          "english": "Amount",
           "rect": [2388.67, 189.33, 62.0, 20.67],
           "value": "100%，灰显"
         },
         {
           "label": "交错",
+          "english": "Interlaced",
           "rect": [2234.0, 218.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "Web 靠色",
+          "english": "Web Snap",
           "rect": [2388.67, 215.33, 62.67, 20.67],
           "value": "0%"
         },
         {
           "label": "图像大小",
+          "english": "Image Size",
           "rect": [2223.33, 253.33, 288.0, 135.33],
           "value": "原稿 1200 × 720 px"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [2286.67, 285.33, 57.33, 20.67],
           "value": "1200 px"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [2286.67, 311.33, 57.33, 20.67],
           "value": "720 px"
         },
         {
           "label": "百分比",
+          "english": "Percentage",
           "rect": [2286.67, 337.33, 57.33, 20.67],
           "value": "100"
         },
         {
           "label": "比例链接",
+          "english": "Link proportions",
           "rect": [2364.67, 295.33, 25.33, 25.33],
           "value": "链条连着"
         },
         {
           "label": "消除锯齿",
+          "english": "Anti-alias",
           "rect": [2238.67, 363.33, 85.33, 20.67],
           "value": "优化图稿"
         },
         {
           "label": "剪切到画板",
+          "english": "Clip to Artboard",
           "rect": [2419.33, 364.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "颜色表菜单",
+          "english": "Color table menu",
           "rect": [2494.0, 398.0, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "颜色表",
+          "english": "Color Table",
           "rect": [2223.33, 416.0, 288.0, 158.0],
           "value": "计数 7，带透明格"
         },
         {
           "label": "色表按钮组",
+          "english": "Color table buttons",
           "rect": [2408.0, 581.33, 94.67, 12.67],
           "value": "五枚，仅加号明亮"
         },
         {
           "label": "导出",
+          "english": "Export",
           "rect": [2259.33, 602.67, 110.0, 21.33],
           "value": "所有切片，灰显"
         },
         {
           "label": "存储",
+          "english": "Save",
           "rect": [2230.0, 1306.67, 92.67, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [2326.67, 1306.67, 92.67, 26.67],
           "value": "描边"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [2424.0, 1306.67, 92.67, 26.67],
           "value": "描边"
         }
@@ -440,206 +481,247 @@
       "controls": [
         {
           "label": "左侧工具",
+          "english": "Left toolbar",
           "rect": [17.33, 43.33, 30.0, 105.33],
           "value": "手形选中，下方为箭头、放大镜和滴管图形"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [21.33, 164.67, 21.33, 21.33],
           "value": "黑色"
         },
         {
           "label": "切片图形",
+          "english": "Slice icon",
           "rect": [22.0, 196.0, 19.33, 15.33],
           "value": "线框"
         },
         {
           "label": "原稿 / 优化 / 双联",
+          "english": "Original / Optimized / 2-Up",
           "rect": [270.0, 34.67, 140.0, 21.33],
           "value": "优化选中"
         },
         {
           "label": "预览区域",
+          "english": "Preview area",
           "rect": [59.33, 63.33, 562.0, 474.67],
           "value": "100%，矩形图稿，透明格"
         },
         {
           "label": "格式和估算",
+          "english": "Format and estimate",
           "rect": [65.33, 551.33, 28.0, 20.0],
           "value": "GIF，4.612K"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [52.67, 608.0, 76.0, 20.67],
           "value": "100%"
         },
         {
           "label": "颜色读数",
+          "english": "Color readout",
           "rect": [150.0, 613.33, 278.67, 12.67],
           "value": "R、G、B、Alpha、十六进制、索引，显示短横"
         },
         {
           "label": "浏览器仿色",
+          "english": "Browser Dither",
           "rect": [546.0, 612.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "预览…",
+          "english": "Preview...",
           "rect": [52.0, 638.67, 92.67, 26.67],
           "value": "未点"
         },
         {
           "label": "预览图形",
+          "english": "Preview icon",
           "rect": [156.67, 644.67, 14.67, 14.67],
           "value": "地球"
         },
         {
           "label": "预设区",
+          "english": "Presets",
           "rect": [638.67, 46.67, 288.0, 194.0],
           "value": "名称下三对控件和透明、交错选项"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [684.67, 59.33, 149.33, 20.67],
           "value": "[ 未命名 ]"
         },
         {
           "label": "预设菜单",
+          "english": "Preset menu",
           "rect": [845.33, 65.33, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "文件格式",
+          "english": "File Format",
           "rect": [648.67, 85.33, 89.33, 20.67],
           "value": "GIF"
         },
         {
           "label": "损耗",
+          "english": "Lossy",
           "rect": [804.0, 85.33, 82.67, 20.67],
           "value": "0"
         },
         {
           "label": "调板",
+          "english": "Palette",
           "rect": [648.67, 111.33, 89.33, 20.67],
           "value": "可选择"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [804.0, 111.33, 80.67, 20.67],
           "value": "256"
         },
         {
           "label": "仿色方式",
+          "english": "Dither method",
           "rect": [648.67, 137.33, 89.33, 20.67],
           "value": "扩散"
         },
         {
           "label": "仿色",
+          "english": "Dither",
           "rect": [804.0, 137.33, 80.67, 20.67],
           "value": "100%"
         },
         {
           "label": "透明度",
+          "english": "Transparency",
           "rect": [649.33, 166.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "杂边",
+          "english": "Matte",
           "rect": [804.0, 163.33, 89.33, 20.67],
           "value": "白色"
         },
         {
           "label": "杂边色块",
+          "english": "Matte swatch",
           "rect": [896.67, 166.0, 15.33, 15.33],
           "value": "白"
         },
         {
           "label": "透明选项",
+          "english": "Transparency options",
           "rect": [648.67, 189.33, 89.33, 20.67],
           "value": "无透明…，后段被裁"
         },
         {
           "label": "数量",
+          "english": "Amount",
           "rect": [804.0, 189.33, 62.0, 20.67],
           "value": "100%，灰显"
         },
         {
           "label": "交错",
+          "english": "Interlaced",
           "rect": [649.33, 218.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "Web 靠色",
+          "english": "Web Snap",
           "rect": [804.0, 215.33, 62.67, 20.67],
           "value": "0%"
         },
         {
           "label": "图像大小",
+          "english": "Image Size",
           "rect": [638.67, 253.33, 288.0, 135.33],
           "value": "原稿 1200 × 720 px"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [702.0, 285.33, 57.33, 20.67],
           "value": "1200 px"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [702.0, 311.33, 57.33, 20.67],
           "value": "720 px"
         },
         {
           "label": "百分比",
+          "english": "Percentage",
           "rect": [702.0, 337.33, 57.33, 20.67],
           "value": "100"
         },
         {
           "label": "比例链接",
+          "english": "Link proportions",
           "rect": [780.0, 295.33, 25.33, 25.33],
           "value": "链条连着"
         },
         {
           "label": "消除锯齿",
+          "english": "Anti-alias",
           "rect": [654.0, 363.33, 85.33, 20.67],
           "value": "优化图稿"
         },
         {
           "label": "剪切到画板",
+          "english": "Clip to Artboard",
           "rect": [834.67, 364.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "颜色表菜单",
+          "english": "Color table menu",
           "rect": [909.33, 398.0, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "颜色表",
+          "english": "Color Table",
           "rect": [638.67, 416.0, 288.0, 158.0],
           "value": "计数 7，带透明格"
         },
         {
           "label": "色表按钮组",
+          "english": "Color table buttons",
           "rect": [823.33, 581.33, 94.67, 12.67],
           "value": "五枚，仅加号明亮"
         },
         {
           "label": "导出",
+          "english": "Export",
           "rect": [674.67, 602.67, 110.0, 21.33],
           "value": "所有切片，灰显"
         },
         {
           "label": "存储",
+          "english": "Save",
           "rect": [645.33, 638.67, 92.67, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [742.0, 638.67, 92.67, 26.67],
           "value": "描边"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [839.33, 638.67, 92.67, 26.67],
           "value": "描边"
         }
@@ -794,206 +876,247 @@
       "controls": [
         {
           "label": "左侧工具",
+          "english": "Left toolbar",
           "rect": [17.33, 43.33, 30.0, 105.33],
           "value": "手形选中，下方为箭头、放大镜和滴管图形"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [21.33, 164.67, 21.33, 21.33],
           "value": "黑色"
         },
         {
           "label": "切片图形",
+          "english": "Slice icon",
           "rect": [22.0, 196.0, 19.33, 15.33],
           "value": "线框"
         },
         {
           "label": "原稿 / 优化 / 双联",
+          "english": "Original / Optimized / 2-Up",
           "rect": [1052.0, 34.67, 140.0, 21.33],
           "value": "优化选中"
         },
         {
           "label": "预览区域",
+          "english": "Preview area",
           "rect": [59.33, 63.33, 2126.67, 1127.33],
           "value": "100%，矩形图稿，透明格"
         },
         {
           "label": "格式和估算",
+          "english": "Format and estimate",
           "rect": [65.33, 1204.0, 28.0, 20.0],
           "value": "GIF，4.612K"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [52.67, 1260.67, 76.0, 20.67],
           "value": "100%"
         },
         {
           "label": "颜色读数",
+          "english": "Color readout",
           "rect": [150.0, 1266.0, 278.67, 12.67],
           "value": "R、G、B、Alpha、十六进制、索引，显示短横"
         },
         {
           "label": "浏览器仿色",
+          "english": "Browser Dither",
           "rect": [2110.67, 1264.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "预览…",
+          "english": "Preview...",
           "rect": [52.0, 1291.33, 92.67, 26.67],
           "value": "未点"
         },
         {
           "label": "预览图形",
+          "english": "Preview icon",
           "rect": [156.67, 1297.33, 14.67, 14.67],
           "value": "地球"
         },
         {
           "label": "预设区",
+          "english": "Presets",
           "rect": [2203.33, 46.67, 288.0, 194.0],
           "value": "名称下三对控件和透明、交错选项"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [2249.33, 59.33, 149.33, 20.67],
           "value": "[ 未命名 ]"
         },
         {
           "label": "预设菜单",
+          "english": "Preset menu",
           "rect": [2410.0, 65.33, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "文件格式",
+          "english": "File Format",
           "rect": [2213.33, 85.33, 89.33, 20.67],
           "value": "GIF"
         },
         {
           "label": "损耗",
+          "english": "Lossy",
           "rect": [2368.67, 85.33, 82.67, 20.67],
           "value": "0"
         },
         {
           "label": "调板",
+          "english": "Palette",
           "rect": [2213.33, 111.33, 89.33, 20.67],
           "value": "可选择"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [2368.67, 111.33, 80.67, 20.67],
           "value": "256"
         },
         {
           "label": "仿色方式",
+          "english": "Dither method",
           "rect": [2213.33, 137.33, 89.33, 20.67],
           "value": "扩散"
         },
         {
           "label": "仿色",
+          "english": "Dither",
           "rect": [2368.67, 137.33, 80.67, 20.67],
           "value": "100%"
         },
         {
           "label": "透明度",
+          "english": "Transparency",
           "rect": [2214.0, 166.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "杂边",
+          "english": "Matte",
           "rect": [2368.67, 163.33, 89.33, 20.67],
           "value": "白色"
         },
         {
           "label": "杂边色块",
+          "english": "Matte swatch",
           "rect": [2461.33, 166.0, 15.33, 15.33],
           "value": "白"
         },
         {
           "label": "透明选项",
+          "english": "Transparency options",
           "rect": [2213.33, 189.33, 89.33, 20.67],
           "value": "无透明…，后段被裁"
         },
         {
           "label": "数量",
+          "english": "Amount",
           "rect": [2368.67, 189.33, 62.0, 20.67],
           "value": "100%，灰显"
         },
         {
           "label": "交错",
+          "english": "Interlaced",
           "rect": [2214.0, 218.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "Web 靠色",
+          "english": "Web Snap",
           "rect": [2368.67, 215.33, 62.67, 20.67],
           "value": "0%"
         },
         {
           "label": "图像大小",
+          "english": "Image Size",
           "rect": [2203.33, 253.33, 288.0, 135.33],
           "value": "原稿 1200 × 720 px"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [2266.67, 285.33, 57.33, 20.67],
           "value": "1200 px"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [2266.67, 311.33, 57.33, 20.67],
           "value": "720 px"
         },
         {
           "label": "百分比",
+          "english": "Percentage",
           "rect": [2266.67, 337.33, 57.33, 20.67],
           "value": "100"
         },
         {
           "label": "比例链接",
+          "english": "Link proportions",
           "rect": [2344.67, 295.33, 25.33, 25.33],
           "value": "链条连着"
         },
         {
           "label": "消除锯齿",
+          "english": "Anti-alias",
           "rect": [2218.67, 363.33, 85.33, 20.67],
           "value": "优化图稿"
         },
         {
           "label": "剪切到画板",
+          "english": "Clip to Artboard",
           "rect": [2399.33, 364.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "颜色表菜单",
+          "english": "Color table menu",
           "rect": [2474.0, 398.0, 12.0, 9.33],
           "value": "图形按钮"
         },
         {
           "label": "颜色表",
+          "english": "Color Table",
           "rect": [2203.33, 416.0, 288.0, 158.0],
           "value": "计数 7，带透明格"
         },
         {
           "label": "色表按钮组",
+          "english": "Color table buttons",
           "rect": [2388.0, 581.33, 94.67, 12.67],
           "value": "五枚，仅加号明亮"
         },
         {
           "label": "导出",
+          "english": "Export",
           "rect": [2239.33, 602.67, 110.0, 21.33],
           "value": "所有切片，灰显"
         },
         {
           "label": "存储",
+          "english": "Save",
           "rect": [2210.0, 1291.33, 92.67, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [2306.67, 1291.33, 92.67, 26.67],
           "value": "描边"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [2404.0, 1291.33, 92.67, 26.67],
           "value": "描边"
         }
@@ -1066,5 +1189,6 @@
       "result": "返回原文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

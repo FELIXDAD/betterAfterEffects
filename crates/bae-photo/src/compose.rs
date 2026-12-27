@@ -411,6 +411,14 @@ fn node(stage: &Stage, info: &PhotoInfo, layer: Layer, lacks: &mut Vec<Lack>) ->
     lacking(stage, &layer, lacks);
     let mode = Mode::parse(&layer.blend).unwrap_or_default();
     let what = match layer.kind {
+        // (A text, a shape, a smart object: as whoever wrote the file saw it, as long as nothing
+        // here can draw it anew.)
+        LayerKind::Text | LayerKind::Shape | LayerKind::Smart | LayerKind::Fill
+            if query::has_pixels(stage, &layer.path) =>
+        {
+            let format = tiles::format(info.mode, info.depth);
+            What::Pixels(placed(stage, &layer.path, format)?)
+        }
         LayerKind::Pixels => {
             let format = tiles::format(info.mode, info.depth);
             What::Pixels(placed(stage, &layer.path, format)?)

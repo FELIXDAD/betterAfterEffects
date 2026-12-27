@@ -363,6 +363,13 @@ fn clip(stage: &Stage, layers: &mut [Layer]) {
     }
 }
 
+/// Whether pixels are kept with it: of a text, a shape or a smart object out of a file those that
+/// Photoshop had made of it.
+pub fn has_pixels(stage: &Stage, layer: &PrimPath) -> bool {
+    let view = stage.prim(layer);
+    view.is_some_and(|v| matches!(v.value("pixels"), Some(Value::Tiles(t)) if !t.is_empty()))
+}
+
 /// The photo document `path` is, or is in.
 pub fn photo_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     let mut at = Some(path.clone());

@@ -88,62 +88,74 @@
     {
       "label": "仅显示图层",
       "rect": [23.33, 52.67, 12.0, 12.0],
-      "value": "未选，蓝框"
+      "value": "未选，蓝框",
+      "english": "Show Layers Only"
     },
     {
       "label": "小",
       "rect": [33.33, 108.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Small"
     },
     {
       "label": "中",
       "rect": [33.33, 133.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Medium"
     },
     {
       "label": "大",
       "rect": [33.33, 158.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Large"
     },
     {
       "label": "其它",
       "rect": [33.33, 186.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Other"
     },
     {
       "label": "自定行高",
       "rect": [109.33, 182.0, 45.33, 21.33],
-      "value": "20 像素，灰显"
+      "value": "20 像素，灰显",
+      "english": "Custom row height"
     },
     {
       "label": "图层",
       "rect": [33.33, 258.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Layers"
     },
     {
       "label": "仅限顶层图层",
       "rect": [51.33, 284.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Top Level Only"
     },
     {
       "label": "组",
       "rect": [33.33, 308.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Groups"
     },
     {
       "label": "对象",
       "rect": [33.33, 334.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Objects"
     },
     {
       "label": "确定",
       "rect": [97.33, 384.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [194.0, 384.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -174,5 +186,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -24,6 +24,20 @@ const ZH: &[(&str, &str)] = &[
         "工程里还有没存的改动，随这次运行一起丢掉了。脚本可以存盘：app.project.save(new File(路径))。",
     ),
     ("Plug-in dialog failed.", "插件对话框调用失败。"),
+    (
+        crate::elsewhere::SAVE_FIRST,
+        "请先把工程存成 BAE 工程。{name} 会打开同一个工程，一边改了，另一边马上看得到。",
+    ),
+    (
+        crate::elsewhere::NOT_HERE,
+        "这个要在 {name} 里改，但这台电脑上没找到 {name}。不管它放在哪，启动它一次，以后就找得到。",
+    ),
+    (
+        crate::elsewhere::TRIED_APART,
+        "这个要在 {name} 里改。试用包还不能和别的程序互相打开，正式版可以。",
+    ),
+    (crate::elsewhere::NOT_STARTED, "没能启动 {name}：{error}"),
+    (crate::elsewhere::NOT_THERE, "要看的内容不在这个工程里。"),
     ("Opening plug-in dialog…", "正在打开插件窗口…"),
     (
         "A plug-in dialog is already open.",
@@ -510,6 +524,18 @@ const ZH: &[(&str, &str)] = &[
         "GPU-first motion graphics and compositing.",
         "以 GPU 为基础的动态图形与合成应用。",
     ),
+    ("GPU-first vector drawing.", "以 GPU 为基础的矢量绘图应用。"),
+    ("GPU-first video editing.", "以 GPU 为基础的视频剪辑应用。"),
+    (
+        "GPU-first painting and photo editing.",
+        "以 GPU 为基础的绘画和修图应用。",
+    ),
+    // Packages to try.
+    ("{name} Trial {day}", "{name} 试用 {day}"),
+    (
+        "{name} is here to be tried and leaves BAE projects as they are. A copy of “{file}” is open; Save asks for a place of its own.",
+        "{name} 现在是试用包，不改 BAE 工程。打开的是“{file}”的副本，存储时会另外问你放在哪里。",
+    ),
     ("Save Anyway", "仍然保存"),
 ];
 
@@ -633,6 +659,11 @@ mod tests {
                 crate::files::STOP_RENDERING,
                 crate::files::SHARED_TARGET,
                 crate::collab::UNSENT_AFTER_STOP,
+                crate::elsewhere::SAVE_FIRST,
+                crate::elsewhere::NOT_HERE,
+                crate::elsewhere::TRIED_APART,
+                crate::elsewhere::NOT_STARTED,
+                crate::elsewhere::NOT_THERE,
                 crate::collab::CLOSE_FAILED,
                 crate::collab::LEFT_FOLDER,
                 crate::collab::LEFT_FOLDER_UNSENT,

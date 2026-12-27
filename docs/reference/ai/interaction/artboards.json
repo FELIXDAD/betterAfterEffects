@@ -12,7 +12,7 @@
   "panel": "画板",
   "english": "Artboards",
   "method": "实机截图量可见边界，原生编辑区按窗口矩形读数。坐标原点在浮窗左上，排除阴影。系统缩放从 150% 换算到 100%，所有尺寸、位置和拖量均为 px，按实测除以 1.5。画布缩放不参与换算。",
-  "status": "本轮测外观。尚未逐项验证菜单执行、输入边界、快捷键焦点和撤销。",
+  "status": "已测列表选择、单击与双击、菜单灰显、新建、删除、上下移、拖动排序、撤销和视图中心。未测重命名、编组拖动、数字键和多画板复制。",
   "setup": "单画板 RGB，1200 × 720 pt。画布 47.06%，未选图稿。同组只保留画板标签。",
   "states": {
     "normal": {
@@ -193,6 +193,898 @@
         [26.67, 4.67, 6.0, 6.0],
         [11.33, 28.0, 18.67, 18.67]
       ]
+    },
+    "artboards-selection-first": {
+      "screenshot": "artboards-selection-first.png",
+      "size": [272, 501.33],
+      "selectedRows": [],
+      "buttons": {
+        "上移": false,
+        "下移": false,
+        "新建": true,
+        "删除": false
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.0,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-row-one": {
+      "screenshot": "artboards-selection-row-one.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": false,
+        "新建": true,
+        "删除": false
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.0,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-new-two": {
+      "screenshot": "artboards-selection-new-two.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.0,
+        "center": [1820.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-new-third": {
+      "screenshot": "artboards-selection-new-third.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        3
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 3,
+        "zoom": 1.0,
+        "center": [3040.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-back-first": {
+      "screenshot": "artboards-selection-back-first.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.0,
+        "center": [3040.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-ctrl-third": {
+      "screenshot": "artboards-selection-ctrl-third.png",
+      "size": [272, 501.33],
+      "selectedRows": [1, 3],
+      "buttons": {
+        "上移": false,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 3,
+        "zoom": 1.0,
+        "center": [3040.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-shift-second": {
+      "screenshot": "artboards-selection-shift-second.png",
+      "size": [272, 501.33],
+      "selectedRows": [1, 2, 3],
+      "buttons": {
+        "上移": false,
+        "下移": false,
+        "新建": true,
+        "删除": false
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.0,
+        "center": [3040.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-single-two": {
+      "screenshot": "artboards-selection-single-two.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.0,
+        "center": [3040.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-double-first": {
+      "screenshot": "artboards-selection-double-first.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-for-up": {
+      "screenshot": "artboards-selection-for-up.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-move-up": {
+      "screenshot": "artboards-selection-move-up.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-move-up-undo": {
+      "screenshot": "artboards-selection-move-up-undo.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-for-down": {
+      "screenshot": "artboards-selection-for-down.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-move-down": {
+      "screenshot": "artboards-selection-move-down.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        3
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 3,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-move-down-undo": {
+      "screenshot": "artboards-selection-move-down-undo.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-for-delete": {
+      "screenshot": "artboards-selection-for-delete.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-delete-two": {
+      "screenshot": "artboards-selection-delete-two.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-delete-two-undo": {
+      "screenshot": "artboards-selection-delete-two-undo.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-first-before-insert": {
+      "screenshot": "artboards-selection-first-before-insert.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-insert": {
+      "screenshot": "artboards-selection-insert.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 4",
+            "bounds": [3660.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-insert-undo": {
+      "screenshot": "artboards-selection-insert-undo.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-two-again": {
+      "screenshot": "artboards-selection-two-again.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-two-right": {
+      "screenshot": "artboards-selection-two-right.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        2
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 2,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-drag-start": {
+      "screenshot": "artboards-selection-drag-start.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        3
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 3,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-drag": {
+      "screenshot": "artboards-selection-drag.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-drag-undo": {
+      "screenshot": "artboards-selection-drag-undo.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        3
+      ],
+      "buttons": {
+        "上移": true,
+        "下移": false,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 3,
+        "zoom": 1.89,
+        "center": [4260.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
+    },
+    "artboards-selection-back-to-art": {
+      "screenshot": "artboards-selection-back-to-art.png",
+      "size": [272, 501.33],
+      "selectedRows": [
+        1
+      ],
+      "buttons": {
+        "上移": false,
+        "下移": true,
+        "新建": true,
+        "删除": true
+      },
+      "script": {
+        "active": 1,
+        "zoom": 1.89,
+        "center": [600.0, 360.0],
+        "paths": 9,
+        "selected": 0,
+        "boards": [
+          {
+            "name": "画板 1",
+            "bounds": [0.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 2",
+            "bounds": [1220.0, 0.0, 1200.0, 720.0]
+          },
+          {
+            "name": "画板 3",
+            "bounds": [2440.0, 0.0, 1200.0, 720.0]
+          }
+        ]
+      }
     }
   },
   "layout": [
@@ -299,6 +1191,524 @@
       "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
       "status": "实测",
       "menuState": "artboards-tab-menu"
+    },
+    {
+      "id": "AI-ARTBOARDS-009",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "单画板，刚从图层标签切过来",
+      "action": "点画板标签 (133.33, 17.33)",
+      "result": "活动画板为 1，列表没有蓝底行。底栏右侧只亮新建。",
+      "status": "实测",
+      "screenshot": "artboards-selection-first.png",
+      "undoLabel": "还原",
+      "undoEnabled": true
+    },
+    {
+      "id": "AI-ARTBOARDS-010",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "画板 1 活动，列表没有蓝底行",
+      "action": "点第一行编号区 (25.33, 48)",
+      "result": "第一行出现蓝底，底栏右侧仍然只亮新建。",
+      "status": "实测",
+      "screenshot": "artboards-selection-row-one.png",
+      "undoLabel": "还原",
+      "undoEnabled": true,
+      "click": [25.33, 48.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-011",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "只有一块画板，第一行为蓝底",
+      "action": "点面板菜单 (260, 17.33)",
+      "result": "共 8 项。删除画板、转换为画板、重新排列...灰显，其余可用。",
+      "status": "实测",
+      "menuState": "artboards-selection-row-one-menu",
+      "screenshot": "artboards-selection-row-one-menu.png"
+    },
+    {
+      "id": "AI-ARTBOARDS-012",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第一行蓝底",
+      "action": "点底栏新建 (212, 482)",
+      "result": "在右侧新建画板 2，左上 (1220, 0)，宽高 1200 × 720。视图中心移至 (1820, 360)。第二行为蓝底，上移、删除亮起。还原新建画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-new-two.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [212.0, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-013",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第二行蓝底",
+      "action": "点面板菜单 (260, 17.33)",
+      "result": "共 8 项。转换为画板灰显，其余可用。",
+      "status": "实测",
+      "menuState": "artboards-selection-new-two-menu",
+      "screenshot": "artboards-selection-new-two-menu.png"
+    },
+    {
+      "id": "AI-ARTBOARDS-014",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第二行蓝底",
+      "action": "再点新建 (212, 482)",
+      "result": "画板 3 左上 (2440, 0)，视图中心移至 (3040, 360)。三块尺寸相同，左右相邻间隔 20 pt。第三行蓝底。还原新建画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-new-third.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [212.0, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-015",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第三行蓝底",
+      "action": "单击第一行编号区 (25.33, 48)",
+      "result": "只有第一行蓝底。活动画板变为 1，视图仍在第三块中心。上移灰显，下移可用。",
+      "status": "实测",
+      "screenshot": "artboards-selection-back-first.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 48.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-016",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第一行蓝底",
+      "action": "Ctrl+点第三行编号区 (25.33, 90)",
+      "result": "第一、三行为蓝底，活动画板为 3。上下移动都变灰，删除仍亮。",
+      "status": "实测",
+      "screenshot": "artboards-selection-ctrl-third.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 90.0],
+      "modifier": "ctrl",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-017",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第一和第三行蓝底",
+      "action": "点面板菜单 (260, 17.33)",
+      "result": "共 8 项。转换为画板灰显，其余可用。",
+      "status": "实测",
+      "menuState": "artboards-selection-ctrl-third-menu",
+      "screenshot": "artboards-selection-ctrl-third-menu.png"
+    },
+    {
+      "id": "AI-ARTBOARDS-018",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第一、三行蓝底",
+      "action": "Shift+点第二行编号区 (25.33, 69.33)",
+      "result": "三行都为蓝底，活动画板为 2。上下移动与删除均灰显。",
+      "status": "实测",
+      "screenshot": "artboards-selection-shift-second.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 69.33],
+      "modifier": "shift",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-019",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "三行均为蓝底",
+      "action": "单击第二行编号区 (25.33, 69.33)",
+      "result": "只留第二行蓝底，四个按钮全亮。视图中心仍是 (3040, 360)。",
+      "status": "实测",
+      "screenshot": "artboards-selection-single-two.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 69.33],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-020",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第二行蓝底，视图在第三块中心",
+      "action": "双击第一行编号区，两击间隔约 70 ms (25.33, 48)",
+      "result": "第一行蓝底，活动画板为 1。视图中心回到 (600, 360)，缩放系数变为 1.89，折合约 88.94%。",
+      "status": "实测",
+      "screenshot": "artboards-selection-double-first.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 48.0],
+      "modifier": "",
+      "clicks": 2,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-021",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "次序 1、2、3，视图在画板 1 中心",
+      "action": "单击第二行编号区 (25.33, 68.67)",
+      "result": "画板 2 为活动画板，只有第二行蓝底。视图中心保持 (600, 360)。",
+      "status": "实测",
+      "screenshot": "artboards-selection-for-up.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 68.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-022",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "单选画板 2",
+      "action": "单击底栏上移 (159.33, 482)",
+      "result": "次序变成 2、1、3。画板 2 为第一行，左上仍是 (1220, 0)。还原重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-move-up.png",
+      "undoLabel": "还原重新计数画板",
+      "undoEnabled": true,
+      "click": [159.33, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-023",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/undo"
+      ],
+      "before": "上移后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 1、2、3，第二行蓝底，画板 2 活动。编辑菜单为重做重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-move-up-undo.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "undoCount": 1,
+      "redoLabel": "重做重新计数画板"
+    },
+    {
+      "id": "AI-ARTBOARDS-024",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "次序 1、2、3，视图在画板 1 中心",
+      "action": "单击第二行编号区 (25.33, 68.67)",
+      "result": "画板 2 为活动画板，只有第二行蓝底。视图中心保持 (600, 360)。",
+      "status": "实测",
+      "screenshot": "artboards-selection-for-down.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 68.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-025",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "单选画板 2",
+      "action": "单击底栏下移 (185.33, 482)",
+      "result": "次序变成 1、3、2。画板 2 为第三行，左上仍是 (1220, 0)。还原重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-move-down.png",
+      "undoLabel": "还原重新计数画板",
+      "undoEnabled": true,
+      "click": [185.33, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-026",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/undo"
+      ],
+      "before": "下移后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 1、2、3，第二行蓝底，画板 2 活动。编辑菜单为重做重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-move-down-undo.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "undoCount": 1,
+      "redoLabel": "重做重新计数画板"
+    },
+    {
+      "id": "AI-ARTBOARDS-027",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "次序 1、2、3，视图在画板 1 中心",
+      "action": "单击第二行编号区 (25.33, 68.67)",
+      "result": "画板 2 为活动画板，只有第二行蓝底。视图中心保持 (600, 360)。",
+      "status": "实测",
+      "screenshot": "artboards-selection-for-delete.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 68.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-028",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "单选画板 2",
+      "action": "单击底栏删除 (237.33, 482)",
+      "result": "剩下 1、3。画板 1 活动。原画板 3 的位置仍是 (2440, 0)。还原删除画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-delete-two.png",
+      "undoLabel": "还原删除画板",
+      "undoEnabled": true,
+      "click": [237.33, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-029",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/undo"
+      ],
+      "before": "删除后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 1、2、3，第二行蓝底，画板 2 活动。编辑菜单为重做删除画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-delete-two-undo.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "undoCount": 1,
+      "redoLabel": "重做删除画板"
+    },
+    {
+      "id": "AI-ARTBOARDS-030",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "刚撤销删除画板",
+      "action": "点第一行编号区 (25.33, 48)",
+      "result": "第一行蓝底。",
+      "status": "实测",
+      "screenshot": "artboards-selection-first-before-insert.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 48.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-031",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "单选画板 1",
+      "action": "点新建 (212, 482)",
+      "result": "列表变成 1、4、2、3。画板 4 在第二行，左上 (3660, 0)，位于画布最右。视图中心变成 (4260, 360)。还原新建画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-insert.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [212.0, 482.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-032",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/undo"
+      ],
+      "before": "已插入画板 4",
+      "action": "按 Ctrl+Z 一次",
+      "result": "只剩 1、2、3，画板 1 活动。视图中心仍为 (4260, 360)。编辑菜单为重做新建画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-insert-undo.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "undoCount": 1,
+      "redoLabel": "重做新建画板"
+    },
+    {
+      "id": "AI-ARTBOARDS-033",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "视图在已移除的画板 4 的中心",
+      "action": "单击第二行编号区 (25.33, 68.67)",
+      "result": "画板 2 活动。视图仍未移回。",
+      "status": "实测",
+      "screenshot": "artboards-selection-two-again.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 68.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-034",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第二行蓝底",
+      "action": "右击第二行编号区 (23.33, 68.67)",
+      "result": "没有读到原生弹出菜单。高亮、活动画板和视图中心均未变。",
+      "status": "实测",
+      "screenshot": "artboards-selection-two-right.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [23.33, 68.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "right"
+    },
+    {
+      "id": "AI-ARTBOARDS-035",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第二行蓝底",
+      "action": "单击第三行编号区 (23.33, 90)",
+      "result": "第三行蓝底，活动画板变成 3。视图不动。",
+      "status": "实测",
+      "screenshot": "artboards-selection-drag-start.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [23.33, 90.0],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-036",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第三行蓝底",
+      "action": "按住左键拖到 (25.33, 39.33)，向上 49.33，起点 (25.33, 88.67)",
+      "result": "次序变为 3、1、2。画板 3 移到第一行，仍在 (2440, 0)。还原重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-drag.png",
+      "undoLabel": "还原重新计数画板",
+      "undoEnabled": true,
+      "dropPoint": [25.33, 39.33],
+      "delta": [0.0, -49.33],
+      "click": [25.33, 88.67],
+      "modifier": "",
+      "clicks": 1,
+      "button": "left"
+    },
+    {
+      "id": "AI-ARTBOARDS-037",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/undo"
+      ],
+      "before": "画板 3 位于第一行",
+      "action": "按 Ctrl+Z 一次",
+      "result": "恢复 1、2、3，第三行蓝底，视图中心不变。编辑菜单为重做重新计数画板。",
+      "status": "实测",
+      "screenshot": "artboards-selection-drag-undo.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "undoCount": 1,
+      "redoLabel": "重做重新计数画板"
+    },
+    {
+      "id": "AI-ARTBOARDS-038",
+      "covers": [
+        "ai:panel/Adobe Artboard Palette",
+        "ai:menu/Adobe Artboard Palette"
+      ],
+      "before": "第三行蓝底",
+      "action": "双击第一行编号区 (25.33, 48)",
+      "result": "画板 1 活动。视图中心变为 (600, 360)，缩放系数仍为 1.89。",
+      "status": "实测",
+      "screenshot": "artboards-selection-back-to-art.png",
+      "undoLabel": "还原新建画板",
+      "undoEnabled": true,
+      "click": [25.33, 48.0],
+      "modifier": "",
+      "clicks": 2,
+      "button": "left"
     }
   ],
   "menuMeasurements": {
@@ -520,7 +1930,421 @@
         ],
         "click": [132.67, 17.33],
         "title": "标签右键菜单 / Tab Menu"
+      },
+      "artboards-selection-row-one-menu": {
+        "screenshot": "artboards-selection-row-one-menu.png",
+        "offset": [96.0, 10.67],
+        "size": [155.33, 212.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建画板",
+            "english": "New Artboard",
+            "rect": [2.0, 2.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 65.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制画板",
+            "english": "Duplicate Artboards",
+            "rect": [2.0, 25.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除画板",
+            "english": "Delete Artboards",
+            "rect": [2.0, 48.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重命名",
+            "english": "Rename",
+            "rect": [2.0, 72.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 34.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 95.33, 151.33, 7.33],
+            "visible": [
+              [8.67, 98.67, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "删除空画板",
+            "english": "Delete Empty Artboards",
+            "rect": [2.0, 102.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 126.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 129.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "转换为画板",
+            "english": "Convert to Artboards",
+            "rect": [2.0, 133.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 139.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "画板选项...",
+            "english": "Artboard Options...",
+            "rect": [2.0, 156.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 162.67, 56.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 180.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 183.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重新排列...",
+            "english": "Rearrange...",
+            "rect": [2.0, 187.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 193.33, 55.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [260.0, 17.33],
+        "title": "只有一块画板，第一行为蓝底 / Panel Menu"
+      },
+      "artboards-selection-new-two-menu": {
+        "screenshot": "artboards-selection-new-two-menu.png",
+        "offset": [96.0, 10.67],
+        "size": [155.33, 212.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建画板",
+            "english": "New Artboard",
+            "rect": [2.0, 2.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 65.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制画板",
+            "english": "Duplicate Artboards",
+            "rect": [2.0, 25.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除画板",
+            "english": "Delete Artboards",
+            "rect": [2.0, 48.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重命名",
+            "english": "Rename",
+            "rect": [2.0, 72.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 34.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 95.33, 151.33, 7.33],
+            "visible": [
+              [8.67, 98.67, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "删除空画板",
+            "english": "Delete Empty Artboards",
+            "rect": [2.0, 102.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 126.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 129.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "转换为画板",
+            "english": "Convert to Artboards",
+            "rect": [2.0, 133.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 139.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "画板选项...",
+            "english": "Artboard Options...",
+            "rect": [2.0, 156.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 162.67, 56.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 180.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 183.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重新排列...",
+            "english": "Rearrange...",
+            "rect": [2.0, 187.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 193.33, 56.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [260.0, 17.33],
+        "title": "第二行蓝底 / Panel Menu"
+      },
+      "artboards-selection-ctrl-third-menu": {
+        "screenshot": "artboards-selection-ctrl-third-menu.png",
+        "offset": [96.0, 10.67],
+        "size": [155.33, 212.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建画板",
+            "english": "New Artboard",
+            "rect": [2.0, 2.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 65.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制画板",
+            "english": "Duplicate Artboards",
+            "rect": [2.0, 25.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除画板",
+            "english": "Delete Artboards",
+            "rect": [2.0, 48.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重命名",
+            "english": "Rename",
+            "rect": [2.0, 72.0, 151.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 34.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 95.33, 151.33, 7.33],
+            "visible": [
+              [8.67, 98.67, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "删除空画板",
+            "english": "Delete Empty Artboards",
+            "rect": [2.0, 102.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 126.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 129.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "转换为画板",
+            "english": "Convert to Artboards",
+            "rect": [2.0, 133.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 139.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "画板选项...",
+            "english": "Artboard Options...",
+            "rect": [2.0, 156.67, 151.33, 23.33],
+            "visible": [
+              [37.33, 162.67, 56.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 180.0, 151.33, 7.33],
+            "visible": [
+              [8.67, 183.33, 138.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重新排列...",
+            "english": "Rearrange...",
+            "rect": [2.0, 187.33, 151.33, 23.33],
+            "visible": [
+              [37.33, 193.33, 56.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [260.0, 17.33],
+        "title": "第一和第三行蓝底 / Panel Menu"
       }
+    }
+  },
+  "listReading": {
+    "origin": "列表所在面板左上。100% 下的 px。",
+    "boardBounds": "左、上、宽、高，单位 pt。原点为第一块画板初始左上角。",
+    "script": "active 和 selectedRows 从 1 计数。center 是相对原点的视图中心。zoom 是脚本系数。",
+    "colors": {
+      "active": "#374E63",
+      "normal": "#323232",
+      "disabled": "#565656",
+      "justMoved": "#686868",
+      "enabled": "#B6B6B6"
     }
   }
 }

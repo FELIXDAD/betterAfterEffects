@@ -50,46 +50,55 @@
       "controls": [
         {
           "label": "设计列表",
+          "english": "Design list",
           "rect": [22.67, 52.0, 200.67, 274.0],
           "value": "空"
         },
         {
           "label": "新建设计",
+          "english": "New Design",
           "rect": [233.33, 52.0, 153.33, 21.33],
           "value": "可用"
         },
         {
           "label": "删除设计",
+          "english": "Delete Design",
           "rect": [233.33, 82.67, 153.33, 21.33],
           "value": "灰显"
         },
         {
           "label": "重命名",
+          "english": "Rename",
           "rect": [233.33, 114.0, 153.33, 21.33],
           "value": "灰显"
         },
         {
           "label": "粘贴设计",
+          "english": "Paste Design",
           "rect": [233.33, 144.67, 153.33, 21.33],
           "value": "灰显"
         },
         {
           "label": "选择未使用的设计",
+          "english": "Select Unused Designs",
           "rect": [233.33, 176.0, 153.33, 21.33],
           "value": "灰显"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [233.33, 226.0, 153.33, 100.0],
           "value": "白底，空"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [197.33, 348.0, 92.0, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [294.0, 348.0, 92.67, 26.67],
           "value": "描边"
         }
@@ -163,46 +172,55 @@
       "controls": [
         {
           "label": "设计列表",
+          "english": "Design list",
           "rect": [22.67, 52.0, 200.67, 274.0],
           "value": "新建设计，首行蓝底"
         },
         {
           "label": "新建设计",
+          "english": "New Design",
           "rect": [233.33, 52.0, 153.33, 21.33],
           "value": "灰显"
         },
         {
           "label": "删除设计",
+          "english": "Delete Design",
           "rect": [233.33, 82.67, 153.33, 21.33],
           "value": "可用"
         },
         {
           "label": "重命名",
+          "english": "Rename",
           "rect": [233.33, 114.0, 153.33, 21.33],
           "value": "可用"
         },
         {
           "label": "粘贴设计",
+          "english": "Paste Design",
           "rect": [233.33, 144.67, 153.33, 21.33],
           "value": "可用"
         },
         {
           "label": "选择未使用的设计",
+          "english": "Select Unused Designs",
           "rect": [233.33, 176.0, 153.33, 21.33],
           "value": "可用"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [233.33, 226.0, 153.33, 100.0],
           "value": "白底，红矩形"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [197.33, 348.0, 92.0, 26.67],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [294.0, 348.0, 92.67, 26.67],
           "value": "描边"
         }
@@ -288,5 +306,6 @@
       "result": "柱形图和标记两项都变为可用。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

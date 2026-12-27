@@ -230,7 +230,7 @@ impl List {
                 off,
                 color: label.unwrap_or(COLORS[0]),
                 clipped: layer.clipped.is_some(),
-                lacks: lacks(layer.kind),
+                lacks: lacks(layer.kind, query::has_pixels(stage, &path)),
                 pictures: 1 + usize::from(layer.mask.is_some()),
                 path: path.clone(),
             });
@@ -243,8 +243,8 @@ impl List {
     }
 }
 
-/// What is said of a layer that is not drawn yet.
-fn lacks(kind: LayerKind) -> Option<String> {
+/// What is said of a layer that is not drawn yet, or only as the file had it.
+fn lacks(kind: LayerKind, has_pixels: bool) -> Option<String> {
     let what = match kind {
         LayerKind::Pixels | LayerKind::Group | LayerKind::Artboard | LayerKind::Frame => {
             return None;
@@ -255,7 +255,11 @@ fn lacks(kind: LayerKind) -> Option<String> {
         LayerKind::Fill => "fill layers",
         LayerKind::Adjustment => "adjustments",
     };
-    Some(tr("Not shown yet: {list}").replace("{list}", tr(what)))
+    let says = match has_pixels {
+        true => "As it was in the file, not editable yet: {list}",
+        false => "Not shown yet: {list}",
+    };
+    Some(tr(says).replace("{list}", tr(what)))
 }
 
 pub fn kind_name(kind: LayerKind) -> &'static str {
@@ -417,6 +421,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Smart Object", "智能对象"),
     ("Frame", "图框"),
     ("Not shown yet: {list}", "还不显示：{list}"),
+    (
+        "As it was in the file, not editable yet: {list}",
+        "照文件里的样子显示，还不能改：{list}",
+    ),
     ("type", "文字"),
     ("shapes", "形状"),
     ("smart objects", "智能对象"),

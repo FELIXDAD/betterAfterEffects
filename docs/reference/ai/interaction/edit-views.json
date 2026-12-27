@@ -58,27 +58,32 @@
     {
       "label": "视图列表",
       "rect": [22.0, 52.0, 189.33, 100.0],
-      "value": "空，蓝框"
+      "value": "空，蓝框",
+      "english": "View list"
     },
     {
       "label": "删除",
       "rect": [22.0, 162.0, 75.33, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Delete"
     },
     {
       "label": "名称",
       "rect": [81.33, 192.67, 130.0, 21.33],
-      "value": "空，灰显"
+      "value": "空，灰显",
+      "english": "Name"
     },
     {
       "label": "确定",
       "rect": [23.33, 236.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [120.0, 236.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -106,5 +111,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

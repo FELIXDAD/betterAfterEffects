@@ -143,107 +143,128 @@
     {
       "label": "名称",
       "rect": [130.0, 52.0, 162.67, 21.33],
-      "value": "透视网格默认预设 1，全选"
+      "value": "透视网格默认预设 1，全选",
+      "english": "Name"
     },
     {
       "label": "存储预设图形",
       "rect": [307.33, 58.0, 14.67, 12.0],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Save preset icon"
     },
     {
       "label": "类型",
       "rect": [130.0, 110.67, 238.67, 21.33],
-      "value": "两点透视"
+      "value": "两点透视",
+      "english": "Type"
     },
     {
       "label": "单位",
       "rect": [130.0, 142.0, 238.67, 21.33],
-      "value": "磅"
+      "value": "磅",
+      "english": "Units"
     },
     {
       "label": "缩放",
       "rect": [130.0, 172.67, 238.67, 21.33],
-      "value": "1∶1"
+      "value": "1∶1",
+      "english": "Scale"
     },
     {
       "label": "网格线间隔",
       "rect": [130.0, 204.0, 78.67, 21.33],
-      "value": "30 pt"
+      "value": "30 pt",
+      "english": "Gridline Every"
     },
     {
       "label": "视角",
       "rect": [130.0, 272.67, 78.67, 21.33],
-      "value": "45°"
+      "value": "45°",
+      "english": "Viewing Angle"
     },
     {
       "label": "视距",
       "rect": [130.0, 304.0, 78.67, 21.33],
-      "value": "480 pt"
+      "value": "480 pt",
+      "english": "Viewing Distance"
     },
     {
       "label": "水平高度",
       "rect": [130.0, 334.67, 78.67, 21.33],
-      "value": "250 pt"
+      "value": "250 pt",
+      "english": "Horizon Height"
     },
     {
       "label": "第三个消失点 X",
       "rect": [166.0, 366.0, 78.67, 21.33],
-      "value": "空、灰显"
+      "value": "空、灰显",
+      "english": "Third vanishing point X"
     },
     {
       "label": "第三个消失点 Y",
       "rect": [290.0, 366.0, 78.67, 21.33],
-      "value": "空、灰显"
+      "value": "空、灰显",
+      "english": "Third vanishing point Y"
     },
     {
       "label": "左侧网格",
       "rect": [130.0, 442.0, 130.67, 21.33],
-      "value": "自定…"
+      "value": "自定…",
+      "english": "Left Grid"
     },
     {
       "label": "右侧网格",
       "rect": [130.0, 472.67, 130.67, 21.33],
-      "value": "自定…"
+      "value": "自定…",
+      "english": "Right Grid"
     },
     {
       "label": "水平网格",
       "rect": [130.0, 504.0, 130.67, 21.33],
-      "value": "自定…"
+      "value": "自定…",
+      "english": "Horizontal Grid"
     },
     {
       "label": "左侧色块",
       "rect": [270.0, 442.0, 21.33, 21.33],
-      "value": "#1966E5"
+      "value": "#1966E5",
+      "english": "Left swatch"
     },
     {
       "label": "右侧色块",
       "rect": [270.0, 472.67, 21.33, 21.33],
-      "value": "#FF7F00"
+      "value": "#FF7F00",
+      "english": "Right swatch"
     },
     {
       "label": "水平色块",
       "rect": [270.0, 504.0, 21.33, 21.33],
-      "value": "#7FB27F"
+      "value": "#7FB27F",
+      "english": "Horizontal swatch"
     },
     {
       "label": "不透明度滑杆",
       "rect": [131.33, 538.67, 193.33, 12.67],
-      "value": "居中"
+      "value": "居中",
+      "english": "Opacity slider"
     },
     {
       "label": "不透明度",
       "rect": [330.0, 534.67, 38.67, 20.67],
-      "value": "50%"
+      "value": "50%",
+      "english": "Opacity"
     },
     {
       "label": "确定",
       "rect": [189.33, 592.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [286.0, 592.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -281,5 +302,6 @@
       "result": "命令可点，回到文档，未打开其他窗口。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

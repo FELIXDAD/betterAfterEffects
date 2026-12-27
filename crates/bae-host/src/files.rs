@@ -174,7 +174,7 @@ pub fn save_target(picked: &Path) -> PathBuf {
     chain.reverse(); // root first
     chain
         .into_iter()
-        .find(|p| is_bae_project_dir(p))
+        .find(|p| is_bae_project_dir(p) && !leaves_alone(p))
         .unwrap_or(picked)
         .to_owned()
 }
@@ -213,6 +213,18 @@ pub fn is_foreign_folder(path: &Path) -> bool {
         && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
+/// Whether the project `path` names is another program's, and this one is a package to try
+/// ([`bae_platform::trial`]): it opens a copy, and saves under a name of its own.
+pub fn leaves_alone(path: &Path) -> bool {
+    bae_platform::trial().is_some() && of_another(&project_path(path), bae_platform::product())
+}
+
+fn of_another(project: &Path, program: &bae_platform::Product) -> bool {
+    let own = |e: &std::ffi::OsStr| e.eq_ignore_ascii_case(program.extension);
+    bae_model::project::is_named_project_or_package(project)
+        && !project.extension().is_some_and(own)
+}
+
 /// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`, in BPS `.bps`); names that have one of our
 /// extensions are kept (the extension
 /// lower-cased: the model recognizes exactly `.baez`).
@@ -227,6 +239,7 @@ pub fn with_project_extension(path: PathBuf) -> PathBuf {
             .find(|k| e.eq_ignore_ascii_case(k))
     });
     match known {
+        Some(_) if leaves_alone(&path) => path.with_extension(bae_platform::product().extension),
         Some(ext) => path.with_extension(ext),
         None => {
             let mut name = path.into_os_string();
@@ -321,4 +334,25 @@ pub fn left_out_text(target: &Path, left_out: &bae_package::LeftOut) -> String {
     );
     list("Other projects it refers to:", left_out.projects.clone());
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A package to try leaves alone what is not its own.
+    #[test]
+    fn projects_of_the_other_programs() {
+        use bae_platform::{BAE, BPR};
+        for name in ["Film.bae", "Film.BAE", "Film.baez", "Film.bai"] {
+            assert!(of_another(Path::new(name), &BPR), "{name}");
+        }
+        for name in ["Film.bpr", "Film.BPR", "Film.aep", "Film.prproj", "Film"] {
+            assert!(!of_another(Path::new(name), &BPR), "{name}");
+        }
+        assert!(of_another(Path::new("Film.bpr"), &BAE));
+        // What is no package to try has them all.
+        let left = leaves_alone(Path::new("Film.bpr"));
+        assert_eq!(left, bae_platform::trial().is_some());
+    }
 }

@@ -1057,7 +1057,7 @@ impl Document {
         });
         format!(
             "{} - {}{mark}{branch}{viewing}",
-            bae_platform::product().name,
+            crate::ui::program_name(),
             self.display_name()
         )
     }
@@ -1917,8 +1917,12 @@ impl Document {
     /// Read a project without replacing the open one (so a broken file is reported
     /// before anything is asked or discarded). `path` is its file, a `.bae`
     /// folder, or the `project.json` inside one.
+    /// A package to try has a copy of another program's project ([`bae_host::files::leaves_alone`]).
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
         let opened = bae_host::files::load(path)?;
+        if bae_host::files::leaves_alone(path) {
+            return Self::copy_of(opened);
+        }
         let path = project_path(path);
         if path.is_dir() {
             crate::file_association::mark_project_folder(&path);
@@ -2096,7 +2100,11 @@ impl Document {
 
     /// Keep the template's stage, manifest and asset locator in an untitled document.
     pub fn load_template(path: &Path) -> anyhow::Result<OpenedProject> {
-        let opened = Self::load(path)?;
+        Self::copy_of(Self::load(path)?)
+    }
+
+    /// `opened` in no place of its own: the first save asks where.
+    fn copy_of(opened: OpenedProject) -> anyhow::Result<OpenedProject> {
         let mut project = Project::from_stage(opened.project.stage);
         project.manifest = opened.project.manifest;
         // The new document has no base directory. Point loose media at the

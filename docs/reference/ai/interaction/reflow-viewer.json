@@ -61,6 +61,67 @@
         [155.33, 487.33, 45.33, 11.33],
         [10.0, 516.0, 12.67, 12.67],
         [34.0, 514.67, 40.0, 11.33]
+      ],
+      "controls": [
+        {
+          "label": "标记受影响的文本",
+          "english": "Highlight Affected Text",
+          "rect": [192.67, 60.0, 26.67, 14.67],
+          "value": "暗，关",
+          "measurement": "外框"
+        },
+        {
+          "label": "展开布局更改",
+          "english": "Expand layout changes",
+          "rect": [5.33, 108.67, 4.0, 8.0],
+          "value": "向右，折叠",
+          "measurement": "图案",
+          "highlight": 205
+        },
+        {
+          "label": "查看文本布局更改",
+          "english": "View Text Layout Changes",
+          "rect": [192.67, 108.0, 26.67, 14.67],
+          "value": "关",
+          "measurement": "外框"
+        },
+        {
+          "label": "将原始文本导出为轮廓",
+          "english": "Export Original Text as Outlines",
+          "rect": [6.67, 458.0, 12.0, 12.0],
+          "value": "未勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "更新所选内容",
+          "english": "Update Selected",
+          "rect": [5.33, 482.0, 119.33, 20.0],
+          "value": "灰显",
+          "measurement": "外框"
+        },
+        {
+          "label": "更新所有",
+          "english": "Update All",
+          "rect": [129.33, 482.0, 96.67, 20.0],
+          "value": "灰显",
+          "measurement": "外框"
+        },
+        {
+          "label": "信息",
+          "english": "Information",
+          "rect": [10.0, 516.0, 12.67, 12.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "分享反馈",
+          "english": "Share Feedback",
+          "rect": [34.0, 514.67, 40.0, 11.33],
+          "value": "有虚下划线，未点",
+          "measurement": "文字",
+          "highlight": 205
+        }
       ]
     },
     "min": {
@@ -109,7 +170,8 @@
         [155.33, 487.33, 45.33, 11.33],
         [10.0, 516.0, 12.67, 12.67],
         [34.0, 514.67, 40.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "wide": {
       "screenshot": "reflow-viewer-wide.png",
@@ -157,7 +219,8 @@
         [155.33, 487.33, 45.33, 11.33],
         [10.0, 516.0, 12.67, 12.67],
         [34.0, 514.67, 40.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "fold": {
       "screenshot": "reflow-viewer-fold.png",
@@ -379,5 +442,9 @@
         "title": "标签右键菜单 / Tab Menu"
       }
     }
-  }
+  },
+  "controlNotes": [
+    "矩形从浮窗左上角起算，依次为左、上、宽、高。外框取边线，图案和文字取可见内容。系统 150% 换算至 100%，单位 px。英文为对照译名。仅凭图形不能确定功能的控件，按外观和次序区分。",
+    "未选对象，向内和向外拖动右下角后，三张面板截图的尺寸、逐像素颜色和原生文本区位置都相同。下表同时适用于平常、向内拖后和向外拖后。"
+  ]
 }
