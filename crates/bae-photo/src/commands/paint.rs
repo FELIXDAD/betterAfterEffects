@@ -14,24 +14,24 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 /// Where something is painted.
-struct Canvas {
+pub(super) struct Canvas {
     path: PrimPath,
-    format: TileFormat,
+    pub format: TileFormat,
     /// Its last channel says how much there is of the others.
-    alpha: bool,
-    mode: ColorMode,
+    pub alpha: bool,
+    pub mode: ColorMode,
     /// Where its pixels begin, in the document.
-    at: [i32; 2],
+    pub at: [i32; 2],
     /// What of it is in the document.
     within: Area,
     /// What is transparent stays so.
-    keeps_alpha: bool,
+    pub keeps_alpha: bool,
     /// Where nobody painted yet it is white.
-    on_white: bool,
-    tiles: Tiles,
+    pub on_white: bool,
+    pub tiles: Tiles,
 }
 
-fn canvas(stage: &Stage, to: &PrimPath) -> Result<Canvas, CommandError> {
+pub(super) fn canvas(stage: &Stage, to: &PrimPath) -> Result<Canvas, CommandError> {
     let view = stage.require_prim(to)?;
     let photo = query::photo_of(stage, to);
     let info = photo.and_then(|p| query::photo_info(stage, &p));
@@ -79,7 +79,7 @@ fn canvas(stage: &Stage, to: &PrimPath) -> Result<Canvas, CommandError> {
     })
 }
 
-fn blocks(open: &OpenBlocks) -> Result<Blocks, CommandError> {
+pub(super) fn blocks(open: &OpenBlocks) -> Result<Blocks, CommandError> {
     let blocks = open.get();
     let blocks = blocks.ok_or_else(|| fail("there is no place for pixels"))?;
     blocks.room().map_err(fail)?;
@@ -87,7 +87,36 @@ fn blocks(open: &OpenBlocks) -> Result<Blocks, CommandError> {
 }
 
 impl Canvas {
-    fn put(
+    /// `color` (default black) as it is written here, and how it blends (default Normal).
+    pub fn color(&self, color: Option<&[f64]>, mode: Option<&str>) -> Result<Paint, CommandError> {
+        let colors = usize::from(self.format.channels) - usize::from(self.alpha);
+        let color = match color {
+            Some(color) => color.to_vec(),
+            None if self.alpha => self.mode.black(),
+            None => vec![0.0],
+        };
+        if color.len() != colors || !color.iter().all(|v| v.is_finite()) {
+            let had = color.len();
+            return Err(fail(format!(
+                "a color here has {colors} numbers, not {had}"
+            )));
+        }
+        let mode = match mode {
+            Some(token) => {
+                let mode = Mode::parse(token);
+                mode.ok_or_else(|| fail(format!("there is no blend mode `{token}`")))?
+            }
+            None => Mode::Normal,
+        };
+        let blends = !self.alpha || matches!(self.mode, ColorMode::Rgb | ColorMode::Gray);
+        if mode != Mode::Normal && !blends {
+            return Err(fail("brushes blend in RGB and gray documents only"));
+        }
+        let color = color.iter().map(|v| v.clamp(0.0, 1.0) as f32).collect();
+        Ok(Paint::Color(color, mode))
+    }
+
+    pub fn put(
         mut self,
         tx: &mut Transaction<'_>,
         new: Vec<([i32; 2], Content)>,
@@ -139,31 +168,8 @@ fn paint_of(canvas: &Canvas, p: &StrokeParams) -> Result<Paint, CommandError> {
     if p.erase && canvas.alpha && !canvas.keeps_alpha {
         return Ok(Paint::Nothing);
     }
-    let colors = usize::from(canvas.format.channels) - usize::from(canvas.alpha);
-    let color = match &p.color {
-        Some(color) => color.clone(),
-        None if canvas.alpha => canvas.mode.black(),
-        None => vec![0.0],
-    };
-    if color.len() != colors {
-        let had = color.len();
-        return Err(fail(format!(
-            "a color here has {colors} numbers, not {had}"
-        )));
-    }
-    let mode = match p.blend_mode.as_deref() {
-        Some(token) if !p.erase => {
-            let mode = Mode::parse(token);
-            mode.ok_or_else(|| fail(format!("there is no blend mode `{token}`")))?
-        }
-        _ => Mode::Normal,
-    };
-    let blends = !canvas.alpha || matches!(canvas.mode, ColorMode::Rgb | ColorMode::Gray);
-    if mode != Mode::Normal && !blends {
-        return Err(fail("brushes blend in RGB and gray documents only"));
-    }
-    let color = color.iter().map(|v| v.clamp(0.0, 1.0) as f32).collect();
-    Ok(Paint::Color(color, mode))
+    let mode = p.blend_mode.as_deref().filter(|_| !p.erase);
+    canvas.color(p.color.as_deref(), mode)
 }
 
 impl Command for PaintStroke {
@@ -194,7 +200,7 @@ impl Command for PaintStroke {
     }
 }
 
-fn not_here(NotHere(names): NotHere) -> CommandError {
+pub(super) fn not_here(NotHere(names): NotHere) -> CommandError {
     let count = names.len();
     fail(format!(
         "{count} pieces of the picture are not here yet: nothing was painted"
@@ -291,10 +297,17 @@ impl Painter {
         tiles
     }
 
-    /// A block of [`Painter::tiles`] that is in no store yet.
-    pub fn block(&self, name: BlockName) -> Option<Arc<Record>> {
-        let mut made = self.made.values();
-        made.find(|(own, _)| *own == name).map(|(_, r)| r.clone())
+    /// The blocks of [`Painter::tiles`] that are in no store yet.
+    pub fn records(&self) -> FxHashMap<BlockName, Arc<Record>> {
+        self.made.values().cloned().collect()
+    }
+
+    /// The stroke before is not in the project yet: this one, which has not begun, goes on top.
+    /// `tiles`: [`Painter::tiles`] of that one; its blocks are in the store.
+    pub fn go_on(&mut self, tiles: Tiles) {
+        if tiles.format() == self.canvas.format {
+            self.canvas.tiles = tiles;
+        }
     }
 
     /// It is over: what [`PutPixels`] is to put there, which is in the store now.
@@ -305,7 +318,7 @@ impl Painter {
             let record = Arc::unwrap_or_clone(record);
             (at, Content::Block(self.blocks.put(record)))
         };
-        new.into_iter().map(put).collect()
+        new.into_par_iter().map(put).collect()
     }
 }
 
@@ -326,6 +339,9 @@ pub struct PutPixelsParams {
     /// A layer of pixels, or a mask.
     pub to: PrimPath,
     pub tiles: Vec<PutTile>,
+    /// What was done, for the undo: “Brush Tool” (default: Paint).
+    #[serde(default)]
+    pub step: Option<String>,
 }
 
 impl Command for PutPixels {
@@ -354,6 +370,9 @@ impl Command for PutPixels {
                 }
             };
             new.push((tile.at, content));
+        }
+        if let Some(step) = p.step {
+            tx.set_undo_label(step);
         }
         canvas.put(tx, new)
     }

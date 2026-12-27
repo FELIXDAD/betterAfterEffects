@@ -149,4 +149,5 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     (NO_LOG, "渲染日志没能写入：{error}"),
     ("Untitled Project", "未命名项目"),
+    ("{file} has no templates.", "{file} 里没有模板。"),
 ];

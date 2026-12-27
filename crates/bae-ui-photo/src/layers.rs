@@ -258,7 +258,7 @@ fn lacks(kind: LayerKind) -> Option<String> {
     Some(tr("Not shown yet: {list}").replace("{list}", tr(what)))
 }
 
-fn kind_name(kind: LayerKind) -> &'static str {
+pub fn kind_name(kind: LayerKind) -> &'static str {
     match kind {
         LayerKind::Pixels => "Layer",
         LayerKind::Group => "Group",

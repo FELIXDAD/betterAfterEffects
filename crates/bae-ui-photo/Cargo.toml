@@ -18,7 +18,13 @@ bae-ui-panels.workspace = true
 bae-vector.workspace = true
 egui.workspace = true
 parking_lot.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
 serde_json.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [build-dependencies]
 # build.rs packs the tables of the windows into $OUT_DIR/windows.bin.

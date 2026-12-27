@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
 use bae_anim::LayerQuality;
@@ -32,7 +32,7 @@ pub mod scripting;
 pub mod templates;
 pub mod zh;
 pub use log::{LogMode, RenderLog};
-pub use templates::{Library, Span, Store, Template};
+pub use templates::{Library, Purpose, Span, Store, Template};
 
 /// The menu never waits for Media Foundation enumeration on the UI thread.
 pub fn ui_format_available(format: ExportFormat) -> bool {
@@ -230,7 +230,7 @@ pub const OM_TEMPLATES: [(&str, Option<OmSettings>); 12] = [
 pub const PRE_RENDER_TEMPLATE: &str = "Lossless";
 
 /// What the Pre-Render Default output module writes.
-pub fn pre_render_settings() -> OmSettings {
+fn pre_render_settings() -> OmSettings {
     OM_TEMPLATES
         .iter()
         .find(|(name, _)| *name == PRE_RENDER_TEMPLATE)
@@ -925,9 +925,46 @@ pub struct RenderQueue {
     pub selected: Vec<u64>,
     /// Why Render did not start.
     pub error: Option<String>,
+    /// The saved templates, with those new items begin with.
+    templates: Arc<OnceLock<Arc<Store>>>,
 }
 
 impl RenderQueue {
+    /// Gives the item `id` the templates chosen for `purpose` in Edit ▸ Templates, else
+    /// AE's Render Settings; `spans`: its time span stays.
+    fn begin_with(&mut self, id: u64, comp: &CompInfo, purpose: Purpose, spans: bool) {
+        let library = self.templates.get().and_then(|s| s.snapshot());
+        let library = library.as_deref();
+        let Some(item) = self.item_mut(id) else {
+            return;
+        };
+        let span = item.time_span();
+        let chosen = library.and_then(|l| l.render_defaults.get(&purpose));
+        if !chosen.is_some_and(|name| templates::apply_render(item, comp, library, name)) {
+            templates::apply_render(item, comp, None, purpose.render_settings());
+        }
+        if spans {
+            item.set_time_span(span, comp);
+        }
+        if let Some(name) = library.and_then(|l| l.output_defaults.get(&purpose)) {
+            templates::apply_output(&mut item.outputs[0], library, name);
+        }
+    }
+
+    /// The format a new item for `purpose` is written in.
+    pub fn format_for(&self, purpose: Purpose) -> ExportFormat {
+        let library = self.templates.get().and_then(|s| s.snapshot());
+        let chosen = library.as_ref().and_then(|l| {
+            let name = l.output_defaults.get(&purpose)?;
+            templates::output_format(Some(l), name)
+        });
+        chosen.unwrap_or(match purpose {
+            Purpose::Movie | Purpose::Preview => DEFAULT_FORMAT,
+            Purpose::PreRender => pre_render_settings().0,
+            Purpose::Frame | Purpose::MovieProxy | Purpose::StillProxy => ExportFormat::Png,
+        })
+    }
+
     /// The render items selected in the Render Queue panel.
     pub fn selected(&self) -> &[u64] {
         &self.selected
@@ -1036,7 +1073,9 @@ impl RenderQueue {
     /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        self.add_with_format(comp, output_dir, DEFAULT_FORMAT)
+        let id = self.add_with_format(comp, output_dir, DEFAULT_FORMAT);
+        self.begin_with(id, comp, Purpose::Movie, false);
+        id
     }
 
     pub fn add_with_format(
@@ -1090,8 +1129,15 @@ impl RenderQueue {
     }
 
     /// Composition ▸ Save Frame As ▸ File… (Cmd/Ctrl+Alt+S): `comp`'s frame
-    /// `frame` as one still, named like AE's ("Comp 1 (0;00;01;00).png").
+    /// `frame` as one still at Current Settings, named like AE's ("Comp 1
+    /// (0;00;01;00).png").
     pub fn add_frame(&mut self, comp: &CompInfo, output_dir: &Path, frame: i64) -> u64 {
+        let id = self.add_still(comp, output_dir, frame);
+        self.begin_with(id, comp, Purpose::Frame, true);
+        id
+    }
+
+    fn add_still(&mut self, comp: &CompInfo, output_dir: &Path, frame: i64) -> u64 {
         let id = self.add_with_format(comp, output_dir, ExportFormat::Png);
         let base = comp.frame_rate.as_f64().round().max(1.0) as i64;
         let f = frame.max(0);
@@ -1119,14 +1165,14 @@ impl RenderQueue {
         id
     }
 
-    /// File ▸ Create Proxy ▸ Still… / Movie…: `comp` at Draft Settings (half
-    /// resolution, Current Settings proxies) into `output`, lossless with alpha (PNG; a numbered
+    /// File ▸ Create Proxy ▸ Still… / Movie…: `comp` at Best Settings, a movie at Draft
+    /// Settings, into `output`, lossless with alpha (PNG; a numbered
     /// sequence for a movie, the whole comp); once rendered it becomes the
     /// comp's proxy (AE's Post-Render Action: Set Proxy). `still`: the frame.
     pub fn add_proxy(&mut self, comp: &CompInfo, output: &Path, still: Option<i64>) -> u64 {
         let dir = output.parent().unwrap_or(Path::new(""));
         let id = match still {
-            Some(frame) => self.add_frame(comp, dir, frame),
+            Some(frame) => self.add_still(comp, dir, frame),
             None => self.add_with_format(comp, dir, ExportFormat::Png),
         };
         let output = match still {
@@ -1141,18 +1187,17 @@ impl RenderQueue {
             if still.is_none() {
                 item.set_time_span(Span::Composition, comp);
             }
-            // Draft Settings: half resolution, Current Settings proxies, draft
-            // quality, no motion blur or frame blending.
-            item.resolution = QueueResolution::Half;
-            item.proxy_use = ProxyUse::Current;
-            (item.motion_blur, item.frame_blending) = (SwitchUse::Off, SwitchUse::Off);
-            item.layers = LayerSwitchUse::DRAFT;
             item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
             module.set_picked(&output);
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
         }
+        let purpose = match still {
+            Some(_) => Purpose::StillProxy,
+            None => Purpose::MovieProxy,
+        };
+        self.begin_with(id, comp, purpose, true);
         id
     }
 
@@ -1171,7 +1216,19 @@ impl RenderQueue {
             module.naming.pattern = None;
             item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
+        self.begin_with(id, comp, Purpose::PreRender, false);
+        self.keep_picked(id, output);
         id
+    }
+
+    /// `output` was picked for the item `id`, whose module may have another format now.
+    fn keep_picked(&mut self, id: u64, output: &Path) {
+        let module = self.item_mut(id).map(|item| &mut item.outputs[0]);
+        if let Some(module) = module
+            && Path::new(&module.output) == output
+        {
+            module.set_picked(output);
+        }
     }
 
     /// Composition ▸ Save Current Preview…: `comp`'s frames `start..=end`
@@ -1185,7 +1242,9 @@ impl RenderQueue {
         (start, end): (i64, i64),
         resolution: QueueResolution,
     ) -> u64 {
-        let id = self.add(comp, output.parent().unwrap_or(Path::new("")));
+        let dir = output.parent().unwrap_or(Path::new(""));
+        let id = self.add_with_format(comp, dir, DEFAULT_FORMAT);
+        self.begin_with(id, comp, Purpose::Preview, true);
         if let Some(item) = self.item_mut(id) {
             let span = Span::frames(comp.frame_rate, (start, end.max(start)));
             item.set_time_span(span, comp);
@@ -1440,10 +1499,23 @@ pub fn rendering(resources: &Resources) -> bool {
 }
 
 /// The queue as an app resource.
-#[derive(Clone, Debug, Default)]
-pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>);
+#[derive(Clone, Debug)]
+pub struct SharedRenderQueue(Arc<Mutex<RenderQueue>>, Arc<OnceLock<Arc<Store>>>);
+
+impl Default for SharedRenderQueue {
+    fn default() -> Self {
+        let queue = RenderQueue::default();
+        let templates = queue.templates.clone();
+        Self(Arc::new(Mutex::new(queue)), templates)
+    }
+}
 
 impl SharedRenderQueue {
+    /// New items begin with the templates chosen in `store`.
+    pub fn use_templates(&self, store: &Arc<Store>) {
+        self.1.get_or_init(|| store.clone());
+    }
+
     /// Locks the queue.
     pub fn lock(&self) -> MutexGuard<'_, RenderQueue> {
         self.0.lock().unwrap()
@@ -1452,15 +1524,17 @@ impl SharedRenderQueue {
 
 /// The app's queue (a per-thread one where the app has none: tests).
 pub fn shared(resources: &Resources) -> SharedRenderQueue {
-    resources
-        .get::<SharedRenderQueue>()
-        .cloned()
-        .unwrap_or_else(|| {
-            thread_local! {
-                static LOCAL: SharedRenderQueue = SharedRenderQueue::default();
-            }
-            LOCAL.with(Clone::clone)
-        })
+    let queue = resources.get::<SharedRenderQueue>().cloned();
+    let queue = queue.unwrap_or_else(|| {
+        thread_local! {
+            static LOCAL: SharedRenderQueue = SharedRenderQueue::default();
+        }
+        LOCAL.with(Clone::clone)
+    });
+    if let Some(store) = resources.get::<Arc<Store>>() {
+        queue.use_templates(store);
+    }
+    queue
 }
 
 /// Where new items write: the user's Movies (macOS) / Videos (Windows)

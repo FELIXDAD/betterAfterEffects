@@ -20,6 +20,7 @@ pub mod commands;
 pub mod compose;
 pub mod paint;
 pub mod query;
+pub mod select;
 pub mod stack;
 pub mod tiles;
 

@@ -107,13 +107,39 @@ pub struct RenderSettings {
     /// The open Custom Time Span dialog and the span to go back to on its
     /// Cancel.
     custom: Option<(CustomSpan, Span)>,
+    /// The queue of the item, and for a template's the composition it is shown on.
+    queue: SharedRenderQueue,
+    template: Option<CompInfo>,
+    /// Closed with OK.
+    pub(crate) accepted: bool,
 }
 
 impl RenderSettings {
     pub(crate) fn new(stage: &Stage, queue: &SharedRenderQueue, item: u64) -> Option<Self> {
+        let comp = queue
+            .lock()
+            .items()
+            .iter()
+            .find(|i| i.id == item)?
+            .comp
+            .clone();
+        query::comp_info(stage, &comp)?;
+        Self::of(queue, item)
+    }
+
+    /// The settings of a template, which are those of `item` in a queue of its own.
+    pub(crate) fn of_template(
+        queue: &SharedRenderQueue,
+        item: u64,
+        comp: &CompInfo,
+    ) -> Option<Self> {
+        let template = Some(comp.clone());
+        Self::of(queue, item).map(|d| Self { template, ..d })
+    }
+
+    fn of(queue: &SharedRenderQueue, item: u64) -> Option<Self> {
         let q = queue.lock();
         let it = q.items().iter().find(|i| i.id == item)?;
-        query::comp_info(stage, &it.comp)?;
         let span = match it.time_span() {
             render_queue::Span::WorkArea => Span::WorkArea,
             render_queue::Span::Composition => Span::Comp,
@@ -135,11 +161,15 @@ impl RenderSettings {
             start: it.start,
             end: it.end,
             custom: None,
+            queue: queue.clone(),
+            template: None,
+            accepted: false,
         })
     }
 
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
-        let Some(info) = query::comp_info(cx.stage, &self.comp) else {
+        let there = query::comp_info(cx.stage, &self.comp);
+        let Some(info) = self.template.clone().or(there) else {
             return false;
         };
         let id = Id::new("bae-ui-motion.render-settings");
@@ -172,8 +202,8 @@ impl RenderSettings {
                     Span::WorkArea => render_queue::Span::WorkArea,
                     Span::Custom => render_queue::Span::frames(info.frame_rate, self.range(&info)),
                 };
-                let queue = render_queue::shared(cx.resources);
-                if let Some(it) = queue.lock().item_mut(self.item) {
+                self.accepted = true;
+                if let Some(it) = self.queue.lock().item_mut(self.item) {
                     it.set_time_span(span, &info);
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
@@ -216,7 +246,10 @@ impl RenderSettings {
     fn body(&mut self, ui: &mut Ui, info: &CompInfo, comp_factor: u32) -> Outcome {
         ui.set_width(601.0);
         ui.spacing_mut().item_spacing = egui::Vec2::ZERO;
-        let title = tr("Composition \"{name}\"").replace("{name}", &self.title);
+        let title = match self.template {
+            Some(_) => tr("Render Settings").to_owned(),
+            None => tr("Composition \"{name}\"").replace("{name}", &self.title),
+        };
         dialog::group_box(ui, GroupTitle::Text(&title), |ui| {
             let [w, h] = self
                 .resolution
@@ -846,6 +879,11 @@ pub struct OutputModule {
     /// The open Format Options dialog and what it edits, kept apart until
     /// its OK.
     sub: Option<(SubDialog, Opts)>,
+    /// The queue of the item, and for a template's the composition it is shown on.
+    queue: SharedRenderQueue,
+    template: Option<CompInfo>,
+    /// Closed with OK.
+    pub(crate) accepted: bool,
 }
 
 /// What the Format Options dialogs edit.
@@ -921,7 +959,16 @@ impl OutputModule {
             },
             tab: 0,
             sub: None,
+            queue: queue.clone(),
+            template: None,
+            accepted: false,
         })
+    }
+
+    /// Its settings are a template's.
+    pub(crate) fn of_template(self, comp: &CompInfo) -> Self {
+        let template = Some(comp.clone());
+        Self { template, ..self }
     }
 
     pub(crate) fn ui(
@@ -931,7 +978,8 @@ impl OutputModule {
         session: &crate::session::SharedSession,
     ) -> bool {
         let id = Id::new("bae-ui-motion.output-module");
-        let info = query::comp_info(cx.stage, &self.comp);
+        let there = query::comp_info(cx.stage, &self.comp);
+        let info = self.template.clone().or(there);
         self.comp_size = info.as_ref().map_or([0; 2], |i| [i.width, i.height]);
         self.roi = session
             .lock()
@@ -972,8 +1020,8 @@ impl OutputModule {
         }
         match shown {
             Some(Outcome::Ok) => {
-                let queue = render_queue::shared(cx.resources);
-                let mut q = queue.lock();
+                self.accepted = true;
+                let mut q = self.queue.lock();
                 if let Some(item) = q.item_mut(self.item) {
                     item.post_render = post_action(self.post, || {
                         self.post_target
