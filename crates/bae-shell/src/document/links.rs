@@ -48,7 +48,7 @@ struct Link {
 pub(super) struct ClosingLinks {
     links: Vec<Link>,
     /// Projects closed, to be put away once the links are done.
-    leaving: Vec<(PathBuf, HowToLeave)>,
+    leaving: Vec<(PathBuf, HowToLeave, Option<super::blocks::Leaving>)>,
     /// Being put away; the sender goes when done.
     away: Vec<Away>,
     /// Where projects still to be put away are noted, for the next launch.
@@ -141,21 +141,26 @@ impl ClosingLinks {
 
     /// The project at `place` is still being put away: opening it again waits.
     pub fn is_leaving(&self, place: &Path) -> bool {
-        self.leaving.iter().any(|(p, _)| p == place)
+        self.leaving.iter().any(|(p, ..)| p == place)
             || self.away.iter().any(|a| !a.waiting && a.place == place)
     }
 
-    /// The project at `place` was closed.
-    pub fn put_away(&mut self, place: PathBuf, how: HowToLeave) {
+    /// The project at `place` was closed. `blocks`: the pixels its edits need.
+    pub fn put_away(
+        &mut self,
+        place: PathBuf,
+        how: HowToLeave,
+        blocks: Option<super::blocks::Leaving>,
+    ) {
         self.pending.note(&place, &how);
-        self.leaving.push((place, how));
+        self.leaving.push((place, how, blocks));
         self.start_putting_away();
     }
 
     /// Projects an earlier run did not put away.
     pub fn put_away_pending(&mut self) {
         for ToDo { place, how } in self.pending.read() {
-            self.leaving.push((place, how));
+            self.leaving.push((place, how, None));
         }
         self.start_putting_away();
     }
@@ -165,7 +170,7 @@ impl ClosingLinks {
         if !self.links.is_empty() {
             return;
         }
-        for (place, how) in std::mem::take(&mut self.leaving) {
+        for (place, how, blocks) in std::mem::take(&mut self.leaving) {
             let (done, rx) = mpsc::channel();
             let progress = Arc::<Progress>::default();
             let wake = self.wake.clone();
@@ -180,6 +185,9 @@ impl ClosingLinks {
                         }
                         open
                     };
+                    if let Some(blocks) = blocks {
+                        blocks.write();
+                    }
                     run(&to, &how, &job, &pending, tell);
                 });
             match spawned {
@@ -213,11 +221,11 @@ impl ClosingLinks {
     }
 
     /// The projects being put away, to wait for; also those whose link did
-    /// not finish closing.
-    pub fn take_put_away(&mut self) -> PuttingAway {
+    /// not finish closing. `blocks`: the open project's, closed after them.
+    pub fn take_put_away(&mut self, blocks: super::blocks::Closing) -> PuttingAway {
         self.links.clear();
         self.start_putting_away();
-        PuttingAway(std::mem::take(&mut self.away))
+        PuttingAway(std::mem::take(&mut self.away), blocks)
     }
 
     /// The open project was saved or replaced: no closing link decides any
@@ -277,7 +285,7 @@ impl ClosingLinks {
 
 /// Projects being put away ([`super::Document::take_put_away`]).
 #[must_use]
-pub struct PuttingAway(Vec<Away>);
+pub struct PuttingAway(Vec<Away>, super::blocks::Closing);
 
 /// A process whose windows are gone stays for at least this long to put its
 /// projects away.
@@ -306,6 +314,7 @@ impl PuttingAway {
             away.progress.cancel.store(true, Ordering::Release);
             away.is_done_by(Instant::now() + STOPPED);
         }
+        self.1.close();
     }
 }
 

@@ -1617,6 +1617,13 @@ pub const FOOTAGE_LEFT_BEHIND: &str = "The footage that was inside the old proje
 pub const UNFINISHED: &str =
     "The last save did not finish. The project is as it was saved before that.";
 
+/// Pixels of photo documents are gone, in the project that was opened, or that was just saved.
+pub const PIXELS_MISSING: &str = "Some pixels could not be found: {places} places in {layers}. They are shown as missing, and are not taken for empty.";
+pub const SAVED_WITHOUT: &str = "Saved, but without some pixels that could not be found: {places} places in {layers}. The next save looks for them again.";
+
+/// The disk with the cache is full, or away.
+pub const PIXELS_NOT_WRITTEN: &str = "What you paint cannot be written to the disk cache: {why}. It is only in memory now. Save the project, and make room on that disk.";
+
 /// Saved after the project's file was moved to another folder.
 pub const MADE_AGAIN: &str = "“{file}” was not in its place any more: it is saved there again. The file you moved stays as it was.";
 
@@ -1651,6 +1658,24 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
         SharingNotice::FootageLeftBehind => tr(FOOTAGE_LEFT_BEHIND).to_owned(),
         SharingNotice::Unfinished => tr(UNFINISHED).to_owned(),
         SharingNotice::MadeAgain => tr(MADE_AGAIN).replace("{file}", file),
+        SharingNotice::MissingPixels {
+            places,
+            layers,
+            saved,
+        } => {
+            let text = if *saved {
+                SAVED_WITHOUT
+            } else {
+                PIXELS_MISSING
+            };
+            let some: Vec<String> = layers.iter().take(3).map(|l| format!("“{l}”")).collect();
+            let more = if layers.len() > 3 { "…" } else { "" };
+            let layers = format!("{}{more}", some.join(tr(", ")));
+            tr(text)
+                .replace("{places}", &places.to_string())
+                .replace("{layers}", &layers)
+        }
+        SharingNotice::PixelsNotWritten { why } => tr(PIXELS_NOT_WRITTEN).replace("{why}", why),
     }
 }
 
@@ -1671,6 +1696,18 @@ pub const ZH: &[(&str, &str)] = &[
         "“{place}”有一部分修改这个版本的 BAE 读不懂，留在旁边的隐藏文件夹里。其他修改都在文件里。",
     ),
     (UNFINISHED, "上次保存没有完成，已恢复到上一次的内容。"),
+    (
+        PIXELS_MISSING,
+        "有些像素找不到了：{layers}里一共 {places} 处。这几处显示成缺失，不会当成空的。",
+    ),
+    (
+        SAVED_WITHOUT,
+        "已经保存，但有些像素找不到，没存进去：{layers}里一共 {places} 处。下次保存会再找一遍。",
+    ),
+    (
+        PIXELS_NOT_WRITTEN,
+        "画的内容写不进磁盘缓存：{why}。现在只在内存里。请先保存项目，再给那个磁盘腾出空间。",
+    ),
     (
         MADE_AGAIN,
         "“{file}”已经不在原处，现在在原来的位置重新存了一份。被移走的那一份还是移走时的样子。",

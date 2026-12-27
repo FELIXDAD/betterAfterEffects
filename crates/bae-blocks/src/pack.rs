@@ -71,6 +71,14 @@ impl Part {
         Ok((part, file))
     }
 
+    /// Not held open any more: the file can go.
+    pub fn closed(&self) -> Self {
+        Part {
+            file: Handle::WhileRead(Arc::default()),
+            ..self.clone()
+        }
+    }
+
     /// `len` bytes of the same file, from `from` on.
     pub fn at(&self, from: u64, len: u64) -> Self {
         Part {
