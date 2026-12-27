@@ -1,6 +1,8 @@
 //! What the dialogs of the tables (`windows/dialogs-*.txt`) do: what they say when they open, and
 //! the one command OK runs. What a dialog has and nobody has made yet is grey ([`missing`]).
 
+use std::sync::{Mutex, PoisonError};
+
 use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{Fit, Timeline};
 use bae_model::{FrameRate, PrimPath, Time};
@@ -8,7 +10,6 @@ use bae_ui::theme::color as colors;
 use bae_ui::{Invocation, PanelContext, tr};
 use bae_ui_panels::table::{DialogSide, Part, Value, Values, Window};
 use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
-use parking_lot::Mutex;
 use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
@@ -91,7 +92,7 @@ pub(crate) struct Dialogs {
 /// `23.976` as it is meant.
 fn rate_of(name: &str) -> FrameRate {
     let whole = |n| FrameRate { num: n, den: 1 };
-    let less = |n| FrameRate {
+    let less = |n: u32| FrameRate {
         num: n * 1000,
         den: 1001,
     };
@@ -142,9 +143,13 @@ impl Dialogs {
         }
     }
 
+    fn about(&self) -> std::sync::MutexGuard<'_, About> {
+        self.about.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn show_marker(&self, cx: &PanelContext<'_>, values: &mut Values) {
         let session = self.program.lock();
-        let mut about = self.about.lock();
+        let mut about = self.about();
         let Some(view) = about.marker.as_ref().and_then(|m| cx.stage.prim(m)) else {
             return;
         };
@@ -209,11 +214,11 @@ impl DialogSide for Dialogs {
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         if window.id == MARKER {
             let marker = markers::in_front(&self.program.lock(), cx.stage).1;
-            self.about.lock().marker = marker;
+            self.about().marker = marker;
             return self.show_marker(cx, values);
         }
         let session = self.program.lock();
-        let mut about = self.about.lock();
+        let mut about = self.about();
         let t = session.timeline();
         about.rate = t.map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
         let numbered = |name: &str| {
@@ -274,7 +279,7 @@ impl DialogSide for Dialogs {
     }
 
     fn changed(&self, _: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
-        let about = self.about.lock();
+        let about = self.about();
         let long = about.long.0 as f64;
         let number = |values: &Values, id| values.get(id).and_then(Value::number);
         match (window.id, control.id) {
@@ -322,7 +327,7 @@ impl DialogSide for Dialogs {
     ) -> Option<Invocation> {
         let said = Said(&values);
         let session = self.program.lock();
-        let mut about = self.about.lock();
+        let mut about = self.about();
         let does = |params| Some(Invocation::with_params(command, params));
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();
@@ -456,7 +461,7 @@ impl DialogSide for Dialogs {
             let mut session = self.program.lock();
             session.fits = None;
             // On to where it ends, for the next one.
-            if let Some(end) = self.about.lock().end.take() {
+            if let Some(end) = self.about().end.take() {
                 session.go_to(end);
             }
         }
@@ -467,7 +472,7 @@ impl DialogSide for Dialogs {
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, control: &Part, values: &mut Values) {
-        let marker = self.about.lock().marker.clone();
+        let marker = self.about().marker.clone();
         let (all, _) = markers::in_front(&self.program.lock(), cx.stage);
         let all: Vec<PrimPath> = all.into_iter().map(|m| m.path).collect();
         let now = all.iter().position(|m| Some(m) == marker.as_ref());
@@ -481,7 +486,7 @@ impl DialogSide for Dialogs {
             _ => None,
         };
         if to.is_some() || control.id == "delete" {
-            self.about.lock().marker = to.cloned();
+            self.about().marker = to.cloned();
             self.show_marker(cx, values);
         }
     }
