@@ -47,6 +47,9 @@ pub(crate) struct Part {
     /// What is said about it once it is drawn: from its dictionary on.
     pub about: Range<usize>,
     pub mask: Option<Box<MaskPart>>,
+    /// Of an object with a look that is in comments: they do not say that it is one thing. (Its
+    /// number is that of what it is made of.)
+    pub paired: bool,
 }
 
 /// The opacity mask of an object, in its dictionary.
@@ -248,6 +251,8 @@ impl<'d> Lines<'d> {
                     b"Xy" | b"Xd" => {}
                     // (What holds then is said among them, too.)
                     b"XR" | b"D" | b"O" | b"R" | b"J" | b"j" | b"w" | b"M" | b"d" => {}
+                    // (The look of what is made of the one before it.)
+                    b"XW" if self.commented && is_look(line.text) => break,
                     b"XW" => {
                         self.at = on.at;
                         break;
@@ -292,6 +297,7 @@ impl<'d> Lines<'d> {
             own: Vec::new(),
             about: end..self.at,
             mask,
+            paired: false,
         })
     }
 
@@ -340,6 +346,7 @@ impl<'d> Lines<'d> {
                             own,
                             about: own_end..self.at,
                             mask: None,
+                            paired: false,
                         });
                         from = self.at;
                     } else if source.is_none() {
@@ -348,6 +355,28 @@ impl<'d> Lines<'d> {
                     } else {
                         return None;
                     }
+                    continue;
+                }
+                // In comments what an effect draws and what it is of are two, one after the other.
+                _ if self.commented && is_look(line.text) => {
+                    let about = self.at;
+                    self.next();
+                    let drawn = out.len().checked_sub(2).map(|at| out[at].kind);
+                    if matches!(drawn, Some(PartKind::Group | PartKind::Clip))
+                        && let Some((made_of, drawn)) = out.pop().zip(out.pop())
+                    {
+                        out.push(Part {
+                            kind: PartKind::Styled,
+                            all: drawn.all.start..self.at,
+                            inside: drawn.all.clone(),
+                            parts: vec![drawn],
+                            own: vec![made_of],
+                            about: about..self.at,
+                            mask: None,
+                            paired: true,
+                        });
+                    }
+                    from = self.at;
                     continue;
                 }
                 b"u" => PartKind::Group,
@@ -447,6 +476,7 @@ impl<'d> Lines<'d> {
                 own,
                 about,
                 mask,
+                paired: false,
             });
             from = self.at;
         }
@@ -468,6 +498,11 @@ impl<'d> Lines<'d> {
             }
         }
     }
+}
+
+/// Whether it says the look of an object: `1 (name) XW`.
+fn is_look(line: &[u8]) -> bool {
+    line.starts_with(b"1 (") && line.ends_with(b") XW")
 }
 
 /// The last word of a line: what it does.

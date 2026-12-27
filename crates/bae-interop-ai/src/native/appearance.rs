@@ -4,10 +4,11 @@
 
 use std::fmt::Write as _;
 
+use bae_draw::effects::{self, Kind, Set};
 use bae_draw::look;
 use bae_model::{PrimView, Value};
 
-use super::look::BLENDS;
+use super::look::{BLENDS, Ink};
 use super::parts;
 use super::write::number;
 use crate::import::blend_token;
@@ -98,16 +99,104 @@ fn filter(name: &str, inside: &str) -> String {
     format!("/BasicFilter :\r({name}) 0 0 /Filter ,\r1 /Visible ,\r{inside}/Part ,\r")
 }
 
-fn seen((opacity, blend): (f64, usize)) -> String {
+/// `apart`: whether it is isolated, and knocks out: as a line of the data says it.
+fn seen((opacity, blend): (f64, usize), apart: &str) -> String {
     let inside = format!(
-        "/Dictionary : /NotRecorded ,\r/BlendStyle : {blend} {} 0 0 0 Xy\r{PLAIN}/Def ; \r (BlendStyle) ,\r; /Dict ;\r ",
+        "/Dictionary : /NotRecorded ,\r/BlendStyle : {blend} {} {apart} 0 Xy\r{PLAIN}/Def ; \r (BlendStyle) ,\r; /Dict ;\r ",
         number(opacity)
     );
     filter("Blend Style Filter", &inside)
 }
 
+/// An effect as a look has it.
+/// `cmyk`: of a document of inks.
+fn effect_of(set: &Set, off: bool, cmyk: bool) -> String {
+    let file = match set.name {
+        effects::ROUND_CORNERS => "Round.aip",
+        effects::OFFSET_PATH => "OffsetPath.aip",
+        effects::TRANSFORM => "Transform.aip",
+        effects::SHADOW | effects::OUTER_GLOW | effects::INNER_GLOW => "DropShadow.aip",
+        effects::GAUSSIAN_BLUR => "PSLFilterAdapter.aip",
+        _ => "Adobe Illustrator.app",
+    };
+    let mut lines = String::new();
+    let mut say = |key: &str, kind: Kind, value: f64| {
+        let kind = match kind {
+            Kind::Real => "Real",
+            Kind::Int => "Int",
+            Kind::Flag => "Bool",
+            Kind::Shade => return,
+        };
+        let _ = write!(lines, "{} /{kind} ({key}) ,\r", number(value));
+    };
+    let kinds = effects::def(set.name).map_or(&[][..], |def| def.params);
+    for ((key, value), param) in set.params().zip(kinds) {
+        say(key, param.kind, value);
+        // (Illustrator goes by the second of the two.)
+        match key {
+            "scaleH_Percent" => say("scaleH_Factor", Kind::Real, value / 100.0),
+            "scaleV_Percent" => say("scaleV_Factor", Kind::Real, value / 100.0),
+            "rotate_Degrees" => say("rotate_Radians", Kind::Real, value.to_radians()),
+            "detail" => say("dtal", Kind::Real, value),
+            _ => {}
+        }
+    }
+    if set.name == effects::TRANSFORM {
+        say("randomize", Kind::Flag, 0.0);
+    }
+    if let [red, green, blue] = shade(set)[..] {
+        let rgb = [red, green, blue];
+        let ink = match cmyk {
+            true => Ink::Cmyk(crate::rgb_to_ink(rgb)),
+            false => Ink::Rgb(rgb),
+        };
+        let key = if set.name == effects::INNER_GLOW {
+            "gclr"
+        } else {
+            "sclr"
+        };
+        let _ = write!(
+            lines,
+            "/FillStyle : 0 O\r{}\r0 1 0 0 0 Xy\r{PLAIN}0 1 Xd\r/Def ; \r ({key}) ,\r",
+            ink.line(false)
+        );
+        lines += match set.name {
+            effects::SHADOW => "1 /Bool (pair) ,\r1 /Bool (usePSLBlur) ,\r",
+            effects::OUTER_GLOW => "1 /Bool (usePSLBlur) ,\r",
+            _ => "",
+        };
+    }
+    if set.name == effects::WARP {
+        let style = set.values.first().map_or(1, |v| v.max(1.0) as usize);
+        let style = effects::WARPS.get(style - 1).unwrap_or(&effects::WARPS[0]);
+        let _ = write!(lines, "(Warp: {style}) /String (DisplayString) ,\r");
+    }
+    format!(
+        "/BasicFilter :\r({}) 1 0 /Filter ,\r{} /Visible ,\r({file}) /PluginFileName ,\r\
+         /Dictionary : /NotRecorded ,\r{lines}; /Dict ;\r /Part ,\r",
+        set.name,
+        u8::from(!off)
+    )
+}
+
+/// The color of an effect that has one, else nothing.
+fn shade(set: &Set) -> Vec<f64> {
+    let params = effects::def(set.name).map_or(&[][..], |def| def.params);
+    let own = params.iter().zip(&set.values);
+    own.filter(|(p, _)| p.kind == Kind::Shade)
+        .map(|(_, v)| *v)
+        .collect()
+}
+
 /// The look with these `items`, topmost first; of each the lines that say how it is painted.
-pub(super) fn look_of(items: &[(&Item, Vec<String>)], whole: (f64, usize)) -> String {
+/// `effects`: and whether each is off. Without items it is that of a group, a text or a picture.
+pub(super) fn look_of(
+    items: &[(&Item, Vec<String>)],
+    effects: &[(Set, bool)],
+    whole: (f64, usize),
+    apart: &str,
+    cmyk: bool,
+) -> String {
     let conduit = "/BasicFilter :\r(Conduit Filter) 0 0 /Filter ,\r1 /Visible ,\r;\r /Part ,\r";
     let mut out = String::from(
         "/ActiveStyle :\r/CompoundFilter :\r(Chain Style Filter) 0 0 /Filter ,\r1 /Visible ,\r\
@@ -155,7 +244,7 @@ pub(super) fn look_of(items: &[(&Item, Vec<String>)], whole: (f64, usize)) -> St
         if item.side.is_some() || own != (1.0, 0) {
             one = format!(
                 "/CompoundFilter :\r(Chain Style Filter) 0 0 /Filter ,\r1 /Visible ,\r{one}{};\r /Part ,\r",
-                seen(own)
+                seen(own, "0 0")
             );
         }
         if !item.visible {
@@ -163,13 +252,32 @@ pub(super) fn look_of(items: &[(&Item, Vec<String>)], whole: (f64, usize)) -> St
         }
         out += &one;
     }
-    if inner.is_none() {
+    if items.is_empty() {
+        // (As Illustrator has it: a stroke and a fill that are not painted.)
+        let none =
+            |kind: &str| format!("/{kind} : 0 1 0 0 0 Xy\r{PLAIN}0 0 Xd\r/Def ; \r ({kind}) ,\r");
+        let inside = format!(
+            "2 /FillOrStroke ,\r/Dictionary : /NotRecorded ,\r{}; /Dict ;\r ",
+            none("StrokeStyle")
+        );
+        out += &filter("Stroke Style Filter", &inside);
+        out += conduit;
+        let inside = format!(
+            "/Dictionary : /NotRecorded ,\r{}0 /Bool (UseEvenOdd) ,\r; /Dict ;\r ",
+            none("FillStyle")
+        );
+        out += &filter("Fill Style Filter", &inside);
+    } else if inner.is_none() {
         out += conduit;
     }
+    let effects: String = effects
+        .iter()
+        .map(|(set, off)| effect_of(set, *off, cmyk))
+        .collect();
     let _ = write!(
         out,
-        ";\r /Part ,\r{};\r\r/Execution ;\r /Def ;\r",
-        seen(whole)
+        ";\r /Part ,\r{effects}{};\r\r/Execution ;\r /Def ;\r",
+        seen(whole, apart)
     );
     out
 }

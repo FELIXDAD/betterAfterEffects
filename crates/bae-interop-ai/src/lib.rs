@@ -48,6 +48,8 @@ mod pdf;
 pub mod place;
 #[cfg(feature = "render")]
 pub mod render;
+#[cfg(feature = "render")]
+mod soft;
 mod svg;
 mod unlike;
 

@@ -146,14 +146,28 @@ impl DrawnPage {
     /// It on `size` pixels, `scale` for a point, made without a graphics card: rows of red, green,
     /// blue and opacity. `ground`: what is under it; `None`: nothing.
     pub fn pixels(&self, scale: f64, size: [u32; 2], ground: Option<[u8; 3]>) -> Vec<u8> {
-        raster(&self.scene, Affine::scale(scale), size, ground)
+        raster(&self.scene, Affine::scale(scale), size, |part| {
+            for pixel in part {
+                *pixel = settled(*pixel, ground);
+            }
+        })
     }
 }
 
-/// `scene` drawn on `size` pixels by `to`, without a graphics card: straight alpha, or over
-/// `ground`.
+/// `scene` drawn on `size` pixels by `to`, without a graphics card: premultiplied.
 #[cfg(feature = "render")]
-fn raster(scene: &VectorScene, to: Affine, size: [u32; 2], ground: Option<[u8; 3]>) -> Vec<u8> {
+pub(crate) fn premultiplied(scene: &VectorScene, to: Affine, size: [u32; 2]) -> Vec<u8> {
+    raster(scene, to, size, |_| {})
+}
+
+/// The same, each part of it as `finish` leaves it.
+#[cfg(feature = "render")]
+fn raster(
+    scene: &VectorScene,
+    to: Affine,
+    size: [u32; 2],
+    finish: impl Fn(&mut [[u8; 4]]) + Sync,
+) -> Vec<u8> {
     let [wide, high] = size;
     let row = wide as usize * 4;
     let mut out = vec![0; row * high as usize];
@@ -162,6 +176,7 @@ fn raster(scene: &VectorScene, to: Affine, size: [u32; 2], ground: Option<[u8; 3
     let rows = (high as usize).div_ceil(threads.min(8)).max(64);
     std::thread::scope(|all| {
         for (i, part) in out.chunks_mut(rows * row).enumerate() {
+            let finish = &finish;
             all.spawn(move || {
                 let tall = part.len() / row;
                 let to = Affine::translate((0.0, -((i * rows) as f64))) * to;
@@ -172,9 +187,7 @@ fn raster(scene: &VectorScene, to: Affine, size: [u32; 2], ground: Option<[u8; 3
                 let mut pixels = vello_cpu::Pixmap::new(w, h);
                 ctx.render(&mut pixels, &mut vello_cpu::Resources::new());
                 part.copy_from_slice(pixels.data_as_u8_slice());
-                for pixel in part.as_chunks_mut::<4>().0 {
-                    *pixel = settled(*pixel, ground);
-                }
+                finish(part.as_chunks_mut::<4>().0);
             });
         }
     });

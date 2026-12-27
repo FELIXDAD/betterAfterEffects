@@ -6,20 +6,23 @@
 //! [`Lines`] follows both: what was so where an object stood, and what is so where it is
 //! written now; what differs is said before it.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bae_draw::effects::Set;
 use bae_draw::place::{self, Placed};
-use bae_draw::scene::Sources;
-use bae_draw::{look, query, shape};
+use bae_draw::scene::{Painter, Sources};
+use bae_draw::{effects, look, query, shape};
 use bae_interop_ae::{IllustratorText, TextOnPath};
 use bae_model::making::{create, ensure_folder};
 use bae_model::outline::{Anchor, Contour};
 use bae_model::{AuthorId, PrimPath, PrimType, PrimView, Stage, TextDocument, Value};
 use bae_vector::kurbo::{Affine, BezPath, Point, Shape as _, Vec2};
-use bae_vector::{Gradient, GradientKind, LineCap, LineJoin, StrokeStyle};
+use bae_vector::scene::{DrawItem, ImageDraw};
+use bae_vector::{Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, StrokeStyle};
 
 use super::appearance::{self, Item, Looks};
 use super::drawing::{self, OpenedDrawing, Ranges};
@@ -63,6 +66,9 @@ pub enum LostKind {
     /// A group's own fills and strokes are not there.
     Look,
     Mask,
+    /// It has no effect any more: only paths can be written with one. Or what it draws could not
+    /// be made.
+    Effect,
     /// Artboards, units, bleed or resolution are as they were.
     Document,
 }
@@ -112,6 +118,7 @@ pub(crate) fn save(
         page: None,
         ramps: Ramps::of(&mut drawing::setup_of(&head_text)),
         looks: Looks::of(&head_text),
+        bare: false,
     };
     out.page = out.ruler.or_else(|| super::setup::page(&out.out));
     let layers = query::layers(stage, drawing);
@@ -304,6 +311,12 @@ struct Own<'p> {
     path: PrimPath,
     before: Lines,
     after: Lines,
+    /// All of it is in comments: it is in something with an effect.
+    commented: bool,
+    /// The thing itself, if it has a look: without that.
+    itself: Option<Box<Own<'p>>>,
+    /// It is that: how the whole is seen is not said with it.
+    is_itself: bool,
 }
 
 struct Was<'p> {
@@ -337,7 +350,7 @@ impl<'p> Was<'p> {
         let mut parts = HashMap::new();
         let mut state = Lines::default();
         for layer in layers {
-            follow(layer, data, &mut state, &mut parts);
+            follow(layer, data, &mut state, false, &mut parts);
         }
         let mut objects = HashMap::new();
         let mut open = query::layers(&stage, &drawing);
@@ -345,17 +358,25 @@ impl<'p> Was<'p> {
             open.extend(query::artwork(&stage, &path));
             open.extend(query::mask(&stage, &path));
             let number = number_of(&stage, &path, &fingerprint);
-            let range = number.and_then(|n| ranges.get(&n));
-            let known = range.and_then(|r| parts.get(&(r.start, r.end)));
-            if let (Some(number), Some((part, before, after))) = (number, known) {
-                let (before, after) = (before.clone(), after.clone());
-                let own = Own {
+            let own = |range: &Range<usize>, is_itself: bool| {
+                let (part, before, after, commented) = parts.get(&(range.start, range.end))?;
+                Some(Own {
                     part,
-                    path,
-                    before,
-                    after,
-                };
-                objects.insert(number, own);
+                    path: path.clone(),
+                    before: before.clone(),
+                    after: after.clone(),
+                    commented: *commented,
+                    itself: None,
+                    is_itself,
+                })
+            };
+            let known = number.and_then(|n| own(ranges.get(&n)?, false));
+            if let Some((number, mut known)) = number.zip(known) {
+                if let (PartKind::Styled, [made_of]) = (known.part.kind, known.part.own.as_slice())
+                {
+                    known.itself = own(&made_of.all, true).map(Box::new);
+                }
+                objects.insert(number, known);
             }
         }
         Some(Was {
@@ -376,10 +397,17 @@ fn number_of(stage: &Stage, art: &PrimPath, fingerprint: &str) -> Option<usize> 
     (file == fingerprint).then(|| number.parse().ok())?
 }
 
-type Found<'p> = HashMap<(usize, usize), (&'p Part, Lines, Lines)>;
+type Found<'p> = HashMap<(usize, usize), (&'p Part, Lines, Lines, bool)>;
 
-/// Every part by where it is in the data, with what holds before and after it.
-fn follow<'p>(part: &'p Part, data: &[u8], state: &mut Lines, out: &mut Found<'p>) {
+/// Every part by where it is in the data, with what holds before and after it, and whether it is in
+/// comments.
+fn follow<'p>(
+    part: &'p Part,
+    data: &[u8],
+    state: &mut Lines,
+    commented: bool,
+    out: &mut Found<'p>,
+) {
     if part.kind == PartKind::Layer {
         *state = Lines::default();
     }
@@ -391,25 +419,37 @@ fn follow<'p>(part: &'p Part, data: &[u8], state: &mut Lines, out: &mut Found<'p
     let say = |range: Range<usize>, state: &mut Lines| {
         let (text, _) = image::split(&data[range]);
         for line in text.split(['\r', '\n']) {
-            state.line(line);
+            let bare = line.strip_prefix("%_").filter(|_| commented);
+            state.line(bare.unwrap_or(line));
         }
     };
     say(part.all.start..inside.max(part.all.start), state);
-    // (What it is made of is in comments: that says nothing about the others.)
-    let mut own = before.clone();
-    part.own.iter().for_each(|p| follow(p, data, &mut own, out));
     let masks = part.mask.iter().flat_map(|m| &m.parts);
     let mut own = Lines::default();
-    masks.for_each(|p| follow(p, data, &mut own, out));
+    masks.for_each(|p| follow(p, data, &mut own, true, out));
     for inner in &part.parts {
-        follow(inner, data, state, out);
+        follow(inner, data, state, commented, out);
     }
+    // (What it is made of is in comments after that: they say nothing about the next one.)
+    let mut own = state.clone();
+    let made_of = part.own.iter();
+    made_of.for_each(|p| follow(p, data, &mut own, true, out));
     say(part.about.clone(), state);
     let key = (part.all.start, part.all.end);
-    out.insert(key, (part, before, state.clone()));
+    out.insert(key, (part, before, state.clone(), commented));
 }
 
 // ---------------------------------------------------------------- the same or not
+
+/// For [`Save::is_same`]: what is done to all of an object, and not to what is in it.
+const WHOLE: &[&str] = &[
+    EFFECTS,
+    "transform:opacity",
+    "blend_mode",
+    "isolated",
+    "knockout",
+];
+const EFFECTS: &str = "its effects";
 
 /// What an object says of the file it is from, and no more.
 const NOT_SEEN: &[&str] = &["ai:of", "ai:source"];
@@ -472,6 +512,8 @@ struct Save<'s, 'p> {
     page: Option<Vec2>,
     ramps: Ramps,
     looks: Looks,
+    /// The next one is written as if nothing was done to the whole of it.
+    bare: bool,
 }
 
 /// How a path is painted: what is said of that before it, and what after each of its outlines.
@@ -501,6 +543,44 @@ struct Kept<'w> {
     there: Affine,
 }
 
+/// The pictures among what an object with effects draws, each with its opacity and blending.
+#[derive(Default)]
+struct Pictures {
+    below: Vec<(ImageDraw, f64, usize)>,
+    above: Vec<(ImageDraw, f64, usize)>,
+    /// There is nothing else.
+    alone: bool,
+}
+
+impl Pictures {
+    /// `drawn`: the lowest first.
+    fn of(drawn: &[DrawItem]) -> Self {
+        let mut out = Pictures::default();
+        let mut others = false;
+        for item in drawn {
+            let one = match item {
+                DrawItem::Image(i) => Some((i.clone(), f64::from(i.opacity), 0)),
+                DrawItem::Layer(l) => match l.items.as_slice() {
+                    [DrawItem::Image(i)] if l.clip.is_none() && l.mask.is_none() => {
+                        let blend = BLENDS.iter().position(|b| *b == l.blend).unwrap_or(0);
+                        let opacity = f64::from(l.opacity * i.opacity);
+                        Some((i.clone(), (opacity * 1e6).round() / 1e6, blend))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            match one {
+                Some(one) if others => out.above.push(one),
+                Some(one) => out.below.push(one),
+                None => others = true,
+            }
+        }
+        out.alone = !others && !out.below.is_empty();
+        out
+    }
+}
+
 impl<'p> Save<'_, 'p> {
     fn line(&mut self, line: &str) {
         self.out.extend_from_slice(line.as_bytes());
@@ -523,6 +603,14 @@ impl<'p> Save<'_, 'p> {
 
     fn copy(&mut self, range: Range<usize>) {
         self.out.extend_from_slice(&self.data[range]);
+    }
+
+    /// Lines of an object of the file, as if they were in no comment.
+    fn lines(&self, own: &Own<'p>, range: Range<usize>) -> Cow<'p, [u8]> {
+        match own.commented {
+            true => Cow::Owned(uncommented(self.data, own.part, range)),
+            false => Cow::Borrowed(&self.data[range]),
+        }
     }
 
     fn lose(&mut self, what: LostKind, name: Option<&str>) {
@@ -563,10 +651,23 @@ impl<'p> Save<'_, 'p> {
         };
         same_self(&a, &b, without)
             && self.same_swatches(&a, &b)
+            && (without.contains(&EFFECTS) || self.same_effects(now, was))
             && inside.len() == before.len()
             && inside.iter().zip(&before).all(|(a, b)| {
                 number(self.stage, a) == number(&self.was.stage, b) && self.same(a, b)
             })
+    }
+
+    fn same_effects(&self, now: &PrimPath, was: &PrimPath) -> bool {
+        let all = (
+            effects::of(self.stage, now),
+            effects::of(&self.was.stage, was),
+        );
+        let same = |(now, was): (&PrimPath, &PrimPath)| {
+            let views = self.stage.prim(now).zip(self.was.stage.prim(was));
+            views.is_some_and(|(now, was)| same_self(&now, &was, &[]))
+        };
+        all.0.len() == all.1.len() && all.0.iter().zip(&all.1).all(same)
     }
 
     /// Whether the colors of the document that they are painted with are the same.
@@ -601,7 +702,8 @@ impl<'p> Save<'_, 'p> {
                 let all: Vec<usize> = (0..SLOTS).collect();
                 self.hold(&own.before, &all);
             }
-            self.copy(own.part.all.clone());
+            let lines = self.lines(own, own.part.all.clone());
+            self.out.extend_from_slice(&lines);
             self.now = own.after.clone();
             return;
         }
@@ -620,7 +722,7 @@ impl<'p> Save<'_, 'p> {
             self.line("0 Ae");
             self.line("u");
         }
-        self.anew(art, &view, own, to);
+        self.anew(art, &view, own, within);
         if mask.is_some() {
             self.line("U");
             self.about(None, mask);
@@ -628,13 +730,42 @@ impl<'p> Save<'_, 'p> {
         }
     }
 
-    /// Writes what was changed.
-    fn anew(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
+    /// Writes what was changed. `within`: from where it is in to the drawing.
+    fn anew(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, within: Affine) {
         let is = |t: &PrimType| view.is_a(t);
+        let to = within * Placed::of(view).matrix();
+        if is(&PrimType::ART_PATH) {
+            return self.path(art, view, own, to);
+        }
+        if !effects::of(self.stage, art).is_empty() {
+            if self.with_effects(art, view, own, within) {
+                return;
+            }
+            self.lose(LostKind::Effect, name(view));
+        }
+        // (Its effects are gone: what it was made of is still there.)
+        let itself = own.and_then(|own| own.itself.as_deref());
+        let itself = itself.filter(|_| view.value("live:kind").is_none());
+        self.itself(art, view, itself.or(own), to);
+    }
+
+    /// The same without its effects.
+    fn itself(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
+        let is = |t: &PrimType| view.is_a(t);
+        // Only what is done to all of it is another.
+        if let Some(own) = own.filter(|o| o.part.kind != PartKind::Layer)
+            && (self.bare || own.is_itself)
+            && (self.bare || is_plain(view))
+            && (own.is_itself || self.was.stage.prim(&own.path).is_some_and(|v| is_plain(&v)))
+            && self.unmoved_or_moved(art, own, to)
+        {
+            if !std::mem::take(&mut self.bare) {
+                self.line("9 () XW");
+            }
+            return;
+        }
         if is(&PrimType::ART_LAYER) {
             self.layer(art, view, own, to);
-        } else if is(&PrimType::ART_PATH) {
-            self.path(view, own, to);
         } else if is(&PrimType::ART_GROUP) && view.value("live:kind").is_none() {
             self.group(art, view, own, to);
         } else if is(&PrimType::ART_TEXT) && self.text(art, view, own, to) {
@@ -651,7 +782,8 @@ impl<'p> Save<'_, 'p> {
             if let Some(own) = own {
                 let all: Vec<usize> = (0..SLOTS).collect();
                 self.hold(&own.before, &all);
-                self.copy(own.part.all.clone());
+                let lines = self.lines(own, own.part.all.clone());
+                self.out.extend_from_slice(&lines);
                 self.now = own.after.clone();
             }
         }
@@ -670,7 +802,10 @@ impl<'p> Save<'_, 'p> {
             return false;
         };
         self.flags(view);
-        let (opacity, blend) = whole(view);
+        let (opacity, blend) = match std::mem::take(&mut self.bare) {
+            true => (1.0, 0),
+            false => whole(view),
+        };
         self.line(&format!("{blend} {} 0 0 0 Xy", number(opacity)));
         let name = name(view).unwrap_or("Image").to_owned();
         let lines = write::raster(&name, picture.size(), picture.pixels(), UP * to);
@@ -679,8 +814,28 @@ impl<'p> Save<'_, 'p> {
         true
     }
 
+    /// Writes what is as it was, but maybe for its place and what is done to all of it. `false`: it
+    /// is not, or that is not known.
+    fn unmoved_or_moved(&mut self, art: &PrimPath, own: &Own<'p>, to: Affine) -> bool {
+        let there = place::in_drawing(&self.was.stage, &own.path);
+        if !close(there, to) || !self.is_same(art, &own.path, WHOLE) {
+            return self.moved_but(art, own, to, WHOLE);
+        }
+        let all: Vec<usize> = (0..SLOTS).collect();
+        self.hold(&own.before, &all);
+        let lines = self.lines(own, own.part.all.clone());
+        self.out.extend_from_slice(&lines);
+        self.now = own.after.clone();
+        true
+    }
+
     /// Writes what is as it was but for its place. `false`: it is not, or that is not known.
     fn moved(&mut self, art: &PrimPath, own: &Own<'p>, to: Affine) -> bool {
+        self.moved_but(art, own, to, &[])
+    }
+
+    /// `but`: these attributes do not count.
+    fn moved_but(&mut self, art: &PrimPath, own: &Own<'p>, to: Affine, but: &[&str]) -> bool {
         const PLACE: &[&str] = &[
             "transform:position",
             "transform:anchor_point",
@@ -695,7 +850,7 @@ impl<'p> Save<'_, 'p> {
             own.part.kind,
             PartKind::Path | PartKind::Compound | PartKind::Group | PartKind::Clip | PartKind::Text
         );
-        let mut without = PLACE.to_vec();
+        let mut without = [PLACE, but].concat();
         if is_kept {
             without.extend(["name", "visible", "locked"]);
         }
@@ -704,7 +859,8 @@ impl<'p> Save<'_, 'p> {
         }
         let how = to * was.inverse();
         let by = Move::new(how, self.ruler);
-        let Some((mut lines, texts)) = by.part(self.data, own.part) else {
+        let lines = self.lines(own, own.part.all.clone());
+        let Some((mut lines, texts)) = by.part(&lines, own.part) else {
             return false;
         };
         let mut before = own.before.clone();
@@ -853,7 +1009,8 @@ impl<'p> Save<'_, 'p> {
         }
         let how = to * there.inverse();
         let drawn = own.part.all.start..own.part.about.start;
-        let Some((mut lines, texts)) = Move::new(how, self.ruler).lines(&self.data[drawn]) else {
+        let drawn = self.lines(own, drawn);
+        let Some((mut lines, texts)) = Move::new(how, self.ruler).lines(&drawn) else {
             return false;
         };
         let data = self.data;
@@ -893,9 +1050,11 @@ impl<'p> Save<'_, 'p> {
             .copied()
             .collect();
         self.say(&lines);
-        if whole(view) == whole(was) {
+        let bare = std::mem::take(&mut self.bare);
+        if bare == own.is_itself && (bare || whole(view) == whole(was)) {
             self.about_again(own, name(was), name(view), &[]);
         } else {
+            self.bare = bare;
             self.about_text(view, now);
         }
         true
@@ -978,7 +1137,9 @@ impl<'p> Save<'_, 'p> {
             let named = named.to_owned();
             self.dictionary(&named);
         }
-        self.seen(view, "6 () XW");
+        if !std::mem::take(&mut self.bare) {
+            self.seen(view, "6 () XW");
+        }
     }
 
     fn inside(&mut self, art: &PrimPath, to: Affine) {
@@ -1057,6 +1218,7 @@ impl<'p> Save<'_, 'p> {
     }
 
     fn group(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
+        let bare = std::mem::take(&mut self.bare);
         // One that was ungrouped is nothing itself.
         if flag(view, "dissolved", false) {
             return self.inside(art, to);
@@ -1084,36 +1246,31 @@ impl<'p> Save<'_, 'p> {
             let kind = [PartKind::Group, PartKind::Clip].contains(&own.part.kind);
             let without = ["transform:position", "transform:anchor", "transform:scale"];
             let more = ["transform:rotation", "transform:skew", "visible", "locked"];
-            let without = [&["name"], &without[..], &more[..]].concat();
+            let whole: &[&str] = if bare { WHOLE } else { &[] };
+            let without = [&["name"], &without[..], &more[..], whole].concat();
             let moved = !close(to, place::in_drawing(&before.stage, &own.path));
-            kind && same_self(view, was, &without) && (own.part.mask.is_none() || !moved)
+            let same = bare == own.is_itself && same_self(view, was, &without);
+            kind && same && (own.part.mask.is_none() || !moved)
         });
         match about {
             Some((own, was)) => self.about_again(own, name(&was), name(view), &[]),
             None => {
                 let mask = self.mask(art, to);
                 self.about(name(view), mask);
-                self.seen(view, "6 () XW");
+                if !bare {
+                    self.seen(view, "6 () XW");
+                }
             }
         }
     }
 
     /// How a group or a layer is seen as a whole.
     fn seen(&mut self, view: &PrimView<'_>, end: &str) {
-        let (isolated, knockout) = (
-            flag(view, "isolated", false),
-            view.value("knockout").and_then(Value::as_str) == Some("on"),
-        );
-        let (opacity, blend) = whole(view);
-        if (opacity, blend, isolated, knockout) == (1.0, 0, false, false) {
+        if is_plain(view) {
             return self.line("9 () XW");
         }
-        self.line(&format!(
-            "{blend} {} {} {} 0 Xy",
-            number(opacity),
-            if isolated { 1 } else { 0 },
-            if knockout { 1 } else { 2 },
-        ));
+        let (opacity, blend) = whole(view);
+        self.line(&format!("{blend} {} {} 0 Xy", number(opacity), apart(view)));
         self.line("0 0 Xd");
         self.line(end);
     }
@@ -1151,12 +1308,6 @@ impl<'p> Save<'_, 'p> {
         self.line("9 () XW");
         let inside = std::mem::replace(&mut self.out, before);
         self.now = now;
-        // (Pixels are no lines.)
-        if parts::find(&inside, 0, b"%%BeginData").is_some() {
-            let owner = self.stage.prim(art);
-            self.lose(LostKind::Mask, owner.as_ref().and_then(name));
-            return None;
-        }
         let head = format!(
             "%_/Mask :\r%_{} /Bool (Clipping) ,\r%_{} /Bool (Inverted) ,\r%_{} /Bool (Disabled) ,\r%_X=\r",
             on("clip", true),
@@ -1181,7 +1332,16 @@ impl<'p> Save<'_, 'p> {
         self.hold(&want, &[0, 1]);
     }
 
-    fn path(&mut self, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
+    fn path(&mut self, art: &PrimPath, view: &PrimView<'_>, own: Option<&Own<'p>>, to: Affine) {
+        let mut done = Vec::new();
+        for effect in effects::of(self.stage, art) {
+            let off = self.stage.prim(&effect);
+            let off = off.and_then(|v| v.static_value("enabled")) == Some(Value::Bool(false));
+            match Set::read_any(self.stage, &effect) {
+                Some(set) => done.push((set, off)),
+                None => self.lose(LostKind::Effect, name(view)),
+            }
+        }
         let Some(outline) = shape::outline(view).filter(|o| !o.is_empty()) else {
             return;
         };
@@ -1204,11 +1364,13 @@ impl<'p> Save<'_, 'p> {
             there
                 && same_self(view, was, &["name", "visible", "locked"])
                 && self.same_swatches(view, was)
+                && self.same_effects(art, &own.path)
         });
         if let Some((own, _)) = same_look {
             let drawn = own.part.all.start..own.part.about.start;
             self.hold(&own.before, &(2..SLOTS).collect::<Vec<_>>());
-            let text = String::from_utf8_lossy(&self.data[drawn]);
+            let text = self.lines(own, drawn);
+            let text = String::from_utf8_lossy(&text);
             let own_flags = |l: &&str| l.ends_with(" A") || l.ends_with(" Xw");
             let lines = text.split_terminator('\r').filter(|l| !own_flags(l));
             lines.for_each(|l| self.line(l));
@@ -1223,10 +1385,12 @@ impl<'p> Save<'_, 'p> {
                 [false, true].map(|stroke| items.iter().find(|i| i.stroke == stroke)),
                 whole(view),
             )),
+            false if !done.is_empty() => None,
             false => Item::plain(&items, whole(view)),
         };
         let Some((found, whole)) = plain else {
-            return self.styled(view, own, kept.as_ref(), &items, &contours, &drawn, to);
+            let about = (view, art, done.as_slice());
+            return self.styled(about, own, kept.as_ref(), &items, &contours, &drawn, to);
         };
         let (mut coat, want) = self.paint(view, kept.as_ref(), found, whole, &drawn, to);
         if guide || clips {
@@ -1285,7 +1449,7 @@ impl<'p> Save<'_, 'p> {
     #[allow(clippy::too_many_arguments)]
     fn styled(
         &mut self,
-        view: &PrimView<'_>,
+        (view, art, effects): (&PrimView<'_>, &PrimPath, &[(Set, bool)]),
         own: Option<&Own<'p>>,
         kept: Option<&Kept<'_>>,
         items: &[Item],
@@ -1297,57 +1461,97 @@ impl<'p> Save<'_, 'p> {
         self.line("0 Ae");
         self.line("u");
         let mut lines = Vec::with_capacity(items.len());
-        for item in items.iter().rev() {
-            let found = [false, true].map(|stroke| Some(item).filter(|i| i.stroke == stroke));
-            let seen = (item.opacity, item.blend);
-            let (coat, want) = self.paint(view, kept, found, seen, outline, to);
-            lines.push((item, want.of_look(item.stroke, self.cmyk, &coat)));
-            if !item.visible {
-                continue;
-            }
-            let Some(inside) = item.side else {
-                self.hold(&want, &slots);
-                self.outlines(contours, to, &coat, false, false);
-                continue;
-            };
-            // Twice as wide, and cut along the outline, or all around it.
-            let wide = stroke_style(view, &item.name).width * 2.0;
-            let mut twice = want.clone();
-            twice.line(&format!("{} w", number(wide)));
-            self.line("0 Ae");
-            self.line("q");
-            self.hold(&twice, &slots);
-            self.outlines(contours, to, &coat, false, false);
-            let far = outline.bounding_box().inflate(wide + 10.0, wide + 10.0);
-            let corners = [
-                [far.x0, far.y0],
-                [far.x1, far.y0],
-                [far.x1, far.y1],
-                [far.x0, far.y1],
-            ];
-            let around = Contour {
-                closed: true,
-                anchors: corners.map(Anchor::corner).to_vec(),
-            };
-            let mut rule = self.now.clone();
-            rule.line(if inside { "0 XR" } else { "1 XR" });
-            self.hold(&rule, &slots);
-            let compound = !inside || contours.len() > 1;
-            if compound {
-                self.line("*u");
-            }
-            for contour in contours {
-                self.clip(contour, to);
-            }
-            if !inside {
-                self.clip(&around, Affine::IDENTITY);
-            }
-            if compound {
-                self.line("*U");
-            }
-            self.line("Q");
-            self.line("9 () XW");
+        // What it draws goes by its effects; copies are below it.
+        let seen: Vec<Set> = effects
+            .iter()
+            .filter(|(_, off)| !off)
+            .map(|(set, _)| set.clone())
+            .collect();
+        let mut shown = Vec::new();
+        if !seen.is_empty() {
+            let all =
+                bae_draw::effects::shown(outline, &seen, bae_draw::scene::around(view)).into_iter();
+            shown.extend(all.map(|(path, by)| (Some(drawing::outline_of(&path)), path, by)));
         }
+        if shown.is_empty() {
+            shown.push((None, outline.clone(), Affine::IDENTITY));
+        }
+        // Shadows and glows are pictures; of what is blurred all of it is one.
+        let mut pictures = Pictures::default();
+        if seen.iter().any(bae_draw::effects::is_soft) {
+            pictures = Pictures::of(&self.undimmed(art));
+            if pictures.below.is_empty() && pictures.above.is_empty() {
+                self.lose(LostKind::Effect, name(view));
+            }
+        }
+        pictures.below.iter().for_each(|p| self.effect_picture(p));
+        let last = shown.len() - 1;
+        for (n, (changed, outline, by)) in shown.iter().enumerate() {
+            let larger = by.determinant().abs().sqrt();
+            let own: Vec<&Contour> = changed.iter().flat_map(|o| &o.contours).collect();
+            let (contours, at) = match changed {
+                Some(_) => (own.as_slice(), Affine::IDENTITY),
+                None => (contours, to),
+            };
+            for item in items.iter().rev() {
+                let found = [false, true].map(|stroke| Some(item).filter(|i| i.stroke == stroke));
+                let how = (item.opacity, item.blend);
+                let (coat, mut want) = self.paint(view, kept, found, how, outline, *by * to);
+                if n == last {
+                    lines.push((item, want.of_look(item.stroke, self.cmyk, &coat)));
+                }
+                if !item.visible || pictures.alone {
+                    continue;
+                }
+                let mut wide = stroke_style(view, &item.name).width * larger;
+                if item.stroke && (larger - 1.0).abs() > 1e-9 {
+                    want.line(&format!("{} w", number(wide)));
+                }
+                let Some(inside) = item.side else {
+                    self.hold(&want, &slots);
+                    self.outlines(contours, at, &coat, false, false);
+                    continue;
+                };
+                // Twice as wide, and cut along the outline, or all around it.
+                wide *= 2.0;
+                let mut twice = want.clone();
+                twice.line(&format!("{} w", number(wide)));
+                self.line("0 Ae");
+                self.line("q");
+                self.hold(&twice, &slots);
+                self.outlines(contours, at, &coat, false, false);
+                let far = outline.bounding_box().inflate(wide + 10.0, wide + 10.0);
+                let corners = [
+                    [far.x0, far.y0],
+                    [far.x1, far.y0],
+                    [far.x1, far.y1],
+                    [far.x0, far.y1],
+                ];
+                let around = Contour {
+                    closed: true,
+                    anchors: corners.map(Anchor::corner).to_vec(),
+                };
+                let mut rule = self.now.clone();
+                rule.line(if inside { "0 XR" } else { "1 XR" });
+                self.hold(&rule, &slots);
+                let compound = !inside || contours.len() > 1;
+                if compound {
+                    self.line("*u");
+                }
+                for contour in contours {
+                    self.clip(contour, at);
+                }
+                if !inside {
+                    self.clip(&around, Affine::IDENTITY);
+                }
+                if compound {
+                    self.line("*U");
+                }
+                self.line("Q");
+                self.line("9 () XW");
+            }
+        }
+        pictures.above.iter().for_each(|p| self.effect_picture(p));
         self.line("U");
         self.seen(view, "6 () XW");
         // The path itself.
@@ -1369,11 +1573,14 @@ impl<'p> Save<'_, 'p> {
                 |attr: &str| same_value(view.static_value(attr), kept.was.static_value(attr));
             let mut names = view.attr_names();
             names.extend(kept.was.attr_names());
-            names.into_iter().filter(of_look).all(same) && self.same_swatches(view, &kept.was)
+            let own = own.is_some_and(|own| self.same_effects(art, &own.path));
+            names.into_iter().filter(of_look).all(same)
+                && self.same_swatches(view, &kept.was)
+                && own
         });
         let own = own.filter(|own| own.part.kind == PartKind::Styled && was.is_some());
         let called = own.and_then(|own| {
-            let about = &self.data[own.part.about.clone()];
+            let about = self.lines(own, own.part.about.clone());
             let last = about.trim_ascii_end();
             let from = last.iter().rposition(|b| matches!(b, b'\r' | b'\n'));
             Some(last[from.map_or(0, |at| at + 1)..].to_vec()).filter(|l| l.ends_with(b" XW"))
@@ -1385,11 +1592,213 @@ impl<'p> Save<'_, 'p> {
             }
             None => {
                 lines.reverse();
-                let look = appearance::look_of(&lines, whole(view));
+                let look = appearance::look_of(&lines, effects, whole(view), "0 0", self.cmyk);
                 let name = self.looks.name(look);
                 self.line(&format!("1 ({name}) XW"));
             }
         }
+    }
+
+    /// All that `art` draws, but not seen through: the lowest first.
+    fn undimmed(&self, art: &PrimPath) -> Vec<DrawItem> {
+        let Some(drawing) = query::drawing_of(self.stage, art) else {
+            return Vec::new();
+        };
+        let within = art.parent().map(|p| place::in_drawing(self.stage, &p));
+        let painter = Painter::new(self.stage, &drawing, self.sources);
+        painter.undimmed(art, within.unwrap_or(Affine::IDENTITY))
+    }
+
+    /// Something that is no path, with its effects: what these draw, the thing itself in comments,
+    /// and the name of its look. `within`: from where it is in to the drawing. `false`: that cannot
+    /// be written, and nothing was.
+    fn with_effects(
+        &mut self,
+        art: &PrimPath,
+        view: &PrimView<'_>,
+        own: Option<&Own<'p>>,
+        within: Affine,
+    ) -> bool {
+        let all = effects::of(self.stage, art).into_iter();
+        let all = all.map(|effect| {
+            let set = Set::read_any(self.stage, &effect)?;
+            Some((set, !flag(&self.stage.prim(&effect)?, "enabled", true)))
+        });
+        let Some(all) = all.collect::<Option<Vec<(Set, bool)>>>() else {
+            return false;
+        };
+        // (Where Illustrator has the mask of such a group is not known.)
+        let is_layer = view.is_a(&PrimType::ART_LAYER);
+        let has_look = !Item::all(view).is_empty();
+        if is_layer || has_look || query::mask(self.stage, art).is_some() {
+            return false;
+        }
+        let to = within * Placed::of(view).matrix();
+        let itself = own.map(|own| match view.value("live:kind") {
+            None => own.itself.as_deref().unwrap_or(own),
+            // (Something else is done to it, too.)
+            Some(_) => own,
+        });
+        let on = || all.iter().filter(|(_, off)| !off).map(|(set, _)| set);
+        let active = on().next().is_some();
+        // Letters are drawn as outlines: a second text would be one in another place, too.
+        let as_items = has_text(self.stage, art) || !on().all(bae_draw::effects::is_soft);
+        let drawn = match as_items || active {
+            true => self.undimmed(art),
+            false => Vec::new(),
+        };
+        let pictures = Pictures::of(&drawn);
+        let nothing = match as_items {
+            true => drawn.is_empty(),
+            false => active && pictures.below.is_empty() && pictures.above.is_empty(),
+        };
+        if nothing {
+            return false;
+        }
+        let begun = (self.out.len(), self.now.clone(), self.lost.len());
+        self.flags(view);
+        self.line("0 Ae");
+        self.line("u");
+        let mut done = true;
+        if as_items {
+            done = self.items(&drawn);
+        } else {
+            pictures.below.iter().for_each(|p| self.effect_picture(p));
+            if !pictures.alone {
+                let before = std::mem::take(&mut self.out);
+                self.itself_bare(art, view, itself, to);
+                self.line("9 () XW");
+                let drawn = std::mem::replace(&mut self.out, before);
+                self.out.extend(without_names(&drawn));
+            }
+            pictures.above.iter().for_each(|p| self.effect_picture(p));
+        }
+        self.line("U");
+        self.seen(view, "6 () XW");
+        // (What holds then holds for the next one, too.)
+        let now = self.now.clone();
+        // (What is lost of it is said once.)
+        let lost = self.lost.len();
+        let mut made_of = Vec::new();
+        if done {
+            let before = std::mem::take(&mut self.out);
+            self.itself_bare(art, view, itself, to);
+            made_of = std::mem::replace(&mut self.out, before);
+            if !as_items {
+                self.lost.truncate(lost);
+            }
+        }
+        if made_of.is_empty() {
+            self.out.truncate(begun.0);
+            self.now = begun.1;
+            self.lost.truncate(begun.2);
+            return false;
+        }
+        self.out.extend(commented(&made_of));
+        self.now = now;
+        let look = appearance::look_of(&[], &all, whole(view), &apart(view), self.cmyk);
+        let name = self.looks.name(look);
+        self.line(&format!("1 ({name}) XW"));
+        true
+    }
+
+    /// It itself, as if nothing was done to the whole of it.
+    fn itself_bare(
+        &mut self,
+        art: &PrimPath,
+        view: &PrimView<'_>,
+        own: Option<&Own<'p>>,
+        to: Affine,
+    ) {
+        self.bare = true;
+        self.itself(art, view, own, to);
+        self.bare = false;
+    }
+
+    /// Writes what is drawn, the lowest first. `false`: some of it cannot be written.
+    fn items(&mut self, items: &[DrawItem]) -> bool {
+        let slots: Vec<usize> = (2..SLOTS).collect();
+        for item in items {
+            let (path, rgb, seen, stroke) = match item {
+                DrawItem::Image(image) => {
+                    self.effect_picture(&(image.clone(), f64::from(image.opacity), 0));
+                    continue;
+                }
+                DrawItem::Layer(layer) => {
+                    if layer.clip.is_some() || layer.mask.is_some() {
+                        return false;
+                    }
+                    let blend = BLENDS.iter().position(|b| *b == layer.blend).unwrap_or(0);
+                    if let [DrawItem::Image(image)] = layer.items.as_slice() {
+                        let opacity = f64::from(layer.opacity * image.opacity);
+                        self.effect_picture(&(image.clone(), opacity, blend));
+                        continue;
+                    }
+                    self.line("0 Ae");
+                    self.line("u");
+                    if !self.items(&layer.items) {
+                        return false;
+                    }
+                    self.line("U");
+                    self.line(&format!(
+                        "{blend} {} 0 2 0 Xy",
+                        number(layer.opacity.into())
+                    ));
+                    self.line("0 0 Xd");
+                    self.line("6 () XW");
+                    continue;
+                }
+                DrawItem::Fill(f) => match f.brush {
+                    Brush::Solid(rgba) => (f.transform * &f.path, rgba, f.opacity, None),
+                    _ => return false,
+                },
+                DrawItem::Stroke(s) => match (&s.brush, &s.outline) {
+                    (Brush::Solid(rgba), None) => {
+                        let wide = s.style.width * s.transform.determinant().abs().sqrt();
+                        let style = StrokeStyle {
+                            width: wide,
+                            ..s.style.clone()
+                        };
+                        (s.transform * &s.path, *rgba, s.opacity, Some(style))
+                    }
+                    _ => return false,
+                },
+            };
+            let [r, g, b, a] = rgb.map(f64::from);
+            let ink = match self.cmyk {
+                true => Ink::Cmyk(plain_inks([r, g, b])),
+                false => Ink::Rgb([r, g, b]),
+            };
+            let mut want = self.now.clone();
+            want.line(&ink.line(stroke.is_some()));
+            want.line(&format!("0 {} 0 0 0 Xy", number(a * f64::from(seen))));
+            if let Some(style) = &stroke {
+                want.line(&stroke_line(style));
+            }
+            let even = matches!(item, DrawItem::Fill(f) if f.rule == FillRule::EvenOdd);
+            want.line(if even { "1 XR" } else { "0 XR" });
+            self.hold(&want, &slots);
+            let coat = Coat {
+                fill: stroke.is_none(),
+                stroke: stroke.is_some(),
+                gradients: Vec::new(),
+            };
+            let outline = drawing::outline_of(&path);
+            let contours: Vec<&Contour> = outline.contours.iter().collect();
+            if !contours.is_empty() {
+                self.outlines(&contours, Affine::IDENTITY, &coat, false, false);
+            }
+        }
+        true
+    }
+
+    /// What an effect draws.
+    fn effect_picture(&mut self, (image, opacity, blend): &(ImageDraw, f64, usize)) {
+        self.line(&format!("{blend} {} 0 0 0 Xy", number(*opacity)));
+        let picture = &image.picture;
+        let to = UP * image.transform;
+        let lines = write::raster("Effect", picture.size(), picture.pixels(), to);
+        self.out.extend(lines);
     }
 
     /// One outline of a clipping path.
@@ -1428,6 +1837,8 @@ impl<'p> Save<'_, 'p> {
             at = part.about.start;
             let mut paints = "";
             for line in text.split(['\r', '\n']) {
+                let bare = line.strip_prefix("%_").filter(|_| own.commented);
+                let line = bare.unwrap_or(line);
                 lines.line(line);
                 if ["f", "F", "s", "S", "b", "B"].contains(&line) {
                     paints = match line {
@@ -1484,7 +1895,7 @@ impl<'p> Save<'_, 'p> {
     /// What is said about an object of the file, with another name if it has one now, and without
     /// what says one of `gone`. All else stays, whatever it is.
     fn about_again(&mut self, own: &Own<'p>, was: Option<&str>, now: Option<&str>, gone: &[&[u8]]) {
-        let mut lines = self.data[own.part.about.clone()].to_vec();
+        let mut lines = self.lines(own, own.part.about.clone()).into_owned();
         if !gone.is_empty() {
             lines = without_entries(&lines, gone);
         }
@@ -1649,25 +2060,7 @@ impl<'p> Save<'_, 'p> {
             if not_written.iter().any(says) {
                 self.lose(LostKind::Stroke, name(view));
             }
-            let style = stroke_style(view, item);
-            let cap = match style.cap {
-                LineCap::Butt => 0,
-                LineCap::Round => 1,
-                LineCap::Projecting => 2,
-            };
-            let join = match style.join {
-                LineJoin::Miter => 0,
-                LineJoin::Round => 1,
-                LineJoin::Bevel => 2,
-            };
-            let dashes = style.dashes.iter().take(6);
-            let dashes: String = dashes.map(|v| number(*v) + " ").collect();
-            want.line(&format!(
-                "{cap} J {join} j {} w {} M [{dashes}]{} d",
-                number(style.width),
-                number(style.miter_limit),
-                number(style.dash_offset),
-            ));
+            want.line(&stroke_line(&stroke_style(view, item)));
         }
         let even = found[0].as_ref().is_some_and(|item| {
             let rule = view.value(&look::attr(item, "fill_rule"));
@@ -1770,6 +2163,37 @@ fn with_flags(
     out
 }
 
+/// Whether there is a text in it, or something of which that is not known.
+fn has_text(stage: &Stage, art: &PrimPath) -> bool {
+    let view = stage.prim(art);
+    let is = view.is_some_and(|v| v.is_a(&PrimType::ART_TEXT) || v.value("live:kind").is_some());
+    is || query::artwork(stage, art)
+        .iter()
+        .any(|a| has_text(stage, a))
+}
+
+/// How a stroke is drawn, but for its color.
+fn stroke_line(style: &StrokeStyle) -> String {
+    let cap = match style.cap {
+        LineCap::Butt => 0,
+        LineCap::Round => 1,
+        LineCap::Projecting => 2,
+    };
+    let join = match style.join {
+        LineJoin::Miter => 0,
+        LineJoin::Round => 1,
+        LineJoin::Bevel => 2,
+    };
+    let dashes = style.dashes.iter().take(6);
+    let dashes: String = dashes.map(|v| number(*v) + " ").collect();
+    format!(
+        "{cap} J {join} j {} w {} M [{dashes}]{} d",
+        number(style.width),
+        number(style.miter_limit),
+        number(style.dash_offset),
+    )
+}
+
 /// The next line of `lines`, from `at` on: up to its end, what ends it, and the pixels that come
 /// after it.
 fn line_at(lines: &[u8], at: usize) -> [usize; 3] {
@@ -1800,6 +2224,72 @@ fn line_at(lines: &[u8], at: usize) -> [usize; 3] {
         )
     });
     [end, next, long.unwrap_or(next)]
+}
+
+/// `lines` as comments. (Pixels are no lines.)
+fn commented(lines: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(lines.len() + lines.len() / 8);
+    let mut at = 0;
+    while at < lines.len() {
+        let [_, _, next] = line_at(lines, at);
+        if !lines[at..].starts_with(b"%_") {
+            out.extend_from_slice(b"%_");
+        }
+        out.extend_from_slice(&lines[at..next]);
+        at = next;
+    }
+    out
+}
+
+/// The lines of `part` in `range`, all of it in comments, as if they were in none. What is a comment
+/// anyhow stays one: dictionaries, and what objects with a look in it are made of.
+fn uncommented(data: &[u8], part: &Part, range: Range<usize>) -> Vec<u8> {
+    fn made_of(part: &Part, out: &mut Vec<Range<usize>>) {
+        out.extend(part.own.iter().map(|own| own.all.clone()));
+        part.parts.iter().for_each(|p| made_of(p, out));
+    }
+    let mut stays = Vec::new();
+    made_of(part, &mut stays);
+    let lines = &data[..range.end];
+    let mut out = Vec::with_capacity(range.len());
+    let mut at = range.start;
+    let mut deep = 0;
+    while at < range.end {
+        if let Some(stays) = stays.iter().find(|s| s.start == at && s.end > at) {
+            let end = stays.end.min(range.end);
+            out.extend_from_slice(&lines[at..end]);
+            at = end;
+            continue;
+        }
+        let [end, _, next] = line_at(lines, at);
+        let line = &lines[at..end];
+        let bare = line.strip_prefix(b"%_").unwrap_or(line);
+        let is_dictionary = deep > 0 || bare == b"/ArtDictionary :";
+        if !is_dictionary {
+            out.extend_from_slice(&lines[at + line.len() - bare.len()..next]);
+            at = next;
+            continue;
+        }
+        out.extend_from_slice(&lines[at..next]);
+        at = next;
+        deep += parts::entered(bare);
+        if bare.ends_with(b"/ASCII85Decode ,") {
+            // (Any characters are in there.)
+            let end = parts::find(lines, at, b"~>").unwrap_or(range.end);
+            out.extend_from_slice(&lines[at..end]);
+            at = end;
+        }
+        if deep <= 0 {
+            deep = 0;
+            // The empty comment after it.
+            let [end, _, next] = line_at(lines, at.min(range.end));
+            if lines.get(at..end) == Some(b"%_".as_slice()) {
+                out.extend_from_slice(&lines[at..next]);
+                at = next;
+            }
+        }
+    }
+    out
 }
 
 /// What is said about an object, with this name in its dictionary, or without any.
@@ -1847,16 +2337,34 @@ fn without_entries(lines: &[u8], marks: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-/// `lines` as comments.
-fn commented(lines: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(lines.len() + lines.len() / 8);
-    for line in lines.split_inclusive(|b| *b == b'\r') {
-        if !line.starts_with(b"%_") {
-            out.extend_from_slice(b"%_");
+/// `lines` without the names of what is in them, which are those of what is made of them.
+fn without_names(lines: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(lines.len());
+    let mut at = 0;
+    while at < lines.len() {
+        let [end, _, next] = line_at(lines, at);
+        let line = &lines[at..end];
+        let is_name = line.starts_with(b"%_/XMLUID : (") && line.ends_with(b"(AI10_ArtUID) ,");
+        let is_id = line.starts_with(b"%_(") && line.ends_with(b"RawDataUUID) ,");
+        if !is_name && !is_id {
+            out.extend_from_slice(&lines[at..next]);
         }
-        out.extend_from_slice(line);
+        at = next;
     }
     out
+}
+
+/// Whether it is isolated, and knocks out, as the data say it.
+fn apart(view: &PrimView<'_>) -> String {
+    let knockout = view.value("knockout").and_then(Value::as_str) == Some("on");
+    let isolated = u8::from(flag(view, "isolated", false));
+    format!("{isolated} {}", if knockout { 1 } else { 2 })
+}
+
+/// Whether nothing is done to all of it: it is not seen through.
+fn is_plain(view: &PrimView<'_>) -> bool {
+    let knockout = view.value("knockout").and_then(Value::as_str) == Some("on");
+    whole(view) == (1.0, 0) && !flag(view, "isolated", false) && !knockout
 }
 
 /// The name in what is said about an object, as it is written there: not that of a mask in it.
