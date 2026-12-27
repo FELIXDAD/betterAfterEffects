@@ -115,6 +115,74 @@
       "action": "单击窄栏双箭头 (1344, 457)",
       "result": "左上角不动，变成 59 × 83 的图标栏。保留反向双箭头、关闭按钮、拖动条和一个面板图标，隐藏标签文字与面板菜单。",
       "screenshot": "paragraph-float-icon.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-009",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落已折成图标，左上角为 (1051, 446)",
+      "action": "单击图标 (1080, 500)，检查下拉框后再次单击原处",
+      "result": "面板从图标栏右侧展开，面板与图标栏横向无缝，顶部低 21 个物理像素。第二次单击收回，图标栏外框不变。",
+      "screenshot": "flyout-paragraph.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-010",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落面板从图标栏展开",
+      "action": "单击标点挤压 · Mojikumi 的箭头 (1416, 753)，按 Esc",
+      "result": "共 7 行，打开和收起后均选中第 5 行“间距组合 2”。",
+      "screenshot": "choices-float-paragraph-1.png",
+      "index": 4
+    },
+    {
+      "id": "PS-PARAGRAPH-011",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落面板从图标栏展开",
+      "action": "单击避头尾设置 · Kinsoku Shori 的箭头 (1416, 720)，按 Esc",
+      "result": "共 5 行，打开和收起后均选中第 5 行“JIS 严格”。",
+      "screenshot": "choices-float-paragraph-2.png",
+      "index": 4
+    },
+    {
+      "id": "PS-PARAGRAPH-012",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "普通像素层 A，无选区，段落在前",
+      "action": "单击面板菜单按钮 (1425, 489)",
+      "result": "共 17 项，灰显 0 项，另有 8 条分隔线。",
+      "screenshot": "popup-paragraph.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-013",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落菜单展开",
+      "action": "移到“中文溢出标点” (1620, 497)，停留 780 毫秒",
+      "result": "向右展开。共 3 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-paragraph-0.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-014",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落菜单展开",
+      "action": "移到“避头尾法则类型” (1620, 528)，停留 780 毫秒",
+      "result": "向右展开。共 3 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-paragraph-1.png"
     }
   ],
   "layout": [
@@ -1295,6 +1363,1432 @@
             15.33
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        333,
+        427
+      ],
+      "size": [
+        222.0,
+        284.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "项目符号和编号",
+          "rect": [
+            4.67,
+            238.67,
+            91.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "项目符号和编号",
+          "en": "Bullets and Numbering"
+        },
+        {
+          "kind": "Static",
+          "label": "标点挤压",
+          "rect": [
+            22.0,
+            182.67,
+            54.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "标点挤压",
+          "en": "Mojikumi"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            180.0,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "标点挤压",
+          "display": "间距组合 2",
+          "en": "Mojikumi"
+        },
+        {
+          "kind": "Static",
+          "label": "避头尾设置",
+          "rect": [
+            9.33,
+            160.67,
+            66.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "避头尾设置",
+          "en": "Kinsoku Shori"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            158.0,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "避头尾设置",
+          "display": "JIS 严格",
+          "en": "Kinsoku Shori"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            132.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段后间距",
+          "display": "0 点",
+          "en": "Space After Paragraph"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            132.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段前间距",
+          "display": "0 点",
+          "en": "Space Before Paragraph"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            102.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "首行缩进",
+          "display": "0 点",
+          "en": "First Line Indent"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            76.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "右缩进",
+          "display": "0 点",
+          "en": "Right Indent"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            76.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "左缩进",
+          "display": "0 点",
+          "en": "Left Indent"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#4D4D4D",
+        "#D6D6D6"
+      ],
+      "screenshot": "flyout-paragraph.png",
+      "case": "PS-PARAGRAPH-009",
+      "originPx": [
+        1110,
+        467
+      ],
+      "iconPx": [
+        1051,
+        446
+      ],
+      "side": "右",
+      "ink": [
+        {
+          "label": "左对齐",
+          "rect": [
+            17.33,
+            39.33,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "对齐按钮 2",
+          "rect": [
+            46.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 3",
+          "rect": [
+            70.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 4",
+          "rect": [
+            104.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 5",
+          "rect": [
+            128.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 6",
+          "rect": [
+            152.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 7",
+          "rect": [
+            186.0,
+            44.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "连字",
+          "rect": [
+            11.33,
+            211.33,
+            41.33,
+            12.0
+          ]
+        },
+        {
+          "label": "项目符号",
+          "rect": [
+            5.33,
+            261.33,
+            15.33,
+            12.0
+          ]
+        },
+        {
+          "label": "编号",
+          "rect": [
+            34.0,
+            260.0,
+            15.33,
+            14.67
+          ]
+        },
+        {
+          "label": "折回箭头",
+          "rect": [
+            175.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        }
+      ]
+    },
+    {
+      "case": "PS-PARAGRAPH-010",
+      "screenshot": "choices-float-paragraph-1.png",
+      "sizePx": [
+        198,
+        189
+      ],
+      "size": [
+        132.0,
+        126.0
+      ],
+      "originPx": [
+        1230,
+        767
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "多个",
+          "en": "Multiple",
+          "selected": false,
+          "rect": [
+            0.67,
+            0.67,
+            130.67,
+            17.33
+          ],
+          "dimmed": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            18.0,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "无",
+          "en": "None",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "间距组合 1",
+          "en": "Mojikumi Set 1",
+          "selected": false,
+          "rect": [
+            0.67,
+            52.67,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "间距组合 2",
+          "en": "Mojikumi Set 2",
+          "selected": true,
+          "rect": [
+            0.67,
+            70.0,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "间距组合 3",
+          "en": "Mojikumi Set 3",
+          "selected": false,
+          "rect": [
+            0.67,
+            87.33,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "间距组合 4",
+          "en": "Mojikumi Set 4",
+          "selected": false,
+          "rect": [
+            0.67,
+            104.67,
+            130.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            0.67,
+            26.67,
+            130.67,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            5.33,
+            56.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            6.0,
+            73.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            5.33,
+            90.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            5.33,
+            108.0,
+            55.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        70.0,
+        130.67,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "case": "PS-PARAGRAPH-011",
+      "screenshot": "choices-float-paragraph-2.png",
+      "sizePx": [
+        198,
+        137
+      ],
+      "size": [
+        132.0,
+        91.33
+      ],
+      "originPx": [
+        1230,
+        734
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "多个",
+          "en": "Multiple",
+          "selected": false,
+          "rect": [
+            0.67,
+            0.67,
+            130.67,
+            17.33
+          ],
+          "dimmed": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            18.0,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "无",
+          "en": "None",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "JIS 宽松",
+          "en": "JIS Loose",
+          "selected": false,
+          "rect": [
+            0.67,
+            52.67,
+            130.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "JIS 严格",
+          "en": "JIS Strict",
+          "selected": true,
+          "rect": [
+            0.67,
+            70.0,
+            130.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            0.67,
+            26.67,
+            130.67,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.0,
+            56.0,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            4.0,
+            73.33,
+            42.67,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        70.0,
+        130.67,
+        18.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "sizePx": [
+        203,
+        621
+      ],
+      "size": [
+        135.33,
+        414.0
+      ],
+      "origin": [
+        960.0,
+        319.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "中文溢出标点",
+          "en": "Burasagari",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "避头尾法则类型",
+          "en": "Kinsoku Shori Type",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3360,
+          "label": "罗马式溢出标点",
+          "en": "Roman Hanging Punctuation",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            71.33,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 3462,
+          "label": "顶到顶行距",
+          "en": "Top-to-top Leading",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3463,
+          "label": "底到底行距",
+          "en": "Bottom-to-bottom Leading",
+          "submenu": false,
+          "accessKey": "B"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            120.0,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            127.33,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3464,
+          "label": "对齐",
+          "en": "Justification",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "J"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3465,
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "submenu": false,
+          "ellipsis": true,
+          "accessKey": "Y"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            168.67,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            176.0,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3366,
+          "label": "拉丁和东亚版面",
+          "en": "Latin and East Asian Layout",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            196.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 3367,
+          "label": "全球通用版面",
+          "en": "World-Ready Layout",
+          "submenu": false,
+          "accessKey": "W"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            217.33,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            224.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9100,
+          "label": "默认功能",
+          "en": "Default Features",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 9101,
+          "label": "东亚语言功能",
+          "en": "East Asian Features",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            266.0,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9102,
+          "label": "中东语言功能",
+          "en": "Middle Eastern Features",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            286.67,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            294.0,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 3474,
+          "label": "单行书写器",
+          "en": "Single-line Composer",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            314.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3466,
+          "label": "多行书写器",
+          "en": "Every-line Composer",
+          "submenu": false,
+          "accessKey": "E"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            335.33,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            342.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3467,
+          "label": "复位段落",
+          "en": "Reset Paragraph",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            363.33,
+            131.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            370.67,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7968,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            391.33,
+            131.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7969,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.67,
+            108.0,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            108.67,
+            14.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            99.33,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            74.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            7.33,
+            83.33,
+            85.33,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            74.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            2.0,
+            123.33,
+            131.33,
+            0.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            132.0,
+            42.67,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            151.33,
+            81.33,
+            12.67
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            172.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            180.0,
+            99.33,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            201.33,
+            103.33,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            220.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            229.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            7.33,
+            250.0,
+            84.0,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            20.0,
+            270.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            290.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            7.33,
+            298.0,
+            85.33,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            319.33,
+            73.33,
+            12.0
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            338.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            347.33,
+            62.0,
+            12.0
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            2.0,
+            366.0,
+            131.33,
+            1.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            375.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            396.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PARAGRAPH-012",
+      "screenshot": "popup-paragraph.png",
+      "originPx": [
+        1440,
+        479
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#873600",
+        "#F0F0CE"
+      ]
+    },
+    {
+      "sizePx": [
+        89,
+        99
+      ],
+      "size": [
+        59.33,
+        66.0
+      ],
+      "origin": [
+        1091.33,
+        319.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 3471,
+          "label": "无",
+          "en": "None",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3472,
+          "label": "常规",
+          "en": "Regular",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3473,
+          "label": "强制",
+          "en": "Force",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.67,
+            24.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PARAGRAPH-013",
+      "screenshot": "popup-paragraph-0.png",
+      "originPx": [
+        1637,
+        479
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#0060AB",
+        "#AB6000",
+        "#F0F0AB"
+      ]
+    },
+    {
+      "sizePx": [
+        107,
+        99
+      ],
+      "size": [
+        71.33,
+        66.0
+      ],
+      "origin": [
+        1091.33,
+        340.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            67.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 3468,
+          "label": "先推入",
+          "en": "Push In First",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            67.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3469,
+          "label": "先推出",
+          "en": "Push Out First",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            67.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3470,
+          "label": "只推出",
+          "en": "Push Out Only",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            35.33,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PARAGRAPH-014",
+      "screenshot": "popup-paragraph-1.png",
+      "originPx": [
+        1637,
+        510
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#003586",
+        "#CEF0F0",
+        "#86CEF0"
       ]
     }
   ],
