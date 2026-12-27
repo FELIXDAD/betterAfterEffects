@@ -31,6 +31,9 @@ pub const EXPORT_SELECTION: &str = "draw.export_selection";
 pub const RUN: &str = "draw.export_file";
 pub const ACTIONS: &[&str] = &[EXPORT_AS, EXPORT_SELECTION, RUN];
 
+/// The dialog that asks how.
+const OPTIONS: &str = "ai.export_options";
+
 /// More pixels than this are not made: 1 GB of them.
 const MOST: f64 = 268_435_456.0;
 
@@ -54,12 +57,31 @@ impl Format {
         })
     }
 
-    /// The dialog that asks how.
-    fn asks(self) -> &'static str {
+    /// Its name in the dialog.
+    fn token(self) -> &'static str {
         match self {
-            Format::Png => "ai.export_png",
-            Format::Jpeg => "ai.export_jpeg",
-            Format::Svg | Format::Pdf => "ai.export_pages",
+            Format::Png => "png",
+            Format::Jpeg => "jpeg",
+            Format::Svg => "svg",
+            Format::Pdf => "pdf",
+        }
+    }
+
+    /// `file` with the ending that says so.
+    fn named(self, file: &Path) -> PathBuf {
+        let end = if self == Format::Jpeg {
+            "jpg"
+        } else {
+            self.token()
+        };
+        match Format::of(file) {
+            Some(format) if format == self => file.to_owned(),
+            Some(_) => file.with_extension(end),
+            // (What is after a point there is of its name.)
+            None => {
+                let name = file.file_name().unwrap_or_default().to_string_lossy();
+                file.with_file_name(format!("{name}.{end}"))
+            }
         }
     }
 }
@@ -143,35 +165,33 @@ fn ask(cx: &mut PanelContext<'_>, selection: bool) {
     let Some(file) = SharedFilePicker::save(resources, &request) else {
         return;
     };
-    let Some(format) = Format::of(&file) else {
-        if let Some(actions) = resources.get::<Actions>() {
-            let text = tr("{file}: choose PNG, JPEG, SVG or PDF.").replace("{file}", &name(&file));
-            say(actions, &text);
-        }
-        return;
-    };
     let mut doing = exporting.0.lock();
     (doing.file, doing.selection) = (Some(file), selection);
     drop(doing);
-    cx.invoke(format.asks());
+    cx.invoke(OPTIONS);
 }
 
 /// What the dialogs begin with.
 pub fn opens(cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
-    if !window.id.starts_with("ai.export_") {
+    let Some(exporting) = cx.resources.get::<Exporting>() else {
+        return;
+    };
+    if window.id != OPTIONS {
         return;
     }
-    let selection = cx.resources.get::<Exporting>();
-    if selection.is_some_and(|e| e.0.lock().selection) {
-        values.insert("boards", Shown::Text("selection".into()));
+    let doing = exporting.0.lock();
+    let mut put = |id, token: &str| _ = values.insert(id, Shown::Text(token.to_owned()));
+    if doing.selection {
+        put("boards", "selection");
+    }
+    if let Some(format) = doing.file.as_deref().and_then(Format::of) {
+        put("format", format.token());
     }
 }
 
 /// What OK does. `None`: it is another dialog.
 pub fn runs(window: &str, values: &Map<String, Json>) -> Option<Invocation> {
-    let known = [Format::Png, Format::Jpeg, Format::Svg];
-    let is = known.iter().any(|format| format.asks() == window);
-    is.then(|| Invocation::with_params(RUN, Json::Object(values.clone())))
+    (window == OPTIONS).then(|| Invocation::with_params(RUN, Json::Object(values.clone())))
 }
 
 /// `1, 3-5` of `count`, each once and in this order; from 0 on.
@@ -211,19 +231,22 @@ fn run(cx: &PanelContext<'_>, params: &Json) {
     let Some((exporting, actions)) = found.zip(resources.get::<Actions>().cloned()) else {
         return;
     };
-    let Some(file) = exporting.0.lock().file.take() else {
+    let Some(chosen) = exporting.0.lock().file.take() else {
         return;
     };
-    let Some(format) = Format::of(&file) else {
-        return;
-    };
+    let text = |id: &str| params.get(id).and_then(Json::as_str).unwrap_or_default();
+    let all = [Format::Png, Format::Jpeg, Format::Svg, Format::Pdf];
+    let format = all
+        .into_iter()
+        .find(|format| format.token() == text("format"));
+    let format = format.or(Format::of(&chosen)).unwrap_or(Format::Png);
+    let file = format.named(&chosen);
     let shared = state::of(resources);
     let mut state = shared.lock();
     let Some(drawing) = state.drawing(cx.stage) else {
         return;
     };
     let number = |id: &str, or: f64| params.get(id).and_then(Json::as_f64).unwrap_or(or);
-    let text = |id: &str| params.get(id).and_then(Json::as_str).unwrap_or_default();
     let boards = query::artboards(cx.stage, &drawing);
     let pages = match text("boards") {
         "all" => Pages::Artboards(boards),
@@ -266,7 +289,7 @@ fn run(cx: &PanelContext<'_>, params: &Json) {
         pages,
     };
     // (That one the system's window asked about.)
-    let there = job.files.iter().filter(|f| **f != file && f.exists());
+    let there = job.files.iter().filter(|f| **f != chosen && f.exists());
     let there: Vec<PathBuf> = there.cloned().collect();
     let mut doing = exporting.0.lock();
     if doing.busy {
@@ -433,10 +456,6 @@ impl DialogHost for Exporting {
 pub const ZH: &[(&str, &str)] = &[
     ("Export", "导出"),
     ("Replace", "替换"),
-    (
-        "{file}: choose PNG, JPEG, SVG or PDF.",
-        "{file}：请选 PNG、JPEG、SVG 或 PDF。",
-    ),
     ("There is nothing to export.", "没有可以导出的内容。"),
     (
         "The last export is still being written.",
@@ -594,5 +613,9 @@ mod tests {
         assert_eq!(all(Format::Pdf, 3, true), ["A b.png"]);
         assert_eq!(Format::of(Path::new("x.JPG")), Some(Format::Jpeg));
         assert_eq!(Format::of(Path::new("x.gif")), None);
+        let named = |format: Format, file: &str| name(&format.named(Path::new(file)));
+        assert_eq!(named(Format::Jpeg, "x.JPEG"), "x.JPEG");
+        assert_eq!(named(Format::Jpeg, "x.png"), "x.jpg");
+        assert_eq!(named(Format::Svg, "x 1.2"), "x 1.2.svg");
     }
 }

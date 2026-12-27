@@ -1,9 +1,14 @@
-# What File ▸ Export asks after the file: in Illustrator a dialog for each format, and the artboards
-# in the window of the system.
+# What File ▸ Export asks after the file. Illustrator has a dialog for each format, and the artboards
+# in the window of the system; that of macOS does not show the formats, so they are here, too.
 
 keys illustrator
 
-dialog ai.export_png "PNG Options" "PNG 选项" runs=draw.export_file wide=340
+dialog ai.export_options "Export Options" "导出选项" runs=draw.export_file wide=340
+  choice format "Format:" "格式：" is=png
+    - png "PNG"
+    - jpeg "JPEG"
+    - svg "SVG"
+    - pdf "PDF"
   group "Artboards" "画板"
     radio boards "Artboards" "画板" bare down is=art
       - selection "Selected Artwork" "选中的图稿"
@@ -11,39 +16,15 @@ dialog ai.export_png "PNG Options" "PNG 选项" runs=draw.export_file wide=340
       - all "All Artboards" "全部画板"
       - range "Range:" "范围："
     text range "Range" "范围" bare is=1 when=boards:range
-  choice resolution "Resolution:" "分辨率：" is=72
+  number quality "Quality:" "品质：" 0..10 slider is=7 shown=format:jpeg
+  choice resolution "Resolution:" "分辨率：" is=72 shown=format:png|jpeg
     - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
     - 150 "Medium (150 ppi)" "中（150 ppi）"
     - 300 "High (300 ppi)" "高（300 ppi）"
     - other "Other" "其它"
-  number ppi "Other:" "其它：" 1..2400 in=ppi is=72 when=resolution:other
-  choice background "Background Color:" "背景色：" is=transparent
+  number ppi "Other:" "其它：" 1..2400 in=ppi is=72 when=resolution:other shown=format:png|jpeg
+  choice background "Background Color:" "背景色：" is=transparent shown=format:png
     - transparent "Transparent" "透明"
     - white "White" "白色"
     - black "Black" "黑色"
-
-dialog ai.export_jpeg "JPEG Options" "JPEG 选项" runs=draw.export_file wide=340
-  group "Artboards" "画板"
-    radio boards "Artboards" "画板" bare down is=art
-      - selection "Selected Artwork" "选中的图稿"
-      - art "All Artwork, without Artboards" "全部图稿，不按画板"
-      - all "All Artboards" "全部画板"
-      - range "Range:" "范围："
-    text range "Range" "范围" bare is=1 when=boards:range
-  number quality "Quality:" "品质：" 0..10 slider is=7
-  choice resolution "Resolution:" "分辨率：" is=72
-    - 72 "Screen (72 ppi)" "屏幕（72 ppi）"
-    - 150 "Medium (150 ppi)" "中（150 ppi）"
-    - 300 "High (300 ppi)" "高（300 ppi）"
-    - other "Other" "其它"
-  number ppi "Other:" "其它：" 1..2400 in=ppi is=72 when=resolution:other
-
-dialog ai.export_pages "Export" "导出" runs=draw.export_file wide=340
-  group "Artboards" "画板"
-    radio boards "Artboards" "画板" bare down is=all
-      - selection "Selected Artwork" "选中的图稿"
-      - art "All Artwork, without Artboards" "全部图稿，不按画板"
-      - all "All Artboards" "全部画板"
-      - range "Range:" "范围："
-    text range "Range" "范围" bare is=1 when=boards:range
-  note "Letters are written as outlines." "文字会变成轮廓。"
+  note "Letters are written as outlines." "文字会变成轮廓。" shown=format:svg|pdf
