@@ -387,14 +387,6 @@ pub(crate) fn rows(part: &Part) -> Vec<Row> {
             &["Q / Width", "", "", "2", "2", "2", "2", "2", "", ""],
         ],
         "tree" => &[&["Favorites"], &["Local Drives"], &["Network Drives"]],
-        "presets" if part.name.en == "Available Presets" => &[
-            &["Broadcast"],
-            &["HD 1080p"],
-            &["Social"],
-            &["UHD (4K) HDR"],
-            &["UHD (4K)"],
-            &["Legacy"],
-        ],
         "matrix" if part.name.en == "Output Channels" => &[&["L"], &["R"]],
         "matrix" => &[&["Clip 1"]],
         _ => &[],
@@ -402,7 +394,7 @@ pub(crate) fn rows(part: &Part) -> Vec<Row> {
     let row = |(i, cells): (usize, &&[&str])| Row {
         id: i.to_string(),
         cells: cells.iter().map(|c| Cell::from(tr(c))).collect(),
-        open: matches!(part.id, "tree" | "presets").then_some(false),
+        open: (part.id == "tree").then_some(false),
         off: true,
         ..Row::default()
     };
