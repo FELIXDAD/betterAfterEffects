@@ -178,6 +178,7 @@ mod tests {
             },
             remap: None,
             loudness: Loudness::default(),
+            glides: None,
             effects: Default::default(),
             late: true,
             whose: None,

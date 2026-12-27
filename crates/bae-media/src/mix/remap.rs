@@ -166,7 +166,8 @@ impl Track {
                 let fade = (step.abs() / SLOWEST).min(1.0) as f32;
                 let gain = |i: usize| {
                     let at = time(i);
-                    self.loudness.at(self.timing.layer_time(at), at)
+                    let loud = (&self.loudness, self.glides.as_ref());
+                    super::gain(loud, i, self.timing.layer_time(at), at)
                 };
                 let (from, till) = (gain(first), gain(end));
                 for (i, dst) in out[first..end].iter_mut().enumerate() {

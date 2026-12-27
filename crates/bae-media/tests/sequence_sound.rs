@@ -339,6 +339,58 @@ fn one_in_another() {
     near(scene.left("/comp", [1.5, 2.5, 4.5]), [0.0, 0.45, 0.0]);
 }
 
+/// A fader that is moved while it is heard does not jump: within a block the sound goes from how
+/// loud it was to how loud it is, when it is let go too, and one track not at the cost of others.
+#[test]
+fn a_fader_that_moves_does_not_crackle() {
+    let scene = scene(|tx| {
+        clip(tx, "/cut/a1/a", "/tone", [0.0, 2.0, 4.0], &[]);
+        clip(tx, "/cut/a2/b", "/tone", [0.0, 2.0, 2.0], &[]);
+    });
+    let live = Arc::new(Live::default());
+    let mix = || AudioMix::from_stage(&scene.stage, &p("/cut")).with_live(live.clone());
+    let hold = |level: Option<f64>| {
+        live.hold(level.map(|value| Held {
+            of: p("/cut/a1"),
+            knob: Knob::Level,
+            value,
+        }));
+    };
+    let mut heard: Vec<f32> = Vec::new();
+    let mut playing = mix();
+    for level in [
+        None,
+        Some(-6.0),
+        Some(-60.0),
+        Some(6.0),
+        Some(6.0),
+        None,
+        None,
+    ] {
+        hold(level);
+        let mut out = [[0.0; 2]; 512];
+        let start = i64::from(RATE) + heard.len() as i64;
+        playing.render(start, RATE, &mut out).unwrap();
+        heard.extend(out.iter().map(|s| s[0]));
+    }
+    // The tone is one level all along: what changes is the fader's doing.
+    let most = heard
+        .windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max);
+    assert!(most < 0.003, "it jumps by {most}");
+    let end = |block: usize| heard[512 * (block + 1) - 1];
+    let half = 10_f32.powf(-6.0 / 20.0) * 0.5 + 0.3;
+    for (block, is) in [(0, 0.8), (1, half), (2, 0.3005), (4, 1.2976), (6, 0.8)] {
+        assert!((end(block) - is).abs() < 0.003, "{block}: {}", end(block));
+    }
+    // A mix that is made while something is held begins with that.
+    hold(Some(-60.0));
+    let mut out = [[0.0; 2]; 512];
+    mix().render(i64::from(RATE), RATE, &mut out).unwrap();
+    assert!((out[0][0] - 0.3005).abs() < 1e-3, "{}", out[0][0]);
+}
+
 /// What somebody holds in a mixer is heard at once, and nothing of it is left when it is let go;
 /// each track says how loud it is. The balance of a track is in the mix, too.
 #[test]
@@ -356,7 +408,10 @@ fn what_is_held_is_heard() {
             value,
         }));
         let mut out = [[0.0; 2]; 64];
-        mix.render(i64::from(RATE), RATE, &mut out).unwrap();
+        // (In the first block it only gets there.)
+        for _ in 0..2 {
+            mix.render(i64::from(RATE), RATE, &mut out).unwrap();
+        }
         out[0]
     };
     let [usual] = scene.at("/cut", [1.0]);
