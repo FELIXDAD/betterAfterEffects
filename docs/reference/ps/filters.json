@@ -2460,6 +2460,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -3296,6 +3297,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -3613,6 +3615,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -3989,6 +3992,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -4057,6 +4061,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -4346,6 +4351,7 @@
         }
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-ranges"
       ]

@@ -1,0 +1,1300 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "1280 × 900 px、RGB 8 位，矩形像素层。打开[滤镜库](gallery-effects.md)逐项切换，最后取消，历史状态和步数都未变。坐标为屏幕物理像素。下表矩形从各截图左上起算，左、上、宽、高均折算到 100%。未测多项叠加和提交效果。",
+  "cases": [
+    {
+      "id": "PS-GALLERYCONTROL-001",
+      "covers": [
+        "ps:filter/filter-d528",
+        "ps:menu/filter-d528",
+        "ps:menu/filter-d486"
+      ],
+      "start": "滤镜库 → 玻璃，反相未勾",
+      "action": "单击屏幕物理坐标 (3478, 477)，读数后在原位再点一次",
+      "result": "反相 · Invert 勾上，输入框数值和下拉框索引都不变。第二次点击恢复未勾，数值与索引仍未变。",
+      "screenshot": "toggle-gallery-3-01.png",
+      "sourceCase": "PS-GALLERY-010",
+      "clickPx": [
+        3478,
+        477
+      ],
+      "checked": [
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "PS-GALLERYCONTROL-002",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "滤镜库 → 炭精笔，反相未勾",
+      "action": "单击屏幕物理坐标 (3478, 591)，读数后在原位再点一次",
+      "result": "反相 · Invert 勾上，输入框数值和下拉框索引都不变。第二次点击恢复未勾，数值与索引仍未变。",
+      "screenshot": "toggle-gallery-4-11.png",
+      "sourceCase": "PS-GALLERY-023",
+      "clickPx": [
+        3478,
+        591
+      ],
+      "checked": [
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "PS-GALLERYCONTROL-003",
+      "covers": [
+        "ps:filter/filter-d568",
+        "ps:menu/filter-d568",
+        "ps:menu/filter-d486"
+      ],
+      "start": "滤镜库 → 纹理化，反相未勾",
+      "action": "单击屏幕物理坐标 (3478, 465)，读数后在原位再点一次",
+      "result": "反相 · Invert 勾上，输入框数值和下拉框索引都不变。第二次点击恢复未勾，数值与索引仍未变。",
+      "screenshot": "toggle-gallery-5-06.png",
+      "sourceCase": "PS-GALLERY-032",
+      "clickPx": [
+        3478,
+        465
+      ],
+      "checked": [
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "PS-GALLERYCONTROL-004",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "滤镜库 → 粗糙蜡笔，反相未勾",
+      "action": "单击屏幕物理坐标 (3478, 591)，读数后在原位再点一次",
+      "result": "反相 · Invert 勾上，输入框数值和下拉框索引都不变。第二次点击恢复未勾，数值与索引仍未变。",
+      "screenshot": "toggle-gallery-6-03.png",
+      "sourceCase": "PS-GALLERY-035",
+      "clickPx": [
+        3478,
+        591
+      ],
+      "checked": [
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "PS-GALLERYCONTROL-005",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "滤镜库 → 底纹效果，反相未勾",
+      "action": "单击屏幕物理坐标 (3478, 591)，读数后在原位再点一次",
+      "result": "反相 · Invert 勾上，输入框数值和下拉框索引都不变。第二次点击恢复未勾，数值与索引仍未变。",
+      "screenshot": "toggle-gallery-6-04.png",
+      "sourceCase": "PS-GALLERY-036",
+      "clickPx": [
+        3478,
+        591
+      ],
+      "checked": [
+        false,
+        true,
+        false
+      ]
+    },
+    {
+      "id": "PS-GALLERYCONTROL-006",
+      "covers": [
+        "ps:filter/filter-d594",
+        "ps:menu/filter-d594",
+        "ps:menu/filter-d486",
+        "ps:panel/static.picker"
+      ],
+      "start": "滤镜库 → 霓虹灯光，发光大小 5，发光亮度 15",
+      "action": "单击发光颜色 (3593, 378)，查看拾色器，再点 (2215, 576) 取消",
+      "result": "打开拾色器（发光颜色）· Color Picker (Glow Color)。选 H，十六进制 0000ff 全选，只有 Web 颜色未勾。新旧色均为蓝色，右侧有三角提示。取消后色块仍是 #0000FF。",
+      "screenshot": "neon-picker.png",
+      "after": "toggle-gallery-6-12.png",
+      "sourceCase": "PS-GALLERY-044",
+      "clickPx": [
+        3593,
+        378
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "case": "PS-GALLERYCONTROL-001",
+      "screenshot": "toggle-gallery-3-01.png",
+      "sizePx": [
+        402,
+        373
+      ],
+      "size": [
+        268.0,
+        248.67
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d528",
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            34.67,
+            203.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Invert",
+          "checked": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "勾选框",
+          "rect": [
+            36.67,
+            205.33,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "反相及助记键",
+          "rect": [
+            55.33,
+            205.33,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "checkedBorder": "#0F64D2"
+    },
+    {
+      "case": "PS-GALLERYCONTROL-002",
+      "screenshot": "toggle-gallery-4-11.png",
+      "sizePx": [
+        402,
+        487
+      ],
+      "size": [
+        268.0,
+        324.67
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d558",
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            34.67,
+            279.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Invert",
+          "checked": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "勾选框",
+          "rect": [
+            36.67,
+            281.33,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "反相及助记键",
+          "rect": [
+            55.33,
+            281.33,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "checkedBorder": "#0F64D2"
+    },
+    {
+      "case": "PS-GALLERYCONTROL-003",
+      "screenshot": "toggle-gallery-5-06.png",
+      "sizePx": [
+        402,
+        361
+      ],
+      "size": [
+        268.0,
+        240.67
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d568",
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            34.67,
+            195.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Invert",
+          "checked": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "勾选框",
+          "rect": [
+            36.67,
+            197.33,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "反相及助记键",
+          "rect": [
+            55.33,
+            197.33,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "checkedBorder": "#0F64D2"
+    },
+    {
+      "case": "PS-GALLERYCONTROL-004",
+      "screenshot": "toggle-gallery-6-03.png",
+      "sizePx": [
+        402,
+        487
+      ],
+      "size": [
+        268.0,
+        324.67
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d585",
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            34.67,
+            279.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Invert",
+          "checked": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "勾选框",
+          "rect": [
+            36.67,
+            281.33,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "反相及助记键",
+          "rect": [
+            55.33,
+            281.33,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "checkedBorder": "#0F64D2"
+    },
+    {
+      "case": "PS-GALLERYCONTROL-005",
+      "screenshot": "toggle-gallery-6-04.png",
+      "sizePx": [
+        402,
+        487
+      ],
+      "size": [
+        268.0,
+        324.67
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d586",
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            34.67,
+            279.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Invert",
+          "checked": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "勾选框",
+          "rect": [
+            36.67,
+            281.33,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "反相及助记键",
+          "rect": [
+            55.33,
+            281.33,
+            40.0,
+            11.33
+          ]
+        }
+      ],
+      "checkedBorder": "#0F64D2"
+    },
+    {
+      "case": "PS-GALLERYCONTROL-006",
+      "screenshot": "toggle-gallery-6-12.png",
+      "sizePx": [
+        402,
+        314
+      ],
+      "size": [
+        268.0,
+        209.33
+      ],
+      "originPx": [
+        3415,
+        160
+      ],
+      "filterId": "ps:filter/filter-d594",
+      "controls": [
+        {
+          "kind": "Color",
+          "label": "发光颜色",
+          "en": "Glow Color",
+          "rect": [
+            106.67,
+            133.33,
+            24.0,
+            24.0
+          ],
+          "display": "#0000FF"
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        823,
+        612
+      ],
+      "size": [
+        548.67,
+        408.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            17.33,
+            40.0,
+            286.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "只有 Web 颜色",
+          "rect": [
+            17.33,
+            328.0,
+            114.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "新的",
+          "rect": [
+            330.67,
+            61.33,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "当前",
+          "rect": [
+            330.67,
+            147.33,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            426.0,
+            40.0,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            426.0,
+            74.0,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加到色板",
+          "rect": [
+            426.0,
+            115.33,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜色库",
+          "rect": [
+            426.0,
+            157.33,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "H",
+          "rect": [
+            316.0,
+            200.67,
+            43.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "色相 240",
+          "rect": [
+            366.0,
+            202.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            402.0,
+            202.67,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "S",
+          "rect": [
+            316.0,
+            228.0,
+            42.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "饱和度 100",
+          "rect": [
+            364.67,
+            229.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            400.67,
+            230.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "B",
+          "rect": [
+            316.0,
+            254.67,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "亮度 100",
+          "rect": [
+            364.67,
+            256.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            400.67,
+            256.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "R",
+          "rect": [
+            316.0,
+            286.0,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "红 0",
+          "rect": [
+            365.33,
+            287.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "G",
+          "rect": [
+            316.0,
+            312.67,
+            43.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "绿 0",
+          "rect": [
+            366.0,
+            314.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "B",
+          "rect": [
+            316.0,
+            340.0,
+            42.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "蓝 255",
+          "rect": [
+            364.67,
+            341.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "#",
+          "rect": [
+            316.0,
+            372.67,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "十六进制 0000ff",
+          "rect": [
+            336.67,
+            372.67,
+            74.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "L",
+          "rect": [
+            429.33,
+            200.67,
+            41.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "明度 30",
+          "rect": [
+            478.0,
+            202.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "a",
+          "rect": [
+            428.67,
+            228.0,
+            41.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "a 68",
+          "rect": [
+            478.0,
+            229.33,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "b",
+          "rect": [
+            428.67,
+            254.67,
+            42.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "b -112",
+          "rect": [
+            478.0,
+            256.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "C",
+          "rect": [
+            454.0,
+            287.33,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "青 92",
+          "rect": [
+            478.0,
+            287.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            288.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "M",
+          "rect": [
+            452.0,
+            314.67,
+            18.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "洋红 75",
+          "rect": [
+            478.0,
+            314.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            314.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            454.67,
+            341.33,
+            16.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "黄 0",
+          "rect": [
+            478.0,
+            341.33,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            342.0,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "K",
+          "rect": [
+            454.0,
+            368.67,
+            16.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "黑 0",
+          "rect": [
+            478.0,
+            368.67,
+            30.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            515.33,
+            368.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0000FF",
+        "#474747",
+        "#464646",
+        "#2D2D2D"
+      ],
+      "case": "PS-GALLERYCONTROL-006",
+      "screenshot": "neon-picker.png",
+      "extraFields": [
+        {
+          "label": "色相",
+          "en": "Hue",
+          "display": "240",
+          "unit": "°"
+        },
+        {
+          "label": "饱和度",
+          "en": "Saturation",
+          "display": "100",
+          "unit": "%"
+        },
+        {
+          "label": "亮度",
+          "en": "Brightness",
+          "display": "100",
+          "unit": "%"
+        },
+        {
+          "label": "红",
+          "en": "Red",
+          "display": "0",
+          "unit": null
+        },
+        {
+          "label": "绿",
+          "en": "Green",
+          "display": "0",
+          "unit": null
+        },
+        {
+          "label": "蓝",
+          "en": "Blue",
+          "display": "255",
+          "unit": null
+        },
+        {
+          "label": "十六进制",
+          "en": "Hex",
+          "display": "0000ff",
+          "unit": null
+        },
+        {
+          "label": "明度",
+          "en": "Lightness",
+          "display": "30",
+          "unit": null
+        },
+        {
+          "label": "a",
+          "en": "a",
+          "display": "68",
+          "unit": null
+        },
+        {
+          "label": "b",
+          "en": "b",
+          "display": "-112",
+          "unit": null
+        },
+        {
+          "label": "青",
+          "en": "Cyan",
+          "display": "92",
+          "unit": "%"
+        },
+        {
+          "label": "洋红",
+          "en": "Magenta",
+          "display": "75",
+          "unit": "%"
+        },
+        {
+          "label": "黄",
+          "en": "Yellow",
+          "display": "0",
+          "unit": "%"
+        },
+        {
+          "label": "黑",
+          "en": "Black",
+          "display": "0",
+          "unit": "%"
+        }
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "饱和度与亮度",
+          "rect": [
+            17.33,
+            61.33,
+            256.0,
+            256.0
+          ]
+        },
+        {
+          "label": "色相条",
+          "rect": [
+            285.33,
+            61.33,
+            19.33,
+            256.0
+          ]
+        },
+        {
+          "label": "新色与当前色外框",
+          "rect": [
+            316.0,
+            77.33,
+            60.67,
+            68.67
+          ]
+        },
+        {
+          "label": "十六进制焦点框",
+          "rect": [
+            334.0,
+            368.67,
+            80.0,
+            22.67
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -14188,6 +14188,7 @@
       ],
       "observations": [
         "filter-gallery",
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -15416,6 +15417,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -16173,6 +16175,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -16427,6 +16430,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -16886,6 +16890,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -16915,6 +16920,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
@@ -17141,6 +17147,7 @@
         "hidden"
       ],
       "observations": [
+        "gallery-controls",
         "gallery-effects",
         "gallery-ranges"
       ]

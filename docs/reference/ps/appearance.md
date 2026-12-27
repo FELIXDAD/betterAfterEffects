@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 330 对记录、2090 条用例。321 对包含 layout 数组，共 1349 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 331 对记录、2096 条用例。322 对包含 layout 数组，共 1356 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -24,7 +24,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 路径 | `static.paths` | 可用 | [paths](interaction/paths.md) |
 | 形状 | `static.customshapes` | 可用 | [shapes](interaction/shapes.md) |
 | 工具预设 | `static.toolpresets` | 可用 | [tool-presets](interaction/tool-presets.md) |
-| 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[workspace](interaction/workspace.md) |
+| 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[gallery-controls](interaction/gallery-controls.md)、[workspace](interaction/workspace.md) |
 | 通道 | `static.channels` | 可用 | [channels](interaction/channels.md) |
 | 图层 | `static.layers` | 可用 | [blend-modes](interaction/blend-modes.md)、[clipping](interaction/clipping.md)、[decontaminate](interaction/decontaminate.md)、[layer-style](interaction/layer-style.md)、[layer-style-order](interaction/layer-style-order.md)、[layers](interaction/layers.md)、[rename-layer](interaction/rename-layer.md)、[workspace](interaction/workspace.md) |
 | 图层复合 | `static.comps` | 可用 | [layer-comps](interaction/layer-comps.md) |
@@ -175,6 +175,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [焦点区域](interaction/focus-area.md) | 2 | 1 | 0 | 0 | — |
 | [拾色器（前景色）](interaction/foreground-color.md) | 2 | 1 | 0 | 0 | — |
 | [将图框添加到图层](interaction/frame-from-layers.md) | 2 | 1 | 0 | 0 | — |
+| [滤镜库](interaction/gallery-controls.md) | 6 | 7 | 0 | 0 | — |
 | [滤镜库参数](interaction/gallery-effects.md) | 48 | 47 | 0 | 0 | — |
 | [滤镜库参数下拉框](interaction/gallery-lists.md) | 16 | 16 | 0 | 0 | — |
 | [滤镜库滑块范围](interaction/gallery-ranges.md) | 129 | 94 | 0 | 0 | — |
