@@ -135,3 +135,59 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 版面横向 | 612.67, 129.33, 16.0, 13.33 |
 | 色彩管理折叠行 | 451.33, 166.67, 134.0, 16.67 |
 | 颜色警告图标 | 463.33, 193.33, 24.0, 22.67 |
+
+## 控件中英文和显示状态
+
+下面按控件合并三档尺寸的读数。具体位置见上表及 JSON 的各档布局。英文为对照译名。未单独核对的值保留空白。
+打印机名称不记录。打印机配置文件框灰显，当前文字末尾被省略。说明区下方的“位置和大小”只在拉宽并增高的样本中露出。居中已勾选，顶和左都保留数值并灰显。没有执行打印。
+
+| 控件 | 英文对照 | 类型 | 显示或状态 | 启用 |
+| --- | --- | --- | --- | --- |
+| 匹配打印颜色 | Match Print Colors | Button | 未勾选 | 否 |
+| 色域警告 | Gamut Warning | Button | 未勾选 | 否 |
+| 显示纸张白 | Show Paper White | Button | 未勾选 | 否 |
+| 打印机 | Printer | Static |  | 是 |
+| 打印机 | Printer | ComboBox |  | 是 |
+| 份数 | Copies | Static |  | 是 |
+| 份数 | Copies | Edit | 1 | 是 |
+| 打印设置... | Print Settings… | Button |  | 是 |
+| 版面 | Layout | Static |  | 是 |
+| 颜色管理提醒 | Color Management Reminder | Static |  | 是 |
+| 文档配置文件 | Document Profile | Static |  | 是 |
+| 颜色处理 | Color Handling | Static |  | 是 |
+| 颜色处理 | Color Handling | ComboBox | 打印机管理颜色 | 是 |
+| 打印机配置文件 | Printer Profile | Static |  | 是 |
+| 打印机配置文件 | Printer Profile | ComboBox |  | 否 |
+| 打印类型 | Print Type | ComboBox | 正常打印 | 是 |
+| 渲染方法 | Rendering Intent | Static |  | 是 |
+| 渲染方法 | Rendering Intent | ComboBox | 可感知 | 是 |
+| 黑场补偿 | Black Point Compensation | Button | 未勾选 | 否 |
+| 设置滚动条 | Settings Scroll Bar | ScrollBar |  | 是 |
+| 取消 | Cancel | Button |  | 是 |
+| 完成 | Done | Button |  | 是 |
+| 打印 | Print | Button |  | 是 |
+| 版面纵向 | Portrait | 自绘 | 选中 | — |
+| 版面横向 | Landscape | 自绘 | 未选 | — |
+| 色彩管理折叠行 | Color Management Disclosure | 自绘 |  | — |
+| 颜色警告图标 | Color Warning Icon | 自绘 |  | — |
+| 说明区 | Description Area | Static |  | 是 |
+| 居中 | Center | Button | 勾选 | 是 |
+| 顶 | Top | Static |  | 是 |
+| 顶 | Top | Edit | -1.04 | 否 |
+| 左 | Left | Static |  | 是 |
+| 左 | Left | Edit | -12.082 | 否 |
+
+### 自绘区域补测
+
+矩形按左、上、宽、高折算到 100% px，原点为各图左上角。量文字和标记的可见范围，不据此推算可点击范围。
+
+| 样本 | 标记 | 英文对照 | 可见边界 |
+| --- | --- | --- | --- |
+| print.png | 说明 | Description | 465.33, 431.33, 38.67, 11.33 |
+| print.png | 设置滚动条滑块 | Settings Scroll Thumb | 882.0, 184.0, 12.0, 131.33 |
+| print-wide.png | 说明 | Description | 718.67, 431.33, 38.67, 11.33 |
+| print-wide.png | 位置和大小 | Position and Size | 708.67, 574.0, 75.33, 11.33 |
+| print-wide.png | 位置 | Position | 735.33, 592.67, 23.33, 11.33 |
+| print-wide.png | 设置滚动条滑块 | Settings Scroll Thumb | 1135.33, 184.0, 12.0, 288.67 |
+| print-min.png | 说明 | Description | 465.33, 431.33, 38.67, 11.33 |
+| print-min.png | 设置滚动条滑块 | Settings Scroll Thumb | 882.0, 184.0, 12.0, 131.33 |

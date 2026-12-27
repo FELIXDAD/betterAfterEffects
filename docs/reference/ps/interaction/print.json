@@ -73,7 +73,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Match Print Colors"
         },
         {
           "kind": "Button",
@@ -89,7 +91,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Gamut Warning"
         },
         {
           "kind": "Button",
@@ -105,7 +109,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Paper White"
         },
         {
           "kind": "Static",
@@ -121,7 +127,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer"
         },
         {
           "kind": "ComboBox",
@@ -132,7 +139,8 @@
             250.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Printer"
         },
         {
           "kind": "Static",
@@ -148,7 +156,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copies"
         },
         {
           "kind": "Edit",
@@ -164,7 +173,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "1",
+          "en": "Copies"
         },
         {
           "kind": "Button",
@@ -180,7 +191,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print Settings…"
         },
         {
           "kind": "Static",
@@ -196,7 +208,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Layout"
         },
         {
           "kind": "Static",
@@ -212,7 +225,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Management Reminder"
         },
         {
           "kind": "Static",
@@ -228,7 +242,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Profile"
         },
         {
           "kind": "Static",
@@ -244,7 +259,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Handling"
         },
         {
           "kind": "ComboBox",
@@ -255,7 +271,9 @@
             280.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "打印机管理颜色",
+          "en": "Color Handling"
         },
         {
           "kind": "Static",
@@ -271,7 +289,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -282,7 +301,8 @@
             280.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -293,7 +313,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "正常打印",
+          "en": "Print Type"
         },
         {
           "kind": "Static",
@@ -309,7 +331,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Rendering Intent"
         },
         {
           "kind": "ComboBox",
@@ -320,7 +343,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "可感知",
+          "en": "Rendering Intent"
         },
         {
           "kind": "Button",
@@ -336,18 +361,21 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Black Point Compensation"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "设置滚动条",
           "rect": [
             880.0,
             166.67,
             16.0,
             326.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Settings Scroll Bar"
         },
         {
           "kind": "Button",
@@ -363,7 +391,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -379,7 +408,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -395,7 +425,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print"
         }
       ],
       "frequentColors": [
@@ -415,7 +446,9 @@
             125.33,
             20.67,
             20.67
-          ]
+          ],
+          "selected": true,
+          "en": "Portrait"
         },
         {
           "label": "版面横向",
@@ -424,7 +457,9 @@
             129.33,
             16.0,
             13.33
-          ]
+          ],
+          "selected": false,
+          "en": "Landscape"
         },
         {
           "label": "色彩管理折叠行",
@@ -433,7 +468,8 @@
             166.67,
             134.0,
             16.67
-          ]
+          ],
+          "en": "Color Management Disclosure"
         },
         {
           "label": "颜色警告图标",
@@ -442,14 +478,38 @@
             193.33,
             24.0,
             22.67
-          ]
+          ],
+          "en": "Color Warning Icon"
+        },
+        {
+          "label": "说明",
+          "en": "Description",
+          "rect": [
+            465.33,
+            431.33,
+            38.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "设置滚动条滑块",
+          "en": "Settings Scroll Thumb",
+          "rect": [
+            882.0,
+            184.0,
+            12.0,
+            131.33
+          ],
+          "color": "#474747"
         }
       ],
       "screenshot": "print.png",
       "fields": [
         {
           "label": "份数",
-          "display": "1"
+          "display": "1",
+          "en": "Copies"
         }
       ],
       "styleResizable": true,
@@ -512,7 +572,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Match Print Colors"
         },
         {
           "kind": "Button",
@@ -528,7 +590,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Gamut Warning"
         },
         {
           "kind": "Button",
@@ -544,7 +608,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Paper White"
         },
         {
           "kind": "Static",
@@ -560,7 +626,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer"
         },
         {
           "kind": "ComboBox",
@@ -571,7 +638,8 @@
             250.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Printer"
         },
         {
           "kind": "Static",
@@ -587,7 +655,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copies"
         },
         {
           "kind": "Edit",
@@ -603,7 +672,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "1",
+          "en": "Copies"
         },
         {
           "kind": "Button",
@@ -619,7 +690,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print Settings…"
         },
         {
           "kind": "Static",
@@ -635,7 +707,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Layout"
         },
         {
           "kind": "Static",
@@ -651,7 +724,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Management Reminder"
         },
         {
           "kind": "Static",
@@ -667,7 +741,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Profile"
         },
         {
           "kind": "Static",
@@ -683,7 +758,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Handling"
         },
         {
           "kind": "ComboBox",
@@ -694,7 +770,9 @@
             280.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "打印机管理颜色",
+          "en": "Color Handling"
         },
         {
           "kind": "Static",
@@ -710,7 +788,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -721,7 +800,8 @@
             280.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -732,7 +812,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "正常打印",
+          "en": "Print Type"
         },
         {
           "kind": "Static",
@@ -748,7 +830,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Rendering Intent"
         },
         {
           "kind": "ComboBox",
@@ -759,7 +842,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "可感知",
+          "en": "Rendering Intent"
         },
         {
           "kind": "Button",
@@ -775,11 +860,13 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Black Point Compensation"
         },
         {
           "kind": "Static",
-          "label": null,
+          "label": "说明区",
           "rect": [
             722.67,
             448.0,
@@ -791,7 +878,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Description Area"
         },
         {
           "kind": "Button",
@@ -807,7 +895,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Center"
         },
         {
           "kind": "Static",
@@ -823,7 +913,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Top"
         },
         {
           "kind": "Edit",
@@ -839,7 +930,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "-1.04",
+          "en": "Top"
         },
         {
           "kind": "Static",
@@ -855,7 +948,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Left"
         },
         {
           "kind": "Edit",
@@ -871,18 +965,21 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "-12.082",
+          "en": "Left"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "设置滚动条",
           "rect": [
             1133.33,
             166.67,
             16.0,
             472.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Settings Scroll Bar"
         },
         {
           "kind": "Button",
@@ -898,7 +995,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -914,7 +1012,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -930,7 +1029,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print"
         }
       ],
       "frequentColors": [
@@ -950,7 +1050,9 @@
             125.33,
             20.67,
             20.67
-          ]
+          ],
+          "selected": true,
+          "en": "Portrait"
         },
         {
           "label": "版面横向",
@@ -959,7 +1061,9 @@
             129.33,
             16.0,
             13.33
-          ]
+          ],
+          "selected": false,
+          "en": "Landscape"
         },
         {
           "label": "色彩管理折叠行",
@@ -968,7 +1072,8 @@
             166.67,
             134.0,
             16.67
-          ]
+          ],
+          "en": "Color Management Disclosure"
         },
         {
           "label": "颜色警告图标",
@@ -977,22 +1082,69 @@
             193.33,
             24.0,
             22.67
+          ],
+          "en": "Color Warning Icon"
+        },
+        {
+          "label": "说明",
+          "en": "Description",
+          "rect": [
+            718.67,
+            431.33,
+            38.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "位置和大小",
+          "en": "Position and Size",
+          "rect": [
+            708.67,
+            574.0,
+            75.33,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "位置",
+          "en": "Position",
+          "rect": [
+            735.33,
+            592.67,
+            23.33,
+            11.33
           ]
+        },
+        {
+          "label": "设置滚动条滑块",
+          "en": "Settings Scroll Thumb",
+          "rect": [
+            1135.33,
+            184.0,
+            12.0,
+            288.67
+          ],
+          "color": "#474747"
         }
       ],
       "screenshot": "print-wide.png",
       "fields": [
         {
           "label": "份数",
-          "display": "1"
+          "display": "1",
+          "en": "Copies"
         },
         {
           "label": "顶",
-          "display": "-1.04"
+          "display": "-1.04",
+          "en": "Top"
         },
         {
           "label": "左",
-          "display": "-12.082"
+          "display": "-12.082",
+          "en": "Left"
         }
       ],
       "styleResizable": true,
@@ -1055,7 +1207,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Match Print Colors"
         },
         {
           "kind": "Button",
@@ -1071,7 +1225,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Gamut Warning"
         },
         {
           "kind": "Button",
@@ -1087,7 +1243,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Paper White"
         },
         {
           "kind": "Static",
@@ -1103,7 +1261,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer"
         },
         {
           "kind": "ComboBox",
@@ -1114,7 +1273,8 @@
             250.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Printer"
         },
         {
           "kind": "Static",
@@ -1130,7 +1290,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copies"
         },
         {
           "kind": "Edit",
@@ -1146,7 +1307,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "1",
+          "en": "Copies"
         },
         {
           "kind": "Button",
@@ -1162,7 +1325,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print Settings…"
         },
         {
           "kind": "Static",
@@ -1178,7 +1342,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Layout"
         },
         {
           "kind": "Static",
@@ -1194,7 +1359,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Management Reminder"
         },
         {
           "kind": "Static",
@@ -1210,7 +1376,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Profile"
         },
         {
           "kind": "Static",
@@ -1226,7 +1393,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Handling"
         },
         {
           "kind": "ComboBox",
@@ -1237,7 +1405,9 @@
             280.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "打印机管理颜色",
+          "en": "Color Handling"
         },
         {
           "kind": "Static",
@@ -1253,7 +1423,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -1264,7 +1435,8 @@
             280.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Printer Profile"
         },
         {
           "kind": "ComboBox",
@@ -1275,7 +1447,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "正常打印",
+          "en": "Print Type"
         },
         {
           "kind": "Static",
@@ -1291,7 +1465,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Rendering Intent"
         },
         {
           "kind": "ComboBox",
@@ -1302,7 +1477,9 @@
             82.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "display": "可感知",
+          "en": "Rendering Intent"
         },
         {
           "kind": "Button",
@@ -1318,18 +1495,21 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Black Point Compensation"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "设置滚动条",
           "rect": [
             880.0,
             166.67,
             16.0,
             326.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Settings Scroll Bar"
         },
         {
           "kind": "Button",
@@ -1345,7 +1525,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1361,7 +1542,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -1377,7 +1559,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print"
         }
       ],
       "frequentColors": [
@@ -1397,7 +1580,9 @@
             125.33,
             20.67,
             20.67
-          ]
+          ],
+          "selected": true,
+          "en": "Portrait"
         },
         {
           "label": "版面横向",
@@ -1406,7 +1591,9 @@
             129.33,
             16.0,
             13.33
-          ]
+          ],
+          "selected": false,
+          "en": "Landscape"
         },
         {
           "label": "色彩管理折叠行",
@@ -1415,7 +1602,8 @@
             166.67,
             134.0,
             16.67
-          ]
+          ],
+          "en": "Color Management Disclosure"
         },
         {
           "label": "颜色警告图标",
@@ -1424,14 +1612,38 @@
             193.33,
             24.0,
             22.67
-          ]
+          ],
+          "en": "Color Warning Icon"
+        },
+        {
+          "label": "说明",
+          "en": "Description",
+          "rect": [
+            465.33,
+            431.33,
+            38.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "设置滚动条滑块",
+          "en": "Settings Scroll Thumb",
+          "rect": [
+            882.0,
+            184.0,
+            12.0,
+            131.33
+          ],
+          "color": "#474747"
         }
       ],
       "screenshot": "print-min.png",
       "fields": [
         {
           "label": "份数",
-          "display": "1"
+          "display": "1",
+          "en": "Copies"
         }
       ],
       "styleResizable": true,
