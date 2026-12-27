@@ -62,6 +62,39 @@
       "action": "点击右边向左 12 px、向下 14.67 px 处的菜单",
       "result": "共 10 项，弹层 [123.33, 232.67] px。按 Esc 返回。",
       "screenshot": "measurement-log-menu.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-006",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "普通像素层 A，无选区，测量记录在前",
+      "action": "单击面板菜单按钮 (3276, 1871)",
+      "result": "共 10 项，灰显 5 项，另有 3 条分隔线。",
+      "screenshot": "popup-measurement-log.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-007",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "测量记录菜单展开",
+      "action": "移到“设置测量比例” (3453, 1530)，停留 780 毫秒",
+      "result": "向右展开。共 2 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-measurement-log-0.png"
+    },
+    {
+      "id": "PS-MEASUREMENTLOG-008",
+      "covers": [
+        "ps:panel/static.measurement",
+        "ps:menu/window-2880"
+      ],
+      "start": "测量记录菜单展开",
+      "action": "移到“选择数据点” (3453, 1561)，停留 780 毫秒",
+      "result": "向右展开。共 1 项，灰显 0 项，另有 0 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-measurement-log-1.png"
     }
   ],
   "layout": [
@@ -343,6 +376,484 @@
         ]
       ],
       "screenshot": "measurement-log-wide.png"
+    },
+    {
+      "sizePx": [
+        185,
+        349
+      ],
+      "size": [
+        123.33,
+        232.67
+      ],
+      "origin": [
+        2194.0,
+        1008.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            119.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "设置测量比例",
+          "en": "Set Measurement Scale",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            119.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "选择数据点",
+          "en": "Select Data Points",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            119.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2860,
+          "label": "记录测量",
+          "en": "Record Measurements",
+          "submenu": false,
+          "shortcutRef": "panels-004"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            119.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            119.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2883,
+          "label": "全选",
+          "en": "Select All",
+          "submenu": false,
+          "shortcutRef": "panels-005"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            119.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2884,
+          "label": "全部取消选择",
+          "en": "Deselect All",
+          "submenu": false,
+          "shortcutRef": "panels-006"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            119.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2885,
+          "label": "导出所选测量",
+          "en": "Export Selected Measurements",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-007"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            119.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2886,
+          "label": "删除所选测量",
+          "en": "Delete Selected Measurements",
+          "submenu": false,
+          "shortcutRef": "panels-008"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            154.0,
+            119.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            119.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 2887,
+          "label": "自动显示面板",
+          "en": "Auto Show Panel",
+          "submenu": false,
+          "shortcutRef": "panels-009"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            182.0,
+            119.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            119.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7964,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-010"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            119.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7965,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-011"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            96.67,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            96.67,
+            14.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            119.33,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            72.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            18.67,
+            138.0,
+            73.33,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            157.33,
+            119.33,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            7.33,
+            166.0,
+            84.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            185.33,
+            119.33,
+            0.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            194.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            214.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-MEASUREMENTLOG-006",
+      "screenshot": "popup-measurement-log.png",
+      "originPx": [
+        3291,
+        1512
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#A0A0A0",
+        "#6D6D6D",
+        "#C0C0C0",
+        "#CE8736"
+      ]
+    },
+    {
+      "sizePx": [
+        107,
+        68
+      ],
+      "size": [
+        71.33,
+        45.33
+      ],
+      "origin": [
+        2313.33,
+        1008.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            67.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 2841,
+          "label": "默认值",
+          "en": "Default",
+          "submenu": false,
+          "shortcutRef": "panels-001"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            67.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2842,
+          "label": "自定",
+          "en": "Custom",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-002"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            48.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            20.0,
+            27.33,
+            30.0,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-MEASUREMENTLOG-007",
+      "screenshot": "popup-measurement-log-0.png",
+      "originPx": [
+        3470,
+        1512
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#873600",
+        "#F0F0CE",
+        "#ABF0F0"
+      ]
+    },
+    {
+      "sizePx": [
+        103,
+        37
+      ],
+      "size": [
+        68.67,
+        24.67
+      ],
+      "origin": [
+        2313.33,
+        1028.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            64.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 2851,
+          "label": "自定",
+          "en": "Custom",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-003"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            42.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-MEASUREMENTLOG-008",
+      "screenshot": "popup-measurement-log-1.png",
+      "originPx": [
+        3470,
+        1543
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#863500",
+        "#F0F0CE",
+        "#CEF0F0"
+      ]
     }
   ],
   "menuGroups": [
