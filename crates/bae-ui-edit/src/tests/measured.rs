@@ -1546,3 +1546,82 @@ fn a_bin_of_what_is_selected() {
     };
     assert_eq!(own("Shift+B"), [("edit.new_bin".to_owned(), true)]);
 }
+
+/// PR-TIMELINE-252 to 264: what is under the playhead is selected once it is somewhere else,
+/// whichever of the two halves is targeted; by hand something else can be selected meanwhile.
+#[test]
+fn the_selection_follows_the_playhead() {
+    let mut b = four();
+    let go = |b: &mut Bench, to: f64| {
+        b.look_at(to);
+        b.frame(Vec::new());
+        b.picked()
+    };
+    assert_eq!(go(&mut b, 2.4), "");
+    b.action("edit.follow", Value::Null);
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    assert_eq!(go(&mut b, 2.44), "V1 2 A1 2");
+    b.action("edit.go", json!({"to": "next"}));
+    b.frame(Vec::new());
+    assert_eq!((b.now(), b.picked()), (4.0, "V1 4 A1 4".to_owned()));
+    b.click(at("V2", 1.0));
+    b.frame(Vec::new());
+    assert_eq!((b.now(), b.picked()), (4.0, String::new()));
+    assert_eq!(go(&mut b, 5.6), "V1 4 A1 4");
+    // Behind the last one there is nothing.
+    assert_eq!(go(&mut b, 8.0), "V1 4 A1 4");
+    assert_eq!(go(&mut b, 6.64), "V1 6 A1 6");
+    let target = |b: &mut Bench, of: &str| b.action("edit.target", json!({"of": of}));
+    target(&mut b, "audio");
+    assert_eq!(go(&mut b, 0.68), "V1 0 A1 0");
+    target(&mut b, "audio");
+    target(&mut b, "video");
+    assert_eq!(go(&mut b, 3.0), "V1 2 A1 2");
+    target(&mut b, "audio");
+    assert_eq!(go(&mut b, 6.76), "V1 6 A1 6");
+    // Off: what is selected stays, wherever it goes.
+    assert_eq!(go(&mut b, 0.68), "V1 0 A1 0");
+    b.action("edit.follow", Value::Null);
+    assert_eq!(go(&mut b, 2.0), "V1 0 A1 0");
+}
+
+/// PR-TIMELINE-242 to 251: E brings the ends that are selected to the playhead, as they were
+/// selected; not into another clip.
+#[test]
+fn a_selected_end_goes_to_the_playhead() {
+    let mut b = four();
+    let before = b.picture();
+    let none = Modifiers::NONE;
+    let rest = "4-6@4 6-8@4";
+    for (now, click, keys, first) in [
+        (2.4, None, none, "0-2@4 2-4@4"),
+        (2.4, Some(3.0), none, "0-2@4 2-4@4"),
+        (1.76, Some(1.95), none, "0-1.76@4 2-4@4"),
+        (2.4, Some(2.05), none, "0-2@4 2.4-4@4.4"),
+        (2.4, Some(2.0), Modifiers::COMMAND, "0-2.4@4 2.4-4@4.4"),
+        (2.4, Some(1.95), none, "0-2@4 2-4@4"),
+        (1.76, Some(2.05), none, "0-2@4 2-4@4"),
+        (2.0, Some(2.0), Modifiers::COMMAND, "0-2@4 2-4@4"),
+    ] {
+        b.action("edit.deselect_all", Value::Null);
+        b.look_at(now);
+        if let Some(x) = click {
+            b.with(keys, |b| b.click(at("V1", x)));
+        }
+        b.action("edit.extend_edit", Value::Null);
+        let wanted = [format!("V1 {first} {rest}"), format!("A1 {first} {rest}")];
+        assert_eq!(b.picture(), wanted, "{now} {click:?}");
+        assert_eq!(b.now(), now);
+        if b.picture() != before {
+            b.undo();
+        }
+        assert_eq!(b.picture(), before);
+    }
+    // The picture alone.
+    b.action("edit.deselect_all", Value::Null);
+    b.look_at(2.4);
+    b.with(Modifiers::ALT, |b| b.click(at("V1", 2.05)));
+    b.action("edit.extend_edit", Value::Null);
+    assert_eq!(b.picture()[0], format!("V1 0-2@4 2.4-4@4.4 {rest}"));
+    assert_eq!(b.picture()[1], before[1]);
+}

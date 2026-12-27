@@ -251,6 +251,7 @@ impl Panel for TimelinePanel {
         if let Some(comp) = session.made.take() {
             cx.invoke_with(bae_ui::action::ids::SHOW, json!({ "path": comp }));
         }
+        session.follow();
         let whole = ui.available_rect_before_wrap();
         ui.painter().rect_filled(whole, 0.0, colors::PANEL);
         let Some(t) = session.timeline().cloned() else {
