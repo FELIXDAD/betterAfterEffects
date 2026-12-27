@@ -1,0 +1,36 @@
+name: tmp bpr stack
+on: { push: { branches: ['tmp/bpr-stack'] } }
+permissions: { contents: read }
+concurrency: { group: 'stack-${{ github.ref }}', cancel-in-progress: true }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: '0', BAE_GPU_VALIDATION: '0' }
+jobs:
+  check:
+    strategy: { fail-fast: false, matrix: { group: ["ui/smooth ui/attributes ui/through ui/hold ui/frame","ui/files ui/drag-keys ui/controls-look ui/round-three ui/to-comp"] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config fonts-noto-cjk fontconfig
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: bpr-linux, cache-all-crates: true, save-if: 'false' }
+      - run: |
+          bad=0
+          say() { echo "RESULT $b $*" | tee -a sum; }
+          for b in ${{ matrix.group }}; do
+            git checkout -q --detach origin/$b
+            cargo clippy --locked --no-deps --keep-going -p bae-ui-edit -p bae-edit -p bae-ui-panels -p bae-motion -p bae-effects --all-targets -- -D warnings > log 2>&1 && say clippy ok || { bad=1; say clippy FAILED; grep -E '^error' -A12 log | head -80; }
+            for t in '-p bae-ui-edit --lib -- --skip pictures_come' '-p bae-edit' '-p bae-ui-panels --lib -- --skip footage_the_renderers --skip disk_frames' '-p bae-media --test sequence_sound' '-p bae-media --lib mix'; do
+              cargo test --locked --no-fail-fast $t > log 2>&1 && ok=ok || { ok=FAILED; bad=1; }
+              say "$t $ok $(grep '^test result' log | cut -c14-60 | tr '\n' '|')"
+              [ $ok = ok ] || grep -E '^error|FAILED|panicked' -A5 log | head -80
+            done
+          done
+          echo; cat sum; exit $bad
+      - if: "!cancelled() && contains(matrix.group, 'one-frame')"
+        run: mkdir -p sheets && BAE_PICTURES=$PWD/sheets cargo test --locked -p bae-ui-edit --lib pictures_of_the_windows
+      - if: "!cancelled() && contains(matrix.group, 'one-frame')"
+        uses: actions/upload-artifact@v4
+        with: { name: sheets, path: sheets, retention-days: 3 }
