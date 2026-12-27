@@ -702,8 +702,8 @@ impl Draw<'_, '_> {
                     let can = !matches!(is, Is::NotDone | Is::Idle(_)) && self.is_so(part.when);
                     let on = is == Is::Now(Value::On(true));
                     // (What is on has a check mark behind it, not the bar of what is pointed at.)
-                    let room = if on { "      " } else { "" };
-                    let line = egui::Button::selectable(false, part.name.get()).right_text(room);
+                    let line = egui::Button::selectable(false, part.name.get());
+                    let line = if on { line.right_text("      ") } else { line };
                     let mut line = ui.add_enabled(can, line);
                     if on {
                         let at = line.rect.right_center() - vec2(10.0, 0.0);
