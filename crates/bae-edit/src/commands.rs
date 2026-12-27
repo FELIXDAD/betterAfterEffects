@@ -11,7 +11,7 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::draft::{Draft, Edge, Refused};
+use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Put, STILL, Trim, Way, part_of, three_points};
 use crate::paste::PasteClips;
 use crate::place::nearest_frame;
@@ -51,8 +51,9 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
-    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only; how far a gap closes when a track in step has no room is not measured
+    // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;
+    r.register(CloseGap)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
     r.register(LinkClips)?;
     r.register(ResolveOverlaps)?;
@@ -823,6 +824,40 @@ impl Command for DeleteClips {
     fn run(&self, tx: &mut Transaction<'_>, p: DeleteParams) -> Result<(), CommandError> {
         edit(tx, &first(&p.clips)?.clone(), |draft| {
             draft.delete(&p.clips, p.linked, p.ripple, p.sync_lock)
+        })
+    }
+}
+
+pub struct CloseGap;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct CloseGapParams {
+    pub sequence: PrimPath,
+    /// The gap of this track at `at`; when left out all gaps that every track has.
+    pub track: Option<PrimPath>,
+    #[serde(default)]
+    pub at: Time,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+impl Command for CloseGap {
+    type Params = CloseGapParams;
+    type Output = ();
+    const ID: &'static str = "gap.close";
+    const TITLE: &'static str = "Close Gap";
+    const DESCRIPTION: &'static str = "Close a gap between clips: what follows moves up, on the tracks with their sync lock on too, as far as all of them have room.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: CloseGapParams) -> Result<(), CommandError> {
+        edit(tx, &p.sequence, |draft| {
+            let Some(track) = &p.track else {
+                return draft.close_gaps().map(|_| ());
+            };
+            let mut all = draft.timeline().tracks.iter();
+            match all.position(|t| t.info.path == *track) {
+                Some(track) => draft.close_gap(track, p.at, p.sync_lock),
+                None => refuse(format!("{track} is not a track of it")),
+            }
         })
     }
 }

@@ -49,6 +49,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Clip Settings", "剪辑设置"),
     ("Reveal in Project", "在项目中显示"),
     ("Not made yet", "还没做"),
+    ("Go to Gap", "转到间隔"),
+    ("Close Gap", "封闭间隙"),
     ("Clip", "剪辑"),
     ("Position in the sequence", "序列中的位置"),
     ("Enable", "启用"),

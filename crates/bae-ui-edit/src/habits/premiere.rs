@@ -97,6 +97,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit.reveal", "Reveal in Project"),
         ("edit.nudge", "Nudge Clip Selection"),
         ("edit.nest", "Nest..."),
+        ("edit.go_to_gap", "Go to Gap"),
+        ("edit.close_gap", "Close Gap"),
     ],
     // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
@@ -139,6 +141,23 @@ pub static PREMIERE: Habits = Habits {
         ("clip_link_or_not", ("edit.link", "")),
         ("clip_unlink", ("edit.link", r#"{"on":false}"#)),
         ("clip_nest", ("edit.nest", "")),
+        ("sequence_close_gap", ("edit.close_gap", "")),
+        (
+            "sequence_go_to_gap_next_in_sequence",
+            ("edit.go_to_gap", r#"{"to":"next"}"#),
+        ),
+        (
+            "sequence_go_to_gap_previous_in_sequence",
+            ("edit.go_to_gap", r#"{"to":"previous"}"#),
+        ),
+        (
+            "sequence_go_to_gap_next_in_track",
+            ("edit.go_to_gap", r#"{"to":"next","track":true}"#),
+        ),
+        (
+            "sequence_go_to_gap_previous_in_track",
+            ("edit.go_to_gap", r#"{"to":"previous","track":true}"#),
+        ),
         (
             "clip_video_options_time_interpolation_frame_sampling",
             (
@@ -381,6 +400,8 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+-", ("edit.track_height", r#"{"of":"video","by":-1}"#)),
         ("Alt+=", ("edit.track_height", r#"{"of":"audio","by":1}"#)),
         ("Alt+-", ("edit.track_height", r#"{"of":"audio","by":-1}"#)),
+        ("Shift+;", ("edit.go_to_gap", r#"{"to":"next"}"#)),
+        ("Cmd+Shift+;", ("edit.go_to_gap", r#"{"to":"previous"}"#)),
         ("Shift+=", ("edit.track_height", r#"{"by":1}"#)),
         ("Shift+-", ("edit.track_height", r#"{"by":-1}"#)),
         ("Cmd+I", ("edit.import", "")),

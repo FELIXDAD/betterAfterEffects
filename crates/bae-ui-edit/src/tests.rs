@@ -174,6 +174,7 @@ impl Bench {
             self.said.push(id.clone());
             let own = [
                 "clip.",
+                "gap.",
                 "track.",
                 "sequence.",
                 "marker.",
@@ -1065,6 +1066,31 @@ fn a_right_click_selects_what_it_is_on() {
     right(&mut b, at("V1", 3.03));
     assert!(b.session.lock().points.is_some());
     assert_eq!(b.selected(), 0);
+}
+
+/// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind
+/// the last clip there is none.
+#[test]
+fn a_gap_is_picked_and_closed() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(4.0, 6.0);
+    b.plain();
+    b.click(at("V1", 3.0));
+    assert_eq!(b.selected(), 0);
+    let gap = b.session.lock().gap().map(|(_, g)| (g.start, g.end));
+    assert_eq!(gap, Some((s(2.0), s(4.0))));
+    b.action("edit.clear", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-2@4 2-4@4", "A1 0-2@4 2-4@4"]);
+    assert!(b.stage.undo(&b.author).is_some());
+    b.frame(Vec::new());
+    b.click(at("V1", 7.0));
+    assert!(b.session.lock().gap().is_none());
+    b.session.lock().go_to(s(1.0));
+    b.action("edit.go_to_gap", json!({"to": "next"}));
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+    b.action("edit.close_gap", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
 }
 
 /// Where no sequence is open yet, what is dragged onto the timeline makes one and is in it.

@@ -620,6 +620,39 @@ impl Draft<'_> {
         Ok(count)
     }
 
+    /// Closes the gap of a track at `at`: what follows moves up, on the tracks with their sync
+    /// lock on too, as far as all of them have room (PR-TIMELINE-025, 172 and 175).
+    pub fn close_gap(&mut self, track: usize, at: Time, sync_lock: bool) -> Result<(), Refused> {
+        self.unlocked(track)?;
+        let Some(gap) = self.timeline().gap_at(track, at) else {
+            return refuse("there is no gap");
+        };
+        let all = self.in_sync(&[track], sync_lock).into_iter();
+        let all: Vec<_> = all.map(|t| (t, gap.start, gap.end)).collect();
+        match self.close(&all) > Time::ZERO {
+            true => Ok(()),
+            false => refuse("the gap is not one on the other tracks that move along"),
+        }
+    }
+
+    /// Closes all gaps that all tracks have (PR-TIMELINE-169); how many.
+    pub fn close_gaps(&mut self) -> Result<usize, Refused> {
+        let t = self.timeline();
+        let (gaps, tracks) = (t.gaps(|_| true), t.tracks.len());
+        if (0..tracks).any(|i| t.tracks[i].info.locked && !t.tracks[i].clips().is_empty()) {
+            return refuse("a track is locked");
+        }
+        // From the end on, so that the ones before stay where they are.
+        for gap in gaps.iter().rev() {
+            let all: Vec<_> = (0..tracks).map(|i| (i, gap.start, gap.end)).collect();
+            self.close(&all);
+        }
+        match gaps.len() {
+            0 => refuse("there is no gap that all tracks have"),
+            n => Ok(n),
+        }
+    }
+
     /// Takes clips away. `ripple`: what follows moves up, on the tracks with
     /// their sync lock on too, as far as all of them have room.
     pub fn delete(
