@@ -391,13 +391,9 @@ const CAPTION_AREA: AttrDef = choice(
         "bottom_right",
     ],
 );
-const CAPTION_OFFSET: AttrDef = AttrDef::new(
-    "caption:offset",
-    ValueType::Vec2,
-    DefaultValue::None,
-    false,
-)
-.doc("From there, in pixels.");
+const CAPTION_OFFSET: AttrDef =
+    AttrDef::new("caption:offset", ValueType::Vec2, DefaultValue::None, false)
+        .doc("From there, in pixels.");
 const CAPTION_SHADOW: [AttrDef; 6] = [
     boolean("caption:shadow", true),
     color("caption:shadow_color", BLACK),
