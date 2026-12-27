@@ -9,6 +9,8 @@
 //! (8 k … 192 kHz, 44.1 k family included), so sample positions convert to
 //! [`Time`] exactly.
 
+use std::io::{Read, Seek, SeekFrom};
+
 use crate::meta::AudioInfo;
 use crate::source::MediaError;
 use crate::time::Time;
@@ -184,9 +186,84 @@ pub fn probe(path: &std::path::Path) -> Vec<AudioInfo> {
 /// Encoder delay / padding of MP4-family files (symphonia does not apply it).
 fn mp4_trim(path: &std::path::Path, sample_rate: u32) -> Option<crate::mp4::AudioTrim> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    matches!(ext.as_str(), "mp4" | "m4a" | "m4v" | "mov" | "3gp" | "qt")
-        .then(|| crate::mp4::audio_trim(path, sample_rate))
+    // (Or one by another name: sound saved from the web is often an M4A called
+    // MP3.)
+    let is = matches!(ext.as_str(), "mp4" | "m4a" | "m4v" | "mov" | "3gp" | "qt")
+        || starts_with(path).is_some_and(|b| b[4..8] == *b"ftyp");
+    is.then(|| crate::mp4::audio_trim(path, sample_rate))
         .flatten()
+}
+
+/// The first bytes of a file.
+fn starts_with(path: &std::path::Path) -> Option<[u8; 10]> {
+    let mut bytes = [0; 10];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut bytes)
+        .ok()?;
+    Some(bytes)
+}
+
+/// A file from behind its ID3v2 tags on. The demuxer takes a tag for junk and
+/// looks for the first frame no further than 1 MiB, less than many a cover
+/// has: such a file could not be opened (#2555).
+struct PastTags {
+    file: std::fs::File,
+    from: u64,
+}
+
+impl PastTags {
+    fn open(mut file: std::fs::File) -> std::io::Result<Self> {
+        let mut from = 0;
+        let mut head = [0; 10];
+        loop {
+            file.seek(SeekFrom::Start(from))?;
+            // "ID3", the version, flags, and the length in four times 7 bits.
+            if file.read_exact(&mut head).is_err()
+                || !head.starts_with(b"ID3")
+                || head[6..].iter().any(|b| *b > 127)
+            {
+                break;
+            }
+            let length = head[6..].iter().fold(0, |n, b| n << 7 | u64::from(*b));
+            // (Version 4 may have a footer as long as the header.)
+            let footer = if head[5] & 0x10 != 0 { 10 } else { 0 };
+            from += 10 + length + footer;
+        }
+        // (A tag longer than its file is none.)
+        if from >= file.metadata()?.len() {
+            from = 0;
+        }
+        file.seek(SeekFrom::Start(from))?;
+        Ok(Self { file, from })
+    }
+}
+
+impl Read for PastTags {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for PastTags {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let to = match to {
+            SeekFrom::Start(at) => SeekFrom::Start(at.saturating_add(self.from)),
+            to => to,
+        };
+        let at = self.file.seek(to)?;
+        at.checked_sub(self.from)
+            .ok_or_else(|| std::io::ErrorKind::InvalidInput.into())
+    }
+}
+
+impl symphonia::core::io::MediaSource for PastTags {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        Some(self.file.metadata().ok()?.len() - self.from)
+    }
 }
 
 fn trimmed_count(info: &AudioInfo, trim: crate::mp4::AudioTrim) -> Option<u64> {
@@ -222,7 +299,7 @@ fn open_format(
     let input: Box<dyn symphonia::core::io::MediaSource> = if iso {
         Box::new(crate::mp4::AudioTracks::open(file).map_err(|e| MediaError::io(path, e))?)
     } else {
-        Box::new(file)
+        Box::new(PastTags::open(file).map_err(|e| MediaError::io(path, e))?)
     };
     let stream = MediaSourceStream::new(input, Default::default());
     let mut hint = Hint::new();
@@ -284,27 +361,42 @@ fn ts_from_frames(
     }
 }
 
-/// Native audio stays on the in-process path. Open the optional component
-/// only if the container or audio codec was rejected by the native reader.
+/// Native audio stays on the in-process path. The system's decoder reads what
+/// the native reader rejects or has only half of, and the optional component
+/// what neither reads.
 pub struct FileAudio {
     backend: Reader,
 }
 
 enum Reader {
     Native(Box<NativeAudio>),
+    System(Box<crate::system_sound::SystemSound>),
     Component(Box<crate::component::Sound>),
 }
 
 impl FileAudio {
     /// Opens the first audio stream, retaining a streaming decoder for seeks.
     pub fn open(path: &std::path::Path) -> Result<Self, MediaError> {
-        let backend = match NativeAudio::open(path) {
-            Ok(reader) => Reader::Native(Box::new(reader)),
-            Err(error) => {
-                if !crate::component::installed() || !crate::component::supports(path) {
-                    return Err(error);
+        let native = match NativeAudio::open(path) {
+            Ok(reader) if !reader.may_be_half() => {
+                let backend = Reader::Native(Box::new(reader));
+                return Ok(Self { backend });
+            }
+            Err(error @ MediaError::Io { .. }) => return Err(error),
+            native => native,
+        };
+        let core = native.as_ref().ok().map(NativeAudio::core_rate);
+        let backend = match crate::system_sound::SystemSound::open(path, core) {
+            Ok(reader) => Reader::System(Box::new(reader)),
+            Err(system) => {
+                tracing::debug!(%system, path = %path.display(), "no system decoder for this sound");
+                let component = (crate::component::installed() && crate::component::supports(path))
+                    .then(|| crate::component::Sound::open(path));
+                match (component, native) {
+                    (Some(Ok(reader)), _) => Reader::Component(Box::new(reader)),
+                    (_, Ok(reader)) => Reader::Native(Box::new(reader)),
+                    (Some(Err(error)), _) | (None, Err(error)) => return Err(error),
                 }
-                Reader::Component(Box::new(crate::component::Sound::open(path)?))
             }
         };
         Ok(Self { backend })
@@ -312,6 +404,7 @@ impl FileAudio {
     pub(crate) fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError> {
         match &mut self.backend {
             Reader::Native(reader) => reader.read_window(start, count),
+            Reader::System(reader) => reader.read_window(start, count),
             Reader::Component(reader) => reader.read_window(start, count),
         }
     }
@@ -328,6 +421,7 @@ impl AudioSource for FileAudio {
     fn info(&self) -> &AudioInfo {
         match &self.backend {
             Reader::Native(reader) => &reader.info,
+            Reader::System(reader) => &reader.info,
             Reader::Component(reader) => &reader.info,
         }
     }
@@ -373,6 +467,8 @@ const READ_AHEAD_SECONDS: u64 = 2;
 /// Sample frames decoded before the ones a seek is for: eight packets of AAC,
 /// seven of MP3.
 const PREROLL: u64 = 8192;
+/// Sample frames in a packet of AAC.
+const AAC_PACKET: u64 = 1024;
 
 impl NativeAudio {
     /// Opens the first audio stream of `path`.
@@ -406,6 +502,12 @@ impl NativeAudio {
                 info.frame_count = trimmed_count(&info, trim);
                 trim.priming
             }
+            // A stream of AAC says nothing of it: its first packet is only there to
+            // begin with (AE leaves it out too).
+            None if format.format_info().short_name == "aac" => {
+                info.frame_count = info.frame_count.map(|n| n.saturating_sub(AAC_PACKET));
+                AAC_PACKET
+            }
             None => 0,
         };
         Ok(NativeAudio {
@@ -424,6 +526,20 @@ impl NativeAudio {
 
     fn channels(&self) -> usize {
         usize::from(self.info.channels)
+    }
+
+    /// Whether this can be the core of HE-AAC: half the sample rate, without the
+    /// high notes and, with parametric stereo, one channel (#2555). Files do not
+    /// always say so; no core is faster than 24 kHz. (A file that says it in its
+    /// header is rejected.)
+    fn may_be_half(&self) -> bool {
+        self.info.codec == "aac" && self.core_rate() <= 24_000
+    }
+
+    /// The sample rate of what is decoded: a file with HE-AAC can say another one.
+    fn core_rate(&self) -> u32 {
+        let rate = self.decoder.codec_params().sample_rate;
+        rate.unwrap_or(self.info.sample_rate)
     }
 
     /// End of the decoded window, in sample frames.
@@ -482,8 +598,10 @@ impl NativeAudio {
             if packet.track_id != self.track_id {
                 continue;
             }
-            let pts = frames_from_ts(packet.pts.get(), self.time_base, self.info.sample_rate)
-                - self.priming as i64;
+            // (The decoder leaves out what the packet has before the sound.)
+            let from = packet.pts.get() + packet.trim_start.get() as i64;
+            let pts =
+                frames_from_ts(from, self.time_base, self.info.sample_rate) - self.priming as i64;
             let decoded = match self.decoder.decode(&packet) {
                 Ok(decoded) => decoded,
                 // A corrupt packet: skip it, like players do.
@@ -515,10 +633,13 @@ impl NativeAudio {
     /// Borrow decoded PCM from the streaming window until the next read.
     pub(crate) fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError> {
         let channels = self.channels();
+        let known = self.info.frame_count.unwrap_or(u64::MAX);
+        // (Demuxers refuse to go there.)
+        if start >= known {
+            return Ok(&[]);
+        }
         // Encoder padding past the valid length is not audio.
-        let end = start
-            .saturating_add(count)
-            .min(self.info.frame_count.unwrap_or(u64::MAX));
+        let end = start.saturating_add(count).min(known);
         let ahead = u64::from(self.info.sample_rate) * READ_AHEAD_SECONDS;
         if start < self.start || start > self.window_end() + ahead {
             self.seek(start)?;

@@ -44,6 +44,7 @@ impl CacheFolders {
         let entry: Entry = serde_json::from_reader(File::open(self.entry(id)).ok()?).ok()?;
         let audio = self.audio(id);
         (entry.source == path
+            && entry.reading == READING
             && fs::metadata(&audio).is_ok_and(|m| m.is_file() && m.len() == entry.bytes))
         .then_some(audio)
     }
@@ -67,6 +68,7 @@ impl CacheFolders {
             &Entry {
                 source: path.to_owned(),
                 bytes,
+                reading: READING,
             },
         )?;
         audio.persist(self.audio(id))?;
@@ -120,7 +122,14 @@ impl CacheFolders {
 struct Entry {
     source: PathBuf,
     bytes: u64,
+    /// The [`READING`] it was made with.
+    #[serde(default)]
+    reading: u32,
 }
+
+/// Goes up when files are read differently: what was kept before is made again.
+/// 1: HE-AAC as a whole, not its core alone.
+const READING: u32 = 1;
 
 /// IEEE float WAV, preserving the decoder's native channel count, sample rate and headroom.
 fn write_pcm(source: &mut FileAudio, file: &mut File) -> io::Result<u64> {
