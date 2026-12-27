@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::effect::{self, NewEffect};
 use super::*;
 use crate::place::{self, Placed};
 use crate::{LAYERS, MASK, query};
@@ -118,6 +119,9 @@ pub struct NewArt {
     /// about its own middle.
     #[serde(default)]
     pub mask: Option<Box<NewMask>>,
+    /// Its effects, the first done first.
+    #[serde(default)]
+    pub effects: Vec<NewEffect>,
 }
 
 /// Artwork that says how much of another shows: as much as this is light.
@@ -296,6 +300,9 @@ pub(super) fn add_as(
         for (attr, value) in new.set {
             set(tx, &mask, &attr, value)?;
         }
+    }
+    for effect in new.effects {
+        effect::add(tx, &path, &effect)?;
     }
     Ok(path)
 }

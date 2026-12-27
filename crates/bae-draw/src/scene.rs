@@ -13,9 +13,10 @@ use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, Picture, StrokeStyle,
 };
 
+use crate::effects::Soft;
 use crate::place::{self, Placed};
 use crate::query::Shown;
-use crate::{look, query, shape, swatches};
+use crate::{effects, look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
 /// `None`, nothing is drawn.
@@ -30,6 +31,11 @@ pub trait Sources {
     fn picture(&self, stage: &Stage, asset: &PrimPath) -> Option<Arc<Picture>>;
     /// Red, green and blue of cyan, magenta, yellow and black, by the drawing's profile.
     fn ink(&self, drawing: &PrimPath, inks: [f64; 4]) -> Option<[f64; 3]>;
+    /// The picture of an effect, made of `items` with so many pixels an inch.
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        let _ = (items, soft, resolution);
+        None
+    }
 }
 
 /// Neither letters nor pictures; inks as their colors say.
@@ -108,21 +114,58 @@ impl<'s> Painter<'s> {
             return Vec::new();
         }
         let own = to * Placed::of(&view).matrix();
+        let mut items = self.whole_of(art, &view, own, deep);
+        if let Some(mask) = query::mask(self.stage, art) {
+            items = self.masked(&mask, items, own, deep);
+        }
+        let opacity = percent(&view, "transform:opacity");
+        let blend = blend(view.value("blend_mode"));
+        whole(items, opacity, blend, on("isolated"))
+    }
+
+    /// One object with its effects, but not seen through: what an .ai file has it draw. `to`: from
+    /// the coordinates of what it is in.
+    pub fn undimmed(&self, art: &PrimPath, to: Affine) -> Vec<DrawItem> {
+        let view = self.stage.prim(art);
+        view.map_or(Vec::new(), |view| {
+            self.whole_of(art, &view, to * Placed::of(&view).matrix(), 0)
+        })
+    }
+
+    fn whole_of(
+        &self,
+        art: &PrimPath,
+        view: &PrimView<'_>,
+        own: Affine,
+        deep: usize,
+    ) -> Vec<DrawItem> {
         let is = |t: &PrimType| view.is_a(t);
+        let effects = effects::sets(self.stage, art);
+        // How many of them it was drawn with already.
+        let mut done = 0;
         let mut items = if is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER) {
-            let items = self.group(art, &view, own, deep);
-            match is_live_paint(&view) {
+            let items = self.group(art, view, own, deep);
+            match is_live_paint(view) {
                 true => side_by_side(items),
                 false => items,
             }
         } else if is(&PrimType::ART_PATH) {
-            let outline = shape::outline(&view);
+            let outline = shape::outline(view);
             let path = outline.map(|o| linear(own) * place::bez_path(&o));
-            path.map_or(Vec::new(), |path| self.looks(&view, &path, own, None))
+            let around = if effects.is_empty() {
+                0.0
+            } else {
+                around(view)
+            };
+            let path = path.map(|path| effects::outlined(path, &effects, around));
+            path.map_or(Vec::new(), |(path, count)| {
+                done = count;
+                self.looks(view, &path, own, None)
+            })
         } else if is(&PrimType::ART_TEXT) {
-            self.text(art, &view, own)
+            self.text(art, view, own)
         } else if is(&PrimType::ART_IMAGE) {
-            self.image(&view, own)
+            self.image(view, own)
         } else if is(&PrimType::ART_INSTANCE) && deep < MAX_DEPTH {
             let symbol = view.value("source").and_then(Value::as_prim_ref);
             let inside = symbol.map(|s| query::artwork(self.stage, s));
@@ -130,12 +173,14 @@ impl<'s> Painter<'s> {
         } else {
             Vec::new()
         };
-        if let Some(mask) = query::mask(self.stage, art) {
-            items = self.masked(&mask, items, own, deep);
+        if done < effects.len() {
+            let ppi = self.stage.prim(&self.drawing);
+            let ppi = ppi.and_then(|v| v.value("raster:resolution")?.as_f64());
+            let ppi = ppi.unwrap_or(300.0);
+            let make = |items: &[DrawItem], soft: &Soft| self.sources.soft(items, soft, ppi);
+            items = effects::done(items, &effects[done..], ppi, &make);
         }
-        let opacity = percent(&view, "transform:opacity");
-        let blend = blend(view.value("blend_mode"));
-        whole(items, opacity, blend, on("isolated"))
+        items
     }
 
     /// A picture; grey as large as it is where it cannot be read.
@@ -632,6 +677,25 @@ fn stroke(
     vec![DrawItem::Layer(cut)]
 }
 
+/// How far the widest stroke of a path goes beyond its outline.
+pub fn around(view: &PrimView<'_>) -> f64 {
+    let one = |item: &String| {
+        let of = |what: &str| view.value(&look::attr(item, what));
+        let kind = of("kind").and_then(Value::as_str);
+        let off = of("visible") == Some(&Value::Bool(false));
+        if !item.starts_with("stroke") || off || kind.is_none_or(|kind| kind == "none") {
+            return 0.0;
+        }
+        let wide = of("width").and_then(Value::as_f64).unwrap_or(1.0);
+        match of("align").and_then(Value::as_str) {
+            Some("inside") => 0.0,
+            Some("outside") => wide,
+            _ => wide / 2.0,
+        }
+    };
+    look::items(view).iter().map(one).fold(0.0, f64::max)
+}
+
 /// Its faces lie side by side.
 pub(crate) fn is_live_paint(view: &PrimView<'_>) -> bool {
     view.value("live:kind").and_then(Value::as_str) == Some("live_paint")
@@ -735,7 +799,8 @@ fn whole(
     vec![DrawItem::Layer(LayerDraw::new(opacity, blend, items))]
 }
 
-fn place_item(item: &mut DrawItem, by: Affine) {
+/// Moves `item`, and what it is painted with.
+pub fn place_item(item: &mut DrawItem, by: Affine) {
     match item {
         DrawItem::Fill(f) => f.transform = by * f.transform,
         DrawItem::Stroke(s) => s.transform = by * s.transform,
