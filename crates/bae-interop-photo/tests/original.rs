@@ -124,11 +124,11 @@ fn a_comp_of_an_imported_file_looks_the_same_and_is_live() {
                 .collect();
             assert!(off.max() <= Some(1), "{kind}: {other:?}");
         }
-        // The layer Title is painted on.
+        // The layer Base is painted on. (Title is a text: it is only seen.)
         let photo = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
         let layers = query::all_layers(&desk.stage, &photo);
-        let title = layers.iter().find(|l| l.name == "Title").unwrap();
-        desk.run("photo.fill", json!({"to": title.path, "color": [0, 1, 0]}));
+        let base = layers.iter().find(|l| l.name == "Base").unwrap();
+        desk.run("photo.fill", json!({"to": base.path, "color": [0, 1, 0]}));
         assert!(after.is_none() || desk.picture() != after, "{kind}");
         // All of it is one step.
         let undo = |desk: &mut Desk| desk.stage.undo(&me()).unwrap();

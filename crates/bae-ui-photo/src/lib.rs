@@ -255,6 +255,7 @@ const ZH: &[(&str, &str)] = &[
     ("Canvas Size", "画布大小"),
     ("Save Selection", "存储选区"),
     ("Open Photoshop File", "打开 Photoshop 文件"),
+    ("Edit Original", "编辑原稿"),
     ("Document Settings", "文档设置"),
     ("New Layer", "新建图层"),
     ("Layer Properties", "图层属性"),
