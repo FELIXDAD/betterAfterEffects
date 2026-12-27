@@ -933,12 +933,13 @@ mod tests {
         let file = Path::new("/films/cut.mp4");
         let settings = |values: &Values| Wish::of(values, &of).settings(&of, file);
         let usual = settings(&values);
-        assert_eq!((usual.resize, usual.bit_rate), (None, Some(10_000_000)));
+        assert_eq!((usual.resize, usual.bit_rate), (None, Some(10_370_000)));
         assert_eq!(usual.audio.output, AudioOutput::On);
         for (id, value) in [
             ("match_size", Value::On(false)),
             ("width", Value::Number(1280.0)),
             ("height", Value::Number(720.0)),
+            ("preset", Value::Text("custom".into())),
             ("bitrate", Value::Number(4.5)),
             ("audio_on", Value::On(false)),
         ] {
