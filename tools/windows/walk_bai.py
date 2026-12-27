@@ -32,7 +32,10 @@ WORDS = {
               "Appearance": "外观", "Export for Screens...": "导出为多种屏幕所用格式...",
               "Export for Screens": "导出为多种屏幕所用格式",
               "Open Location after Export": "导出后打开位置",
-              "View": "视图", "Outline": "轮廓", "Show Grid": "显示网格", "Links": "链接"},
+              "View": "视图", "Outline": "轮廓", "Show Grid": "显示网格", "Links": "链接",
+              "Symbols": "符号", "New Symbol": "新建符号", "Place Symbol Instance": "置入符号实例",
+              "Symbol Options": "符号选项", "Back One Level": "返回上一级", "Attributes": "特性",
+              "Overprint Fill": "叠印填充"},
     "en": {},
 }
 
@@ -419,6 +422,60 @@ def newer(w):
     press("V")
 
 
+def alone(w):
+    """A symbol out of a rectangle, another instance of it, and what two clicks go into."""
+    hand = w.hand
+
+    def bar():
+        return w.rect("Back One Level")
+
+    w.drag("M", (0.60, 0.06), (0.68, 0.18))
+    w.step("panel_symbols", w.open_panel("Symbols"), "Window > Symbols")
+    hand.click(w.middle("New Symbol") or w.canvas(0.99, 0.99))
+    w.settle()
+    w.step("symbol_asks", w.rect("Symbol Options"), "New Symbol asks for its name")
+    press("Enter")
+    w.settle(2)
+    there = (w.count("Symbol"), w.count("ArtInstance"))
+    w.step("symbol", there == (1, 1), f"Enter: {there[0]} symbol, {there[1]} instance in place of the rectangle")
+    hand.click(w.middle("Place Symbol Instance") or w.canvas(0.99, 0.99))
+    w.settle(2)
+    w.step("symbol_placed", w.count("ArtInstance") == 2, f"its button: {w.count('ArtInstance')} instances")
+
+    press("V")
+    w.settle(0.8)
+    hand.click(w.canvas(0.64, 0.12), times=2)
+    w.settle(3)
+    w.step("symbol_alone", bar(), "two clicks on an instance: the symbol is alone, the rest is pale")
+    paths = w.count("ArtPath")
+    w.drag("L", (0.62, 0.08), (0.66, 0.16))
+    more = w.count("ArtPath") - paths
+    w.step("symbol_changed", more == 1, f"L and a drag in it: {more} path more, seen in both instances")
+    press("V")
+    w.settle(0.8)
+    hand.click(w.canvas(0.97, 0.97), times=2)
+    w.settle(2)
+    w.step("symbol_left", not bar(), "two clicks beside it: all is there again")
+
+    w.drag("M", (0.70, 0.06), (0.74, 0.12))
+    w.drag("M", (0.75, 0.06), (0.79, 0.12))
+    press("V")
+    w.settle(0.8)
+    # (A frame that touches both and nothing else.)
+    hand.drag(w.canvas(0.69, 0.14), w.canvas(0.80, 0.10))
+    w.settle()
+    groups = w.count("ArtGroup")
+    press("Ctrl+G")
+    w.settle()
+    hand.click(w.canvas(0.72, 0.09), times=2)
+    w.settle(3)
+    w.step("group_alone", w.count("ArtGroup") == groups + 1 and bar(), "Ctrl+G, and two clicks go into the group")
+    press("Esc")
+    w.settle(2)
+    w.step("group_left", not bar(), "Esc: out of it")
+    w.step("panel_attributes", w.open_panel("Attributes") and w.rect("Overprint Fill"), "Window > Attributes")
+
+
 def walk(w, saved, project):
     hand = w.hand
     w.step("empty", w.rect("Type"), "the Home screen, and the menus have Illustrator's names")
@@ -494,6 +551,7 @@ def walk(w, saved, project):
 
     tools(w)
     newer(w)
+    alone(w)
 
     # Kept: as a project, and as an .ai file from the menu.
     press("Ctrl+S")
@@ -501,7 +559,8 @@ def walk(w, saved, project):
     until(lambda: os.path.exists(project), 20, None)
     w.settle(3)
     w.step("save", os.path.exists(project), "Ctrl+S asks for a name and writes the project")
-    w.last = {kind: w.count(kind) for kind in ("ArtPath", "ArtText", "ArtGroup", "Artboard")}
+    kinds = ("ArtPath", "ArtText", "ArtGroup", "Artboard", "Symbol", "ArtInstance")
+    w.last = {kind: w.count(kind) for kind in kinds}
     if w.menu("File", "Save as Illustrator File..."):
         w.choose(saved)
         until(lambda: os.path.exists(saved), 30, None)
