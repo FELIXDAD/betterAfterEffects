@@ -1,0 +1,23 @@
+[package]
+name = "bae-interop-photo"
+description = "Photo documents out of .psd and .psb files, and back into them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-blocks.workspace = true
+bae-model.workspace = true
+bae-photo.workspace = true
+rayon.workspace = true
+rust-motion-psd.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

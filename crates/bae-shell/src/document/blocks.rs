@@ -59,7 +59,7 @@ impl Default for Pixels {
     fn default() -> Self {
         let root = std::env::temp_dir().join("bae-blocks");
         Pixels {
-            blocks: Blocks::new(&root, None),
+            blocks: new_blocks(&root, None),
             root,
             open: OpenBlocks::default(),
             pinned: Mutex::default(),
@@ -72,6 +72,15 @@ impl Default for Pixels {
             had: false,
         }
     }
+}
+
+/// An eighth of the computer's memory for them, half a gigabyte at least: a document of twenty
+/// layers in 4K has 700 MB, and what is not in memory is read and unpacked each time it is seen.
+fn new_blocks(root: &Path, project: Option<&Path>) -> Blocks {
+    let blocks = Blocks::new(root, project);
+    let all = bae_platform::memory::total_bytes().unwrap_or(0);
+    blocks.set_memory((all / 8).max(512 << 20));
+    blocks
 }
 
 fn has_photos(stage: &Stage) -> bool {
@@ -251,7 +260,7 @@ impl Document {
     /// before is saved nowhere, and nobody was asked.
     pub(super) fn renew_blocks(&mut self, unsaved: bool) {
         let location = self.project.location().map(Path::to_owned);
-        let new = Blocks::new(&self.pixels.root, location.as_deref());
+        let new = new_blocks(&self.pixels.root, location.as_deref());
         self.pixels.open.set(Some(new.clone()));
         let old = std::mem::replace(&mut self.pixels.blocks, new.clone());
         let old = Closing {

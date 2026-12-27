@@ -3,7 +3,7 @@
 
 use bae_blocks::{Blocks, Record};
 use bae_model::tiles::Content;
-use bae_model::{CommandError, TileFormat, Tiles, making::fail};
+use bae_model::{BlockName, CommandError, TileFormat, Tiles, making::fail};
 
 use crate::query::ColorMode;
 
@@ -46,6 +46,20 @@ pub fn filled(
     size: [u32; 2],
     color: &[f64],
 ) -> Result<Tiles, CommandError> {
+    let name = of_one(blocks, format, color)?;
+    let [across, down] = size.map(|v| v.div_ceil(u32::from(format.side)) as i32);
+    let mut tiles = Tiles::new(format);
+    let all = (0..down).flat_map(|y| (0..across).map(move |x| [x, y]));
+    tiles.put(all.map(|at| (at, Content::Block(name))));
+    Ok(tiles)
+}
+
+/// A tile of `color`, all of it there. (Of the same color it is the same block.)
+pub fn of_one(
+    blocks: &Blocks,
+    format: TileFormat,
+    color: &[f64],
+) -> Result<BlockName, CommandError> {
     let mut pixel = Vec::new();
     for v in color.iter().chain([&1.0]) {
         level(format, *v, &mut pixel);
@@ -54,10 +68,5 @@ pub fn filled(
     let record = Record::new(format, pixel.repeat(count));
     let record = record.ok_or_else(|| fail("the color does not fit the document"))?;
     blocks.room().map_err(fail)?;
-    let name = blocks.put(record);
-    let [across, down] = size.map(|v| v.div_ceil(u32::from(format.side)) as i32);
-    let mut tiles = Tiles::new(format);
-    let all = (0..down).flat_map(|y| (0..across).map(move |x| [x, y]));
-    tiles.put(all.map(|at| (at, Content::Block(name))));
-    Ok(tiles)
+    Ok(blocks.put(record))
 }

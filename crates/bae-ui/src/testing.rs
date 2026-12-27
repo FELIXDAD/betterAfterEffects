@@ -118,13 +118,20 @@ pub fn drawn_menu_lines(
 /// is left out.)
 #[derive(Default)]
 pub struct Camera {
-    textures: std::collections::HashMap<egui::TextureId, egui::ColorImage>,
+    textures: std::collections::HashMap<egui::TextureId, Texture>,
+}
+
+/// A texture, and how it is looked up.
+struct Texture {
+    image: egui::ColorImage,
+    options: egui::TextureOptions,
 }
 
 impl Camera {
     /// A pass nobody wants to see: only its textures are kept, they are said once.
     pub fn skip(&mut self, mut output: egui::FullOutput) {
         self.learn(&mut output);
+        self.forget(&mut output);
     }
 
     /// The pixels of a pass. All passes of the context before have to have been here.
@@ -134,7 +141,7 @@ impl Camera {
         let screen = ctx.content_rect().size() * scale;
         let size = [screen.x.ceil() as usize, screen.y.ceil() as usize];
         let mut picture = egui::ColorImage::filled(size, egui::Color32::TRANSPARENT);
-        for part in ctx.tessellate(output.shapes, scale) {
+        for part in ctx.tessellate(std::mem::take(&mut output.shapes), scale) {
             let egui::epaint::Primitive::Mesh(mesh) = &part.primitive else {
                 continue;
             };
@@ -153,7 +160,15 @@ impl Camera {
                 );
             }
         }
+        self.forget(&mut output);
         picture
+    }
+
+    /// The textures that are used for the last time in this pass.
+    fn forget(&mut self, output: &mut egui::FullOutput) {
+        for id in output.textures_delta.free.drain() {
+            self.textures.remove(&id);
+        }
     }
 
     fn learn(&mut self, output: &mut egui::FullOutput) {
@@ -161,13 +176,17 @@ impl Camera {
             for delta in deltas {
                 let egui::ImageData::Color(new) = delta.image;
                 match (delta.pos, self.textures.get_mut(&id)) {
-                    (Some([x, y]), Some(old)) => {
+                    (Some([x, y]), Some(Texture { image: old, .. })) => {
                         for (row, line) in new.pixels.chunks(new.size[0]).enumerate() {
                             let at = (y + row) * old.size[0] + x;
                             old.pixels[at..at + line.len()].copy_from_slice(line);
                         }
                     }
-                    _ => _ = self.textures.insert(id, (*new).clone()),
+                    _ => {
+                        let image = (*new).clone();
+                        let options = delta.options;
+                        self.textures.insert(id, Texture { image, options });
+                    }
                 }
             }
         }
@@ -177,7 +196,7 @@ impl Camera {
 /// Fills a triangle: its corners' colors, times the texture, over what is there.
 fn triangle(
     picture: &mut egui::ColorImage,
-    texture: &egui::ColorImage,
+    texture: &Texture,
     clip: egui::Rect,
     mut corners: [egui::epaint::Vertex; 3],
     scale: f32,
@@ -238,16 +257,21 @@ fn triangle(
     }
 }
 
-/// The texture there, between its texels.
-fn sample(texture: &egui::ColorImage, uv: egui::Vec2) -> [f32; 4] {
-    let [wide, high] = texture.size;
-    let (x, y) = (uv.x * wide as f32 - 0.5, uv.y * high as f32 - 0.5);
+/// The texture there, between its texels unless it is one that keeps them apart.
+fn sample(Texture { image, options }: &Texture, uv: egui::Vec2) -> [f32; 4] {
+    let [wide, high] = image.size;
+    let (mut x, mut y) = (uv.x * wide as f32 - 0.5, uv.y * high as f32 - 0.5);
+    if options.magnification == egui::TextureFilter::Nearest {
+        (x, y) = (x.round(), y.round());
+    }
     let (left, top) = (x.floor(), y.floor());
     let (right_part, low_part) = (x - left, y - top);
     let texel = |x: f32, y: f32| {
-        let x = (x.max(0.0) as usize).min(wide - 1);
-        let y = (y.max(0.0) as usize).min(high - 1);
-        texture.pixels[y * wide + x]
+        let at = |v: f32, size: usize| match options.wrap_mode {
+            egui::TextureWrapMode::Repeat => v.rem_euclid(size as f32) as usize % size,
+            _ => (v.max(0.0) as usize).min(size - 1),
+        };
+        image.pixels[at(y, high) * wide + at(x, wide)]
     };
     let four = [
         (texel(left, top), (1.0 - right_part) * (1.0 - low_part)),

@@ -15,7 +15,7 @@ use bae_ui_panels::table::{
 };
 use serde_json::{Map, Value as Json};
 
-use crate::{WORKSPACE, layers, properties, tools};
+use crate::{WORKSPACE, brushes, layers, properties, tools};
 
 bae_ui_panels::tables!(tables);
 
@@ -80,9 +80,10 @@ impl DialogSide for Dialogs {
     }
 }
 
-/// What Properties shows for one kind of layer: not a panel of its own.
-fn is_part_of_properties(window: &Window) -> bool {
-    window.id.starts_with("ps.properties_")
+/// No panel of its own: what Properties shows for one kind of layer, and what opens from the
+/// option bar.
+fn is_part_of_another(window: &Window) -> bool {
+    window.id.starts_with("ps.properties_") || window.id == brushes::PICKER
 }
 
 /// The dialogs, which open with an action of their own name.
@@ -118,7 +119,7 @@ pub fn register(app: &mut AppBuilder) {
         });
     debug_assert!(registered.is_ok(), "{registered:?}");
     for window in tables().all() {
-        if window.place != Place::Panel || is_part_of_properties(window) {
+        if window.place != Place::Panel || is_part_of_another(window) {
             continue;
         }
         if !i18n::has_translation(window.title.en) {
@@ -130,6 +131,10 @@ pub fn register(app: &mut AppBuilder) {
             }
             layers::LAYERS => Box::new(TablePanel::new(window, layers::Layers::new(spawn))),
             properties::PROPERTIES => Box::new(properties::Properties::new(spawn)),
+            "ps.brush_settings" => {
+                let state = crate::state::of(spawn.resources);
+                Box::new(TablePanel::new(window, brushes::Settings(state)))
+            }
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
@@ -158,7 +163,7 @@ mod tests {
         }
         // Every panel can be opened from somewhere, and whatever is to be opened is there.
         for window in all.iter().filter(|w| w.place == Place::Panel) {
-            let shown = window.id == tools::TOOLS || is_part_of_properties(window);
+            let shown = window.id == tools::TOOLS || is_part_of_another(window);
             assert!(shown || opened.contains(window.id), "{}", window.id);
         }
         let missing: Vec<&&str> = (opened.iter())

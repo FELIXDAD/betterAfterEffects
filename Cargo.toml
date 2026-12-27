@@ -65,6 +65,7 @@ needless_pass_by_ref_mut = "warn"
 bae-interop-ae = { path = "crates/bae-interop-ae" }
 bae-edit = { path = "crates/bae-edit" }
 bae-interop-edit = { path = "crates/bae-interop-edit" }
+bae-interop-photo = { path = "crates/bae-interop-photo" }
 bae-interop-psd = { path = "crates/bae-interop-psd" }
 effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
 rust-motion-psd = { version = "1.1.0", default-features = false }
