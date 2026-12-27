@@ -169,10 +169,10 @@ fn differs(layer: &RenderLayer, own: bool) -> bool {
 /// Whether `layer` has more detail than its own comp shows of it at 100 %.
 fn magnifies(layer: &RenderLayer) -> bool {
     match &layer.content {
-        LayerContent::Custom(c) => {
+        LayerContent::Custom(c) if layer.content.has_outlines() => {
             c.provider != crate::input::VECTOR_FOOTAGE_PROVIDER || layer.continuous
         }
-        LayerContent::Footage(_) | LayerContent::Comp(_) => {
+        LayerContent::Footage(_) | LayerContent::Comp(_) | LayerContent::Custom(_) => {
             axis_scales(&layer.transform).min_element() < 1.0 - 1e-6
         }
         _ => false,

@@ -288,9 +288,13 @@ impl RenderComp {
                     path: c.prim.clone(),
                     time: layer.time,
                 }),
-                LayerContent::Custom(c) if c.provider == VECTOR_FOOTAGE_PROVIDER => {
+                LayerContent::Custom(c)
+                    if matches!(&*c.provider, VECTOR_FOOTAGE_PROVIDER | PHOTO_PROVIDER) =>
+                {
                     let footage = c.data.downcast_ref::<VectorFootageRef>();
                     let drawing = footage.and_then(|f| f.drawing.as_ref());
+                    let photo = c.data.downcast_ref::<PhotoRef>().map(|p| &p.of);
+                    let drawing = drawing.or(photo);
                     let all = drawing.map(|d| std::iter::once(&d.drawing).chain(&*d.shows));
                     out.extend(all.into_iter().flatten().map(|path| Dependency {
                         path: path.clone(),
@@ -891,7 +895,26 @@ pub struct VectorFootageRef {
     pub drawing: Option<crate::DrawingRef>,
 }
 
+/// Provider ID of photo documents of the project and their layers
+/// ([`bae_model::document::photo`]): pixels, as large as they are.
+pub const PHOTO_PROVIDER: &str = "bae.photo";
+
+/// What [`PHOTO_PROVIDER`] draws (`CustomContent::data`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PhotoRef {
+    /// The document; its `source` is what of it is shown.
+    pub of: crate::DrawingRef,
+    pub take: bae_model::document::Take,
+    /// How its colors enter the buffers.
+    pub color: Arc<FootageColor>,
+}
+
 impl LayerContent {
+    /// Whether it is drawn anew at every size: shapes, texts, not pixels.
+    pub(crate) fn has_outlines(&self) -> bool {
+        matches!(self, LayerContent::Custom(c) if c.provider != PHOTO_PROVIDER)
+    }
+
     /// Size of the content in layer pixels, when known without decoding.
     pub fn known_size(&self) -> Option<[u32; 2]> {
         match self {

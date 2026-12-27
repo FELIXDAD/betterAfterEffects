@@ -368,11 +368,15 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
     vec3("transform:point_of_interest", [0.0, 0.0, 0.0]).kinds(&["camera", "light"]),
 ];
 
+const TAKE: AttrDef = choice(crate::document::TAKE, "look", crate::document::TAKES)
+    .doc("Of a layer of a photo document: as it is seen there, or its pixels alone.");
+
 const LAYER: &[AttrDef] = &[
     string("name").doc("Display name (may repeat or contain any character)."),
     choice("kind", "solid", LAYER_KINDS).doc("Layer kind; required."),
-    prim_ref("source").doc("Comp (pre-comp) or Asset (footage, solid) providing the pixels/audio; or a drawing, artboard or art layer."),
+    prim_ref("source").doc("Comp (pre-comp) or Asset (footage, solid) providing the pixels/audio; or a drawing, artboard or art layer; or a photo document, or a layer of one."),
     prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
+    TAKE,
     int("label", 1),
     string("comment"),
     time("start_time", 0).doc("Comp time of layer time 0."),
@@ -1472,8 +1476,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "A piece of a source on a track. It begins at `anchor` + `head`, ends at `anchor` + `tail` and shows `anchor_source` + (t - `anchor`) * speed at sequence time t, backwards when `reverse`d. Everything an editor does changes one of these: moving `anchor`, slipping `anchor_source`, trimming `head` or `tail`. Keyframes are in source time. Only bae_edit::query computes with them.",
         attrs: &[
             string("name"),
-            prim_ref("source").doc("An asset, a comp, a sequence, a storyboard panel, or a drawing, artboard or art layer."),
+            prim_ref("source").doc("An asset, a comp, a sequence, a storyboard panel, or a drawing, artboard or art layer, or a photo document or a layer of one."),
             prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
+            TAKE,
             time("anchor", 0).doc("Sequence time."),
             time("anchor_source", 0).doc("The source time shown at the anchor; may be negative."),
             time("head", 0).doc("From the anchor to where the clip begins."),

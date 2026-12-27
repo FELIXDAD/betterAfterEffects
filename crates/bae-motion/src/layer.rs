@@ -253,9 +253,9 @@ pub(crate) fn source_size_and_duration(
             Some(info.duration),
         ));
     }
-    // (A still, as large as its artboard.)
-    if let Some(shown) = bae_model::document::shown(stage, source, None) {
-        return Some((shown.size, None));
+    // (A still, as large as its artboard or its canvas.)
+    if let Some(size) = bae_model::document::still(stage, source) {
+        return Some((size, None));
     }
     let view = stage.prim(source)?;
     if !view.is_a(&PrimType::ASSET) {

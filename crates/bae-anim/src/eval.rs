@@ -552,6 +552,8 @@ struct Deps {
     of: FxHashSet<PrimPath>,
     /// Everything they are in.
     above: FxHashSet<PrimPath>,
+    /// Of these only what they say themselves, not what is in them.
+    own: FxHashSet<PrimPath>,
 }
 
 impl Deps {
@@ -577,7 +579,7 @@ impl Deps {
         match change {
             Change::PrimMoved { from, to } => near(from) || near(to),
             Change::PrimRemoved { path } | Change::Resynced { path } => near(path),
-            other => below(other.path()),
+            other => below(other.path()) || self.own.contains(other.path()),
         }
     }
 }
@@ -1178,7 +1180,10 @@ fn comp_deps(comp: &PrimPath, layers: &[Arc<CompiledLayer>]) -> Deps {
             && let Some(drawing) = &info.drawing
         {
             deps.above.extend(path.ancestors().chain([path.clone()]));
-            if let Ok(boards) = drawing.child(bae_model::document::BOARDS) {
+            // (Of a photo document its canvas; an artboard says that itself.)
+            if info.kind == PHOTO {
+                deps.own.extend([drawing.clone(), path.clone()]);
+            } else if let Ok(boards) = drawing.child(bae_model::document::BOARDS) {
                 deps.add(boards);
             }
         } else if !deps.of.contains(path) {
@@ -1424,7 +1429,10 @@ fn compile_layer(
                 let board = setting_ref(v, bae_model::document::BOARD);
                 let info = match bae_model::document::shown(stage, &p, board.as_ref()) {
                     Some(shown) => drawing_info(shown),
-                    None => asset_info(&av),
+                    None => match bae_model::document::photo(stage, &p) {
+                        Some(photo) => photo_info(photo),
+                        None => asset_info(&av),
+                    },
                 };
                 CompiledSource::Asset(p, info)
             }
@@ -1980,9 +1988,21 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
 
 /// A still as large as the artboard that is shown, drawn as vector footage is.
 fn drawing_info(shown: bae_model::document::Shown) -> AssetInfo {
-    let [width, height] = shown.size.map(|v| v.ceil().max(0.0) as u32);
+    let size = shown.size.map(|v| v.ceil().max(0.0) as u32);
+    still_info("vector", size, shown.drawing)
+}
+
+/// [`AssetInfo::kind`] of a photo document.
+const PHOTO: &str = "photo";
+
+/// A still as large as its canvas.
+fn photo_info(shown: bae_model::document::Photo) -> AssetInfo {
+    still_info(PHOTO, shown.size, shown.photo)
+}
+
+fn still_info(kind: &str, [width, height]: [u32; 2], of: PrimPath) -> AssetInfo {
     AssetInfo {
-        kind: "vector".into(),
+        kind: kind.into(),
         width,
         height,
         pixel_aspect: 1.0,
@@ -1992,7 +2012,7 @@ fn drawing_info(shown: bae_model::document::Shown) -> AssetInfo {
         has_video: true,
         has_audio: false,
         data: None,
-        drawing: Some(shown.drawing),
+        drawing: Some(of),
     }
 }
 

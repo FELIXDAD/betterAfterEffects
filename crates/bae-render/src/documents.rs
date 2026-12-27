@@ -1,16 +1,29 @@
-//! Drawings that layers show ([`bae_model::document`]): which state of one a frame is of. Whoever
-//! draws them ([`crate::VECTOR_FOOTAGE_PROVIDER`]) gets the project as it was then.
+//! Drawings and photo documents that layers show ([`bae_model::document`]): which state of one a
+//! frame is of. Whoever draws them ([`crate::VECTOR_FOOTAGE_PROVIDER`], [`crate::PHOTO_PROVIDER`])
+//! gets the project as it was then.
 //!
 //! What a drawing says is hashed prim by prim and added up: somebody who drags an object of ten
 //! thousand has that one hashed again.
 
 use std::hash::{Hash, Hasher as _};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bae_model::{Change, PrimPath, Stage, Value};
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::AssetFiles;
+
+static PIXELS_CAME: AtomicU64 = AtomicU64::new(0);
+
+/// Pixels are there that a photo document was drawn without: it is drawn again.
+pub fn pixels_came() {
+    PIXELS_CAME.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn pixels_came_at() -> u64 {
+    PIXELS_CAME.load(Ordering::Relaxed)
+}
 
 /// What of a drawing is shown, at one state of the project.
 #[derive(Clone)]

@@ -8,6 +8,8 @@
 
 pub mod command;
 pub mod file;
+#[cfg(feature = "render")]
+pub mod render;
 pub mod stage;
 
 pub use command::PhotoFilesModule;

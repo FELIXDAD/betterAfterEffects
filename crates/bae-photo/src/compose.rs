@@ -8,6 +8,7 @@ use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
 
 use bae_blocks::Record;
+use bae_model::document::Take;
 use bae_model::tiles::Content;
 use bae_model::{BlockName, PrimPath, Stage, TileFormat, Tiles, Value};
 
@@ -127,6 +128,15 @@ pub struct Picture {
     pub unfit: Vec<BlockName>,
 }
 
+/// [`Picture`] before it was rounded.
+#[derive(Clone, Debug)]
+pub struct Floats {
+    /// Row by row: red, green, blue, times how much is there, and that.
+    pub pixels: Vec<[f32; 4]>,
+    pub missing: Vec<BlockName>,
+    pub unfit: Vec<BlockName>,
+}
+
 impl Plan {
     pub fn of(stage: &Stage, photo: &PrimPath) -> Option<Self> {
         let info = query::photo_info(stage, photo)?;
@@ -147,6 +157,41 @@ impl Plan {
             layers,
             lacks,
         })
+    }
+
+    /// Of `photo` only `layer`, on nothing, also if it is hidden; without what is clipped to it.
+    /// ([`Take::Content`]: its opacity and its mask are left out, too.) What cannot be drawn is
+    /// said, and nothing is there.
+    pub fn of_layer(stage: &Stage, photo: &PrimPath, layer: &PrimPath, take: Take) -> Option<Self> {
+        let info = query::photo_info(stage, photo)?;
+        let mut lacks = Vec::new();
+        let layer = Layer {
+            visible: true,
+            ..query::layer(stage, layer)?
+        };
+        let node = node(stage, &info, layer, &mut lacks).map(|node| match take {
+            Take::Look => Node {
+                mode: Mode::Normal,
+                ..node
+            },
+            Take::Content => Node {
+                mode: Mode::Normal,
+                opacity: 1.0,
+                fill: 1.0,
+                mask: None,
+                ..node
+            },
+        });
+        Some(Plan {
+            info,
+            layers: node.into_iter().collect(),
+            lacks,
+        })
+    }
+
+    /// Nothing is outside of this, from and to, as the layers count. `None`: nothing is there.
+    pub fn bounds(&self) -> Option<[[i32; 2]; 2]> {
+        self.layers.iter().filter_map(Node::bounds).reduce(both)
     }
 
     /// The same with other pixels on the layer, or the mask, `of`: a stroke that is not over yet.
@@ -172,8 +217,13 @@ impl Plan {
     /// changes: only layers with something there count. (The same for as long as the program
     /// runs.)
     pub fn stamp(&self, at: [i32; 2]) -> Option<u64> {
+        self.stamp_from(at.map(|v| v * i32::from(SIDE)))
+    }
+
+    /// The same of the picture whose corner is at this pixel of the document.
+    pub fn stamp_from(&self, corner: [i32; 2]) -> Option<u64> {
         let mut hasher = rustc_hash::FxHasher::default();
-        stamps(&self.layers, at, &mut hasher).then(|| hasher.finish())
+        stamps(&self.layers, corner, &mut hasher).then(|| hasher.finish())
     }
 
     /// The tile whose first pixel is `at` × 256, as the layers count.
@@ -183,6 +233,26 @@ impl Plan {
 
     /// The picture whose corner is at this pixel of the document.
     pub fn tile_from(&self, corner: [i32; 2], blocks: &mut dyn Source) -> Picture {
+        let Floats {
+            pixels,
+            missing,
+            unfit,
+        } = self.floats_from(corner, blocks);
+        let mut rgba = Vec::with_capacity(PIXELS * 4);
+        for [r, g, b, a] in pixels {
+            let by = if a > 0.0 { 255.0 / a } else { 0.0 };
+            // (Rounds, and what is out of range is at its end.)
+            rgba.extend([r * by, g * by, b * by, a * 255.0].map(|v| (v + 0.5) as u8));
+        }
+        Picture {
+            rgba,
+            missing,
+            unfit,
+        }
+    }
+
+    /// The same as exactly as it was put together.
+    pub fn floats_from(&self, corner: [i32; 2], blocks: &mut dyn Source) -> Floats {
         let mut draw = Draw {
             at: corner,
             blocks,
@@ -190,16 +260,10 @@ impl Plan {
             info: &self.info,
             levels: self.levels(),
         };
-        let mut out = vec![[0.0; 4]; PIXELS];
-        self.layers.iter().for_each(|n| draw.node(n, &mut out));
-        let mut rgba = Vec::with_capacity(PIXELS * 4);
-        for [r, g, b, a] in out {
-            let by = if a > 0.0 { 255.0 / a } else { 0.0 };
-            // (Rounds, and what is out of range is at its end.)
-            rgba.extend([r * by, g * by, b * by, a * 255.0].map(|v| (v + 0.5) as u8));
-        }
-        Picture {
-            rgba,
+        let mut pixels = vec![[0.0; 4]; PIXELS];
+        self.layers.iter().for_each(|n| draw.node(n, &mut pixels));
+        Floats {
+            pixels,
             missing: draw.lacks.missing,
             unfit: draw.lacks.unfit,
         }
@@ -392,17 +456,43 @@ impl Placed {
     }
 }
 
-/// Whether any of `nodes` has something in the tile; of each that has, its stamp.
-fn stamps(nodes: &[Node], at: [i32; 2], to: &mut rustc_hash::FxHasher) -> bool {
+/// Whether any of `nodes` has something in the picture that begins at `from`; of each that has,
+/// its stamp.
+fn stamps(nodes: &[Node], from: [i32; 2], to: &mut rustc_hash::FxHasher) -> bool {
     let mut some = false;
-    for stamp in nodes.iter().filter_map(|n| n.stamp(at)) {
+    for stamp in nodes.iter().filter_map(|n| n.stamp(from)) {
         stamp.hash(to);
         some = true;
     }
     some
 }
 
+/// What holds both.
+fn both([a, b]: [[i32; 2]; 2], [c, d]: [[i32; 2]; 2]) -> [[i32; 2]; 2] {
+    let of = |f: fn(i32, i32) -> i32, a: [i32; 2], b: [i32; 2]| [f(a[0], b[0]), f(a[1], b[1])];
+    [of(i32::min, a, c), of(i32::max, b, d)]
+}
+
 impl Node {
+    /// Nothing of it is outside.
+    fn bounds(&self) -> Option<[[i32; 2]; 2]> {
+        let side = i32::from(SIDE);
+        match &self.what {
+            What::Pixels(placed) => {
+                let tiles = placed.tiles.places().filter_map(|t| t.first());
+                let of = tiles.map(|t| {
+                    let from = [0, 1].map(|i| t.at[i] * side + placed.at[i]);
+                    [from, from.map(|v| v + side)]
+                });
+                of.reduce(both)
+            }
+            What::Group(layers) => layers.iter().filter_map(Node::bounds).reduce(both),
+            What::Board { at, size, .. } => {
+                Some([*at, [0, 1].map(|i| at[i].saturating_add_unsigned(size[i]))])
+            }
+        }
+    }
+
     fn put(&mut self, of: &PrimPath, tiles: &Arc<Tiles>) -> bool {
         let mask = self.mask.as_mut().and_then(|m| m.pixels.as_mut());
         let own = match &mut self.what {
@@ -424,14 +514,13 @@ impl Node {
     }
 
     /// `None`: nothing of it is there, whatever is set.
-    fn stamp(&self, at: [i32; 2]) -> Option<u64> {
+    fn stamp(&self, from: [i32; 2]) -> Option<u64> {
         let mut hasher = rustc_hash::FxHasher::default();
         let to = &mut hasher;
         (self.mode as u8, self.opacity.to_bits(), self.fill.to_bits()).hash(to);
-        let from = at.map(|v| v * i32::from(SIDE));
         let some = match &self.what {
             What::Pixels(placed) => placed.stamp(from, to),
-            What::Group(layers) => stamps(layers, at, to),
+            What::Group(layers) => stamps(layers, from, to),
             What::Board {
                 at: board,
                 size,
@@ -447,7 +536,7 @@ impl Node {
                 }
                 (board, size).hash(to);
                 ground.map(|g| g.map(f32::to_bits)).hash(to);
-                stamps(layers, at, to) || ground.is_some()
+                stamps(layers, from, to) || ground.is_some()
             }
         };
         if !some {
@@ -461,7 +550,7 @@ impl Node {
                 pixels.stamp(from, to);
             }
         }
-        stamps(&self.clipped, at, to);
+        stamps(&self.clipped, from, to);
         Some(hasher.finish())
     }
 }

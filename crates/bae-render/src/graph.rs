@@ -1890,7 +1890,7 @@ pub(crate) fn plane_depth(
 /// the layer's own, or the comp's for what is drawn anew at every size
 /// ([`Builder::mask`]). (Seen from a camera it may be any size: a guess.)
 fn mask_unit(layer: &RenderLayer, scale: f64) -> f64 {
-    let anew = matches!(layer.content, LayerContent::Custom(_)) || collapses(layer);
+    let anew = layer.content.has_outlines() || collapses(layer);
     if !anew {
         return scale;
     }
@@ -4893,7 +4893,7 @@ impl Builder<'_, '_> {
             f64::from(roi.y1) * scale,
         )
         .round_out();
-        let vector = matches!(layer.content, LayerContent::Custom(_));
+        let vector = layer.content.has_outlines();
         // Whole texels per layer pixel (or layer pixels per texel), so mask
         // texel edges fall on the layer's pixel grid.
         let on_grid = |density: f64| {

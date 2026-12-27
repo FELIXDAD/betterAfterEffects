@@ -382,6 +382,7 @@ pub struct AssetInfo {
     #[serde(skip)]
     pub data: Option<DataRef>,
     /// The drawing this is, or is a part of ([`bae_model::document`]); its `kind` is `vector`.
+    /// Or the photo document; its `kind` is `photo`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawing: Option<PrimPath>,
 }

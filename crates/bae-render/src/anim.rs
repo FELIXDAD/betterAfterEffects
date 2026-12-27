@@ -17,6 +17,7 @@ use bae_anim::{
     CameraState, EvaluatedComp, EvaluatedLayer, EvaluatedPrim, Evaluator, FrameBlending,
     LayerSource, LightState,
 };
+use bae_model::document::Take;
 use bae_model::{LayerKind, PrimPath, Stage, StageEvent, Time};
 use glam::{DAffine2, DMat4, DVec2, DVec3};
 use rustc_hash::FxHasher;
@@ -1234,6 +1235,24 @@ impl AnimEvaluator {
                             color,
                             drawing: Some(drawing),
                         }),
+                    })
+                }
+                // A photo document of the project, or a layer of one: its pixels.
+                "photo" if let Some(photo) = &info.drawing => {
+                    let take = stage.prim(&l.path);
+                    let take = take.map_or_else(Default::default, |v| Take::of(&v));
+                    let of = (self.drawings).get(stage, photo, asset, None, &self.assets);
+                    let color = crate::input::FootageColor::of(stage, asset);
+                    let mut h = FxHasher::default();
+                    (crate::input::PHOTO_PROVIDER, &of, take, &color).hash(&mut h);
+                    // Pixels that came late: it was drawn without them.
+                    crate::documents::pixels_came_at().hash(&mut h);
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::input::PHOTO_PROVIDER.to_owned(),
+                        prim: l.path.clone(),
+                        size: Some([info.width, info.height]),
+                        hash: h.finish(),
+                        data: Arc::new(crate::input::PhotoRef { of, take, color }),
                     })
                 }
                 // Illustrator / PDF footage: vectors drawn by its provider.

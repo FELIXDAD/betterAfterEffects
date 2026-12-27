@@ -246,6 +246,22 @@ fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
     ) {
         tracing::warn!("vector footage source not registered: {error}");
     }
+    // Photo documents that layers show: drawn with or without the Photoshop workspace. They get
+    // the pixels of the project that is open.
+    let blocks = match builder.resource::<bae_blocks::OpenBlocks>() {
+        Some(open) => open.clone(),
+        None => {
+            let open = bae_blocks::OpenBlocks::default();
+            builder.insert_resource(open.clone());
+            open
+        }
+    };
+    if let Err(error) = builder.register_arc::<dyn bae_render::SourceProvider>(
+        bae_render::PHOTO_PROVIDER,
+        std::sync::Arc::new(bae_interop_photo::render::PhotoProvider::new(blocks)),
+    ) {
+        tracing::warn!("photo layer source not registered: {error}");
+    }
     let text = bae_text::render::TextProvider::shared();
     // Expressions' `sourceRectAtTime` measures text and shapes with it.
     text.measure_expressions();

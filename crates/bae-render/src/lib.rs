@@ -87,7 +87,7 @@ pub use bars::{
 pub use blend::{BlendMode, MaskMode, TrackMatteMode};
 pub use cache::{CacheStats, FrameCache, FrameKey};
 pub use camera::Camera;
-pub use documents::DrawingRef;
+pub use documents::{DrawingRef, pixels_came};
 pub use effect::{Effect, EffectLibrary, EffectParams, Store};
 pub use error::{RenderError, TOO_MANY_SHAPES};
 pub use eval::{CompEvaluator, MockEvaluator};
@@ -103,8 +103,8 @@ pub use graph::EffectFrame;
 pub use graph::{RenderGraph, SourceResolver};
 pub use input::{
     CustomContent, Dependency, FootageColor, FootageRef, FrameBlend, InPass, LayerContent,
-    ModelRef, Playing, RenderComp, RenderEffect, RenderLayer, RenderMask, TrackMatte,
-    VECTOR_FOOTAGE_PROVIDER, VectorFootageRef, project_working_space,
+    ModelRef, PHOTO_PROVIDER, PhotoRef, Playing, RenderComp, RenderEffect, RenderLayer, RenderMask,
+    TrackMatte, VECTOR_FOOTAGE_PROVIDER, VectorFootageRef, project_working_space,
 };
 pub use layer_cache::{LayerCache, LayerCacheStats};
 pub use light::{Light, LightKind, Material};
