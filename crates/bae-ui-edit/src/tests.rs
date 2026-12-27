@@ -49,6 +49,7 @@ impl Bench {
     fn new() -> Self {
         let mut commands = CommandRegistry::with_builtins();
         bae_edit::register_commands(&mut commands).unwrap();
+        bae_motion::register_commands(&mut commands);
         let session = SharedEdit::default();
         let mut bench = Bench {
             ctx: bae_ui::testing::ctx_with_fonts(),
@@ -178,6 +179,7 @@ impl Bench {
             self.said.push(id.clone());
             let own = [
                 "attr.",
+                "key.",
                 "clip.",
                 "gap.",
                 "track.",

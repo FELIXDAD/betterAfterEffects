@@ -513,3 +513,77 @@ fn an_end_is_stretched() {
     b.drag(at("V1", 3.97), at("V1", 4.97));
     assert_eq!(b.picture(), four().picture());
 }
+
+/// PR-TOOLS-188 to 203: the pen puts a keyframe on the line and nowhere else, dragged it takes
+/// its time and its value along; the pointer moves a line that has none.
+#[test]
+fn lines_are_bent() {
+    let mut b = four();
+    for kind in [V, A] {
+        let path = b.track(kind, 1);
+        let mut session = b.session.lock();
+        session.view().unwrap().high.insert(path, 64.0);
+    }
+    b.frame(Vec::new());
+    // V1 ends at 214, A1 begins at 219: 100 % and 0 dB are so far below their upper edges.
+    let (opaque, loud) = (150.0 + 15.3, 219.0 + 29.3);
+    let on = |seconds: f32, y: f32| pos2(ZERO + seconds * SECOND, y);
+    let line = |b: &Bench, track: usize, clip: usize, attr: &str| {
+        let t = b.timeline();
+        let all: Vec<_> = t.tracks.iter().filter(|t| !t.clips().is_empty()).collect();
+        let view = b.stage.prim(&all[track].clips()[clip].path).unwrap();
+        let spec = view.attr(attr).cloned().unwrap_or_default();
+        let keys = spec.keyframes.iter();
+        let keys = keys.map(|(t, k)| (t.as_seconds(), k.value.as_f64().unwrap()));
+        (
+            spec.value.and_then(|v| v.as_f64()),
+            keys.collect::<Vec<_>>(),
+        )
+    };
+    let near = |found: &[(f64, f64)], is: (f64, f64)| {
+        let [(t, v)] = found else {
+            panic!("{found:?}");
+        };
+        assert!(
+            (t - is.0).abs() < 0.011 && (v - is.1).abs() < 0.3,
+            "{found:?} {is:?}"
+        );
+    };
+    b.take(Tool::Pen);
+    b.click(on(7.0, loud + 20.0));
+    assert_eq!((b.picked().as_str(), b.said.len()), ("", 0));
+    b.click(on(7.0, loud));
+    assert_eq!(b.picked(), "V1 6 A1 6");
+    near(&line(&b, 1, 3, "audio:level").1, (5.0, 0.0));
+    b.drag(on(7.0, loud), on(7.3, loud + 14.0));
+    near(&line(&b, 1, 3, "audio:level").1, (5.3, -14.9));
+    b.undo();
+    near(&line(&b, 1, 3, "audio:level").1, (5.0, 0.0));
+    b.with(Modifiers::SHIFT, |b| {
+        b.drag(on(7.0, loud), on(7.3, loud + 14.0))
+    });
+    near(&line(&b, 1, 3, "audio:level").1, (5.3, 0.0));
+    b.undo();
+    b.with(Modifiers::ALT, |b| {
+        b.drag(on(7.0, loud), on(7.3, loud + 14.0))
+    });
+    near(&line(&b, 1, 3, "audio:level").1, (5.0, -14.9));
+    b.undo();
+    // It is selected, and goes alone.
+    b.action("edit.clear", Value::Null);
+    assert_eq!(line(&b, 1, 3, "audio:level").1, []);
+    assert_eq!(b.picture(), four().picture());
+
+    b.take(Tool::Selection);
+    b.drag(on(3.0, opaque), on(3.2, opaque + 14.0));
+    let (value, keys) = line(&b, 0, 1, "transform:opacity");
+    assert!(
+        keys.is_empty() && (value.unwrap() - 65.0).abs() < 0.1,
+        "{value:?}"
+    );
+    assert_eq!(b.picture(), four().picture());
+    b.undo();
+    // Farther below the clip is taken.
+    b.drag(on(3.0, opaque + 25.0), on(3.0 + 6.0, opaque + 25.0));
+    assert_eq!(b.picture()[0], "V1 0-2@4 4-6@4 6-8@4 8-10@4");
+}
