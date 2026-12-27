@@ -340,12 +340,17 @@ impl Project {
                 ticks(item.end)
             );
             if let Some((match_name, name, outgoing, incoming)) = &item.transition {
+                let own = item.components.first().map(|c| self.filter(kind, c, ""));
+                let own = own.map_or(String::new(), |id| {
+                    format!("<{kind}FilterComponent ObjectRef=\"{id}\"/>")
+                });
+                let more = &item.settings;
                 writeln!(
                     self.objects,
                     "<{kind}TransitionTrackItem ObjectID=\"{id}\"><TransitionTrackItem>{place}\
                      <DisplayName>{name}</DisplayName><MatchName>{match_name}</MatchName>\
                      <HasOutgoingClip>{outgoing}</HasOutgoingClip>\
-                     <HasIncomingClip>{incoming}</HasIncomingClip></TransitionTrackItem>\
+                     <HasIncomingClip>{incoming}</HasIncomingClip>{more}</TransitionTrackItem>{own}\
                      </{kind}TransitionTrackItem>"
                 )
                 .unwrap();

@@ -180,6 +180,8 @@ impl Reader {
                         kind: transition_kind(how.unwrap_or_default(), &shown),
                         name: shown,
                         match_name: String::new(),
+                        direction: 0,
+                        border: 0.0,
                         params: Vec::new(),
                         raw: None,
                         outgoing: false,

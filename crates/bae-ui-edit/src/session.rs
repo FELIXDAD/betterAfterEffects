@@ -33,15 +33,25 @@ impl SharedEdit {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tool {
     #[default]
+    // Covers in part: `pr:tool/selection`: not tried beside Premiere by hand yet
     Selection,
+    // Covers in part: `pr:tool/track-select-forward`: not tried beside Premiere by hand yet
     TrackForward,
+    // Covers in part: `pr:tool/track-select-backward`: not tried beside Premiere by hand yet
     TrackBackward,
+    // Covers in part: `pr:tool/ripple-edit`: not tried beside Premiere by hand yet
     Ripple,
+    // Covers in part: `pr:tool/rolling-edit`: not tried beside Premiere by hand yet
     Roll,
+    // Covers in part: `pr:tool/razor`: not tried beside Premiere by hand yet
     Razor,
+    // Covers in part: `pr:tool/slip`: not tried beside Premiere by hand yet
     Slip,
+    // Covers in part: `pr:tool/slide`: not tried beside Premiere by hand yet
     Slide,
+    // Covers in part: `pr:tool/hand`: not tried beside Premiere by hand yet
     Hand,
+    // Covers in part: `pr:tool/zoom`: not tried beside Premiere by hand yet
     Zoom,
 }
 

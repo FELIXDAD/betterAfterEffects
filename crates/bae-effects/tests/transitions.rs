@@ -581,3 +581,119 @@ fn a_direction_is_an_option() {
     assert_eq!(of("ADBE Iris Round", 8), None);
     assert_eq!(of("ADBE Wipe", 0), None);
 }
+
+/// Parameters every newer transition has that say nothing about the picture, and those that only
+/// matter once another one, which is said to be missing, is set.
+const QUIET: [&str; 34] = [
+    "Error occurred",
+    "Transition Timing",
+    "Start",
+    "End",
+    "Controls",
+    "",
+    "Seed",
+    "Visual Curve Editor",
+    "Curve Graph",
+    "Applied Version",
+    "Source B Layer",
+    "Overlays Enabled",
+    "Sequence Width",
+    "Sequence Height",
+    "Sequence Pixel Ratio",
+    // Of the focus, the blur, the second tone.
+    "Focus Position",
+    "Invert Focus",
+    "Blur Duration",
+    "Ambient",
+    // Of another way to ease.
+    "Bounces",
+    "Initial Velocity",
+    "Elasticity",
+    "Frequency",
+    "Amplitude",
+    "Decay",
+    "Prevent Undershoot",
+    "Ease",
+    "Stop",
+    "Drive",
+    "Skew Curve",
+    // Of the stroke, of the spin.
+    "Stroke",
+    "Width",
+    "Edge Behavior",
+    "FI Motion Blur Engine",
+];
+const STROKE: [&str; 7] = [
+    "Grow",
+    "Color",
+    "Glow Range",
+    "Shadow Range",
+    "Uniform Shadow",
+    "Enable Motion Blur",
+    "Motion Blur",
+];
+
+/// What reads a project of Premiere's knows these transitions as they are here, and nothing one
+/// of them is saved with is left unsaid.
+#[test]
+fn a_project_is_read_as_they_are() {
+    use bae_interop_edit::transitions::{KNOWN, known};
+    assert_eq!(KNOWN.len(), transitions::all().len());
+    for t in transitions::all() {
+        let name = t.info.match_name.as_str();
+        let known = known(name).unwrap_or_else(|| panic!("{name} is not known"));
+        let mut own: Vec<_> = t.def().params.iter().map(|p| p.id).collect();
+        let mut said = known.params.to_vec();
+        own.sort_unstable();
+        said.sort_unstable();
+        assert_eq!(own, said, "{name}");
+        for (i, side) in known.sides.iter().enumerate() {
+            assert_eq!(
+                transitions::direction(name, *side),
+                Some(i as i64 + 1),
+                "{name}"
+            );
+        }
+        let any = (0..8).any(|bit| transitions::direction(name, 1 << bit).is_some());
+        assert_eq!(any, !known.sides.is_empty(), "{name}");
+    }
+    let saved = include_str!("../../../docs/reference/pr/effects.json");
+    let saved: serde_json::Value = serde_json::from_str(saved).unwrap();
+    let mut newer = 0;
+    for t in saved["transitions"].as_array().unwrap() {
+        let name = t[0].as_str().unwrap();
+        let Some(known) = known(name) else {
+            continue;
+        };
+        // (A new one comes from where it does here.)
+        if let Some(from) = t[2].as_str() {
+            let from: u32 = from.parse().unwrap();
+            assert!(
+                known.usual == from || known.sides.contains(&from),
+                "{name}: {from}"
+            );
+        }
+        if !name.contains("Impact_") {
+            continue;
+        }
+        newer += 1;
+        for p in t[3].as_array().unwrap() {
+            let (id, called) = (p[0].as_u64().unwrap() as u32, p[1].as_str().unwrap());
+            let missing = known.missing.iter().find(|(m, _)| *m == id);
+            if let Some((_, usual)) = missing {
+                let start = match p[2].as_str().unwrap() {
+                    "false" => 0.0,
+                    number => number.parse().unwrap(),
+                };
+                assert_eq!(*usual, start, "{name}: {called}");
+            }
+            let said = known.params.contains(&id) || missing.is_some();
+            let quiet = QUIET.contains(&called) || STROKE.contains(&called);
+            assert!(
+                said || quiet,
+                "{name}: nothing says what {id} {called} does"
+            );
+        }
+    }
+    assert_eq!(newer, 12);
+}

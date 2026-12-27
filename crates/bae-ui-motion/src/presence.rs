@@ -16,8 +16,6 @@
 //! Nothing is locked: two people may change the same property, the document
 //! merges (CRDT); the marks and the notice only say so.
 
-use std::sync::Arc;
-
 use bae_model::{PrimPath, PrimType, Stage};
 use bae_motion::query;
 use bae_ui::presence::{Collaborator, Collaborators};
@@ -27,13 +25,7 @@ use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::session::{Reveal, SharedSession};
 
-/// Everyone else on the project (empty unless it is shared).
-pub(crate) fn others(resources: &bae_app::Resources) -> Arc<[Collaborator]> {
-    resources
-        .get::<Collaborators>()
-        .map(Collaborators::get)
-        .unwrap_or_default()
-}
+pub(crate) use bae_ui_panels::people::others;
 
 /// Others changing `attr` of `path` right now
 /// ([`Collaborator::changing`]).
@@ -154,16 +146,6 @@ pub(crate) fn mark_quad(p: &Painter, quad: [Pos2; 4], c: &Collaborator) {
         &c.name,
         c.color,
     );
-}
-
-/// Dots in the colors of the people who have `comp` open, ending at
-/// `right` (Project panel rows).
-pub(crate) fn dots(p: &Painter, right: Pos2, people: &[Collaborator], comp: &PrimPath) {
-    let mut x = right.x - 3.5;
-    for c in people.iter().filter(|c| c.open.contains(comp)) {
-        p.circle_filled(pos2(x, right.y), 3.0, c.color);
-        x -= 8.0;
-    }
 }
 
 /// The colors of the people who have `comp` open (comp tabs).

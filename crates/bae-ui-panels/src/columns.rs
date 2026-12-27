@@ -2,7 +2,7 @@
 use bae_ui::{tr, widgets};
 use egui::Ui;
 
-pub(crate) struct Column {
+pub struct Column {
     pub title: &'static str,
     pub width: f32,
     pub visible: bool,
@@ -21,14 +21,14 @@ impl Column {
 }
 
 #[derive(Debug, Default, serde::Deserialize, serde::Serialize)]
-pub(crate) struct Columns(std::collections::BTreeSet<String>);
+pub struct Columns(std::collections::BTreeSet<String>);
 
 impl Columns {
     pub fn visible(&self, col: &Column) -> bool {
         col.fixed || col.visible != self.0.contains(col.title)
     }
 
-    pub(crate) fn toggle(&mut self, col: &Column) {
+    pub fn toggle(&mut self, col: &Column) {
         if !col.fixed && !self.0.remove(col.title) {
             self.0.insert(col.title.to_owned());
         }

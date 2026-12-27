@@ -83,15 +83,7 @@ impl CompInfo {
 /// `auto_orient`, that of the layer's kind).
 /// Ignores keyframes (see [`attr_spec`] for animation).
 pub fn static_value(view: &PrimView<'_>, attr: &str) -> Option<Value> {
-    view.value(attr).cloned().or_else(|| {
-        if attr == "auto_orient" && view.is_a(&PrimType::LAYER) {
-            let orient = bae_model::schema::auto_orient(|a| view.value(a)?.as_str());
-            return Some(Value::Enum(orient.to_owned()));
-        }
-        view.prim_type()
-            .and_then(|t| attr_def(t, attr))
-            .and_then(|d| d.default.to_value())
-    })
+    view.static_value(attr)
 }
 
 /// The flag of `attr`'s Constrain Proportions chain (`<attr>_unlinked`, AE's
@@ -132,10 +124,7 @@ fn time(view: &PrimView<'_>, attr: &str) -> Option<Time> {
 
 /// Display name: the `name` attribute, else the prim name.
 pub fn display_name(view: &PrimView<'_>) -> String {
-    match view.value("name") {
-        Some(Value::String(s)) if !s.is_empty() => s.clone(),
-        _ => view.name().to_owned(),
-    }
+    view.display_name()
 }
 
 /// Display name of the prim at `path` (its path name when it does not exist).

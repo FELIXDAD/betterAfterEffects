@@ -42,6 +42,7 @@ flate2.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+bae-interop-edit.workspace = true
 bae-media.workspace = true
 exr.workspace = true
 bae-motion.workspace = true

@@ -625,6 +625,27 @@ impl<'a> PrimView<'a> {
         self.attr(attr)?.value.as_ref()
     }
 
+    /// [`Self::value`], else the schema's default (for `auto_orient`, that of the layer's
+    /// kind). Of an animated attribute it says nothing of the keyframes.
+    pub fn static_value(&self, attr: &str) -> Option<Value> {
+        self.value(attr).cloned().or_else(|| {
+            if attr == "auto_orient" && self.is_a(&PrimType::LAYER) {
+                let orient = crate::schema::auto_orient(|a| self.value(a)?.as_str());
+                return Some(Value::Enum(orient.to_owned()));
+            }
+            let def = crate::schema::attr_def(self.prim_type()?, attr)?;
+            def.default.to_value()
+        })
+    }
+
+    /// What the user calls it: its `name`, else the prim's.
+    pub fn display_name(&self) -> String {
+        match self.value("name") {
+            Some(Value::String(s)) if !s.is_empty() => s.clone(),
+            _ => self.name().to_owned(),
+        }
+    }
+
     /// Names of all attributes with an opinion anywhere (strongest source first).
     pub fn attr_names(&self) -> Vec<&'a str> {
         let mut out: Vec<&'a str> = Vec::new();

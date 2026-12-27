@@ -15,7 +15,7 @@ const OWN_CACHE_BYTES: u64 = 16 << 20;
 
 /// The app's library, else the one the renderers on the app's GPU share
 /// (`None` while no renderer is open).
-pub(crate) fn shared(resources: &Resources) -> Option<Arc<MediaLibrary>> {
+pub fn shared(resources: &Resources) -> Option<Arc<MediaLibrary>> {
     resources.get::<Arc<MediaLibrary>>().cloned().or_else(|| {
         resources
             .get::<Arc<bae_gpu::GpuContext>>()
@@ -27,12 +27,12 @@ pub(crate) fn shared(resources: &Resources) -> Option<Arc<MediaLibrary>> {
 /// (no renderer is open yet, no GPU) one of its own. Without one the guesses
 /// gave up: Interpret Unlabeled Alpha As: Guess made every file straight and
 /// the dialogs' Guess button did nothing.
-pub(crate) fn for_reading(resources: &Resources) -> Arc<MediaLibrary> {
+pub fn for_reading(resources: &Resources) -> Arc<MediaLibrary> {
     shared(resources).unwrap_or_else(own)
 }
 
 /// One of its own, for a few reads.
-pub(crate) fn own() -> Arc<MediaLibrary> {
+pub fn own() -> Arc<MediaLibrary> {
     Arc::new(MediaLibrary::new(
         bae_media::MediaFormats::builtin(),
         Arc::new(bae_media::FrameCache::new(OWN_CACHE_BYTES)),
