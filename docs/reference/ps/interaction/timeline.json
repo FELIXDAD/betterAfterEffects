@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、子菜单和焦点操作未测。",
+  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、灰显命令和焦点操作未测。",
   "cases": [
     {
       "id": "PS-TIMELINE-001",
@@ -106,7 +106,8 @@
             1960.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "Button",
@@ -122,7 +123,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Create Video Timeline"
         }
       ],
       "frequentColors": [
@@ -201,7 +203,251 @@
           "#212121"
         ]
       ],
-      "screenshot": "timeline.png"
+      "screenshot": "timeline.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "首帧",
+          "en": "First Frame",
+          "rect": [
+            10.0,
+            45.33,
+            10.67,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "上一帧",
+          "en": "Previous Frame",
+          "rect": [
+            40.67,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "播放",
+          "en": "Play",
+          "rect": [
+            74.0,
+            44.0,
+            8.67,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "下一帧",
+          "en": "Next Frame",
+          "rect": [
+            104.0,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "声音",
+          "en": "Audio",
+          "rect": [
+            134.67,
+            43.33,
+            6.0,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "设置",
+          "en": "Settings",
+          "rect": [
+            164.67,
+            43.33,
+            10.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "拆分",
+          "en": "Split",
+          "rect": [
+            200.0,
+            41.33,
+            15.33,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "过渡",
+          "en": "Transition",
+          "rect": [
+            233.33,
+            41.33,
+            12.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "创建视频时间轴文字",
+          "en": "Create Video Timeline Label",
+          "rect": [
+            1147.33,
+            96.67,
+            83.33,
+            11.33
+          ],
+          "enabled": true
+        },
+        {
+          "label": "独立下拉箭头",
+          "en": "Dropdown Arrow",
+          "rect": [
+            1252.67,
+            100.0,
+            12.67,
+            6.0
+          ]
+        },
+        {
+          "label": "转换",
+          "en": "Convert",
+          "rect": [
+            6.67,
+            146.67,
+            16.67,
+            6.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "渲染",
+          "en": "Render",
+          "rect": [
+            37.33,
+            143.33,
+            12.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            275.33,
+            148.67,
+            10.0,
+            4.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            401.33,
+            145.33,
+            16.0,
+            7.33
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "第一条竖线",
+          "en": "First Vertical Rule",
+          "rect": [
+            188.67,
+            32.0,
+            1.33,
+            32.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "第二条竖线",
+          "en": "Second Vertical Rule",
+          "rect": [
+            264.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "右侧竖线",
+          "en": "Right Vertical Rule",
+          "rect": [
+            2356.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "顶栏下分隔线",
+          "en": "Toolbar Divider",
+          "rect": [
+            0.67,
+            66.0,
+            2400.0,
+            1.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            302.67,
+            143.33,
+            84.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ]
     },
     {
       "sizePx": [
@@ -222,7 +468,8 @@
             1960.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "Button",
@@ -238,7 +485,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Create Video Timeline"
         }
       ],
       "frequentColors": [
@@ -317,7 +565,251 @@
           "#212121"
         ]
       ],
-      "screenshot": "timeline-min.png"
+      "screenshot": "timeline-min.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "首帧",
+          "en": "First Frame",
+          "rect": [
+            10.0,
+            45.33,
+            10.67,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "上一帧",
+          "en": "Previous Frame",
+          "rect": [
+            40.67,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "播放",
+          "en": "Play",
+          "rect": [
+            74.0,
+            44.0,
+            8.67,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "下一帧",
+          "en": "Next Frame",
+          "rect": [
+            104.0,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "声音",
+          "en": "Audio",
+          "rect": [
+            134.67,
+            43.33,
+            6.0,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "设置",
+          "en": "Settings",
+          "rect": [
+            164.67,
+            43.33,
+            10.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "拆分",
+          "en": "Split",
+          "rect": [
+            200.0,
+            41.33,
+            15.33,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "过渡",
+          "en": "Transition",
+          "rect": [
+            233.33,
+            41.33,
+            12.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "创建视频时间轴文字",
+          "en": "Create Video Timeline Label",
+          "rect": [
+            1147.33,
+            93.33,
+            83.33,
+            11.33
+          ],
+          "enabled": true
+        },
+        {
+          "label": "独立下拉箭头",
+          "en": "Dropdown Arrow",
+          "rect": [
+            1252.67,
+            97.33,
+            12.67,
+            6.0
+          ]
+        },
+        {
+          "label": "转换",
+          "en": "Convert",
+          "rect": [
+            6.67,
+            140.67,
+            16.67,
+            6.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "渲染",
+          "en": "Render",
+          "rect": [
+            37.33,
+            137.33,
+            12.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            275.33,
+            142.67,
+            10.0,
+            4.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            401.33,
+            139.33,
+            16.0,
+            7.33
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "第一条竖线",
+          "en": "First Vertical Rule",
+          "rect": [
+            188.67,
+            32.0,
+            1.33,
+            32.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "第二条竖线",
+          "en": "Second Vertical Rule",
+          "rect": [
+            264.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "右侧竖线",
+          "en": "Right Vertical Rule",
+          "rect": [
+            2356.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "顶栏下分隔线",
+          "en": "Toolbar Divider",
+          "rect": [
+            0.67,
+            66.0,
+            2400.0,
+            1.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            302.67,
+            137.33,
+            84.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ]
     },
     {
       "sizePx": [
@@ -338,7 +830,8 @@
             1960.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "Button",
@@ -354,7 +847,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Create Video Timeline"
         }
       ],
       "frequentColors": [
@@ -433,7 +927,310 @@
           "#212121"
         ]
       ],
-      "screenshot": "timeline-wide.png"
+      "screenshot": "timeline-wide.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "首帧",
+          "en": "First Frame",
+          "rect": [
+            10.0,
+            45.33,
+            10.67,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "上一帧",
+          "en": "Previous Frame",
+          "rect": [
+            40.67,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "播放",
+          "en": "Play",
+          "rect": [
+            74.0,
+            44.0,
+            8.67,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "下一帧",
+          "en": "Next Frame",
+          "rect": [
+            104.0,
+            45.33,
+            10.0,
+            6.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "声音",
+          "en": "Audio",
+          "rect": [
+            134.67,
+            43.33,
+            6.0,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "设置",
+          "en": "Settings",
+          "rect": [
+            164.67,
+            43.33,
+            10.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "拆分",
+          "en": "Split",
+          "rect": [
+            200.0,
+            41.33,
+            15.33,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "过渡",
+          "en": "Transition",
+          "rect": [
+            233.33,
+            41.33,
+            12.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "创建视频时间轴文字",
+          "en": "Create Video Timeline Label",
+          "rect": [
+            1147.33,
+            230.0,
+            83.33,
+            11.33
+          ],
+          "enabled": true
+        },
+        {
+          "label": "独立下拉箭头",
+          "en": "Dropdown Arrow",
+          "rect": [
+            1252.67,
+            233.33,
+            12.67,
+            6.0
+          ]
+        },
+        {
+          "label": "转换",
+          "en": "Convert",
+          "rect": [
+            6.67,
+            413.33,
+            16.67,
+            6.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "渲染",
+          "en": "Render",
+          "rect": [
+            37.33,
+            410.0,
+            12.67,
+            10.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            275.33,
+            415.33,
+            10.0,
+            4.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            401.33,
+            412.0,
+            16.0,
+            7.33
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "第一条竖线",
+          "en": "First Vertical Rule",
+          "rect": [
+            188.67,
+            32.0,
+            1.33,
+            32.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "第二条竖线",
+          "en": "Second Vertical Rule",
+          "rect": [
+            264.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "右侧竖线",
+          "en": "Right Vertical Rule",
+          "rect": [
+            2356.67,
+            30.0,
+            1.33,
+            36.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "顶栏下分隔线",
+          "en": "Toolbar Divider",
+          "rect": [
+            0.67,
+            66.0,
+            2400.0,
+            1.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            302.67,
+            410.0,
+            84.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ]
+    },
+    {
+      "screenshot": "timeline-collapsed.png",
+      "case": "PS-TIMELINE-004",
+      "sizePx": [
+        3603,
+        58
+      ],
+      "size": [
+        2402.0,
+        38.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            14.0,
+            32.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.0,
+            14.67,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            18.67,
+            10.0,
+            7.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "折叠面板组",
+          "en": "Collapsed Dock",
+          "rect": [
+            0.0,
+            7.33,
+            2402.0,
+            31.33
+          ]
+        }
+      ]
     },
     {
       "sizePx": [
