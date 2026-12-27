@@ -16,6 +16,7 @@ use bae_ui_panels::table::{
 };
 use serde_json::{Map, Value as Json, json};
 
+use crate::canvas::wand;
 use crate::selected::SelectedPanel;
 use crate::{
     WORKSPACE, appearance, artboards, colors, documents, gradient, info, state, swatches, tools,
@@ -341,6 +342,7 @@ pub fn register(app: &mut AppBuilder) {
             colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
             swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
             gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
+            wand::PANEL => Box::new(TablePanel::new(window, wand::WandPanel::new(spawn))),
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
