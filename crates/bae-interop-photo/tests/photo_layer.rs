@@ -311,6 +311,9 @@ fn a_layer_of_it_is_shown_alone() {
     assert_eq!(pixel(&content, [-100, 150]), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(pixel(&content, [49, 199]), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(pixel(&content, [51, 150]), [0.0; 4]);
+    desk.set(mask.as_str(), "enabled", Value::Bool(true));
+    let content = desk.draw(&gpu, 1.0).unwrap();
+    assert_eq!(pixel(&content, [-100, 150]), [0.0; 4]);
 }
 
 /// Of a large document only what is seen is there, and from afar smaller.

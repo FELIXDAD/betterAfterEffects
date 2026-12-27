@@ -68,7 +68,8 @@ pub enum Take {
     /// As it is seen there: with its mask, its styles and its opacity.
     #[default]
     Look,
-    /// Its pixels alone, also those beyond the canvas; who shows them does the rest.
+    /// Its pixels as far as its mask lets them, also those beyond the canvas: what After Effects
+    /// has of a layer. Who shows them does the rest.
     Content,
 }
 

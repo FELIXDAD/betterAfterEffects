@@ -369,7 +369,7 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
 ];
 
 const TAKE: AttrDef = choice(crate::document::TAKE, "look", crate::document::TAKES)
-    .doc("Of a layer of a photo document: as it is seen there, or its pixels alone.");
+    .doc("Of a layer of a photo document: as it is seen there, or its pixels (with its mask) alone.");
 
 const LAYER: &[AttrDef] = &[
     string("name").doc("Display name (may repeat or contain any character)."),

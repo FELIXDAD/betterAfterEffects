@@ -160,8 +160,8 @@ impl Plan {
     }
 
     /// Of `photo` only `layer`, on nothing, also if it is hidden; without what is clipped to it.
-    /// ([`Take::Content`]: its opacity and its mask are left out, too.) What cannot be drawn is
-    /// said, and nothing is there.
+    /// ([`Take::Content`]: its opacity is left out, too.) What cannot be drawn is said, and nothing
+    /// is there.
     pub fn of_layer(stage: &Stage, photo: &PrimPath, layer: &PrimPath, take: Take) -> Option<Self> {
         let info = query::photo_info(stage, photo)?;
         let mut lacks = Vec::new();
@@ -178,7 +178,6 @@ impl Plan {
                 mode: Mode::Normal,
                 opacity: 1.0,
                 fill: 1.0,
-                mask: None,
                 ..node
             },
         });
