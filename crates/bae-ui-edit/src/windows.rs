@@ -18,6 +18,7 @@ use serde_json::Value as Json;
 
 use crate::WORKSPACE;
 use crate::dialogs::Dialogs;
+use crate::export::{self, Exports};
 use crate::habits::{Habits, params};
 use crate::mixer;
 use crate::session::SharedEdit;
@@ -31,6 +32,12 @@ use crate::still;
 // Covers in part: `pr:panel/audio-track-mixer`, `pr:PR-AUD-007`: no inputs and outputs, no effects and sends, no automation
 // Covers in part: `pr:panel/audio-clip-mixer`, `pr:PR-AUD-006`: no keyframes written while it plays
 bae_ui_panels::tables!(tables);
+
+/// The window of that name.
+#[cfg(test)]
+pub(crate) fn table(id: &str) -> &'static table::Window {
+    tables().get(id).expect("there is one")
+}
 
 /// Before the names of the menus a right click opens.
 const CONTEXT: &str = "context.";
@@ -143,8 +150,11 @@ pub(crate) fn menu_with(
         chosen: None,
     };
     let most = ui.ctx().content_rect().height() - 24.0;
+    // (All of it, however little room there is below the pointer: the menu goes up as far as it
+    // must. Only what is higher than the window scrolls.)
     egui::ScrollArea::vertical()
         .max_height(most)
+        .min_scrolled_height(most)
         .show(ui, |ui| table::menu(ui, cx, window, &mut lines));
     lines.chosen
 }
@@ -198,6 +208,7 @@ pub(crate) fn register(
     habits: &'static Habits,
     own: &HashSet<&str>,
     program: &SharedEdit,
+    exports: &Exports,
 ) {
     let side = Dialogs::new(program.clone());
     let dialogs = Arc::new(TableDialogs::new(tables(), side));
@@ -215,7 +226,7 @@ pub(crate) fn register(
         if !i18n::has_translation(window.title.en) {
             i18n::register(&[(window.title.en, window.title.zh)]);
         }
-        let session = program.clone();
+        let (session, exports) = (program.clone(), exports.clone());
         let kind = PanelKind::new(window.title.en, move |_| {
             let mixer = |kind| mixer::Mixer::new(session.clone(), kind);
             match window.id {
@@ -223,6 +234,10 @@ pub(crate) fn register(
                     Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
+                export::PAGE => Box::new(TablePanel::new(
+                    window,
+                    export::Page::new(exports.clone(), window),
+                )),
                 _ => Box::new(TablePanel::new(window, NotYet(habits))),
             }
         });
