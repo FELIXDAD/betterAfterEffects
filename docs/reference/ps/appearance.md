@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 355 对记录、2245 条用例。346 对包含 layout 数组，共 1475 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 356 对记录、2247 条用例。347 对包含 layout 数组，共 1476 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -23,7 +23,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 信息 | `static.info` | 可用 | [info](interaction/info.md)、[info-options](interaction/info-options.md) |
 | 路径 | `static.paths` | 可用 | [path-new](interaction/path-new.md)、[paths](interaction/paths.md)、[paths-options](interaction/paths-options.md) |
 | 形状 | `static.customshapes` | 可用 | [shape-group-new](interaction/shape-group-new.md)、[shapes](interaction/shapes.md) |
-| 工具预设 | `static.toolpresets` | 可用 | [tool-presets](interaction/tool-presets.md) |
+| 工具预设 | `static.toolpresets` | 可用 | [tool-preset-new](interaction/tool-preset-new.md)、[tool-presets](interaction/tool-presets.md) |
 | 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[gallery-controls](interaction/gallery-controls.md)、[workspace](interaction/workspace.md) |
 | 通道 | `static.channels` | 可用 | [channel-new](interaction/channel-new.md)、[channels](interaction/channels.md)、[channels-options](interaction/channels-options.md)、[spot-channel-new](interaction/spot-channel-new.md) |
 | 图层 | `static.layers` | 可用 | [blend-modes](interaction/blend-modes.md)、[clipping](interaction/clipping.md)、[decontaminate](interaction/decontaminate.md)、[layer-style](interaction/layer-style.md)、[layer-style-order](interaction/layer-style-order.md)、[layers](interaction/layers.md)、[layers-options](interaction/layers-options.md)、[rename-layer](interaction/rename-layer.md)、[workspace](interaction/workspace.md) |
@@ -395,6 +395,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [时间轴](interaction/timeline.md) | 7 | 5 | 1 | 1 | 21 |
 | [亮度、色阶、曝光与饱和度输入边界](interaction/tonal-ranges.md) | 21 | 5 | 0 | 0 | — |
 | [工具组弹层](interaction/tool-groups.md) | 23 | 20 | 0 | 0 | — |
+| [新建工具预设](interaction/tool-preset-new.md) | 2 | 1 | 0 | 0 | — |
 | [工具预设](interaction/tool-presets.md) | 5 | 4 | 1 | 1 | 22 |
 | [工具栏](interaction/toolbar.md) | 3 | 2 | 0 | 0 | — |
 | [等高线](interaction/trace-contour.md) | 2 | 1 | 0 | 0 | — |

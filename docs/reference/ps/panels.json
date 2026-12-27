@@ -341,6 +341,7 @@
       ],
       "visible": false,
       "observations": [
+        "tool-preset-new",
         "tool-presets"
       ],
       "en": "Tool Presets",
