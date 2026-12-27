@@ -1499,7 +1499,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-691"
     },
     {
       "id": "help-15203",
@@ -1521,7 +1522,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-692"
     },
     {
       "id": "help-15204",
@@ -1543,7 +1545,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-693"
     },
     {
       "id": "help-1",
@@ -1565,7 +1568,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-694"
     },
     {
       "id": "help-d751",
@@ -1635,7 +1639,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-695"
     },
     {
       "id": "help-15009",
@@ -1660,7 +1665,8 @@
       ],
       "observations": [
         "gpu-compatibility"
-      ]
+      ],
+      "shortcutRef": "application-696"
     },
     {
       "id": "help-15019",
@@ -1683,7 +1689,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-697"
     },
     {
       "id": "help-15020",
@@ -1706,7 +1713,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-698"
     },
     {
       "id": "help-d764",
@@ -1729,7 +1737,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-699"
     },
     {
       "id": "help-d765",
@@ -1752,7 +1761,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-700"
     },
     {
       "id": "help-4002",
@@ -1775,7 +1785,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-701"
     },
     {
       "id": "file-10",
@@ -1803,7 +1814,8 @@
       "observations": [
         "home",
         "new-document"
-      ]
+      ],
+      "shortcutRef": "application-001"
     },
     {
       "id": "file-11",
@@ -1853,7 +1865,8 @@
       "observations": [
         "home",
         "open"
-      ]
+      ],
+      "shortcutRef": "application-002"
     },
     {
       "id": "file-1520",
@@ -1877,7 +1890,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-003"
     },
     {
       "id": "file-21",
@@ -1904,7 +1918,8 @@
       ],
       "observations": [
         "open-as"
-      ]
+      ],
+      "shortcutRef": "application-004"
     },
     {
       "id": "file-22",
@@ -1929,7 +1944,8 @@
       ],
       "observations": [
         "open-smart-object"
-      ]
+      ],
+      "shortcutRef": "application-005"
     },
     {
       "id": "file-24",
@@ -1975,7 +1991,8 @@
         "hidden",
         "hidden",
         "hidden"
-      ]
+      ],
+      "shortcutRef": "application-006"
     },
     {
       "id": "file-31",
@@ -1999,7 +2016,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-007"
     },
     {
       "id": "file-37",
@@ -2026,7 +2044,8 @@
       ],
       "occupied": [
         "Ctrl+Alt+W"
-      ]
+      ],
+      "shortcutRef": "application-008"
     },
     {
       "id": "file-46",
@@ -2053,7 +2072,8 @@
       ],
       "occupied": [
         "Ctrl+Alt+P"
-      ]
+      ],
+      "shortcutRef": "application-009"
     },
     {
       "id": "file-1530",
@@ -2080,7 +2100,8 @@
       ],
       "occupied": [
         "Ctrl+Shift+W"
-      ]
+      ],
+      "shortcutRef": "application-010"
     },
     {
       "id": "file-30",
@@ -2104,7 +2125,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-011"
     },
     {
       "id": "file-32",
@@ -2131,7 +2153,8 @@
       ],
       "observations": [
         "save-as"
-      ]
+      ],
+      "shortcutRef": "application-012"
     },
     {
       "id": "file-33",
@@ -2170,7 +2193,8 @@
         "targa-options",
         "tiff-options",
         "webp-options"
-      ]
+      ],
+      "shortcutRef": "application-013"
     },
     {
       "id": "file-34",
@@ -2197,7 +2221,8 @@
       ],
       "occupied": [
         "F12"
-      ]
+      ],
+      "shortcutRef": "application-014"
     },
     {
       "id": "file-5967",
@@ -2267,7 +2292,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-015"
     },
     {
       "id": "file-3443",
@@ -2296,7 +2322,8 @@
       ],
       "observations": [
         "export-as"
-      ]
+      ],
+      "shortcutRef": "application-016"
     },
     {
       "id": "file-2332",
@@ -2323,7 +2350,8 @@
       ],
       "observations": [
         "preferences-export"
-      ]
+      ],
+      "shortcutRef": "application-017"
     },
     {
       "id": "file-1695",
@@ -2352,7 +2380,8 @@
       ],
       "observations": [
         "save-for-web"
-      ]
+      ],
+      "shortcutRef": "application-018"
     },
     {
       "id": "file-d745",
@@ -2379,7 +2408,8 @@
       ],
       "observations": [
         "artboards-to-files"
-      ]
+      ],
+      "shortcutRef": "application-019"
     },
     {
       "id": "file-d746",
@@ -2406,7 +2436,8 @@
       ],
       "observations": [
         "artboards-to-pdf"
-      ]
+      ],
+      "shortcutRef": "application-020"
     },
     {
       "id": "file-d747",
@@ -2433,7 +2464,8 @@
       ],
       "observations": [
         "export-layers"
-      ]
+      ],
+      "shortcutRef": "application-021"
     },
     {
       "id": "file-d748",
@@ -2461,7 +2493,8 @@
       "observations": [
         "comps-to-pdf",
         "comps-to-pdf-unsaved"
-      ]
+      ],
+      "shortcutRef": "application-022"
     },
     {
       "id": "file-d749",
@@ -2488,7 +2521,8 @@
       ],
       "observations": [
         "comps-to-files"
-      ]
+      ],
+      "shortcutRef": "application-023"
     },
     {
       "id": "file-d750",
@@ -2515,7 +2549,8 @@
       ],
       "observations": [
         "export-lookup"
-      ]
+      ],
+      "shortcutRef": "application-024"
     },
     {
       "id": "file-7806",
@@ -2542,7 +2577,8 @@
       ],
       "observations": [
         "data-sets-to-files"
-      ]
+      ],
+      "shortcutRef": "application-025"
     },
     {
       "id": "file-d641",
@@ -2569,7 +2605,8 @@
       ],
       "observations": [
         "paths-to-illustrator"
-      ]
+      ],
+      "shortcutRef": "application-026"
     },
     {
       "id": "file-d642",
@@ -2596,7 +2633,8 @@
       ],
       "observations": [
         "render-video"
-      ]
+      ],
+      "shortcutRef": "application-027"
     },
     {
       "id": "file-5959",
@@ -2642,7 +2680,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-028"
     },
     {
       "id": "file-15202",
@@ -2665,7 +2704,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-029"
     },
     {
       "id": "file-1032",
@@ -2690,7 +2730,8 @@
       ],
       "observations": [
         "place-embedded"
-      ]
+      ],
+      "shortcutRef": "application-030"
     },
     {
       "id": "file-3090",
@@ -2716,7 +2757,8 @@
       "observations": [
         "place-linked",
         "properties-smart-object"
-      ]
+      ],
+      "shortcutRef": "application-031"
     },
     {
       "id": "file-30900",
@@ -2739,7 +2781,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-032"
     },
     {
       "id": "file-3092",
@@ -2761,7 +2804,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-033"
     },
     {
       "id": "file-1180",
@@ -2788,7 +2832,8 @@
       ],
       "observations": [
         "batch"
-      ]
+      ],
+      "shortcutRef": "application-034"
     },
     {
       "id": "file-1696",
@@ -2815,7 +2860,8 @@
       ],
       "observations": [
         "pdf-presentation"
-      ]
+      ],
+      "shortcutRef": "application-035"
     },
     {
       "id": "file-1169",
@@ -2842,7 +2888,8 @@
       ],
       "observations": [
         "create-droplet"
-      ]
+      ],
+      "shortcutRef": "application-036"
     },
     {
       "id": "file-3098",
@@ -2890,7 +2937,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-037"
     },
     {
       "id": "file-d729",
@@ -2917,7 +2965,8 @@
       ],
       "observations": [
         "contact-sheet"
-      ]
+      ],
+      "shortcutRef": "application-038"
     },
     {
       "id": "file-d730",
@@ -2944,7 +2993,8 @@
       ],
       "observations": [
         "photomerge"
-      ]
+      ],
+      "shortcutRef": "application-039"
     },
     {
       "id": "file-d731",
@@ -2971,7 +3021,8 @@
       ],
       "observations": [
         "merge-hdr"
-      ]
+      ],
+      "shortcutRef": "application-040"
     },
     {
       "id": "file-d732",
@@ -2998,7 +3049,8 @@
       ],
       "observations": [
         "auto-lens-correction"
-      ]
+      ],
+      "shortcutRef": "application-041"
     },
     {
       "id": "file-d733",
@@ -3025,7 +3077,8 @@
       ],
       "observations": [
         "conditional-mode-change"
-      ]
+      ],
+      "shortcutRef": "application-042"
     },
     {
       "id": "file-d734",
@@ -3052,7 +3105,8 @@
       ],
       "observations": [
         "fit-image"
-      ]
+      ],
+      "shortcutRef": "application-043"
     },
     {
       "id": "file-d737",
@@ -3079,7 +3133,8 @@
       ],
       "observations": [
         "image-processor"
-      ]
+      ],
+      "shortcutRef": "application-044"
     },
     {
       "id": "file-d738",
@@ -3103,7 +3158,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-045"
     },
     {
       "id": "file-d739",
@@ -3127,7 +3183,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-046"
     },
     {
       "id": "file-d740",
@@ -3151,7 +3208,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-047"
     },
     {
       "id": "file-d741",
@@ -3178,7 +3236,8 @@
       ],
       "observations": [
         "script-events"
-      ]
+      ],
+      "shortcutRef": "application-048"
     },
     {
       "id": "file-d742",
@@ -3205,7 +3264,8 @@
       ],
       "observations": [
         "load-stack"
-      ]
+      ],
+      "shortcutRef": "application-049"
     },
     {
       "id": "file-d743",
@@ -3232,7 +3292,8 @@
       ],
       "observations": [
         "statistics"
-      ]
+      ],
+      "shortcutRef": "application-050"
     },
     {
       "id": "file-d744",
@@ -3259,7 +3320,8 @@
       ],
       "observations": [
         "dicom-files"
-      ]
+      ],
+      "shortcutRef": "application-051"
     },
     {
       "id": "file-1676",
@@ -3286,7 +3348,8 @@
       ],
       "observations": [
         "browse-scripts"
-      ]
+      ],
+      "shortcutRef": "application-052"
     },
     {
       "id": "file-7805",
@@ -3313,7 +3376,8 @@
       ],
       "observations": [
         "import-data-sets"
-      ]
+      ],
+      "shortcutRef": "application-053"
     },
     {
       "id": "file-6362",
@@ -3340,7 +3404,8 @@
       ],
       "observations": [
         "import-video"
-      ]
+      ],
+      "shortcutRef": "application-054"
     },
     {
       "id": "file-d467",
@@ -3367,7 +3432,8 @@
       ],
       "observations": [
         "import-notes"
-      ]
+      ],
+      "shortcutRef": "application-055"
     },
     {
       "id": "file-d766",
@@ -3391,7 +3457,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-056"
     },
     {
       "id": "file-1137",
@@ -3418,7 +3485,8 @@
       ],
       "observations": [
         "file-info"
-      ]
+      ],
+      "shortcutRef": "application-057"
     },
     {
       "id": "file-2101",
@@ -3445,7 +3513,8 @@
       ],
       "observations": [
         "print"
-      ]
+      ],
+      "shortcutRef": "application-058"
     },
     {
       "id": "file-177",
@@ -3469,7 +3538,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-059"
     },
     {
       "id": "file-36",
@@ -3493,7 +3563,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-060"
     },
     {
       "id": "edit-101",
@@ -3527,7 +3598,8 @@
       },
       "observations": [
         "brush-tool"
-      ]
+      ],
+      "shortcutRef": "application-061"
     },
     {
       "id": "edit-132",
@@ -3551,7 +3623,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-062"
     },
     {
       "id": "edit-133",
@@ -3575,7 +3648,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-063"
     },
     {
       "id": "edit-1962",
@@ -3646,7 +3720,8 @@
       ],
       "observations": [
         "fade"
-      ]
+      ],
+      "shortcutRef": "application-064"
     },
     {
       "id": "edit-103",
@@ -3670,7 +3745,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-065"
     },
     {
       "id": "edit-104",
@@ -3694,7 +3770,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-066"
     },
     {
       "id": "edit-1107",
@@ -3718,7 +3795,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-067"
     },
     {
       "id": "edit-105",
@@ -3742,7 +3820,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-068"
     },
     {
       "id": "edit-9143",
@@ -3766,7 +3845,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-069"
     },
     {
       "id": "edit-1297",
@@ -3792,7 +3872,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-070"
     },
     {
       "id": "edit-1040",
@@ -3818,7 +3899,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-071"
     },
     {
       "id": "edit-5068",
@@ -3842,7 +3924,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-072"
     },
     {
       "id": "edit-106",
@@ -3864,7 +3947,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-073"
     },
     {
       "id": "edit-5957",
@@ -3888,7 +3972,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-074"
     },
     {
       "id": "edit-3392",
@@ -3913,7 +3998,8 @@
       ],
       "observations": [
         "spell-check"
-      ]
+      ],
+      "shortcutRef": "application-075"
     },
     {
       "id": "edit-3393",
@@ -3938,7 +4024,8 @@
       ],
       "observations": [
         "find-replace-text"
-      ]
+      ],
+      "shortcutRef": "application-076"
     },
     {
       "id": "edit-1042",
@@ -3965,7 +4052,8 @@
       ],
       "observations": [
         "fill"
-      ]
+      ],
+      "shortcutRef": "application-077"
     },
     {
       "id": "edit-1043",
@@ -3990,7 +4078,8 @@
       ],
       "observations": [
         "stroke"
-      ]
+      ],
+      "shortcutRef": "application-078"
     },
     {
       "id": "edit-1510",
@@ -4016,7 +4105,8 @@
       "observations": [
         "content-aware-fill",
         "content-aware-fill-limits"
-      ]
+      ],
+      "shortcutRef": "application-079"
     },
     {
       "id": "edit-1750",
@@ -4039,7 +4129,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-080"
     },
     {
       "id": "edit-1771",
@@ -4062,7 +4153,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-081"
     },
     {
       "id": "edit-2220",
@@ -4089,7 +4181,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-082"
     },
     {
       "id": "edit-2221",
@@ -4114,7 +4207,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-083"
     },
     {
       "id": "edit-17001",
@@ -4139,7 +4233,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-084"
     },
     {
       "id": "edit-2207",
@@ -4166,7 +4261,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-085"
     },
     {
       "id": "edit-2217",
@@ -4192,7 +4288,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-086"
     },
     {
       "id": "edit-2201",
@@ -4219,7 +4316,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-087"
     },
     {
       "id": "edit-2205",
@@ -4246,7 +4344,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-088"
     },
     {
       "id": "edit-2202",
@@ -4273,7 +4372,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-089"
     },
     {
       "id": "edit-2204",
@@ -4300,7 +4400,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-090"
     },
     {
       "id": "edit-2203",
@@ -4327,7 +4428,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-091"
     },
     {
       "id": "edit-2219",
@@ -4354,7 +4456,8 @@
       ],
       "observations": [
         "transform-options"
-      ]
+      ],
+      "shortcutRef": "application-092"
     },
     {
       "id": "edit-2250",
@@ -4378,7 +4481,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-093"
     },
     {
       "id": "edit-2251",
@@ -4402,7 +4506,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-094"
     },
     {
       "id": "edit-2252",
@@ -4426,7 +4531,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-095"
     },
     {
       "id": "edit-2253",
@@ -4450,7 +4556,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-096"
     },
     {
       "id": "edit-2255",
@@ -4474,7 +4581,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-097"
     },
     {
       "id": "edit-2254",
@@ -4498,7 +4606,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-098"
     },
     {
       "id": "edit-2208",
@@ -4522,7 +4631,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-099"
     },
     {
       "id": "edit-2209",
@@ -4546,7 +4656,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-100"
     },
     {
       "id": "edit-2210",
@@ -4570,7 +4681,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-101"
     },
     {
       "id": "edit-2211",
@@ -4594,7 +4706,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-102"
     },
     {
       "id": "edit-2212",
@@ -4618,7 +4731,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-103"
     },
     {
       "id": "edit-25070",
@@ -4640,7 +4754,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-104"
     },
     {
       "id": "edit-1237",
@@ -4665,7 +4780,8 @@
       ],
       "observations": [
         "auto-align"
-      ]
+      ],
+      "shortcutRef": "application-105"
     },
     {
       "id": "edit-1238",
@@ -4690,7 +4806,8 @@
       ],
       "observations": [
         "auto-blend"
-      ]
+      ],
+      "shortcutRef": "application-106"
     },
     {
       "id": "edit-2260",
@@ -4712,7 +4829,8 @@
         "on",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-107"
     },
     {
       "id": "edit-1029",
@@ -4737,7 +4855,8 @@
       ],
       "observations": [
         "define-brush"
-      ]
+      ],
+      "shortcutRef": "application-108"
     },
     {
       "id": "edit-1038",
@@ -4762,7 +4881,8 @@
       ],
       "observations": [
         "define-pattern"
-      ]
+      ],
+      "shortcutRef": "application-109"
     },
     {
       "id": "edit-5624",
@@ -4787,7 +4907,8 @@
       ],
       "observations": [
         "define-shape"
-      ]
+      ],
+      "shortcutRef": "application-110"
     },
     {
       "id": "edit-2911",
@@ -4835,7 +4956,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-111"
     },
     {
       "id": "edit-2361",
@@ -4859,7 +4981,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-112"
     },
     {
       "id": "edit-2915",
@@ -4883,7 +5006,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-113"
     },
     {
       "id": "edit-2920",
@@ -4907,7 +5031,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-114"
     },
     {
       "id": "edit-1215",
@@ -4932,7 +5057,8 @@
       ],
       "observations": [
         "pdf-presets"
-      ]
+      ],
+      "shortcutRef": "application-115"
     },
     {
       "id": "edit-1214",
@@ -4959,7 +5085,8 @@
       ],
       "observations": [
         "preset-manager"
-      ]
+      ],
+      "shortcutRef": "application-116"
     },
     {
       "id": "edit-1211",
@@ -4983,7 +5110,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-117"
     },
     {
       "id": "edit-1613",
@@ -5005,7 +5133,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-118"
     },
     {
       "id": "edit-2344",
@@ -5032,7 +5161,8 @@
       ],
       "observations": [
         "color-settings"
-      ]
+      ],
+      "shortcutRef": "application-119"
     },
     {
       "id": "edit-2345",
@@ -5057,7 +5187,8 @@
       ],
       "observations": [
         "ocio-settings"
-      ]
+      ],
+      "shortcutRef": "application-120"
     },
     {
       "id": "edit-1212",
@@ -5082,7 +5213,8 @@
       ],
       "observations": [
         "assign-profile"
-      ]
+      ],
+      "shortcutRef": "application-121"
     },
     {
       "id": "edit-1213",
@@ -5107,7 +5239,8 @@
       ],
       "observations": [
         "convert-profile"
-      ]
+      ],
+      "shortcutRef": "application-122"
     },
     {
       "id": "edit-3820",
@@ -5156,7 +5289,8 @@
       ],
       "observations": [
         "keyboard-shortcuts"
-      ]
+      ],
+      "shortcutRef": "application-123"
     },
     {
       "id": "edit-5982",
@@ -5183,7 +5317,8 @@
       ],
       "observations": [
         "menus"
-      ]
+      ],
+      "shortcutRef": "application-124"
     },
     {
       "id": "edit-5983",
@@ -5208,7 +5343,8 @@
       ],
       "observations": [
         "customize-toolbar"
-      ]
+      ],
+      "shortcutRef": "application-125"
     },
     {
       "id": "edit-2311",
@@ -5237,7 +5373,8 @@
       ],
       "observations": [
         "preferences-general"
-      ]
+      ],
+      "shortcutRef": "application-126"
     },
     {
       "id": "edit-2323",
@@ -5265,7 +5402,8 @@
       "observations": [
         "interface-colors",
         "preferences-interface"
-      ]
+      ],
+      "shortcutRef": "application-127"
     },
     {
       "id": "edit-2331",
@@ -5292,7 +5430,8 @@
       ],
       "observations": [
         "preferences-workspace"
-      ]
+      ],
+      "shortcutRef": "application-128"
     },
     {
       "id": "edit-2337",
@@ -5319,7 +5458,8 @@
       ],
       "observations": [
         "preferences-notifications"
-      ]
+      ],
+      "shortcutRef": "application-129"
     },
     {
       "id": "edit-2330",
@@ -5346,7 +5486,8 @@
       ],
       "observations": [
         "preferences-tools"
-      ]
+      ],
+      "shortcutRef": "application-130"
     },
     {
       "id": "edit-2329",
@@ -5373,7 +5514,8 @@
       ],
       "observations": [
         "preferences-history-log"
-      ]
+      ],
+      "shortcutRef": "application-131"
     },
     {
       "id": "edit-2317",
@@ -5400,7 +5542,8 @@
       ],
       "observations": [
         "preferences-file-handling"
-      ]
+      ],
+      "shortcutRef": "application-132"
     },
     {
       "id": "edit-2332",
@@ -5427,7 +5570,8 @@
       ],
       "observations": [
         "preferences-export"
-      ]
+      ],
+      "shortcutRef": "application-133"
     },
     {
       "id": "edit-2304",
@@ -5454,7 +5598,8 @@
       ],
       "observations": [
         "preferences-performance"
-      ]
+      ],
+      "shortcutRef": "application-134"
     },
     {
       "id": "edit-2335",
@@ -5481,7 +5626,8 @@
       ],
       "observations": [
         "preferences-image-processing"
-      ]
+      ],
+      "shortcutRef": "application-135"
     },
     {
       "id": "edit-2328",
@@ -5508,7 +5654,8 @@
       ],
       "observations": [
         "preferences-scratch-disks"
-      ]
+      ],
+      "shortcutRef": "application-136"
     },
     {
       "id": "edit-2312",
@@ -5535,7 +5682,8 @@
       ],
       "observations": [
         "preferences-cursors"
-      ]
+      ],
+      "shortcutRef": "application-137"
     },
     {
       "id": "edit-2313",
@@ -5562,7 +5710,8 @@
       ],
       "observations": [
         "preferences-transparency-gamut"
-      ]
+      ],
+      "shortcutRef": "application-138"
     },
     {
       "id": "edit-2314",
@@ -5589,7 +5738,8 @@
       ],
       "observations": [
         "preferences-units-rulers"
-      ]
+      ],
+      "shortcutRef": "application-139"
     },
     {
       "id": "edit-2315",
@@ -5616,7 +5766,8 @@
       ],
       "observations": [
         "preferences-guides-grid-slices"
-      ]
+      ],
+      "shortcutRef": "application-140"
     },
     {
       "id": "edit-2316",
@@ -5643,7 +5794,8 @@
       ],
       "observations": [
         "preferences-plug-ins"
-      ]
+      ],
+      "shortcutRef": "application-141"
     },
     {
       "id": "edit-2322",
@@ -5670,7 +5822,8 @@
       ],
       "observations": [
         "preferences-type"
-      ]
+      ],
+      "shortcutRef": "application-142"
     },
     {
       "id": "edit-2333",
@@ -5694,7 +5847,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-143"
     },
     {
       "id": "edit-2327",
@@ -5721,7 +5875,8 @@
       ],
       "observations": [
         "preferences-technology-previews"
-      ]
+      ],
+      "shortcutRef": "application-144"
     },
     {
       "id": "edit-2324",
@@ -5748,7 +5903,8 @@
       ],
       "observations": [
         "camera-raw-preferences"
-      ]
+      ],
+      "shortcutRef": "application-145"
     },
     {
       "id": "image-1006",
@@ -5775,7 +5931,8 @@
       ],
       "observations": [
         "bitmap"
-      ]
+      ],
+      "shortcutRef": "application-146"
     },
     {
       "id": "image-1007",
@@ -5799,7 +5956,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-147"
     },
     {
       "id": "image-1008",
@@ -5826,7 +5984,8 @@
       ],
       "observations": [
         "duotone"
-      ]
+      ],
+      "shortcutRef": "application-148"
     },
     {
       "id": "image-1009",
@@ -5856,7 +6015,8 @@
       },
       "observations": [
         "indexed-color"
-      ]
+      ],
+      "shortcutRef": "application-149"
     },
     {
       "id": "image-1010",
@@ -5880,7 +6040,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-150"
     },
     {
       "id": "image-1011",
@@ -5904,7 +6065,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-151"
     },
     {
       "id": "image-1052",
@@ -5928,7 +6090,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-152"
     },
     {
       "id": "image-1014",
@@ -5952,7 +6115,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-153"
     },
     {
       "id": "image-1161",
@@ -5976,7 +6140,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-154"
     },
     {
       "id": "image-1162",
@@ -6003,7 +6168,8 @@
       ],
       "observations": [
         "hdr-conversion"
-      ]
+      ],
+      "shortcutRef": "application-155"
     },
     {
       "id": "image-1206",
@@ -6027,7 +6193,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-156"
     },
     {
       "id": "image-1045",
@@ -6054,7 +6221,8 @@
       ],
       "observations": [
         "color-table"
-      ]
+      ],
+      "shortcutRef": "application-157"
     },
     {
       "id": "image-1803",
@@ -6082,7 +6250,8 @@
       "observations": [
         "brightness-contrast",
         "tonal-ranges"
-      ]
+      ],
+      "shortcutRef": "application-158"
     },
     {
       "id": "image-1801",
@@ -6113,7 +6282,8 @@
         "filter-lists",
         "levels",
         "tonal-ranges"
-      ]
+      ],
+      "shortcutRef": "application-159"
     },
     {
       "id": "image-1802",
@@ -6143,7 +6313,8 @@
       "observations": [
         "curves",
         "filter-lists"
-      ]
+      ],
+      "shortcutRef": "application-160"
     },
     {
       "id": "image-3067",
@@ -6171,7 +6342,8 @@
       "observations": [
         "exposure",
         "tonal-ranges"
-      ]
+      ],
+      "shortcutRef": "application-161"
     },
     {
       "id": "image-1827",
@@ -6199,7 +6371,8 @@
       "observations": [
         "tonal-ranges",
         "vibrance"
-      ]
+      ],
+      "shortcutRef": "application-162"
     },
     {
       "id": "image-1805",
@@ -6229,7 +6402,8 @@
       "observations": [
         "hue-saturation",
         "tonal-ranges"
-      ]
+      ],
+      "shortcutRef": "application-163"
     },
     {
       "id": "image-1804",
@@ -6259,7 +6433,8 @@
       "observations": [
         "color-balance",
         "color-ranges"
-      ]
+      ],
+      "shortcutRef": "application-164"
     },
     {
       "id": "image-1824",
@@ -6289,7 +6464,8 @@
       "observations": [
         "black-white",
         "match-ranges"
-      ]
+      ],
+      "shortcutRef": "application-165"
     },
     {
       "id": "image-3063",
@@ -6317,7 +6493,8 @@
       "observations": [
         "color-ranges",
         "photo-filter"
-      ]
+      ],
+      "shortcutRef": "application-166"
     },
     {
       "id": "image-3056",
@@ -6345,7 +6522,8 @@
       "observations": [
         "channel-mixer",
         "color-ranges"
-      ]
+      ],
+      "shortcutRef": "application-167"
     },
     {
       "id": "image-3066",
@@ -6372,7 +6550,8 @@
       ],
       "observations": [
         "color-lookup"
-      ]
+      ],
+      "shortcutRef": "application-168"
     },
     {
       "id": "image-3099",
@@ -6425,7 +6604,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-169"
     },
     {
       "id": "image-1704",
@@ -6453,7 +6633,8 @@
       "observations": [
         "color-ranges",
         "posterize"
-      ]
+      ],
+      "shortcutRef": "application-170"
     },
     {
       "id": "image-1703",
@@ -6481,7 +6662,8 @@
       "observations": [
         "color-ranges",
         "threshold"
-      ]
+      ],
+      "shortcutRef": "application-171"
     },
     {
       "id": "image-3062",
@@ -6510,7 +6692,8 @@
         "filter-lists",
         "gradient-editor",
         "gradient-map"
-      ]
+      ],
+      "shortcutRef": "application-172"
     },
     {
       "id": "image-1807",
@@ -6538,7 +6721,8 @@
       "observations": [
         "color-ranges",
         "selective-color"
-      ]
+      ],
+      "shortcutRef": "application-173"
     },
     {
       "id": "image-3065",
@@ -6566,7 +6750,8 @@
       "observations": [
         "color-ranges",
         "shadows-highlights"
-      ]
+      ],
+      "shortcutRef": "application-174"
     },
     {
       "id": "image-d485",
@@ -6594,7 +6779,8 @@
       "observations": [
         "hdr-ranges",
         "hdr-toning"
-      ]
+      ],
+      "shortcutRef": "application-175"
     },
     {
       "id": "image-1809",
@@ -6623,7 +6809,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-176"
     },
     {
       "id": "image-1822",
@@ -6651,7 +6838,8 @@
       "observations": [
         "match-color",
         "match-ranges"
-      ]
+      ],
+      "shortcutRef": "application-177"
     },
     {
       "id": "image-1806",
@@ -6679,7 +6867,8 @@
       "observations": [
         "match-ranges",
         "replace-color"
-      ]
+      ],
+      "shortcutRef": "application-178"
     },
     {
       "id": "image-1702",
@@ -6709,7 +6898,8 @@
       },
       "observations": [
         "equalize"
-      ]
+      ],
+      "shortcutRef": "application-179"
     },
     {
       "id": "image-1808",
@@ -6733,7 +6923,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-180"
     },
     {
       "id": "image-1810",
@@ -6757,7 +6948,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-181"
     },
     {
       "id": "image-1817",
@@ -6784,7 +6976,8 @@
       ],
       "occupied": [
         "Ctrl+Shift+B"
-      ]
+      ],
+      "shortcutRef": "application-182"
     },
     {
       "id": "image-1030",
@@ -6811,7 +7004,8 @@
       ],
       "observations": [
         "image-size"
-      ]
+      ],
+      "shortcutRef": "application-183"
     },
     {
       "id": "image-1776",
@@ -6836,7 +7030,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-184"
     },
     {
       "id": "image-1031",
@@ -6863,7 +7058,8 @@
       ],
       "observations": [
         "canvas-size"
-      ]
+      ],
+      "shortcutRef": "application-185"
     },
     {
       "id": "image-2993",
@@ -6887,7 +7083,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-186"
     },
     {
       "id": "image-2991",
@@ -6911,7 +7108,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-187"
     },
     {
       "id": "image-2992",
@@ -6935,7 +7133,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-188"
     },
     {
       "id": "image-2994",
@@ -6962,7 +7161,8 @@
       ],
       "observations": [
         "rotate-canvas"
-      ]
+      ],
+      "shortcutRef": "application-189"
     },
     {
       "id": "image-2996",
@@ -6986,7 +7186,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-190"
     },
     {
       "id": "image-2997",
@@ -7010,7 +7211,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-191"
     },
     {
       "id": "image-1044",
@@ -7032,7 +7234,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-192"
     },
     {
       "id": "image-1080",
@@ -7057,7 +7260,8 @@
       ],
       "observations": [
         "trim"
-      ]
+      ],
+      "shortcutRef": "application-193"
     },
     {
       "id": "image-1081",
@@ -7079,7 +7283,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-194"
     },
     {
       "id": "image-1134",
@@ -7104,7 +7309,8 @@
       ],
       "observations": [
         "duplicate-image"
-      ]
+      ],
+      "shortcutRef": "application-195"
     },
     {
       "id": "image-1153",
@@ -7129,7 +7335,8 @@
       ],
       "observations": [
         "apply-image"
-      ]
+      ],
+      "shortcutRef": "application-196"
     },
     {
       "id": "image-1900",
@@ -7154,7 +7361,8 @@
       ],
       "observations": [
         "calculations"
-      ]
+      ],
+      "shortcutRef": "application-197"
     },
     {
       "id": "image-7802",
@@ -7182,7 +7390,8 @@
       "observations": [
         "variables",
         "variables-visibility"
-      ]
+      ],
+      "shortcutRef": "application-198"
     },
     {
       "id": "image-7803",
@@ -7210,7 +7419,8 @@
       "observations": [
         "data-sets",
         "variables-visibility"
-      ]
+      ],
+      "shortcutRef": "application-199"
     },
     {
       "id": "image-7800",
@@ -7235,7 +7445,8 @@
       ],
       "observations": [
         "apply-data-set"
-      ]
+      ],
+      "shortcutRef": "application-200"
     },
     {
       "id": "image-1093",
@@ -7260,7 +7471,8 @@
       ],
       "observations": [
         "trap"
-      ]
+      ],
+      "shortcutRef": "application-201"
     },
     {
       "id": "image-2841",
@@ -7286,7 +7498,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-202"
     },
     {
       "id": "image-2842",
@@ -7315,7 +7528,8 @@
       ],
       "observations": [
         "measurement-scale"
-      ]
+      ],
+      "shortcutRef": "application-203"
     },
     {
       "id": "image-2851",
@@ -7344,7 +7558,8 @@
       ],
       "observations": [
         "measurement-points"
-      ]
+      ],
+      "shortcutRef": "application-204"
     },
     {
       "id": "image-2860",
@@ -7368,7 +7583,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-205"
     },
     {
       "id": "image-2820",
@@ -7392,7 +7608,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-206"
     },
     {
       "id": "image-7900",
@@ -7416,7 +7633,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-207"
     },
     {
       "id": "image-2830",
@@ -7443,7 +7661,8 @@
       ],
       "observations": [
         "scale-marker"
-      ]
+      ],
+      "shortcutRef": "application-208"
     },
     {
       "id": "layer-1099",
@@ -7472,7 +7691,8 @@
       ],
       "observations": [
         "new-layer"
-      ]
+      ],
+      "shortcutRef": "application-209"
     },
     {
       "id": "layer-1942",
@@ -7502,7 +7722,8 @@
       },
       "observations": [
         "layer-from-background"
-      ]
+      ],
+      "shortcutRef": "application-210"
     },
     {
       "id": "layer-2976",
@@ -7529,7 +7750,8 @@
       ],
       "observations": [
         "new-group"
-      ]
+      ],
+      "shortcutRef": "application-211"
     },
     {
       "id": "layer-2956",
@@ -7556,7 +7778,8 @@
       ],
       "observations": [
         "group-from-layers"
-      ]
+      ],
+      "shortcutRef": "application-212"
     },
     {
       "id": "layer-9220",
@@ -7583,7 +7806,8 @@
       ],
       "observations": [
         "new-artboard"
-      ]
+      ],
+      "shortcutRef": "application-213"
     },
     {
       "id": "layer-9221",
@@ -7607,7 +7831,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-214"
     },
     {
       "id": "layer-9222",
@@ -7634,7 +7859,8 @@
       ],
       "observations": [
         "artboard-from-layers"
-      ]
+      ],
+      "shortcutRef": "application-215"
     },
     {
       "id": "layer-9252",
@@ -7661,7 +7887,8 @@
       ],
       "observations": [
         "frame-from-layers"
-      ]
+      ],
+      "shortcutRef": "application-216"
     },
     {
       "id": "layer-9255",
@@ -7685,7 +7912,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-217"
     },
     {
       "id": "layer-2970",
@@ -7711,7 +7939,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-218"
     },
     {
       "id": "layer-2971",
@@ -7737,7 +7966,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-219"
     },
     {
       "id": "layer-3439",
@@ -7759,7 +7989,8 @@
         "on",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-220"
     },
     {
       "id": "layer-3438",
@@ -7781,7 +8012,8 @@
         "on",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-221"
     },
     {
       "id": "layer-1135",
@@ -7806,7 +8038,8 @@
       ],
       "observations": [
         "duplicate-layer"
-      ]
+      ],
+      "shortcutRef": "application-222"
     },
     {
       "id": "layer-1100",
@@ -7833,7 +8066,8 @@
       ],
       "observations": [
         "clipping"
-      ]
+      ],
+      "shortcutRef": "application-223"
     },
     {
       "id": "layer-2951",
@@ -7857,7 +8091,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-224"
     },
     {
       "id": "layer-3446",
@@ -7881,7 +8116,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-225"
     },
     {
       "id": "layer-3447",
@@ -7908,7 +8144,8 @@
       ],
       "observations": [
         "layer-export-as"
-      ]
+      ],
+      "shortcutRef": "application-226"
     },
     {
       "id": "layer-2983",
@@ -7933,7 +8170,8 @@
       ],
       "observations": [
         "rename-layer"
-      ]
+      ],
+      "shortcutRef": "application-227"
     },
     {
       "id": "layer-1331",
@@ -7961,7 +8199,8 @@
       "observations": [
         "blend-modes",
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-228"
     },
     {
       "id": "layer-1305",
@@ -7988,7 +8227,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-229"
     },
     {
       "id": "layer-1313",
@@ -8016,7 +8256,8 @@
       "observations": [
         "layer-style",
         "layer-style-order"
-      ]
+      ],
+      "shortcutRef": "application-230"
     },
     {
       "id": "layer-1302",
@@ -8043,7 +8284,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-231"
     },
     {
       "id": "layer-1304",
@@ -8070,7 +8312,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-232"
     },
     {
       "id": "layer-1312",
@@ -8097,7 +8340,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-233"
     },
     {
       "id": "layer-1335",
@@ -8125,7 +8369,8 @@
       "observations": [
         "layer-style",
         "layer-style-order"
-      ]
+      ],
+      "shortcutRef": "application-234"
     },
     {
       "id": "layer-1336",
@@ -8152,7 +8397,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-235"
     },
     {
       "id": "layer-1337",
@@ -8179,7 +8425,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-236"
     },
     {
       "id": "layer-1303",
@@ -8206,7 +8453,8 @@
       ],
       "observations": [
         "layer-style"
-      ]
+      ],
+      "shortcutRef": "application-237"
     },
     {
       "id": "layer-1301",
@@ -8234,7 +8482,8 @@
       "observations": [
         "layer-style",
         "layer-style-order"
-      ]
+      ],
+      "shortcutRef": "application-238"
     },
     {
       "id": "layer-1314",
@@ -8258,7 +8507,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-239"
     },
     {
       "id": "layer-1315",
@@ -8282,7 +8532,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-240"
     },
     {
       "id": "layer-1348",
@@ -8330,7 +8581,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-241"
     },
     {
       "id": "layer-1307",
@@ -8357,7 +8609,8 @@
       ],
       "observations": [
         "global-light"
-      ]
+      ],
+      "shortcutRef": "application-242"
     },
     {
       "id": "layer-1308",
@@ -8381,7 +8634,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-243"
     },
     {
       "id": "layer-1306",
@@ -8405,7 +8659,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-244"
     },
     {
       "id": "layer-1327",
@@ -8432,7 +8687,8 @@
       ],
       "observations": [
         "scale-effects"
-      ]
+      ],
+      "shortcutRef": "application-245"
     },
     {
       "id": "layer-2769",
@@ -8456,7 +8712,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-246"
     },
     {
       "id": "layer-5226",
@@ -8480,7 +8737,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-247"
     },
     {
       "id": "layer-3076",
@@ -8504,7 +8762,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-248"
     },
     {
       "id": "layer-2770",
@@ -8528,7 +8787,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-249"
     },
     {
       "id": "layer-6300",
@@ -8556,7 +8816,8 @@
       "observations": [
         "fill-solid",
         "new-adjustment"
-      ]
+      ],
+      "shortcutRef": "application-250"
     },
     {
       "id": "layer-6301",
@@ -8584,7 +8845,8 @@
       "observations": [
         "fill-gradient",
         "new-adjustment"
-      ]
+      ],
+      "shortcutRef": "application-251"
     },
     {
       "id": "layer-6302",
@@ -8612,7 +8874,8 @@
       "observations": [
         "fill-pattern",
         "new-adjustment"
-      ]
+      ],
+      "shortcutRef": "application-252"
     },
     {
       "id": "layer-3085",
@@ -8640,7 +8903,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-253"
     },
     {
       "id": "layer-6651",
@@ -8668,7 +8932,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-254"
     },
     {
       "id": "layer-6652",
@@ -8696,7 +8961,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-255"
     },
     {
       "id": "layer-6306",
@@ -8725,7 +8991,8 @@
         "new-adjustment",
         "properties-adjustments",
         "properties-mask"
-      ]
+      ],
+      "shortcutRef": "application-256"
     },
     {
       "id": "layer-6303",
@@ -8753,7 +9020,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-257"
     },
     {
       "id": "layer-6304",
@@ -8781,7 +9049,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-258"
     },
     {
       "id": "layer-3083",
@@ -8809,7 +9078,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-259"
     },
     {
       "id": "layer-6308",
@@ -8837,7 +9107,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-260"
     },
     {
       "id": "layer-6305",
@@ -8865,7 +9136,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-261"
     },
     {
       "id": "layer-6348",
@@ -8893,7 +9165,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-262"
     },
     {
       "id": "layer-6312",
@@ -8921,7 +9194,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-263"
     },
     {
       "id": "layer-6310",
@@ -8949,7 +9223,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-264"
     },
     {
       "id": "layer-6337",
@@ -8977,7 +9252,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-265"
     },
     {
       "id": "layer-6309",
@@ -9005,7 +9281,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-266"
     },
     {
       "id": "layer-6650",
@@ -9057,7 +9334,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-267"
     },
     {
       "id": "layer-6315",
@@ -9085,7 +9363,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-268"
     },
     {
       "id": "layer-6314",
@@ -9113,7 +9392,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-269"
     },
     {
       "id": "layer-6311",
@@ -9141,7 +9421,8 @@
       "observations": [
         "new-adjustment",
         "properties-adjustments"
-      ]
+      ],
+      "shortcutRef": "application-270"
     },
     {
       "id": "layer-11600",
@@ -9163,7 +9444,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-271"
     },
     {
       "id": "layer-1103",
@@ -9188,7 +9470,8 @@
       ],
       "observations": [
         "layer-contents"
-      ]
+      ],
+      "shortcutRef": "application-272"
     },
     {
       "id": "layer-1157",
@@ -9212,7 +9495,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-273"
     },
     {
       "id": "layer-1156",
@@ -9236,7 +9520,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-274"
     },
     {
       "id": "layer-1158",
@@ -9263,7 +9548,8 @@
       ],
       "observations": [
         "decontaminate"
-      ]
+      ],
+      "shortcutRef": "application-275"
     },
     {
       "id": "layer-1168",
@@ -9287,7 +9573,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-276"
     },
     {
       "id": "layer-1292",
@@ -9311,7 +9598,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-277"
     },
     {
       "id": "layer-5059",
@@ -9335,7 +9623,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-278"
     },
     {
       "id": "layer-5095",
@@ -9359,7 +9648,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-279"
     },
     {
       "id": "layer-1159",
@@ -9383,7 +9673,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-280"
     },
     {
       "id": "layer-5085",
@@ -9407,7 +9698,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-281"
     },
     {
       "id": "layer-1954",
@@ -9431,7 +9723,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-282"
     },
     {
       "id": "layer-1953",
@@ -9455,7 +9748,8 @@
         "off",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-283"
     },
     {
       "id": "layer-1955",
@@ -9479,7 +9773,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-284"
     },
     {
       "id": "layer-1956",
@@ -9503,7 +9798,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-285"
     },
     {
       "id": "layer-1959",
@@ -9527,7 +9823,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-286"
     },
     {
       "id": "layer-2109",
@@ -9551,7 +9848,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-287"
     },
     {
       "id": "layer-2972",
@@ -9578,7 +9876,8 @@
       ],
       "observations": [
         "clipping"
-      ]
+      ],
+      "shortcutRef": "application-288"
     },
     {
       "id": "layer-22100",
@@ -9600,7 +9899,8 @@
         "on",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-289"
     },
     {
       "id": "layer-2980",
@@ -9627,7 +9927,8 @@
       ],
       "observations": [
         "properties-smart-object"
-      ]
+      ],
+      "shortcutRef": "application-290"
     },
     {
       "id": "layer-2981",
@@ -9651,7 +9952,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-291"
     },
     {
       "id": "layer-3091",
@@ -9675,7 +9977,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-292"
     },
     {
       "id": "layer-6342",
@@ -9699,7 +10002,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-293"
     },
     {
       "id": "layer-6343",
@@ -9723,7 +10027,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-294"
     },
     {
       "id": "layer-6332",
@@ -9747,7 +10052,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-295"
     },
     {
       "id": "layer-6347",
@@ -9771,7 +10077,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-296"
     },
     {
       "id": "layer-6340",
@@ -9798,7 +10105,8 @@
       ],
       "observations": [
         "relink-to-file"
-      ]
+      ],
+      "shortcutRef": "application-297"
     },
     {
       "id": "layer-6341",
@@ -9823,7 +10131,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-298"
     },
     {
       "id": "layer-6333",
@@ -9850,7 +10159,8 @@
       ],
       "observations": [
         "replace-contents"
-      ]
+      ],
+      "shortcutRef": "application-299"
     },
     {
       "id": "layer-6334",
@@ -9877,7 +10187,8 @@
       ],
       "observations": [
         "export-contents"
-      ]
+      ],
+      "shortcutRef": "application-300"
     },
     {
       "id": "layer-6345",
@@ -9901,7 +10212,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-301"
     },
     {
       "id": "layer-6346",
@@ -9925,7 +10237,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-302"
     },
     {
       "id": "layer-6339",
@@ -9952,7 +10265,8 @@
       ],
       "observations": [
         "convert-to-linked"
-      ]
+      ],
+      "shortcutRef": "application-303"
     },
     {
       "id": "layer-21000",
@@ -9976,7 +10290,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-304"
     },
     {
       "id": "layer-6432",
@@ -10002,7 +10317,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-305"
     },
     {
       "id": "layer-d468",
@@ -10028,7 +10344,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-306"
     },
     {
       "id": "layer-d469",
@@ -10054,7 +10371,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-307"
     },
     {
       "id": "layer-d470",
@@ -10080,7 +10398,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-308"
     },
     {
       "id": "layer-d471",
@@ -10106,7 +10425,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-309"
     },
     {
       "id": "layer-d472",
@@ -10132,7 +10452,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-310"
     },
     {
       "id": "layer-d473",
@@ -10158,7 +10479,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-311"
     },
     {
       "id": "layer-d474",
@@ -10184,7 +10506,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-312"
     },
     {
       "id": "layer-d475",
@@ -10210,7 +10533,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-313"
     },
     {
       "id": "layer-d476",
@@ -10236,7 +10560,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-314"
     },
     {
       "id": "layer-d477",
@@ -10262,7 +10587,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-315"
     },
     {
       "id": "layer-d478",
@@ -10288,7 +10614,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-316"
     },
     {
       "id": "layer-3549-smart-objects",
@@ -10312,7 +10639,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-317"
     },
     {
       "id": "layer-6351",
@@ -10339,7 +10667,8 @@
       ],
       "observations": [
         "new-video-layer"
-      ]
+      ],
+      "shortcutRef": "application-318"
     },
     {
       "id": "layer-6352",
@@ -10363,7 +10692,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-319"
     },
     {
       "id": "layer-6353",
@@ -10387,7 +10717,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-320"
     },
     {
       "id": "layer-6354",
@@ -10411,7 +10742,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-321"
     },
     {
       "id": "layer-6355",
@@ -10435,7 +10767,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-322"
     },
     {
       "id": "layer-6357",
@@ -10462,7 +10795,8 @@
       ],
       "observations": [
         "replace-footage"
-      ]
+      ],
+      "shortcutRef": "application-323"
     },
     {
       "id": "layer-6356",
@@ -10489,7 +10823,8 @@
       ],
       "observations": [
         "interpret-footage"
-      ]
+      ],
+      "shortcutRef": "application-324"
     },
     {
       "id": "layer-6358",
@@ -10513,7 +10848,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-325"
     },
     {
       "id": "layer-6360",
@@ -10537,7 +10873,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-326"
     },
     {
       "id": "layer-6361",
@@ -10561,7 +10898,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-327"
     },
     {
       "id": "layer-6363",
@@ -10585,7 +10923,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-328"
     },
     {
       "id": "layer-3555",
@@ -10609,7 +10948,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-329"
     },
     {
       "id": "layer-3542",
@@ -10633,7 +10973,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-330"
     },
     {
       "id": "layer-3541",
@@ -10657,7 +10998,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-331"
     },
     {
       "id": "layer-3544",
@@ -10681,7 +11023,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-332"
     },
     {
       "id": "layer-1957",
@@ -10705,7 +11048,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-333"
     },
     {
       "id": "layer-3549-rasterize",
@@ -10729,7 +11073,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-334"
     },
     {
       "id": "layer-3561",
@@ -10754,7 +11099,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-335"
     },
     {
       "id": "layer-3551",
@@ -10778,7 +11124,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-336"
     },
     {
       "id": "layer-3553",
@@ -10802,7 +11149,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-337"
     },
     {
       "id": "layer-3557",
@@ -10826,7 +11174,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-338"
     },
     {
       "id": "layer-3547",
@@ -10850,7 +11199,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-339"
     },
     {
       "id": "layer-3545",
@@ -10874,7 +11224,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-340"
     },
     {
       "id": "layer-5217",
@@ -10896,7 +11247,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-341"
     },
     {
       "id": "layer-2958",
@@ -10920,7 +11272,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-342"
     },
     {
       "id": "layer-2959",
@@ -10944,7 +11297,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-343"
     },
     {
       "id": "layer-1114",
@@ -10974,7 +11328,8 @@
       },
       "observations": [
         "clipping"
-      ]
+      ],
+      "shortcutRef": "application-344"
     },
     {
       "id": "layer-2711",
@@ -11003,7 +11358,8 @@
       ],
       "observations": [
         "clipping"
-      ]
+      ],
+      "shortcutRef": "application-345"
     },
     {
       "id": "layer-2712",
@@ -11029,7 +11385,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-346"
     },
     {
       "id": "layer-2713",
@@ -11058,7 +11415,8 @@
       ],
       "observations": [
         "clipping"
-      ]
+      ],
+      "shortcutRef": "application-347"
     },
     {
       "id": "layer-2714",
@@ -11084,7 +11442,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-348"
     },
     {
       "id": "layer-2715",
@@ -11108,7 +11467,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-349"
     },
     {
       "id": "layer-3409",
@@ -11132,7 +11492,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-350"
     },
     {
       "id": "layer-3410",
@@ -11156,7 +11517,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-351"
     },
     {
       "id": "layer-3411",
@@ -11180,7 +11542,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-352"
     },
     {
       "id": "layer-3412",
@@ -11204,7 +11567,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-353"
     },
     {
       "id": "layer-1231-align",
@@ -11228,7 +11592,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-354"
     },
     {
       "id": "layer-1233-align",
@@ -11252,7 +11617,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-355"
     },
     {
       "id": "layer-1232-align",
@@ -11276,7 +11642,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-356"
     },
     {
       "id": "layer-1234-align",
@@ -11300,7 +11667,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-357"
     },
     {
       "id": "layer-1236-align",
@@ -11324,7 +11692,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-358"
     },
     {
       "id": "layer-1235-align",
@@ -11348,7 +11717,8 @@
         null,
         null,
         "on"
-      ]
+      ],
+      "shortcutRef": "application-359"
     },
     {
       "id": "layer-1241",
@@ -11372,7 +11742,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-360"
     },
     {
       "id": "layer-1243",
@@ -11396,7 +11767,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-361"
     },
     {
       "id": "layer-1242",
@@ -11420,7 +11792,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-362"
     },
     {
       "id": "layer-1245",
@@ -11444,7 +11817,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-363"
     },
     {
       "id": "layer-1247",
@@ -11468,7 +11842,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-364"
     },
     {
       "id": "layer-1246",
@@ -11492,7 +11867,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-365"
     },
     {
       "id": "layer-1249",
@@ -11516,7 +11892,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-366"
     },
     {
       "id": "layer-1239",
@@ -11540,7 +11917,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-367"
     },
     {
       "id": "layer-2957",
@@ -11567,7 +11945,8 @@
       ],
       "observations": [
         "lock-layers"
-      ]
+      ],
+      "shortcutRef": "application-368"
     },
     {
       "id": "layer-2961",
@@ -11589,7 +11968,8 @@
         "off",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-369"
     },
     {
       "id": "layer-2960",
@@ -11611,7 +11991,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-370"
     },
     {
       "id": "layer-1166",
@@ -11639,7 +12020,8 @@
       "titles": {
         "pixel": "向下合并",
         "selection": "向下合并"
-      }
+      },
+      "shortcutRef": "application-371"
     },
     {
       "id": "layer-1139",
@@ -11663,7 +12045,8 @@
         "on",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-372"
     },
     {
       "id": "layer-1141",
@@ -11685,7 +12068,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-373"
     },
     {
       "id": "layer-1295",
@@ -11712,7 +12096,8 @@
       ],
       "observations": [
         "decontaminate"
-      ]
+      ],
+      "shortcutRef": "application-374"
     },
     {
       "id": "layer-1037",
@@ -11739,7 +12124,8 @@
       ],
       "observations": [
         "defringe"
-      ]
+      ],
+      "shortcutRef": "application-375"
     },
     {
       "id": "layer-2701",
@@ -11763,7 +12149,8 @@
         "on",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-376"
     },
     {
       "id": "layer-2703",
@@ -11787,7 +12174,8 @@
         "on",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-377"
     },
     {
       "id": "type-1522",
@@ -11810,7 +12198,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-378"
     },
     {
       "id": "type-3300",
@@ -11834,7 +12223,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-379"
     },
     {
       "id": "type-3350",
@@ -11858,7 +12248,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-380"
     },
     {
       "id": "type-9068",
@@ -11882,7 +12273,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-381"
     },
     {
       "id": "type-9066",
@@ -11906,7 +12298,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-382"
     },
     {
       "id": "type-9067",
@@ -11930,7 +12323,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-383"
     },
     {
       "id": "type-3370",
@@ -11954,7 +12348,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-384"
     },
     {
       "id": "type-3374",
@@ -11978,7 +12373,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-385"
     },
     {
       "id": "type-3371",
@@ -12002,7 +12398,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-386"
     },
     {
       "id": "type-3372",
@@ -12026,7 +12423,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-387"
     },
     {
       "id": "type-3373",
@@ -12050,7 +12448,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-388"
     },
     {
       "id": "type-3375",
@@ -12074,7 +12473,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-389"
     },
     {
       "id": "type-3376",
@@ -12098,7 +12498,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-390"
     },
     {
       "id": "type-1223",
@@ -12122,7 +12523,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-391"
     },
     {
       "id": "type-1224",
@@ -12146,7 +12548,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-392"
     },
     {
       "id": "type-3309",
@@ -12170,7 +12573,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-393"
     },
     {
       "id": "type-3338",
@@ -12194,7 +12598,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-394"
     },
     {
       "id": "type-3339",
@@ -12218,7 +12623,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-395"
     },
     {
       "id": "type-3334",
@@ -12242,7 +12648,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-396"
     },
     {
       "id": "type-3310",
@@ -12266,7 +12673,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-397"
     },
     {
       "id": "type-3340",
@@ -12290,7 +12698,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-398"
     },
     {
       "id": "type-3341",
@@ -12314,7 +12723,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-399"
     },
     {
       "id": "type-3342",
@@ -12338,7 +12748,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-400"
     },
     {
       "id": "type-3343",
@@ -12362,7 +12773,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-401"
     },
     {
       "id": "type-3344",
@@ -12386,7 +12798,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-402"
     },
     {
       "id": "type-9086",
@@ -12410,7 +12823,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-403"
     },
     {
       "id": "type-3345",
@@ -12434,7 +12848,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-404"
     },
     {
       "id": "type-3346",
@@ -12458,7 +12873,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-405"
     },
     {
       "id": "type-3347",
@@ -12482,7 +12898,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-406"
     },
     {
       "id": "type-3327",
@@ -12506,7 +12923,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-407"
     },
     {
       "id": "type-3348",
@@ -12530,7 +12948,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-408"
     },
     {
       "id": "type-3349",
@@ -12554,7 +12973,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-409"
     },
     {
       "id": "type-1228",
@@ -12576,7 +12996,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-410"
     },
     {
       "id": "type-1229",
@@ -12598,7 +13019,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-411"
     },
     {
       "id": "type-3542",
@@ -12620,7 +13042,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-412"
     },
     {
       "id": "type-3382",
@@ -12642,7 +13065,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-413"
     },
     {
       "id": "type-22102",
@@ -12666,7 +13090,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-414"
     },
     {
       "id": "type-22112",
@@ -12763,7 +13188,8 @@
       ],
       "observations": [
         "warp-text"
-      ]
+      ],
+      "shortcutRef": "application-415"
     },
     {
       "id": "type-9123",
@@ -12785,7 +13211,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-416"
     },
     {
       "id": "type-9109",
@@ -12809,7 +13236,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-417"
     },
     {
       "id": "type-9110",
@@ -12833,7 +13261,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-418"
     },
     {
       "id": "type-9111",
@@ -12857,7 +13286,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-419"
     },
     {
       "id": "type-9112",
@@ -12881,7 +13311,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-420"
     },
     {
       "id": "type-9113",
@@ -12905,7 +13336,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-421"
     },
     {
       "id": "type-9114",
@@ -12929,7 +13361,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-422"
     },
     {
       "id": "type-9100",
@@ -12953,7 +13386,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-423"
     },
     {
       "id": "type-9101",
@@ -12977,7 +13411,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-424"
     },
     {
       "id": "type-9102",
@@ -13001,7 +13436,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-425"
     },
     {
       "id": "type-9130",
@@ -13025,7 +13461,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-426"
     },
     {
       "id": "type-9131",
@@ -13049,7 +13486,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-427"
     },
     {
       "id": "type-9132",
@@ -13073,7 +13511,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-428"
     },
     {
       "id": "type-9133",
@@ -13097,7 +13536,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-429"
     },
     {
       "id": "type-3451",
@@ -13121,7 +13561,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-430"
     },
     {
       "id": "type-3459",
@@ -13145,7 +13586,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-431"
     },
     {
       "id": "type-3453",
@@ -13169,7 +13611,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-432"
     },
     {
       "id": "type-3452",
@@ -13193,7 +13636,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-433"
     },
     {
       "id": "type-9137",
@@ -13217,7 +13661,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-434"
     },
     {
       "id": "type-9138",
@@ -13241,7 +13686,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-435"
     },
     {
       "id": "type-9139",
@@ -13265,7 +13711,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-436"
     },
     {
       "id": "type-9140",
@@ -13289,7 +13736,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-437"
     },
     {
       "id": "type-3390",
@@ -13311,7 +13759,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-438"
     },
     {
       "id": "type-9087",
@@ -13333,7 +13782,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-439"
     },
     {
       "id": "type-9119",
@@ -13355,7 +13805,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-440"
     },
     {
       "id": "type-9121",
@@ -13377,7 +13828,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-441"
     },
     {
       "id": "type-9122",
@@ -13399,7 +13851,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-442"
     },
     {
       "id": "select-1017",
@@ -13423,7 +13876,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-443"
     },
     {
       "id": "select-1016",
@@ -13447,7 +13901,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-444"
     },
     {
       "id": "select-1943",
@@ -13471,7 +13926,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-445"
     },
     {
       "id": "select-1018",
@@ -13495,7 +13951,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-446"
     },
     {
       "id": "select-2962",
@@ -13519,7 +13976,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-447"
     },
     {
       "id": "select-2963",
@@ -13541,7 +13999,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-448"
     },
     {
       "id": "select-2982",
@@ -13565,7 +14024,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-449"
     },
     {
       "id": "select-2986",
@@ -13587,7 +14047,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-450"
     },
     {
       "id": "select-1152",
@@ -13612,7 +14073,8 @@
       ],
       "observations": [
         "color-range"
-      ]
+      ],
+      "shortcutRef": "application-451"
     },
     {
       "id": "select-1460",
@@ -13637,7 +14099,8 @@
       ],
       "observations": [
         "focus-area"
-      ]
+      ],
+      "shortcutRef": "application-452"
     },
     {
       "id": "select-1461",
@@ -13659,7 +14122,8 @@
         "on",
         "on",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-453"
     },
     {
       "id": "select-1462",
@@ -13681,7 +14145,8 @@
         "on",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-454"
     },
     {
       "id": "select-1115",
@@ -13709,7 +14174,8 @@
       "observations": [
         "select-and-mask",
         "select-and-mask-limits"
-      ]
+      ],
+      "shortcutRef": "application-455"
     },
     {
       "id": "select-1035",
@@ -13736,7 +14202,8 @@
       ],
       "observations": [
         "border"
-      ]
+      ],
+      "shortcutRef": "application-456"
     },
     {
       "id": "select-1108",
@@ -13763,7 +14230,8 @@
       ],
       "observations": [
         "smooth"
-      ]
+      ],
+      "shortcutRef": "application-457"
     },
     {
       "id": "select-1109",
@@ -13790,7 +14258,8 @@
       ],
       "observations": [
         "expand"
-      ]
+      ],
+      "shortcutRef": "application-458"
     },
     {
       "id": "select-1110",
@@ -13817,7 +14286,8 @@
       ],
       "observations": [
         "contract"
-      ]
+      ],
+      "shortcutRef": "application-459"
     },
     {
       "id": "select-1036",
@@ -13846,7 +14316,8 @@
       ],
       "observations": [
         "feather"
-      ]
+      ],
+      "shortcutRef": "application-460"
     },
     {
       "id": "select-1033",
@@ -13868,7 +14339,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-461"
     },
     {
       "id": "select-1034",
@@ -13890,7 +14362,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-462"
     },
     {
       "id": "select-1971",
@@ -13912,7 +14385,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-463"
     },
     {
       "id": "select-5069",
@@ -13934,7 +14408,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-464"
     },
     {
       "id": "select-1200",
@@ -13959,7 +14434,8 @@
       ],
       "observations": [
         "load-selection"
-      ]
+      ],
+      "shortcutRef": "application-465"
     },
     {
       "id": "select-1281",
@@ -13984,7 +14460,8 @@
       ],
       "observations": [
         "save-selection"
-      ]
+      ],
+      "shortcutRef": "application-466"
     },
     {
       "id": "filter-1019",
@@ -14008,7 +14485,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-467"
     },
     {
       "id": "filter-23150",
@@ -14118,7 +14596,8 @@
         "off",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-468"
     },
     {
       "id": "filter-8820",
@@ -14141,7 +14620,8 @@
         "off",
         "off"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-469"
     },
     {
       "id": "filter-7789",
@@ -14192,7 +14672,8 @@
         "gallery-effects",
         "gallery-lists",
         "gallery-ranges"
-      ]
+      ],
+      "shortcutRef": "application-470"
     },
     {
       "id": "filter-d487",
@@ -14221,7 +14702,8 @@
         "adaptive-wide-angle",
         "lens-filter-lists",
         "workspace-filter-ranges"
-      ]
+      ],
+      "shortcutRef": "application-471"
     },
     {
       "id": "filter-d488",
@@ -14251,7 +14733,8 @@
       ],
       "observations": [
         "camera-raw-filter"
-      ]
+      ],
+      "shortcutRef": "application-472"
     },
     {
       "id": "filter-1777",
@@ -14273,7 +14756,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-473"
     },
     {
       "id": "filter-1778",
@@ -14295,7 +14779,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-474"
     },
     {
       "id": "filter-d489",
@@ -14325,7 +14810,8 @@
         "lens-correction",
         "lens-filter-lists",
         "workspace-filter-ranges"
-      ]
+      ],
+      "shortcutRef": "application-475"
     },
     {
       "id": "filter-d490",
@@ -14355,7 +14841,8 @@
         "lens-filter-lists",
         "liquify",
         "workspace-filter-ranges"
-      ]
+      ],
+      "shortcutRef": "application-476"
     },
     {
       "id": "filter-d491",
@@ -14384,7 +14871,8 @@
         "filter-states",
         "vanishing-point",
         "workspace-filter-ranges"
-      ]
+      ],
+      "shortcutRef": "application-477"
     },
     {
       "id": "filter-d493",
@@ -14411,7 +14899,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-478"
     },
     {
       "id": "filter-d494",
@@ -14439,7 +14928,8 @@
       "observations": [
         "blur-ranges",
         "trace-contour"
-      ]
+      ],
+      "shortcutRef": "application-479"
     },
     {
       "id": "filter-d495",
@@ -14466,7 +14956,8 @@
       ],
       "observations": [
         "wind"
-      ]
+      ],
+      "shortcutRef": "application-480"
     },
     {
       "id": "filter-d496",
@@ -14494,7 +14985,8 @@
       "observations": [
         "blur-ranges",
         "emboss"
-      ]
+      ],
+      "shortcutRef": "application-481"
     },
     {
       "id": "filter-d497",
@@ -14521,7 +15013,8 @@
       ],
       "observations": [
         "diffuse"
-      ]
+      ],
+      "shortcutRef": "application-482"
     },
     {
       "id": "filter-d498",
@@ -14549,7 +15042,8 @@
       "observations": [
         "distort-ranges",
         "tiles"
-      ]
+      ],
+      "shortcutRef": "application-483"
     },
     {
       "id": "filter-d499",
@@ -14576,7 +15070,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-484"
     },
     {
       "id": "filter-d500",
@@ -14604,7 +15099,8 @@
       "observations": [
         "distort-ranges",
         "extrude"
-      ]
+      ],
+      "shortcutRef": "application-485"
     },
     {
       "id": "filter-d501",
@@ -14632,7 +15128,8 @@
       "observations": [
         "oil-paint",
         "pixel-ranges"
-      ]
+      ],
+      "shortcutRef": "application-486"
     },
     {
       "id": "filter-d502",
@@ -14913,7 +15410,8 @@
       "observations": [
         "blur-ranges",
         "surface-blur"
-      ]
+      ],
+      "shortcutRef": "application-487"
     },
     {
       "id": "filter-d514",
@@ -14941,7 +15439,8 @@
       "observations": [
         "blur-ranges",
         "motion-blur"
-      ]
+      ],
+      "shortcutRef": "application-488"
     },
     {
       "id": "filter-d515",
@@ -14969,7 +15468,8 @@
       "observations": [
         "blur-ranges",
         "box-blur"
-      ]
+      ],
+      "shortcutRef": "application-489"
     },
     {
       "id": "filter-d516",
@@ -14997,7 +15497,8 @@
       "observations": [
         "blur-ranges",
         "gaussian-blur"
-      ]
+      ],
+      "shortcutRef": "application-490"
     },
     {
       "id": "filter-d517",
@@ -15024,7 +15525,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-491"
     },
     {
       "id": "filter-d518",
@@ -15052,7 +15554,8 @@
       "observations": [
         "distort-ranges",
         "radial-blur"
-      ]
+      ],
+      "shortcutRef": "application-492"
     },
     {
       "id": "filter-d519",
@@ -15082,7 +15585,8 @@
         "lens-blur",
         "lens-filter-lists",
         "workspace-filter-ranges"
-      ]
+      ],
+      "shortcutRef": "application-493"
     },
     {
       "id": "filter-d520",
@@ -15109,7 +15613,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-494"
     },
     {
       "id": "filter-d521",
@@ -15136,7 +15641,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-495"
     },
     {
       "id": "filter-d522",
@@ -15165,7 +15671,8 @@
         "distort-ranges",
         "filter-lists",
         "smart-blur"
-      ]
+      ],
+      "shortcutRef": "application-496"
     },
     {
       "id": "filter-d523",
@@ -15193,7 +15700,8 @@
       "observations": [
         "blur-ranges",
         "shape-blur"
-      ]
+      ],
+      "shortcutRef": "application-497"
     },
     {
       "id": "filter-2225",
@@ -15221,7 +15729,8 @@
       "observations": [
         "blurgallery-ranges",
         "field-blur"
-      ]
+      ],
+      "shortcutRef": "application-498"
     },
     {
       "id": "filter-2224",
@@ -15249,7 +15758,8 @@
       "observations": [
         "blurgallery-ranges",
         "iris-blur"
-      ]
+      ],
+      "shortcutRef": "application-499"
     },
     {
       "id": "filter-2226",
@@ -15277,7 +15787,8 @@
       "observations": [
         "blurgallery-ranges",
         "tilt-shift"
-      ]
+      ],
+      "shortcutRef": "application-500"
     },
     {
       "id": "filter-2227",
@@ -15305,7 +15816,8 @@
       "observations": [
         "blurgallery-ranges",
         "path-blur"
-      ]
+      ],
+      "shortcutRef": "application-501"
     },
     {
       "id": "filter-2229",
@@ -15333,7 +15845,8 @@
       "observations": [
         "blurgallery-ranges",
         "spin-blur"
-      ]
+      ],
+      "shortcutRef": "application-502"
     },
     {
       "id": "filter-d526",
@@ -15362,7 +15875,8 @@
         "pixel-ranges",
         "wave",
         "wave-pair"
-      ]
+      ],
+      "shortcutRef": "application-503"
     },
     {
       "id": "filter-d527",
@@ -15391,7 +15905,8 @@
         "distort-ranges",
         "filter-lists",
         "ripple"
-      ]
+      ],
+      "shortcutRef": "application-504"
     },
     {
       "id": "filter-d528",
@@ -15476,7 +15991,8 @@
       ],
       "observations": [
         "polar-coordinates"
-      ]
+      ],
+      "shortcutRef": "application-505"
     },
     {
       "id": "filter-d531",
@@ -15504,7 +16020,8 @@
       "observations": [
         "distort-ranges",
         "pinch"
-      ]
+      ],
+      "shortcutRef": "application-506"
     },
     {
       "id": "filter-d532",
@@ -15559,7 +16076,8 @@
       ],
       "observations": [
         "shear"
-      ]
+      ],
+      "shortcutRef": "application-507"
     },
     {
       "id": "filter-d534",
@@ -15588,7 +16106,8 @@
         "distort-ranges",
         "filter-lists",
         "spherize"
-      ]
+      ],
+      "shortcutRef": "application-508"
     },
     {
       "id": "filter-d535",
@@ -15617,7 +16136,8 @@
         "distort-ranges",
         "filter-lists",
         "zigzag"
-      ]
+      ],
+      "shortcutRef": "application-509"
     },
     {
       "id": "filter-d536",
@@ -15645,7 +16165,8 @@
       "observations": [
         "distort-ranges",
         "twirl"
-      ]
+      ],
+      "shortcutRef": "application-510"
     },
     {
       "id": "filter-d537",
@@ -15673,7 +16194,8 @@
       "observations": [
         "displace",
         "distort-ranges"
-      ]
+      ],
+      "shortcutRef": "application-511"
     },
     {
       "id": "filter-d539",
@@ -15701,7 +16223,8 @@
       "observations": [
         "noise-ranges",
         "unsharp-mask"
-      ]
+      ],
+      "shortcutRef": "application-512"
     },
     {
       "id": "filter-d540",
@@ -15728,7 +16251,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-513"
     },
     {
       "id": "filter-d541",
@@ -15755,7 +16279,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-514"
     },
     {
       "id": "filter-d542",
@@ -15782,7 +16307,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-515"
     },
     {
       "id": "filter-d543",
@@ -15811,7 +16337,8 @@
         "filter-lists",
         "noise-ranges",
         "smart-sharpen"
-      ]
+      ],
+      "shortcutRef": "application-516"
     },
     {
       "id": "filter-d545",
@@ -15838,7 +16365,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-517"
     },
     {
       "id": "filter-d546",
@@ -15865,7 +16393,8 @@
       ],
       "observations": [
         "de-interlace"
-      ]
+      ],
+      "shortcutRef": "application-518"
     },
     {
       "id": "filter-d548",
@@ -16461,7 +16990,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-519"
     },
     {
       "id": "filter-d571",
@@ -16489,7 +17019,8 @@
       "observations": [
         "color-halftone",
         "pixel-ranges"
-      ]
+      ],
+      "shortcutRef": "application-520"
     },
     {
       "id": "filter-d572",
@@ -16517,7 +17048,8 @@
       "observations": [
         "pixel-ranges",
         "pointillize"
-      ]
+      ],
+      "shortcutRef": "application-521"
     },
     {
       "id": "filter-d573",
@@ -16545,7 +17077,8 @@
       "observations": [
         "crystallize",
         "pixel-ranges"
-      ]
+      ],
+      "shortcutRef": "application-522"
     },
     {
       "id": "filter-d574",
@@ -16573,7 +17106,8 @@
       "observations": [
         "blur-ranges",
         "mosaic"
-      ]
+      ],
+      "shortcutRef": "application-523"
     },
     {
       "id": "filter-d575",
@@ -16600,7 +17134,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-524"
     },
     {
       "id": "filter-d576",
@@ -16628,7 +17163,8 @@
       "observations": [
         "filter-lists",
         "mezzotint"
-      ]
+      ],
+      "shortcutRef": "application-525"
     },
     {
       "id": "filter-2231",
@@ -16652,7 +17188,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-526"
     },
     {
       "id": "filter-2232",
@@ -16676,7 +17213,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-527"
     },
     {
       "id": "filter-2233",
@@ -16700,7 +17238,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-528"
     },
     {
       "id": "filter-d578",
@@ -16727,7 +17266,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-529"
     },
     {
       "id": "filter-d579",
@@ -16754,7 +17294,8 @@
       ],
       "observations": [
         "lens-flare"
-      ]
+      ],
+      "shortcutRef": "application-530"
     },
     {
       "id": "filter-d580",
@@ -16781,7 +17322,8 @@
       ],
       "observations": [
         "fibers"
-      ]
+      ],
+      "shortcutRef": "application-531"
     },
     {
       "id": "filter-d581",
@@ -16808,7 +17350,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-532"
     },
     {
       "id": "filter-d583",
@@ -17262,7 +17805,8 @@
       "observations": [
         "noise-ranges",
         "reduce-noise"
-      ]
+      ],
+      "shortcutRef": "application-533"
     },
     {
       "id": "filter-d600",
@@ -17290,7 +17834,8 @@
       "observations": [
         "dust-scratches",
         "noise-ranges"
-      ]
+      ],
+      "shortcutRef": "application-534"
     },
     {
       "id": "filter-d601",
@@ -17317,7 +17862,8 @@
       ],
       "observations": [
         "direct-filters"
-      ]
+      ],
+      "shortcutRef": "application-535"
     },
     {
       "id": "filter-d602",
@@ -17345,7 +17891,8 @@
       "observations": [
         "add-noise",
         "noise-ranges"
-      ]
+      ],
+      "shortcutRef": "application-536"
     },
     {
       "id": "filter-d603",
@@ -17373,7 +17920,8 @@
       "observations": [
         "blur-ranges",
         "median"
-      ]
+      ],
+      "shortcutRef": "application-537"
     },
     {
       "id": "filter-d605",
@@ -17400,7 +17948,8 @@
       ],
       "observations": [
         "hsb-hsl"
-      ]
+      ],
+      "shortcutRef": "application-538"
     },
     {
       "id": "filter-d606",
@@ -17428,7 +17977,8 @@
       "observations": [
         "blur-ranges",
         "high-pass"
-      ]
+      ],
+      "shortcutRef": "application-539"
     },
     {
       "id": "filter-d607",
@@ -17456,7 +18006,8 @@
       "observations": [
         "noise-ranges",
         "offset"
-      ]
+      ],
+      "shortcutRef": "application-540"
     },
     {
       "id": "filter-d608",
@@ -17484,7 +18035,8 @@
       "observations": [
         "custom-filter",
         "custom-ranges"
-      ]
+      ],
+      "shortcutRef": "application-541"
     },
     {
       "id": "filter-d609",
@@ -17513,7 +18065,8 @@
         "filter-lists",
         "maximum",
         "noise-ranges"
-      ]
+      ],
+      "shortcutRef": "application-542"
     },
     {
       "id": "filter-d610",
@@ -17542,7 +18095,8 @@
         "filter-lists",
         "minimum",
         "noise-ranges"
-      ]
+      ],
+      "shortcutRef": "application-543"
     },
     {
       "id": "view-2802",
@@ -17569,7 +18123,8 @@
       ],
       "observations": [
         "custom-proof"
-      ]
+      ],
+      "shortcutRef": "application-544"
     },
     {
       "id": "view-2803",
@@ -17594,7 +18149,8 @@
         "on",
         "on"
       ],
-      "plateEn": "CMYK"
+      "plateEn": "CMYK",
+      "shortcutRef": "application-545"
     },
     {
       "id": "view-2804",
@@ -17619,7 +18175,8 @@
         "on",
         "on"
       ],
-      "plateEn": "Cyan Plate"
+      "plateEn": "Cyan Plate",
+      "shortcutRef": "application-546"
     },
     {
       "id": "view-2805",
@@ -17644,7 +18201,8 @@
         "on",
         "on"
       ],
-      "plateEn": "Magenta Plate"
+      "plateEn": "Magenta Plate",
+      "shortcutRef": "application-547"
     },
     {
       "id": "view-2806",
@@ -17669,7 +18227,8 @@
         "on",
         "on"
       ],
-      "plateEn": "Yellow Plate"
+      "plateEn": "Yellow Plate",
+      "shortcutRef": "application-548"
     },
     {
       "id": "view-2807",
@@ -17694,7 +18253,8 @@
         "on",
         "on"
       ],
-      "plateEn": "Black Plate"
+      "plateEn": "Black Plate",
+      "shortcutRef": "application-549"
     },
     {
       "id": "view-2808",
@@ -17719,7 +18279,8 @@
         "on",
         "on"
       ],
-      "plateEn": "CMY Plates"
+      "plateEn": "CMY Plates",
+      "shortcutRef": "application-550"
     },
     {
       "id": "view-2809",
@@ -17743,7 +18304,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-551"
     },
     {
       "id": "view-2810",
@@ -17767,7 +18329,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-552"
     },
     {
       "id": "view-2811",
@@ -17791,7 +18354,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-553"
     },
     {
       "id": "view-2815",
@@ -17815,7 +18379,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-554"
     },
     {
       "id": "view-2816",
@@ -17839,7 +18404,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-555"
     },
     {
       "id": "view-1105",
@@ -17863,7 +18429,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-556"
     },
     {
       "id": "view-1106",
@@ -17887,7 +18454,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-557"
     },
     {
       "id": "view-1202",
@@ -17914,7 +18482,8 @@
       ],
       "observations": [
         "custom-aspect"
-      ]
+      ],
+      "shortcutRef": "application-558"
     },
     {
       "id": "view-1203",
@@ -17938,7 +18507,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-559"
     },
     {
       "id": "view-1204",
@@ -17962,7 +18532,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-560"
     },
     {
       "id": "view-1205",
@@ -17986,7 +18557,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-561"
     },
     {
       "id": "view-d677",
@@ -18010,7 +18582,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-562"
     },
     {
       "id": "view-d676",
@@ -18034,7 +18607,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-563"
     },
     {
       "id": "view-d675",
@@ -18058,7 +18632,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-564"
     },
     {
       "id": "view-d674",
@@ -18082,7 +18657,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-565"
     },
     {
       "id": "view-d673",
@@ -18106,7 +18682,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-566"
     },
     {
       "id": "view-d672",
@@ -18130,7 +18707,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-567"
     },
     {
       "id": "view-d671",
@@ -18154,7 +18732,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-568"
     },
     {
       "id": "view-1112",
@@ -18176,7 +18755,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-569"
     },
     {
       "id": "view-6400",
@@ -18201,7 +18781,8 @@
       ],
       "observations": [
         "preview-32bit"
-      ]
+      ],
+      "shortcutRef": "application-570"
     },
     {
       "id": "view-1004",
@@ -18225,7 +18806,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-571"
     },
     {
       "id": "view-1005",
@@ -18249,7 +18831,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-572"
     },
     {
       "id": "view-1192",
@@ -18273,7 +18856,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-573"
     },
     {
       "id": "view-21001",
@@ -18295,7 +18879,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-574"
     },
     {
       "id": "view-1195",
@@ -18317,7 +18902,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-575"
     },
     {
       "id": "view-1190",
@@ -18341,7 +18927,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-576"
     },
     {
       "id": "view-1299",
@@ -18363,7 +18950,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-577"
     },
     {
       "id": "view-1191",
@@ -18385,7 +18973,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-578"
     },
     {
       "id": "view-1217",
@@ -18407,7 +18996,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-579"
     },
     {
       "id": "view-1284",
@@ -18429,7 +19019,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-580"
     },
     {
       "id": "view-1285",
@@ -18451,7 +19042,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-581"
     },
     {
       "id": "view-5991",
@@ -18475,7 +19067,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-582"
     },
     {
       "id": "view-5992",
@@ -18499,7 +19092,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-583"
     },
     {
       "id": "view-5993",
@@ -18523,7 +19117,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-584"
     },
     {
       "id": "view-3500",
@@ -18547,7 +19142,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-585"
     },
     {
       "id": "view-3512",
@@ -18571,7 +19167,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-586"
     },
     {
       "id": "view-3501",
@@ -18595,7 +19192,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-587"
     },
     {
       "id": "view-3502",
@@ -18621,7 +19219,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-588"
     },
     {
       "id": "view-3504",
@@ -18647,7 +19246,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-589"
     },
     {
       "id": "view-3503",
@@ -18673,7 +19273,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-590"
     },
     {
       "id": "view-3536",
@@ -18697,7 +19298,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-591"
     },
     {
       "id": "view-3533",
@@ -18721,7 +19323,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-592"
     },
     {
       "id": "view-3535",
@@ -18745,7 +19348,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-593"
     },
     {
       "id": "view-3513",
@@ -18769,7 +19373,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-594"
     },
     {
       "id": "view-3511",
@@ -18793,7 +19398,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-595"
     },
     {
       "id": "view-3505",
@@ -18817,7 +19423,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-596"
     },
     {
       "id": "view-3506",
@@ -18841,7 +19448,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-597"
     },
     {
       "id": "view-3514",
@@ -18865,7 +19473,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-598"
     },
     {
       "id": "view-3532",
@@ -18889,7 +19498,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-599"
     },
     {
       "id": "view-3517",
@@ -18913,7 +19523,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-600"
     },
     {
       "id": "view-3585",
@@ -18937,7 +19548,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-601"
     },
     {
       "id": "view-3507",
@@ -18961,7 +19573,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-602"
     },
     {
       "id": "view-3508",
@@ -18985,7 +19598,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-603"
     },
     {
       "id": "view-3510",
@@ -19012,7 +19626,8 @@
       ],
       "observations": [
         "show-extras"
-      ]
+      ],
+      "shortcutRef": "application-604"
     },
     {
       "id": "view-1002",
@@ -19036,7 +19651,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-605"
     },
     {
       "id": "view-3520",
@@ -19060,7 +19676,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-606"
     },
     {
       "id": "view-3521",
@@ -19084,7 +19701,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-607"
     },
     {
       "id": "view-3522",
@@ -19108,7 +19726,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-608"
     },
     {
       "id": "view-3530",
@@ -19132,7 +19751,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-609"
     },
     {
       "id": "view-3523",
@@ -19156,7 +19776,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-610"
     },
     {
       "id": "view-3524",
@@ -19180,7 +19801,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-611"
     },
     {
       "id": "view-3527",
@@ -19204,7 +19826,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-612"
     },
     {
       "id": "view-3528",
@@ -19228,7 +19851,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-613"
     },
     {
       "id": "view-22003",
@@ -19252,7 +19876,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-614"
     },
     {
       "id": "view-2940",
@@ -19278,7 +19903,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-615"
     },
     {
       "id": "view-2950",
@@ -19302,7 +19928,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-616"
     },
     {
       "id": "view-22004",
@@ -19326,7 +19953,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-617"
     },
     {
       "id": "view-2952",
@@ -19350,7 +19978,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-618"
     },
     {
       "id": "view-2953",
@@ -19374,7 +20003,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-619"
     },
     {
       "id": "view-5613",
@@ -19401,7 +20031,8 @@
       ],
       "observations": [
         "new-guide"
-      ]
+      ],
+      "shortcutRef": "application-620"
     },
     {
       "id": "view-5614",
@@ -19428,7 +20059,8 @@
       ],
       "observations": [
         "new-guide-layout"
-      ]
+      ],
+      "shortcutRef": "application-621"
     },
     {
       "id": "view-5615",
@@ -19452,7 +20084,8 @@
         "on",
         "off",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-622"
     },
     {
       "id": "view-2967",
@@ -19474,7 +20107,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-623"
     },
     {
       "id": "view-2969",
@@ -19496,7 +20130,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-624"
     },
     {
       "id": "plugins-1429",
@@ -19519,7 +20154,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-625"
     },
     {
       "id": "window-5933",
@@ -19546,7 +20182,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-626"
     },
     {
       "id": "window-5934",
@@ -19573,7 +20210,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-627"
     },
     {
       "id": "window-5935",
@@ -19600,7 +20238,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-628"
     },
     {
       "id": "window-5936",
@@ -19627,7 +20266,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-629"
     },
     {
       "id": "window-5937",
@@ -19654,7 +20294,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-630"
     },
     {
       "id": "window-5938",
@@ -19681,7 +20322,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-631"
     },
     {
       "id": "window-5939",
@@ -19708,7 +20350,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-632"
     },
     {
       "id": "window-5940",
@@ -19735,7 +20378,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-633"
     },
     {
       "id": "window-5941",
@@ -19762,7 +20406,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-634"
     },
     {
       "id": "window-5998",
@@ -19789,7 +20434,8 @@
       ],
       "observations": [
         "document-tabs"
-      ]
+      ],
+      "shortcutRef": "application-635"
     },
     {
       "id": "window-5930",
@@ -19813,7 +20459,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-636"
     },
     {
       "id": "window-5931",
@@ -19837,7 +20484,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-637"
     },
     {
       "id": "window-5996",
@@ -19861,7 +20509,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-638"
     },
     {
       "id": "window-5997",
@@ -19885,7 +20534,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-639"
     },
     {
       "id": "window-5960",
@@ -19909,7 +20559,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-640"
     },
     {
       "id": "window-5962",
@@ -19933,7 +20584,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-641"
     },
     {
       "id": "window-5963",
@@ -19957,7 +20609,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-642"
     },
     {
       "id": "window-5964",
@@ -19981,7 +20634,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-643"
     },
     {
       "id": "window-1001",
@@ -20008,7 +20662,8 @@
       ],
       "titles": {
         "empty": "新建窗口"
-      }
+      },
+      "shortcutRef": "application-644"
     },
     {
       "id": "window-5634",
@@ -20032,7 +20687,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-645"
     },
     {
       "id": "window-d753",
@@ -20056,7 +20712,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-646"
     },
     {
       "id": "window-d754",
@@ -20080,7 +20737,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-647"
     },
     {
       "id": "window-d755",
@@ -20104,7 +20762,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-648"
     },
     {
       "id": "window-d756",
@@ -20128,7 +20787,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-649"
     },
     {
       "id": "window-5117",
@@ -20152,7 +20812,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-650"
     },
     {
       "id": "window-5115",
@@ -20180,7 +20841,8 @@
       "observations": [
         "new-workspace",
         "workspace"
-      ]
+      ],
+      "shortcutRef": "application-651"
     },
     {
       "id": "window-5116",
@@ -20204,7 +20866,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-652"
     },
     {
       "id": "window-5981",
@@ -20231,7 +20894,8 @@
       ],
       "observations": [
         "workspace-keyboard"
-      ]
+      ],
+      "shortcutRef": "application-653"
     },
     {
       "id": "window-2939",
@@ -20255,7 +20919,8 @@
         "on",
         "on",
         "on"
-      ]
+      ],
+      "shortcutRef": "application-654"
     },
     {
       "id": "window-15200",
@@ -20278,7 +20943,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-655"
     },
     {
       "id": "window-1358",
@@ -20370,7 +21036,8 @@
       ],
       "observations": [
         "materials"
-      ]
+      ],
+      "shortcutRef": "application-656"
     },
     {
       "id": "window-2880",
@@ -20395,7 +21062,8 @@
       ],
       "observations": [
         "measurement-log"
-      ]
+      ],
+      "shortcutRef": "application-657"
     },
     {
       "id": "window-1163",
@@ -20421,7 +21089,8 @@
       "observations": [
         "navigator",
         "navigator-options"
-      ]
+      ],
+      "shortcutRef": "application-658"
     },
     {
       "id": "window-6479",
@@ -20446,7 +21115,8 @@
       ],
       "observations": [
         "adjustments"
-      ]
+      ],
+      "shortcutRef": "application-659"
     },
     {
       "id": "window-1170",
@@ -20476,7 +21146,8 @@
         "action-set-new",
         "actions",
         "actions-playback"
-      ]
+      ],
+      "shortcutRef": "application-660"
     },
     {
       "id": "window-3350",
@@ -20503,7 +21174,8 @@
         "paragraph",
         "paragraph-hyphen",
         "paragraph-justify"
-      ]
+      ],
+      "shortcutRef": "application-661"
     },
     {
       "id": "window-9067",
@@ -20529,7 +21201,8 @@
       "observations": [
         "paragraph-style-options",
         "paragraph-styles"
-      ]
+      ],
+      "shortcutRef": "application-662"
     },
     {
       "id": "window-1058",
@@ -20554,7 +21227,8 @@
       ],
       "observations": [
         "clone-source"
-      ]
+      ],
+      "shortcutRef": "application-663"
     },
     {
       "id": "window-4210",
@@ -20580,7 +21254,8 @@
       "observations": [
         "tool-preset-new",
         "tool-presets"
-      ]
+      ],
+      "shortcutRef": "application-664"
     },
     {
       "id": "window-1396",
@@ -20606,7 +21281,8 @@
       "observations": [
         "brush-group-new",
         "brushes"
-      ]
+      ],
+      "shortcutRef": "application-665"
     },
     {
       "id": "window-1025",
@@ -20633,7 +21309,8 @@
       ],
       "observations": [
         "brush-settings"
-      ]
+      ],
+      "shortcutRef": "application-666"
     },
     {
       "id": "window-8022",
@@ -20655,7 +21332,8 @@
         "off",
         "off",
         "off"
-      ]
+      ],
+      "shortcutRef": "application-667"
     },
     {
       "id": "window-7763",
@@ -20682,7 +21360,8 @@
         "gradient-group-new",
         "gradient-preset-new",
         "gradients"
-      ]
+      ],
+      "shortcutRef": "application-668"
     },
     {
       "id": "window-d875",
@@ -20705,7 +21384,8 @@
         "on",
         "on"
       ],
-      "scope": "excluded"
+      "scope": "excluded",
+      "shortcutRef": "application-669"
     },
     {
       "id": "window-1199",
@@ -20732,7 +21412,8 @@
         "history",
         "history-options",
         "history-snapshot"
-      ]
+      ],
+      "shortcutRef": "application-670"
     },
     {
       "id": "window-1065",
@@ -20759,7 +21440,8 @@
         "path-new",
         "paths",
         "paths-options"
-      ]
+      ],
+      "shortcutRef": "application-671"
     },
     {
       "id": "window-1119",
@@ -20786,7 +21468,8 @@
         "swatch-group-new",
         "swatch-new",
         "swatches"
-      ]
+      ],
+      "shortcutRef": "application-672"
     },
     {
       "id": "window-1188",
@@ -20812,7 +21495,8 @@
       "observations": [
         "timeline",
         "timeline-options"
-      ]
+      ],
+      "shortcutRef": "application-673"
     },
     {
       "id": "window-6478",
@@ -20839,7 +21523,8 @@
         "properties",
         "properties-pixel",
         "properties-type"
-      ]
+      ],
+      "shortcutRef": "application-674"
     },
     {
       "id": "window-1021",
@@ -20867,7 +21552,8 @@
         "channels",
         "channels-options",
         "spot-channel-new"
-      ]
+      ],
+      "shortcutRef": "application-675"
     },
     {
       "id": "window-7767",
@@ -20894,7 +21580,8 @@
         "pattern-group-new",
         "pattern-new",
         "patterns"
-      ]
+      ],
+      "shortcutRef": "application-676"
     },
     {
       "id": "window-1098",
@@ -20922,7 +21609,8 @@
       "observations": [
         "layers",
         "layers-options"
-      ]
+      ],
+      "shortcutRef": "application-677"
     },
     {
       "id": "window-1167",
@@ -20948,7 +21636,8 @@
       "observations": [
         "comp-new",
         "layer-comps"
-      ]
+      ],
+      "shortcutRef": "application-678"
     },
     {
       "id": "window-1055",
@@ -20976,7 +21665,8 @@
       "observations": [
         "info",
         "info-options"
-      ]
+      ],
+      "shortcutRef": "application-679"
     },
     {
       "id": "window-7772",
@@ -21002,7 +21692,8 @@
       "observations": [
         "shape-group-new",
         "shapes"
-      ]
+      ],
+      "shortcutRef": "application-680"
     },
     {
       "id": "window-1046",
@@ -21029,7 +21720,8 @@
       ],
       "observations": [
         "color"
-      ]
+      ],
+      "shortcutRef": "application-681"
     },
     {
       "id": "window-3187",
@@ -21055,7 +21747,8 @@
       "observations": [
         "style-group-new",
         "styles"
-      ]
+      ],
+      "shortcutRef": "application-682"
     },
     {
       "id": "window-1382",
@@ -21080,7 +21773,8 @@
       ],
       "observations": [
         "histogram"
-      ]
+      ],
+      "shortcutRef": "application-683"
     },
     {
       "id": "window-1355",
@@ -21105,7 +21799,8 @@
       ],
       "observations": [
         "notes"
-      ]
+      ],
+      "shortcutRef": "application-684"
     },
     {
       "id": "window-3300",
@@ -21130,7 +21825,8 @@
       ],
       "observations": [
         "character"
-      ]
+      ],
+      "shortcutRef": "application-685"
     },
     {
       "id": "window-9066",
@@ -21155,7 +21851,8 @@
       ],
       "observations": [
         "character-styles"
-      ]
+      ],
+      "shortcutRef": "application-686"
     },
     {
       "id": "window-9068",
@@ -21180,7 +21877,8 @@
       ],
       "observations": [
         "glyphs"
-      ]
+      ],
+      "shortcutRef": "application-687"
     },
     {
       "id": "window-1111",
@@ -21205,7 +21903,8 @@
       ],
       "observations": [
         "options"
-      ]
+      ],
+      "shortcutRef": "application-688"
     },
     {
       "id": "window-1194",
@@ -21230,7 +21929,8 @@
       ],
       "observations": [
         "toolbar"
-      ]
+      ],
+      "shortcutRef": "application-689"
     },
     {
       "id": "window-9600",
@@ -21255,7 +21955,8 @@
       ],
       "observations": [
         "contextual-task-bar"
-      ]
+      ],
+      "shortcutRef": "application-690"
     },
     {
       "id": "layer-1231-align-layers-to-selection",

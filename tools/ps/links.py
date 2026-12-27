@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from field_names import english
+from shortcut_map import link_defaults, report
 
 
 def load(path):
@@ -198,6 +199,15 @@ def main():
         raise ValueError(f"Ranges without matching fields: {list(ranges)}")
     if controls:
         raise ValueError(f"Controls without matching fields: {list(controls)}")
+
+    summary = files["shortcuts"]
+    matched = link_defaults(files["menus"]["menus"], files["tools"]["tools"], summary)
+    keymap = root / "shortcut-map.md"
+    content = report(summary, matched)
+    if not keymap.exists() or keymap.read_text(encoding="utf-8") != content:
+        if args.check:
+            raise ValueError(f"Out-of-date shortcut table: {keymap}")
+        keymap.write_text(content, encoding="utf-8", newline="\n")
 
     for name, data in files.items():
         path = root / f"{name}.json"

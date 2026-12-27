@@ -8,6 +8,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 
 | 要对照的部分 | 实测入口 |
 | --- | --- |
+| 快捷键 | [默认键位对照](shortcut-map.md)、[快捷键窗口](interaction/keyboard-shortcuts.md)、[菜单页](interaction/menus.md)、[自定义工具栏](interaction/customize-toolbar.md)、[画笔实按](interaction/brush-tool.md) |
 | 窗口与工具栏 | [无文档主屏幕](interaction/home.md)、[文档标签与排列](interaction/document-tabs.md)、[右击工具组](interaction/tool-groups.md)、[选项栏](interaction/options.md)、[变换选项栏](interaction/transform-options.md) |
 | 菜单弹窗 | [文件](interaction/menu-file.md)、[编辑](interaction/menu-edit.md)、[图像](interaction/menu-image.md)、[图层](interaction/menu-layer.md)、[文字](interaction/menu-type.md)、[选择](interaction/menu-select.md)、[滤镜](interaction/menu-filter.md)、[视图](interaction/menu-view.md)、[增效工具](interaction/menu-plugins.md)、[窗口](interaction/menu-window.md)、[帮助](interaction/menu-help.md) |
 | 图层与属性 | [图层面板](interaction/layers.md)、[行内重命名](interaction/rename-layer.md)、[图层样式](interaction/layer-style.md)、[像素](interaction/properties-pixel.md)、[形状](interaction/properties-shape.md)、[画板](interaction/properties-artboard.md)、[蒙版](interaction/properties-mask.md)、[18 种调整](interaction/properties-adjustments.md) |
