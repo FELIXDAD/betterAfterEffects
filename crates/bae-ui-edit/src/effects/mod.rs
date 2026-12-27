@@ -297,7 +297,7 @@ pub(crate) fn put_transition(
     name: &str,
     of: &[(PrimPath, Edge)],
     long: Time,
-    align: bae_edit::Align,
+    (align, group): (bae_edit::Align, bae_model::UndoGroup),
     cx: &mut PanelContext<'_>,
 ) {
     if of.is_empty() {
@@ -310,7 +310,7 @@ pub(crate) fn put_transition(
     let ends: Vec<_> = of.iter().map(end).collect();
     let params = json!({
         "ends": ends, "match_name": name, "duration": long, "align": align,
-        "when_short": WhenShort::Repeat,
+        "when_short": WhenShort::Repeat, (bae_model::UNDO_GROUP): group,
     });
     cx.invoke_with("transition.add", params);
     // (Premiere says so in a window; whichever way that is closed the transition is there:
@@ -447,7 +447,8 @@ impl CatalogSide for Side {
                 let ends = meant(&session, is_fade(name), false);
                 let long = session.fade_long;
                 drop(session);
-                put_transition(name, &ends, long, bae_edit::Align::Center, cx);
+                let how = (bae_edit::Align::Center, bae_model::UndoGroup::new());
+                put_transition(name, &ends, long, how, cx);
             }
             What::Preset(_) => {}
         }

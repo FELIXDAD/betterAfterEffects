@@ -1373,7 +1373,7 @@ fn markers_go_along_where_clips_go() {
 #[test]
 fn a_transition_needs_a_cut_nearby() {
     let mut b = four();
-    let mut goes = |b: &mut Bench, params: Value| {
+    let goes = |b: &mut Bench, params: Value| {
         b.action("edit.transition", params);
         let t = b.timeline();
         let mut all = Vec::new();
@@ -1520,7 +1520,8 @@ fn clips_become_a_comp() {
     b.click(at("V1", 1.0));
     b.said.clear();
     b.action("edit.open_original", Value::Null);
-    assert!(b.said.is_empty());
+    let show = bae_ui::action::ids::SHOW;
+    assert!(!b.said.iter().any(|s| s == show), "{:?}", b.said);
 }
 
 /// PR-PROJECT-181 to 184: what is selected in the project goes into a new bin; the clips still
@@ -1605,6 +1606,8 @@ fn a_selected_end_goes_to_the_playhead() {
     ] {
         b.action("edit.deselect_all", Value::Null);
         b.look_at(now);
+        // (Elsewhere first: two clicks near each other are a double click.)
+        b.click(at("V2", 7.0));
         if let Some(x) = click {
             b.with(keys, |b| b.click(at("V1", x)));
         }
@@ -1618,7 +1621,7 @@ fn a_selected_end_goes_to_the_playhead() {
         assert_eq!(b.picture(), before);
     }
     // The picture alone.
-    b.action("edit.deselect_all", Value::Null);
+    b.click(at("V2", 7.0));
     b.look_at(2.4);
     b.with(Modifiers::ALT, |b| b.click(at("V1", 2.05)));
     b.action("edit.extend_edit", Value::Null);

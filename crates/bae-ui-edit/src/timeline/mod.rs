@@ -499,6 +499,9 @@ impl TimelinePanel {
             }
             if let Some((shown, id, params)) = held.and_then(|_| grip.done(&t)) {
                 session.points = None;
+                if id == "clip.move" {
+                    session.moves();
+                }
                 cx.invoke_with(id, session.along(params));
                 self.settling = Some(Settling {
                     shown,
