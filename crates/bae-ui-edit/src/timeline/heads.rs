@@ -8,7 +8,7 @@ use bae_model::{PrimPath, PrimType};
 use bae_ui::icons::Icon;
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{PanelContext, tr};
-use egui::{Align2, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Align2, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::TimelinePanel;
@@ -16,7 +16,7 @@ use super::scale::{ROW, Row, Rows};
 use crate::face;
 use crate::habits::Face;
 use crate::session::{EditSession, Shows, View};
-use crate::timecode::timecode;
+use crate::timecode::field;
 
 pub(super) const HEADS: f32 = 206.0;
 /// The middle of each column.
@@ -80,17 +80,18 @@ impl TimelinePanel {
         at: Rect,
     ) -> bool {
         let rate = t.sequence.frame_rate;
-        let now = session.playhead() + t.sequence.start_timecode;
-        let place = pos2(at.left() + 19.0, at.top() + super::TIME);
-        let font = egui::FontId::proportional(14.0);
-        let p = ui.painter_at(at);
-        p.text(
-            place,
-            Align2::LEFT_CENTER,
-            timecode(rate, now),
-            font,
-            colors::ACCENT,
+        let now = (session.playhead(), t.sequence.start_timecode);
+        let middle = at.top() + super::TIME;
+        let place = Rect::from_x_y_ranges(
+            at.left() + 19.0..=at.right() - 60.0,
+            middle - 10.0..=middle + 10.0,
         );
+        let look = (egui::FontId::proportional(14.0), colors::ACCENT);
+        let id = ui.id().with("now");
+        if let Some(to) = field(ui, id, (place, Align::Min), look, rate, now) {
+            session.go_to(to);
+        }
+        let p = ui.painter_at(at);
         let cell = |x: f32| {
             let middle = pos2(at.left() + x, at.top() + super::TOOLS);
             Rect::from_center_size(middle, vec2(24.0, 24.0))
