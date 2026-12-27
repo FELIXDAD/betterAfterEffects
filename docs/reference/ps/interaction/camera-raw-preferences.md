@@ -174,3 +174,119 @@ Camera Raw 18.1.1.2422。Photoshop 为简体中文，此窗口实际显示英文
 | 功能开关 | 210.67, 100.67, 106.67, 13.33 |
 | 说明 | 209.33, 130.0, 378.67, 41.33 |
 | 了解更多 | 209.33, 203.33, 59.33, 10.0 |
+
+## 六页的控件对照和复选框
+
+界面实际为英文。中文和较长的英文标签均用简短对照名。部分下拉框用中文概括选项含义。可用状态中“灰”表示从截图看见的灰字，“禁用”表示 Windows 读数。没有单击这些开关。
+
+| 页面 | 控件 | 英文对照 | 显示或状态 | 可用状态 |
+| --- | --- | --- | --- | --- |
+| 常规 | 编辑面板 | Edit Panel Behavior | Multiple | 可用 |
+| 常规 | 胶片带方向 | Orientation | Horizontal | 可用 |
+| 常规 | 单击缩放 | Click Zoom | 100% | 可用 |
+| 常规 | 外观 | Appearance | — | — |
+| 常规 | 颜色主题 | Color Theme | Default | — |
+| 常规 | 面板 | Panels | — | — |
+| 常规 | 紧凑布局 | Compact Layout | 未勾选 | — |
+| 常规 | 丰富工具提示 | Rich Tooltips | 勾选 | — |
+| 常规 | 旧版目标调整 | Legacy Target Adjustment Tool | 未勾选 | — |
+| 常规 | 胶片带 | Filmstrip | — | — |
+| 常规 | 文件名 | Filenames | 未勾选 | — |
+| 常规 | 评级和颜色 | Ratings and Color Labels | 未勾选 | — |
+| 常规 | 悬停提示 | Contextual Menu Hints | 勾选 | — |
+| 常规 | 缩放和平移 | Zoom and Pan | — | — |
+| 常规 | 平移方式 | Lightroom Style Zoom and Pan | 未勾选 | — |
+| 常规 | 键盘快捷键 | Keyboard Shortcuts | — | — |
+| 常规 | 旧版撤销 | Legacy Undo Shortcuts | 未勾选 | — |
+| 文件处理 | DNG附加文件 | Sidecars | Embed XMP in DNG | 可用 |
+| 文件处理 | 嵌入预览 | Embedded Preview Size | Medium Size | 禁用 |
+| 文件处理 | JPEG | JPEG | 带设置自动打开 | 可用 |
+| 文件处理 | TIFF | TIFF | 带设置自动打开 | 可用 |
+| 文件处理 | AVIF | AVIF | 带设置自动打开 | 可用 |
+| 文件处理 | JPEGXL | JPEG XL | 带设置自动打开，末尾省略 | 可用 |
+| 文件处理 | DNG标题 | DNG | — | — |
+| 文件处理 | 更新预览 | Update Embedded JPEG Previews | 未勾选 | — |
+| 文件处理 | 各文件格式 | File Format Handling | — | — |
+| 性能 | 图形处理器 | Use Graphics Processor | Auto | 可用 |
+| 性能 | 性能标题 | Performance | — | — |
+| 性能 | 了解更多 | Learn More | — | — |
+| 性能 | 状态图标 | Status Icon | — | — |
+| 性能 | 重置GPU支持 | Reset GPU Support | — | — |
+| 性能 | 缓存标题 | Camera Raw Cache | — | — |
+| 性能 | 上限标签 | Maximum Size | — | — |
+| 性能 | 容量 | Cache Size | 5.0 | — |
+| 性能 | 单位 | Units | GB | — |
+| 性能 | 清除缓存 | Purge Cache | — | — |
+| 性能 | 选择位置 | Select Location | — | — |
+| 默认值 | 可用相机 | Available Cameras | 无打开的原始图像 | 禁用 |
+| 默认值 | 相机列表滚动条 | Camera List Scroll Bar | — | 禁用 |
+| 默认值 | HDR默认值 | HDR Defaults | — | — |
+| 默认值 | HDR开关 | HDR Editing | 未勾选 | — |
+| 默认值 | 了解更多 | Learn More | — | — |
+| 默认值 | Raw默认值 | Raw Defaults | — | — |
+| 默认值 | 全局 | Global | Adobe Default | — |
+| 默认值 | 按相机覆盖 | Camera Overrides | 未勾选 | — |
+| 默认值 | 相机默认选项 | Camera Default | Use Global | 灰 |
+| 默认值 | 显示序列号 | Show Serial Numbers | 未勾选 | 灰 |
+| 默认值 | 创建默认值 | Create Default | — | 灰 |
+| 默认值 | 列表列名 | Column Headers | — | — |
+| 默认值 | 相机列表 | Camera List | — | — |
+| 工作流程 | 预设 | Preset | Custom | 可用 |
+| 工作流程 | 空间 | Space | Display P3 | 可用 |
+| 工作流程 | 意图 | Intent | 空白 | 禁用 |
+| 工作流程 | 位深 | Depth | 16 Bits/Channel | 可用 |
+| 工作流程 | 图像大小 | Image Size | Default Size | 可用 |
+| 工作流程 | 尺寸单位 | Size Units | pi… | 禁用 |
+| 工作流程 | 分辨率单位 | Resolution Units | pixels/inch | 可用 |
+| 工作流程 | 锐化目标 | Sharpen For | Screen | 禁用 |
+| 工作流程 | 数量 | Amount | Standard | 禁用 |
+| 工作流程 | 色彩空间 | Color Space | — | — |
+| 工作流程 | 模拟纸墨 | Simulate Paper and Ink | 未勾选 | 灰 |
+| 工作流程 | 图像尺寸 | Image Sizing | — | — |
+| 工作流程 | 调整尺寸 | Resize to Fit | 未勾选 | — |
+| 工作流程 | 不放大 | Do Not Enlarge | 未勾选 | 灰 |
+| 工作流程 | 宽度 | Width | 空白 | 灰 |
+| 工作流程 | 高度 | Height | 空白 | 灰 |
+| 工作流程 | 分辨率 | Resolution | 300 | — |
+| 工作流程 | 输出锐化 | Output Sharpening | — | — |
+| 工作流程 | 锐化开关 | Sharpen For | 未勾选 | — |
+| 工作流程 | Photoshop | Photoshop | — | — |
+| 工作流程 | 智能对象 | Open as Smart Object | 未勾选 | — |
+| 技术预览 | 技术预览标题 | Technology Previews | — | — |
+| 技术预览 | 功能开关 | New AI Features | 未勾选 | — |
+| 技术预览 | 说明 | Description | — | — |
+| 技术预览 | 了解更多 | Learn More | — | — |
+
+### 分类列和复选框
+
+以窗口左上角为原点，按左、上、宽、高记录 100% px。分类文字取红通道超过 92 的像素。六页分类文字位置相同。每个方框单独量，以红通道至少 60 为界，不计右侧文字。方框均为 13.33 × 13.33 px。两个选中框最亮红通道为 205，未选中框为 108。未选中框的边线亮度不足以判断是否禁用。
+
+| 分类 | 英文 | 文字边界 |
+| --- | --- | --- |
+| 常规 | General | 37.33, 58.67, 38.67, 9.33 |
+| 文件处理 | File Handling | 38.0, 84.0, 66.0, 12.0 |
+| 性能 | Performance | 38.0, 108.67, 64.67, 9.33 |
+| 默认值 | Defaults | 38.0, 134.0, 42.0, 9.33 |
+| 工作流程 | Workflow | 37.33, 158.67, 49.33, 9.33 |
+| 技术预览 | Technology Previews | 37.33, 184.0, 110.0, 12.0 |
+
+| 页面 | 复选框 | 方框边界 | 状态 |
+| --- | --- | --- | --- |
+| 常规 | 紧凑布局 | 212.0, 245.33, 13.33, 13.33 | 未勾选 |
+| 常规 | 丰富工具提示 | 212.0, 271.33, 13.33, 13.33 | 勾选 |
+| 常规 | 旧版目标调整 | 212.0, 297.33, 13.33, 13.33 | 未勾选 |
+| 常规 | 文件名 | 212.0, 414.67, 13.33, 13.33 | 未勾选 |
+| 常规 | 评级和颜色 | 212.0, 440.67, 13.33, 13.33 | 未勾选 |
+| 常规 | 悬停提示 | 212.0, 466.67, 13.33, 13.33 | 勾选 |
+| 常规 | 平移方式 | 212.0, 583.33, 13.33, 13.33 | 未勾选 |
+| 常规 | 旧版撤销 | 212.0, 663.33, 13.33, 13.33 | 未勾选 |
+| 文件处理 | 更新预览 | 210.67, 130.67, 13.33, 13.33 | 未勾选 |
+| 默认值 | HDR开关 | 210.67, 97.33, 13.33, 13.33 | 未勾选 |
+| 默认值 | 按相机覆盖 | 210.67, 244.67, 13.33, 13.33 | 未勾选 |
+| 默认值 | 显示序列号 | 318.0, 326.67, 13.33, 13.33 | 未勾选 |
+| 工作流程 | 模拟纸墨 | 561.33, 168.67, 13.33, 13.33 | 未勾选 |
+| 工作流程 | 调整尺寸 | 228.0, 248.67, 13.33, 13.33 | 未勾选 |
+| 工作流程 | 不放大 | 604.0, 248.67, 13.33, 13.33 | 未勾选 |
+| 工作流程 | 锐化开关 | 228.0, 392.67, 13.33, 13.33 | 未勾选 |
+| 工作流程 | 智能对象 | 228.0, 469.33, 13.33, 13.33 | 未勾选 |
+| 技术预览 | 功能开关 | 210.67, 100.67, 13.33, 13.33 | 未勾选 |

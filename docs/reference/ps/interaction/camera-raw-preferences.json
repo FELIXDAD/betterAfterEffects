@@ -98,7 +98,9 @@
             250.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Edit Panel Behavior",
+          "display": "Multiple"
         },
         {
           "kind": "ComboBox",
@@ -109,7 +111,9 @@
             250.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Orientation",
+          "display": "Horizontal"
         },
         {
           "kind": "ComboBox",
@@ -120,7 +124,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Click Zoom",
+          "display": "100%"
         }
       ],
       "frequentColors": [
@@ -140,7 +146,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -149,7 +156,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "外观",
@@ -158,7 +166,8 @@
             71.33,
             566.67,
             11.33
-          ]
+          ],
+          "en": "Appearance"
         },
         {
           "label": "颜色主题",
@@ -167,7 +176,9 @@
             96.0,
             331.33,
             19.33
-          ]
+          ],
+          "en": "Color Theme",
+          "display": "Default"
         },
         {
           "label": "面板",
@@ -176,7 +187,8 @@
             158.67,
             213.33,
             9.33
-          ]
+          ],
+          "en": "Panels"
         },
         {
           "label": "紧凑布局",
@@ -185,6 +197,14 @@
             245.33,
             122.67,
             14.0
+          ],
+          "en": "Compact Layout",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            245.33,
+            13.33,
+            13.33
           ]
         },
         {
@@ -194,6 +214,14 @@
             271.33,
             113.33,
             14.0
+          ],
+          "en": "Rich Tooltips",
+          "checked": true,
+          "checkRect": [
+            212.0,
+            271.33,
+            13.33,
+            13.33
           ]
         },
         {
@@ -203,6 +231,14 @@
             297.33,
             204.0,
             14.0
+          ],
+          "en": "Legacy Target Adjustment Tool",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            297.33,
+            13.33,
+            13.33
           ]
         },
         {
@@ -212,7 +248,8 @@
             352.0,
             206.67,
             12.0
-          ]
+          ],
+          "en": "Filmstrip"
         },
         {
           "label": "文件名",
@@ -220,6 +257,14 @@
             212.0,
             414.67,
             101.33,
+            13.33
+          ],
+          "en": "Filenames",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            414.67,
+            13.33,
             13.33
           ]
         },
@@ -230,6 +275,14 @@
             440.67,
             162.0,
             14.0
+          ],
+          "en": "Ratings and Color Labels",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            440.67,
+            13.33,
+            13.33
           ]
         },
         {
@@ -238,6 +291,14 @@
             212.0,
             466.67,
             219.33,
+            13.33
+          ],
+          "en": "Contextual Menu Hints",
+          "checked": true,
+          "checkRect": [
+            212.0,
+            466.67,
+            13.33,
             13.33
           ]
         },
@@ -248,7 +309,8 @@
             520.67,
             276.67,
             9.33
-          ]
+          ],
+          "en": "Zoom and Pan"
         },
         {
           "label": "平移方式",
@@ -257,6 +319,14 @@
             583.33,
             202.67,
             14.0
+          ],
+          "en": "Lightroom Style Zoom and Pan",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            583.33,
+            13.33,
+            13.33
           ]
         },
         {
@@ -266,7 +336,8 @@
             638.0,
             272.67,
             12.0
-          ]
+          ],
+          "en": "Keyboard Shortcuts"
         },
         {
           "label": "旧版撤销",
@@ -275,7 +346,81 @@
             663.33,
             158.0,
             14.0
+          ],
+          "en": "Legacy Undo Shortcuts",
+          "checked": false,
+          "checkRect": [
+            212.0,
+            663.33,
+            13.33,
+            13.33
           ]
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "camera-raw-preferences.png",
@@ -320,7 +465,9 @@
         51.33,
         130.0,
         24.67
-      ]
+      ],
+      "page": "常规",
+      "pageEn": "General"
     },
     {
       "sizePx": [
@@ -341,7 +488,9 @@
             250.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Sidecars",
+          "display": "Embed XMP in DNG"
         },
         {
           "kind": "ComboBox",
@@ -352,7 +501,9 @@
             150.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Embedded Preview Size",
+          "display": "Medium Size"
         },
         {
           "kind": "ComboBox",
@@ -363,7 +514,9 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "JPEG",
+          "display": "带设置自动打开"
         },
         {
           "kind": "ComboBox",
@@ -374,7 +527,9 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "TIFF",
+          "display": "带设置自动打开"
         },
         {
           "kind": "ComboBox",
@@ -385,7 +540,9 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "AVIF",
+          "display": "带设置自动打开"
         },
         {
           "kind": "ComboBox",
@@ -396,7 +553,10 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "JPEG XL",
+          "display": "带设置自动打开，末尾省略",
+          "truncated": true
         }
       ],
       "frequentColors": [
@@ -416,7 +576,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -425,7 +586,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "DNG标题",
@@ -434,7 +596,8 @@
             70.0,
             270.0,
             12.0
-          ]
+          ],
+          "en": "DNG"
         },
         {
           "label": "更新预览",
@@ -443,6 +606,14 @@
             130.67,
             199.33,
             14.0
+          ],
+          "en": "Update Embedded JPEG Previews",
+          "checked": false,
+          "checkRect": [
+            210.67,
+            130.67,
+            13.33,
+            13.33
           ]
         },
         {
@@ -452,7 +623,74 @@
             188.0,
             277.33,
             12.0
-          ]
+          ],
+          "en": "File Format Handling"
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "camera-raw-preferences-file.png",
@@ -497,7 +735,9 @@
         76.0,
         130.0,
         25.33
-      ]
+      ],
+      "page": "文件处理",
+      "pageEn": "File Handling"
     },
     {
       "sizePx": [
@@ -518,7 +758,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Use Graphics Processor",
+          "display": "Auto"
         }
       ],
       "frequentColors": [
@@ -538,7 +780,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -547,7 +790,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "性能标题",
@@ -556,7 +800,8 @@
             70.0,
             270.0,
             9.33
-          ]
+          ],
+          "en": "Performance"
         },
         {
           "label": "了解更多",
@@ -565,7 +810,8 @@
             100.67,
             59.33,
             10.0
-          ]
+          ],
+          "en": "Learn More"
         },
         {
           "label": "状态图标",
@@ -574,7 +820,8 @@
             155.33,
             16.67,
             13.33
-          ]
+          ],
+          "en": "Status Icon"
         },
         {
           "label": "重置GPU支持",
@@ -583,7 +830,8 @@
             216.0,
             134.67,
             24.67
-          ]
+          ],
+          "en": "Reset GPU Support"
         },
         {
           "label": "缓存标题",
@@ -592,7 +840,8 @@
             294.0,
             213.33,
             9.33
-          ]
+          ],
+          "en": "Camera Raw Cache"
         },
         {
           "label": "上限标签",
@@ -601,7 +850,8 @@
             326.67,
             78.0,
             8.67
-          ]
+          ],
+          "en": "Maximum Size"
         },
         {
           "label": "容量",
@@ -610,7 +860,9 @@
             321.33,
             62.67,
             20.0
-          ]
+          ],
+          "en": "Cache Size",
+          "display": "5.0"
         },
         {
           "label": "单位",
@@ -619,7 +871,9 @@
             326.67,
             14.0,
             8.67
-          ]
+          ],
+          "en": "Units",
+          "display": "GB"
         },
         {
           "label": "清除缓存",
@@ -628,7 +882,8 @@
             318.67,
             97.33,
             24.67
-          ]
+          ],
+          "en": "Purge Cache"
         },
         {
           "label": "选择位置",
@@ -637,7 +892,74 @@
             362.0,
             124.67,
             24.67
-          ]
+          ],
+          "en": "Select Location"
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "camera-raw-preferences-performance.png",
@@ -682,7 +1004,9 @@
         101.33,
         130.0,
         24.67
-      ]
+      ],
+      "page": "性能",
+      "pageEn": "Performance"
     },
     {
       "sizePx": [
@@ -703,18 +1027,21 @@
             276.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Available Cameras",
+          "display": "无打开的原始图像"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "相机列表滚动条",
           "rect": [
             830.67,
             382.0,
             16.0,
             301.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Camera List Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -734,7 +1061,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -743,7 +1071,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "HDR默认值",
@@ -752,7 +1081,8 @@
             70.0,
             270.0,
             9.33
-          ]
+          ],
+          "en": "HDR Defaults"
         },
         {
           "label": "HDR开关",
@@ -761,6 +1091,14 @@
             97.33,
             264.0,
             14.0
+          ],
+          "en": "HDR Editing",
+          "checked": false,
+          "checkRect": [
+            210.67,
+            97.33,
+            13.33,
+            13.33
           ]
         },
         {
@@ -770,7 +1108,8 @@
             126.67,
             59.33,
             10.0
-          ]
+          ],
+          "en": "Learn More"
         },
         {
           "label": "Raw默认值",
@@ -779,7 +1118,8 @@
             178.0,
             256.0,
             9.33
-          ]
+          ],
+          "en": "Raw Defaults"
         },
         {
           "label": "全局",
@@ -788,7 +1128,9 @@
             205.33,
             396.0,
             18.67
-          ]
+          ],
+          "en": "Global",
+          "display": "Adobe Default"
         },
         {
           "label": "按相机覆盖",
@@ -797,6 +1139,14 @@
             244.67,
             246.0,
             14.0
+          ],
+          "en": "Camera Overrides",
+          "checked": false,
+          "checkRect": [
+            210.67,
+            244.67,
+            13.33,
+            13.33
           ]
         },
         {
@@ -806,7 +1156,10 @@
             295.33,
             250.0,
             18.67
-          ]
+          ],
+          "en": "Camera Default",
+          "display": "Use Global",
+          "dimmed": true
         },
         {
           "label": "显示序列号",
@@ -815,7 +1168,16 @@
             326.67,
             128.0,
             13.33
-          ]
+          ],
+          "en": "Show Serial Numbers",
+          "checked": false,
+          "checkRect": [
+            318.0,
+            326.67,
+            13.33,
+            13.33
+          ],
+          "dimmed": true
         },
         {
           "label": "创建默认值",
@@ -824,7 +1186,9 @@
             320.67,
             107.33,
             24.67
-          ]
+          ],
+          "en": "Create Default",
+          "dimmed": true
         },
         {
           "label": "列表列名",
@@ -833,7 +1197,8 @@
             364.0,
             303.33,
             9.33
-          ]
+          ],
+          "en": "Column Headers"
         },
         {
           "label": "相机列表",
@@ -842,7 +1207,74 @@
             381.33,
             638.0,
             302.67
-          ]
+          ],
+          "en": "Camera List"
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "camera-raw-preferences-defaults.png",
@@ -887,7 +1319,9 @@
         126.0,
         130.0,
         25.33
-      ]
+      ],
+      "page": "默认值",
+      "pageEn": "Defaults"
     },
     {
       "sizePx": [
@@ -908,7 +1342,9 @@
             588.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preset",
+          "display": "Custom"
         },
         {
           "kind": "ComboBox",
@@ -919,7 +1355,9 @@
             270.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Space",
+          "display": "Display P3"
         },
         {
           "kind": "ComboBox",
@@ -930,7 +1368,9 @@
             270.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Intent",
+          "display": ""
         },
         {
           "kind": "ComboBox",
@@ -941,7 +1381,9 @@
             150.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Depth",
+          "display": "16 Bits/Channel"
         },
         {
           "kind": "ComboBox",
@@ -952,7 +1394,9 @@
             260.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Image Size",
+          "display": "Default Size"
         },
         {
           "kind": "ComboBox",
@@ -963,7 +1407,10 @@
             54.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Size Units",
+          "display": "pi…",
+          "truncated": true
         },
         {
           "kind": "ComboBox",
@@ -974,7 +1421,9 @@
             166.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resolution Units",
+          "display": "pixels/inch"
         },
         {
           "kind": "ComboBox",
@@ -985,7 +1434,9 @@
             202.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Sharpen For",
+          "display": "Screen"
         },
         {
           "kind": "ComboBox",
@@ -996,7 +1447,9 @@
             150.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Amount",
+          "display": "Standard"
         }
       ],
       "frequentColors": [
@@ -1016,7 +1469,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1025,7 +1479,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "色彩空间",
@@ -1034,7 +1489,8 @@
             108.0,
             244.0,
             12.0
-          ]
+          ],
+          "en": "Color Space"
         },
         {
           "label": "模拟纸墨",
@@ -1043,7 +1499,16 @@
             168.67,
             131.33,
             14.0
-          ]
+          ],
+          "en": "Simulate Paper and Ink",
+          "checked": false,
+          "checkRect": [
+            561.33,
+            168.67,
+            13.33,
+            13.33
+          ],
+          "dimmed": true
         },
         {
           "label": "图像尺寸",
@@ -1052,7 +1517,8 @@
             220.67,
             244.0,
             11.33
-          ]
+          ],
+          "en": "Image Sizing"
         },
         {
           "label": "调整尺寸",
@@ -1060,6 +1526,14 @@
             228.0,
             248.67,
             87.33,
+            13.33
+          ],
+          "en": "Resize to Fit",
+          "checked": false,
+          "checkRect": [
+            228.0,
+            248.67,
+            13.33,
             13.33
           ]
         },
@@ -1070,7 +1544,16 @@
             248.67,
             90.67,
             14.0
-          ]
+          ],
+          "en": "Do Not Enlarge",
+          "checked": false,
+          "checkRect": [
+            604.0,
+            248.67,
+            13.33,
+            13.33
+          ],
+          "dimmed": true
         },
         {
           "label": "宽度",
@@ -1079,7 +1562,10 @@
             277.33,
             107.33,
             20.0
-          ]
+          ],
+          "en": "Width",
+          "display": "",
+          "dimmed": true
         },
         {
           "label": "高度",
@@ -1088,7 +1574,10 @@
             277.33,
             108.67,
             20.0
-          ]
+          ],
+          "en": "Height",
+          "display": "",
+          "dimmed": true
         },
         {
           "label": "分辨率",
@@ -1097,7 +1586,9 @@
             309.33,
             150.67,
             20.0
-          ]
+          ],
+          "en": "Resolution",
+          "display": "300"
         },
         {
           "label": "输出锐化",
@@ -1106,7 +1597,8 @@
             364.0,
             244.0,
             12.0
-          ]
+          ],
+          "en": "Output Sharpening"
         },
         {
           "label": "锐化开关",
@@ -1115,6 +1607,14 @@
             392.67,
             86.67,
             14.0
+          ],
+          "en": "Sharpen For",
+          "checked": false,
+          "checkRect": [
+            228.0,
+            392.67,
+            13.33,
+            13.33
           ]
         },
         {
@@ -1124,7 +1624,8 @@
             444.0,
             244.0,
             12.0
-          ]
+          ],
+          "en": "Photoshop"
         },
         {
           "label": "智能对象",
@@ -1133,7 +1634,81 @@
             469.33,
             209.33,
             14.0
+          ],
+          "en": "Open as Smart Object",
+          "checked": false,
+          "checkRect": [
+            228.0,
+            469.33,
+            13.33,
+            13.33
           ]
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "camera-raw-preferences-workflow.png",
@@ -1178,7 +1753,9 @@
         151.33,
         130.0,
         24.67
-      ]
+      ],
+      "page": "工作流程",
+      "pageEn": "Workflow"
     },
     {
       "sizePx": [
@@ -1207,7 +1784,8 @@
             50.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1216,7 +1794,8 @@
             86.67,
             70.0,
             25.33
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "技术预览标题",
@@ -1225,7 +1804,8 @@
             70.0,
             305.33,
             12.0
-          ]
+          ],
+          "en": "Technology Previews"
         },
         {
           "label": "功能开关",
@@ -1233,6 +1813,14 @@
             210.67,
             100.67,
             106.67,
+            13.33
+          ],
+          "en": "New AI Features",
+          "checked": false,
+          "checkRect": [
+            210.67,
+            100.67,
+            13.33,
             13.33
           ]
         },
@@ -1243,7 +1831,8 @@
             130.0,
             378.67,
             41.33
-          ]
+          ],
+          "en": "Description"
         },
         {
           "label": "了解更多",
@@ -1252,7 +1841,74 @@
             203.33,
             59.33,
             10.0
-          ]
+          ],
+          "en": "Learn More"
+        },
+        {
+          "label": "常规",
+          "en": "General",
+          "rect": [
+            37.33,
+            58.67,
+            38.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "文件处理",
+          "en": "File Handling",
+          "rect": [
+            38.0,
+            84.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "性能",
+          "en": "Performance",
+          "rect": [
+            38.0,
+            108.67,
+            64.67,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "默认值",
+          "en": "Defaults",
+          "rect": [
+            38.0,
+            134.0,
+            42.0,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "工作流程",
+          "en": "Workflow",
+          "rect": [
+            37.33,
+            158.67,
+            49.33,
+            9.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "技术预览",
+          "en": "Technology Previews",
+          "rect": [
+            37.33,
+            184.0,
+            110.0,
+            12.0
+          ],
+          "selected": true
         }
       ],
       "screenshot": "camera-raw-preferences-technology.png",
@@ -1297,7 +1953,9 @@
         176.0,
         130.0,
         25.33
-      ]
+      ],
+      "page": "技术预览",
+      "pageEn": "Technology Previews"
     }
   ],
   "dpi": 144
