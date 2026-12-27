@@ -1688,6 +1688,28 @@ fn a_path_is_split_and_cut() {
         me.tries("art.cut_path", json!({"path": path, "anchor": 0}))
             .is_err()
     );
+    // An anchor or a place that is not there is an error, not another one.
+    let triangle = json!({"kind": "path", "outline": [
+        {"closed": true, "anchors": [[0, 0], [50, 0], [50, 50]]},
+    ]});
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": [triangle]}),
+    );
+    let triangle = p(&new["paths"][0]);
+    let closed = of(&me, &triangle);
+    for wrong in [
+        json!({"path": triangle, "anchor": 3}),
+        json!({"path": triangle, "anchor": 4, "t": 0.5}),
+        json!({"path": triangle, "anchor": 4, "t": 1.0}),
+        json!({"path": triangle, "anchor": 0, "t": 1.5}),
+        json!({"path": triangle, "anchor": 0, "t": -0.5}),
+        json!({"path": triangle, "contour": 1, "anchor": 0}),
+    ] {
+        assert!(me.tries("art.cut_path", wrong.clone()).is_err(), "{wrong}");
+        assert_eq!(of(&me, &triangle), closed);
+    }
+    me.undo();
     me.undo();
     assert_eq!(of(&me, &path), was);
 }
