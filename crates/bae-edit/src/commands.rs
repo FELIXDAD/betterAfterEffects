@@ -56,6 +56,8 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;
     r.register(CloseGap)?;
+    // Covers in part: `pr:PR-TL-027`: how one is drawn was not measured
+    r.register(JoinClips)?;
     // Covers in part: `pr:PR-MON-012`: not compared with Premiere yet
     r.register(RemoveRange)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
@@ -927,6 +929,34 @@ impl Command for CloseGap {
                 None => refuse(format!("{track} is not a track of it")),
             }
         })
+    }
+}
+
+pub struct JoinClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct JoinParams {
+    /// Ends of clips, at the cuts.
+    pub ends: Vec<TrimEnd>,
+}
+
+impl Command for JoinClips {
+    type Params = JoinParams;
+    type Output = ();
+    const ID: &'static str = "clip.join";
+    const TITLE: &'static str = "Join Through Edits";
+    const DESCRIPTION: &'static str = "Make one clip again of two that were only cut: the second shows the same source from where the first ends. What the first has beside its place is kept.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: JoinParams) -> Result<(), CommandError> {
+        let ends: Vec<_> = p
+            .ends
+            .iter()
+            .map(|e| (e.clip.clone(), e.edge.into()))
+            .collect();
+        let Some((first, _)) = ends.first() else {
+            return Err(CommandError::Failed("no edit point".into()));
+        };
+        edit(tx, &first.clone(), |draft| draft.join(&ends)).map(|_| ())
     }
 }
 

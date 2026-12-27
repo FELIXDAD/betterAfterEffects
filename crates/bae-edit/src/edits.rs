@@ -670,6 +670,45 @@ impl Draft<'_> {
         }
     }
 
+    /// Makes one clip again of two that were only cut, at each of these cuts where that is so: the
+    /// first of them as it is, as long as both. How many.
+    pub fn join(&mut self, ends: &[(PrimPath, Edge)]) -> Result<usize, Refused> {
+        let timeline = self.timeline();
+        let mut cuts: Vec<((usize, usize), (usize, usize))> = Vec::new();
+        for (clip, edge) in ends {
+            for at in self.chosen(std::slice::from_ref(clip), false)? {
+                self.unlocked(at.0)?;
+                let own = timeline.clip_at(at);
+                let (before, after) = timeline.tracks[at.0].neighbors(own);
+                let pair = match edge {
+                    Edge::In => before.map(|before| (before, own)),
+                    Edge::Out => after.map(|after| (own, after)),
+                };
+                let Some((a, b)) = pair.filter(|(a, b)| Timeline::goes_through(a, b)) else {
+                    continue;
+                };
+                let place = |c: &query::Clip| timeline.place_of(&c.path);
+                if let Some(cut) = place(a).zip(place(b)).filter(|c| !cuts.contains(c)) {
+                    cuts.push(cut);
+                }
+            }
+        }
+        // (From the last on, so that several in a row become one.)
+        cuts.sort_by_key(|(a, _)| std::cmp::Reverse(*a));
+        for (a, b) in &cuts {
+            let (track, i) = self.find(*b).expect("a clip that was there");
+            let gone = self.pieces(track).remove(i);
+            let (track, i) = self.find(*a).expect("a clip that was there");
+            let left = &mut self.pieces(track)[i];
+            left.place = left.place.until(gone.place.end());
+            left.has_out = false;
+        }
+        match cuts.len() {
+            0 => refuse("nothing goes on through these cuts"),
+            n => Ok(n),
+        }
+    }
+
     /// Takes away what is on some tracks between two times. `close`: what follows moves up, on
     /// the tracks with their sync lock on too, as far as all of them have room.
     pub fn remove_range(

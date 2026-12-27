@@ -355,6 +355,19 @@ impl Timeline {
         }
     }
 
+    /// Whether two clips that touch are one that was only cut: the second goes on with the same
+    /// source where the first ends.
+    pub fn goes_through(before: &Clip, after: &Clip) -> bool {
+        let (a, b) = (&before.place, &after.place);
+        a.end() == b.start()
+            && before.source.is_some()
+            && before.source == after.source
+            && (a.speed, a.reverse) == (b.speed, b.reverse)
+            && a.clip_time(a.end()) == b.clip_time(b.start())
+            && !before.remapped
+            && !after.remapped
+    }
+
     /// What shows and what sounds at `t`: without what is turned off.
     pub fn frame_at(&self, t: Time) -> Frame<'_> {
         let solo = |k: &Track| k.info.kind == TrackKind::Audio && k.info.solo;

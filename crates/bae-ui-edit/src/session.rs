@@ -221,6 +221,8 @@ pub struct Shows {
     /// The line of its opacity and of its level, with their keyframes.
     pub video_keys: bool,
     pub audio_keys: bool,
+    /// Cuts through which the same goes on.
+    pub through: bool,
 }
 
 impl Default for Shows {
@@ -233,6 +235,7 @@ impl Default for Shows {
             pictures: true,
             video_keys: true,
             audio_keys: true,
+            through: false,
         }
     }
 }

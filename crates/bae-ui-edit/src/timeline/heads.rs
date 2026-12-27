@@ -488,13 +488,14 @@ fn border(ui: &Ui, view: &mut View, (row, rect): (&Row, Rect), path: &PrimPath) 
 }
 
 /// What the wrench's menu has turned on or off.
-fn shown<'a>(shows: &'a mut Shows, what: &str) -> Option<&'a mut bool> {
+pub(crate) fn shown<'a>(shows: &'a mut Shows, what: &str) -> Option<&'a mut bool> {
     Some(match what {
         "clip_markers" => &mut shows.clip_markers,
         "video_names" => &mut shows.video_names,
         "audio_names" => &mut shows.audio_names,
         "video_keys" => &mut shows.video_keys,
         "audio_keys" => &mut shows.audio_keys,
+        "through" => &mut shows.through,
         "waves" => &mut shows.waves,
         "pictures" => &mut shows.pictures,
         _ => return None,

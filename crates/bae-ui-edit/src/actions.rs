@@ -58,6 +58,9 @@ const LINK: &str = "edit.link";
 const GROUP: &str = "edit.group";
 const TRIM: &str = "edit.trim";
 const TRIM_BY: &str = "edit.trim_by";
+const TRIM_TYPE: &str = "edit.trim_type";
+const SHOW: &str = "timeline.show";
+const JOIN: &str = "edit.join";
 const LIFT: &str = "edit.lift";
 const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
@@ -305,6 +308,12 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
         }
         SNAP => session.snap = !session.snap,
+        SHOW => {
+            let what = word("what").unwrap_or_default();
+            if let Some(on) = crate::timeline::shown(&mut session.shows, what) {
+                *on = !*on;
+            }
+        }
         SELECT_ALL => {
             session.selected = session.free().map(|(_, c)| c.path.clone()).collect();
         }
@@ -669,6 +678,53 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             session.trims = Some(cut);
             session.go_to(cut);
             cx.open_panel("edit_program");
+        }
+        TRIM_TYPE => {
+            // Regular, ripple, roll, and again. (That there is such a key is known; in which
+            // order, and which side is left after rolling, was not measured.)
+            let points = session.points.clone();
+            let cut = session.timeline().zip(points.as_ref());
+            let cut = cut.and_then(|(t, points)| cut_of(t, points));
+            let (Some(points), Some(cut)) = (points, cut) else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            let tracks: BTreeSet<_> = points.ends.iter().filter_map(|e| e.0.parent()).collect();
+            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            let all = all.filter(|(_, c)| c.path.parent().is_some_and(|p| tracks.contains(&p)));
+            let both = all.flat_map(|(_, c)| {
+                let own = [(c.place.end(), Edge::Out), (c.place.start(), Edge::In)];
+                let here = own.into_iter().filter(|(at, _)| *at == cut);
+                here.map(|(_, edge)| (c.path.clone(), edge))
+            });
+            let both: Vec<_> = both.collect();
+            let has = |edge| both.iter().any(|e| e.1 == edge);
+            session.points = Some(match points.how {
+                Trim::Ripple if has(Edge::In) && has(Edge::Out) => Points {
+                    ends: both,
+                    how: Trim::Roll,
+                },
+                Trim::Roll => Points {
+                    ends: both.into_iter().filter(|e| e.1 == Edge::Out).collect(),
+                    how: Trim::Regular,
+                },
+                Trim::Ripple => Points {
+                    how: Trim::Regular,
+                    ..points
+                },
+                _ => Points {
+                    how: Trim::Ripple,
+                    ..points
+                },
+            });
+        }
+        JOIN => {
+            let Some(points) = &session.points else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            let ends = trim(points, Time::ZERO)["ends"].clone();
+            cx.invoke_with("clip.join", json!({ "ends": ends }));
         }
         TRIM_BY => {
             let Some(points) = session.points.clone() else {

@@ -830,3 +830,59 @@ fn attributes_are_taken_and_given() {
     b.undo();
     assert_eq!((effects(&b, &fourth), keys(&b, &fourth).len()), (0, 0));
 }
+
+/// A clip that was only cut is one again: of a picture and its sound at the same time, several
+/// cuts too. Where something else goes on nothing is joined.
+#[test]
+fn cuts_that_go_through_are_joined() {
+    let mut b = four();
+    for at in [2.6, 3.2] {
+        b.look_at(at);
+        b.action("edit.add_edit", Value::Null);
+    }
+    b.frame(Vec::new());
+    let there = "V1 0-2@4 2-2.6@4 2.6-3.2@4.6 3.2-4@5.2 4-6@4 6-8@4";
+    assert_eq!(b.picture()[0], there);
+    let join = |b: &mut Bench, at: f64| {
+        b.look_at(at);
+        b.action("edit.trim", Value::Null);
+        b.action("edit.join", Value::Null);
+        b.frame(Vec::new());
+        b.picture()
+    };
+    let one = "V1 0-2@4 2-3.2@4 3.2-4@5.2 4-6@4 6-8@4";
+    assert_eq!(join(&mut b, 2.6), [one, &one.replace('V', "A")]);
+    assert_eq!(join(&mut b, 3.2), four().picture());
+    let t = b.timeline();
+    assert_eq!(t.linked(&t.tracks[0].clips()[1].path).len(), 2);
+    // At two seconds another part of the film begins.
+    b.look_at(2.0);
+    b.action("edit.trim", Value::Null);
+    let own = b.session.lock().points.clone().unwrap().ends;
+    let t = b.timeline();
+    assert!(bae_edit::Draft::new(&b.stage, &t).join(&own).is_err());
+}
+
+/// The kind of trimming is switched with a key; twice on a cut it is trimmed in the monitor.
+#[test]
+fn how_a_cut_is_trimmed() {
+    use bae_edit::Trim;
+    let mut b = four();
+    b.click(at("V1", 3.98));
+    let now = |b: &Bench| {
+        let points = b.session.lock().points.clone().unwrap();
+        (points.how, points.ends.len())
+    };
+    assert_eq!(now(&b), (Trim::Regular, 2));
+    for is in [(Trim::Ripple, 2), (Trim::Roll, 4), (Trim::Regular, 2)] {
+        b.action("edit.trim_type", Value::Null);
+        assert_eq!(now(&b), is);
+    }
+    b.action("edit.trim_type", Value::Null);
+    b.action("edit.trim_by", json!({"by": -5}));
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-3.8@4 3.8-5.8@4 5.8-7.8@4");
+    assert_eq!(b.session.lock().trims, None);
+    b.click(at("V1", 3.78));
+    b.click(at("V1", 3.78));
+    assert_eq!(b.session.lock().trims, Some(s(3.8)));
+}
