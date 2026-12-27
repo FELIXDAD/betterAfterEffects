@@ -1000,6 +1000,15 @@ fn copied_clips_are_pasted() {
         set(tx, &clip(&name), "transform:opacity", Value::Float(40.0));
         common::transition(tx, &format!("{name}/transition_in"), 0.5, 0.5, false);
     });
+    // One over the cut stays there unless both clips of it are copied (PR-TIMELINE-054).
+    let t = read(&stage);
+    assert!(bae_edit::copied(&stage, &t, &all)[0].clip.children.is_empty());
+    let both = [t.tracks[0].clips()[0].path.clone(), all[0].clone()];
+    assert_eq!(bae_edit::copied(&stage, &t, &both)[1].clip.children.len(), 1);
+    edit(&mut stage, |tx| {
+        let own = Value::Enum("own".into());
+        set(tx, &clip(&format!("{name}/transition_in")), "sides", own);
+    });
     let t = read(&stage);
     let kept = bae_edit::copied(&stage, &t, &all);
     let kinds: Vec<_> = kept.iter().map(|c| (c.kind.as_str(), c.up)).collect();
