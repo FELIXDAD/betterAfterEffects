@@ -140,24 +140,7 @@ impl Default for Look {
     }
 }
 
-pub(super) const BLENDS: [BlendMode; 16] = [
-    BlendMode::Normal,
-    BlendMode::Multiply,
-    BlendMode::Screen,
-    BlendMode::Overlay,
-    BlendMode::SoftLight,
-    BlendMode::HardLight,
-    BlendMode::ColorDodge,
-    BlendMode::ColorBurn,
-    BlendMode::Darken,
-    BlendMode::Lighten,
-    BlendMode::Difference,
-    BlendMode::Exclusion,
-    BlendMode::Hue,
-    BlendMode::Saturation,
-    BlendMode::Color,
-    BlendMode::Luminosity,
-];
+pub(super) use bae_draw::effects::BLENDS;
 
 /// The blending mode with the number `n`.
 pub(super) fn blend(n: usize) -> Option<BlendMode> {

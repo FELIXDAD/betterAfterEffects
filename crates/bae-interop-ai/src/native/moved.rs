@@ -60,9 +60,9 @@ impl Move {
         [a - 1.0, b, c, d - 1.0].iter().all(|v| v.abs() < 1e-9)
     }
 
-    /// `part` of the data there, and the numbers of the texts in it: where these are is in another
+    /// `lines`, all of `part`, there, and the numbers of the texts in it: where these are is in another
     /// piece of the data, too. `None`: something in it is in a place in a way that is not known.
-    pub fn part(&self, data: &[u8], part: &Part) -> Option<(Vec<u8>, Vec<TextAt>)> {
+    pub fn part(&self, lines: &[u8], part: &Part) -> Option<(Vec<u8>, Vec<TextAt>)> {
         // (What an effect makes of it is another thing at another size.)
         fn is_made(part: &Part) -> bool {
             let mask = part.mask.iter().flat_map(|m| &m.parts);
@@ -72,7 +72,7 @@ impl Move {
         if is_made(part) && !self.is_only_shifted() {
             return None;
         }
-        self.lines(&data[part.all.clone()])
+        self.lines(lines)
     }
 
     /// The same of some lines.
@@ -95,15 +95,17 @@ impl Move {
             let from = at;
             at = next;
             // Pixels and packed data are any bytes at all.
+            let plain = line.strip_prefix(b"%_").unwrap_or(line);
+            let long = plain.strip_prefix(b"%%BeginData: ");
             let skips = [
-                (line.starts_with(b"%%BeginData: "), b"%%EndData".as_slice()),
+                (long.is_some(), b"%%EndData".as_slice()),
                 (line.ends_with(b"/ASCII85Decode ,"), b"~>".as_slice()),
             ];
             if let Some((_, until)) = skips.into_iter().find(|(is, _)| *is) {
                 if until == b"~>" && !self.is_only_shifted() {
                     return None;
                 }
-                let long = std::str::from_utf8(line.strip_prefix(b"%%BeginData: ").unwrap_or(b"0"));
+                let long = std::str::from_utf8(long.unwrap_or(b"0"));
                 let long: usize = long.ok()?.trim().parse().ok()?;
                 at = parts::find(data, next + long.saturating_sub(2), until)?;
                 out.extend_from_slice(&data[from..at]);
@@ -312,6 +314,10 @@ mod tests {
             "[ 1 0 0 1 300 -110 ] 40 40 0 Xh\r%%BeginData: 9\rXI\r1 2 m\r%%EndData\r1 2 m\r";
         let is =
             "[ 1 0 0 1 310 -130 ] 40 40 0 Xh\r%%BeginData: 9\rXI\r1 2 m\r%%EndData\r11 -18 m\r";
+        assert_eq!(moved(by, picture).unwrap(), is);
+        // (Of an object with an effect, in comments.)
+        let picture = "%_%%BeginData: 9\r%_XI\r1 2 m\r%_%%EndData\r%_1 2 m\r";
+        let is = picture.replace("%_1 2 m", "%_11 -18 m");
         assert_eq!(moved(by, picture).unwrap(), is);
         let corner = "[1 0.5 0 1 1 2 3 4 1 5 6 0] /N X#\r";
         let is = "[1 0.5 0 1 11 -18 13 -16 1 15 -14 0] /N X#\r";

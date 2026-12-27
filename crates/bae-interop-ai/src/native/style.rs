@@ -8,8 +8,10 @@
 //! picture of one. Where not, what it draws is. The outlines the effects make are there to
 //! compare with.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
+use bae_draw::NewEffect;
+use bae_draw::effects;
 use bae_model::BezierPath;
 use bae_vector::kurbo::{
     self, Affine, BezPath, ParamCurveArclen, ParamCurveNearest, Rect, Shape, Vec2,
@@ -82,27 +84,37 @@ impl Styles {
         out
     }
 
-    /// The fills and strokes of the look with this name, topmost first, and how the whole is seen;
-    /// `None`: it is another kind of look, or does more than that.
-    pub fn painted(&self, name: &str) -> Option<(Vec<Painted<'_>>, f64, BlendMode)> {
+    /// The fills and strokes of the look with this name, topmost first, how the whole is seen, and
+    /// its effects; `None`: it is another kind of look, or does more than that.
+    pub fn painted(&self, name: &str, setup: &Setup) -> Option<LookOf<'_>> {
         let all = self.0.get(name)?;
-        let mut out = Vec::new();
-        let mut whole = (1.0, BlendMode::Normal);
-        for part in all.within.iter().filter(|p| !p.hidden) {
+        let mut out = LookOf {
+            items: Vec::new(),
+            whole: (1.0, BlendMode::Normal),
+            apart: [false; 2],
+            effects: Vec::new(),
+        };
+        let mut blended = false;
+        for part in &all.within {
             match part.name.as_str() {
-                "Stack Style Filter" if out.is_empty() => {
+                "Stack Style Filter" if out.items.is_empty() && !part.hidden => {
                     for one in &part.within {
-                        out.extend(painted(one)?);
+                        out.items.extend(painted(one)?);
                     }
                 }
-                "Blend Style Filter" => {
+                "Blend Style Filter" if !part.hidden => {
                     let look = &part.paint.as_ref()?.look;
-                    whole = (look.opacity, look.blend);
+                    out.whole = (look.opacity, look.blend);
+                    out.apart = [look.isolated, look.knockout];
+                    blended = true;
                 }
-                _ => return None,
+                // (What comes after the opacity is another thing than what is before it. One that is
+                // off is there, too: it must not be lost.)
+                _ if blended => return None,
+                _ => out.effects.push(known_effect(part, setup)?),
             }
         }
-        Some((out, whole.0, whole.1))
+        Some(out)
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -163,6 +175,66 @@ impl Styles {
         }
         Ok(node)
     }
+}
+
+/// What a look has.
+pub(super) struct LookOf<'s> {
+    /// Topmost first.
+    pub items: Vec<Painted<'s>>,
+    pub whole: (f64, BlendMode),
+    /// Whether what is in it blends only with that, and does not show the rest of it.
+    pub apart: [bool; 2],
+    /// The first done first.
+    pub effects: Vec<NewEffect>,
+}
+
+/// Settings of effects that say again what others say, or what every one of them has.
+const SAID_AGAIN: &[&str] = &[
+    "pair",
+    "usePSLBlur",
+    "blurType",
+    "dtal",
+    "scaleH_Factor",
+    "scaleV_Factor",
+    "rotate_Radians",
+];
+
+/// An effect with all its numbers. `None`: BAI has none like that.
+fn known_effect(part: &Filter, setup: &Setup) -> Option<NewEffect> {
+    let def = effects::def(&part.name)?;
+    let shaded = def.params.iter().any(|p| p.kind == effects::Kind::Shade);
+    if !part.within.is_empty() || part.paint.is_some() && !shaded {
+        return None;
+    }
+    let mut params = BTreeMap::new();
+    if shaded {
+        let shade = match &part.paint {
+            Some(_) => color(part, setup)?,
+            None => [0.0; 3],
+        };
+        // (Older ones say nothing of a color.)
+        if part.name == effects::SHADOW && part.paint.is_none() {
+            params.insert("csrc".to_owned(), 1.0);
+        }
+        let shade = shade.map(|v| (f64::from(v) * 1e6).round() / 1e6);
+        let names = ["red", "green", "blue"].map(str::to_owned);
+        params.extend(names.into_iter().zip(shade));
+    }
+    for (key, value) in &part.settings {
+        let known = def.params.iter().any(|p| p.key == key);
+        // (By chance: that is nothing two programs do alike.)
+        let plain = key == "randomize" && *value == 0.0 || key.ends_with("random seed");
+        match known {
+            true => _ = params.insert(key.clone(), *value),
+            false if plain || SAID_AGAIN.contains(&key.as_str()) => {}
+            false => return None,
+        }
+    }
+    Some(NewEffect {
+        effect: part.name.clone(),
+        params,
+        off: part.hidden,
+    })
 }
 
 /// A fill or a stroke of a look.
@@ -371,14 +443,17 @@ fn effect(
     }
     let soft = match name {
         "Drop Shadow" => {
-            let own = number("csrc") == Some(1.0);
-            // A darker kind of the object's own colours, unless all dark.
-            if !own && number("dark") != Some(100.0) {
-                return unlike();
-            }
-            let color = match own {
-                true => color(part, setup).ok_or("a shadow of another colour")?,
-                false => [0.0; 3],
+            let color = match number("csrc") {
+                Some(0.0) if part.paint.is_none() => [0.0; 3],
+                Some(0.0) => color(part, setup).ok_or("a shadow of another colour")?,
+                // The object's own colours, so much of all light less.
+                _ => {
+                    let by = (number("dark").unwrap_or(50.0) / 100.0) as f32;
+                    let Some(color) = darker(node, by) else {
+                        return unlike();
+                    };
+                    color
+                }
             };
             Some(AiEffect::Shadow {
                 offset: [number("horz").unwrap_or(0.0), number("vert").unwrap_or(0.0)],
@@ -434,7 +509,8 @@ fn effect(
                 })
             })
         }
-        "Zigzag" if !on("relAmount") && on("absoluteness") => {
+        // (Its size is in points, whatever it says of being relative.)
+        "Zigzag" => {
             // The first point goes to the other side here: seen from the other end of the path
             // it is the same side.
             path.subpaths = path
@@ -482,6 +558,21 @@ fn color(part: &Filter, setup: &Setup) -> Option<[f32; 3]> {
     match painted.paints.first()?.brush {
         bae_vector::Brush::Solid([r, g, b, _]) => Some([r, g, b]),
         bae_vector::Brush::Gradient(_) => None,
+    }
+}
+
+/// The colour of the shadow of `node` with `by` less light; `None`: it has several.
+fn darker(node: &Node, by: f32) -> Option<[f32; 3]> {
+    let all = |color: [f32; 3]| color.map(|v| (v - by).max(0.0));
+    let paints = node.path.as_ref().map_or(&[][..], |path| &path.paints);
+    let mut colors = paints.iter().map(|paint| match paint.brush {
+        bae_vector::Brush::Solid([r, g, b, _]) => Some(all([r, g, b])),
+        bae_vector::Brush::Gradient(_) => None,
+    });
+    match colors.next() {
+        Some(first) => first.filter(|_| colors.all(|c| c == first)),
+        // (A group: only what is black whatever is in it.)
+        None => (by >= 1.0).then_some([0.0; 3]),
     }
 }
 
