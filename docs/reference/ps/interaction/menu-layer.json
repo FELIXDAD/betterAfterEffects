@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "副本 B 相对 A 移动 (90,30) px。副本 C 相对 B 再移 (260,150) px。矩形形状左上角分别为 (100,250) 与 (290,250)，均为 300 × 240 px。智能滤镜样本单独将 A 转换为智能对象，添加“反相”。对齐组的标题随目标变。“将图层与选区对齐”和“对齐”使用相同的六个命令号。命令 1166 对普通像素层显示“向下合并”，对三个像素层显示“合并图层”，对两个形状层显示“合并形状”。\n\n菜单栏单击点 (197.33, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "summary": "副本 B 相对 A 移动 (90,30) px。副本 C 相对 B 再移 (260,150) px。矩形形状左上角分别为 (100,250) 与 (290,250)，均为 300 × 240 px。智能滤镜样本单独将 A 转换为智能对象，添加“反相”。对齐组的标题随目标变。“将图层与选区对齐”和“对齐”使用相同的六个命令号。命令 1166 对普通像素层显示“向下合并”，对三个像素层显示“合并图层”，对两个形状层显示“合并形状”。\n\n分布菜单要分开核对两个样本。menus.json 的 multi 是同时选中 A 和空层 B，动作管理器报告“分布”及其八项均禁用。PS-MENULAYER-017 至 020 的 threePixels 是三个错位像素层全选，展开菜单时“分布”及其八项均可用。两次的图层数量和内容不同，未单独测定触发条件。截图文件名保留采集时的 multi。\n\n菜单栏单击点 (197.33, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
   "cases": [
     {
       "id": "PS-MENULAYER-001",
@@ -9747,7 +9747,7 @@
       ],
       "screenshot": "menu-layer-multi.png",
       "menu": "ps:menu/layer",
-      "fixture": "multi"
+      "fixture": "threePixels"
     },
     {
       "sizePx": [
@@ -9905,7 +9905,7 @@
       ],
       "screenshot": "menu-layer-2710.png",
       "menu": "ps:menu/layer-group-2710",
-      "fixture": "multi"
+      "fixture": "threePixels"
     },
     {
       "sizePx": [
@@ -10094,7 +10094,7 @@
       ],
       "screenshot": "menu-layer-1230-multi.png",
       "menu": "ps:menu/layer-group-1230",
-      "fixture": "multi"
+      "fixture": "threePixels"
     },
     {
       "sizePx": [
@@ -10351,7 +10351,7 @@
       ],
       "screenshot": "menu-layer-1240.png",
       "menu": "ps:menu/layer-group-1240",
-      "fixture": "multi"
+      "fixture": "threePixels"
     },
     {
       "sizePx": [
