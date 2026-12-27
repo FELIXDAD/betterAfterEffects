@@ -60,6 +60,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 | [动作](interaction/actions.md) | [新建组](interaction/action-set-new.md)、[回放选项](interaction/actions-playback.md) |
 | [信息](interaction/info.md)、[导航器](interaction/navigator.md) | [信息面板选项](interaction/info-options.md)、[显示框颜色](interaction/navigator-options.md) |
 | [段落样式](interaction/paragraph-styles.md) | [段落样式选项的七页和五个列表](interaction/paragraph-style-options.md) |
+| [段落](interaction/paragraph.md) | [连字符连接的开关和五个输入范围](interaction/paragraph-hyphen.md) |
 
 ## 怎样判断菜单什么时候变灰
 
@@ -109,6 +110,8 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 运行 `python tools/ps/check_layouts.py docs/reference/ps` 核对同名文档、用例编号和外观尺寸。加上 `--shots <截图目录>` 会查找所有截图引用，并逐张核对 layout 中原图的像素尺寸。更新双向索引后运行 `python tools/ps/appearance.py docs/reference/ps` 生成外观索引。加上 `--check` 只检查有无遗漏。
 
 ## 复采
+
+在已获前台的 Photoshop 内展开菜单或下拉框，再调用 [menu_layout.py](../../../tools/ps/menu_layout.py)。`read_popup` 接收菜单窗口句柄和进程号，返回每行的屏幕边界、命令号和状态。`read_combo_popup` 接收组合框句柄和进程号，返回输入框与弹出列表的屏幕边界、从零起算的选中行、行数、相对列表左上角的行边界和字体度量。两者返回的原始边界均为物理像素，次序为左、上、右、下。它们不发送按键，也不读取菜单文字。自绘列表的项目名和分隔线要对本机截图逐行标注。关闭列表后重查选中行。
 
 用 [snapshot.jsx](../../../tools/ps/snapshot.jsx) 的 `snapshot(outputFile)` 从 COM 读取动作管理器。按上表分别保存七份同名 JSON。把快捷键窗口导出的摘要命名为 `bindings.html`。原始文件只留在本机私有临时目录。执行 `python tools/ps/inventory.py <输入目录> <新建的审核目录>`，逐项检查动态名称、用户信息和数量后再提交。工作区副本里的设置和截图不随仓库发布。
 

@@ -2,7 +2,49 @@
 import ctypes as c
 from ctypes import wintypes as wt
 
-from measure import belongs, ink_bounds, user
+from measure import belongs, font_metric, ink_bounds, user
+
+
+class ComboBoxInfo(c.Structure):
+    _fields_ = [
+        ("size", wt.DWORD), ("field", wt.RECT), ("button", wt.RECT),
+        ("state", wt.DWORD), ("combo", wt.HWND), ("entry", wt.HWND), ("popup", wt.HWND),
+    ]
+
+
+def read_combo_popup(hwnd, pid):
+    """Read a visible Photoshop dropdown without opening it or collecting its text."""
+    info = ComboBoxInfo()
+    info.size = c.sizeof(info)
+    if (not belongs(user.GetForegroundWindow(), pid) or not belongs(hwnd, pid)
+            or not user.GetComboBoxInfo(hwnd, c.byref(info))):
+        raise ValueError("Expected a foreground Photoshop combo box")
+    popup = info.popup
+    field = wt.RECT()
+    bounds = wt.RECT()
+    if (not popup or not belongs(popup, pid) or not user.IsWindowVisible(popup)
+            or not user.GetWindowRect(hwnd, c.byref(field))
+            or not user.GetWindowRect(popup, c.byref(bounds))):
+        raise ValueError("No visible dropdown")
+    count = user.SendMessageW(hwnd, 0x146, 0, 0)  # CB_GETCOUNT
+    index = user.SendMessageW(hwnd, 0x147, 0, 0)  # CB_GETCURSEL
+    if count <= 0 or not -1 <= index < count:
+        raise ValueError("Invalid dropdown selection")
+    items = []
+    for i in range(count):
+        rc = wt.RECT()
+        if user.SendMessageW(popup, 0x198, i, c.byref(rc)) == -1:  # LB_GETITEMRECT
+            raise ValueError("Missing dropdown row")
+        user.MapWindowPoints(popup, None, c.byref(rc), 2)
+        items.append([rc.left - bounds.left, rc.top - bounds.top,
+                      rc.right - bounds.left, rc.bottom - bounds.top])
+    if (not belongs(user.GetForegroundWindow(), pid) or not user.IsWindowVisible(popup)
+            or user.SendMessageW(hwnd, 0x147, 0, 0) != index
+            or user.SendMessageW(hwnd, 0x146, 0, 0) != count):
+        raise ValueError("Dropdown changed during measurement")
+    return dict(box=[field.left, field.top, field.right, field.bottom],
+                drop=[bounds.left, bounds.top, bounds.right, bounds.bottom],
+                count=count, index=index, items=items, font=font_metric(popup))
 
 
 def read_popup(hwnd, pid):
