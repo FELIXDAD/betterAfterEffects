@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::blend::Mode;
-use crate::brush::{Area, Brush, Ink, Point, Tip, Way};
+use crate::brush::{Area, Brush, Dab, Ink, Point, Tip, Way};
 use crate::paint::{self, Ground, NotHere, Paint, Stroke};
 use crate::query::ColorMode;
 use crate::tiles;
@@ -207,13 +207,32 @@ pub(super) fn not_here(NotHere(names): NotHere) -> CommandError {
     ))
 }
 
+/// Where a stroke prints, for whoever shows it on the way: in the pixels of the layer.
+#[derive(Clone, Debug)]
+pub struct Prints {
+    way: Way,
+    /// Where these begin, in the document.
+    at: [i32; 2],
+}
+
+impl Prints {
+    /// The pointer is at `to` now, in pixels of the document.
+    pub fn go(&mut self, to: Point) -> Vec<Dab> {
+        self.way.go(Point {
+            at: [0, 1].map(|i| to.at[i] - f64::from(self.at[i])),
+            pressure: to.pressure,
+        })
+    }
+}
+
 /// A stroke while it is painted: whoever shows it on the way and whoever stores it have the same.
 pub struct Painter {
     blocks: Blocks,
     canvas: Canvas,
     stroke: Stroke,
     ground: Ground,
-    way: Way,
+    prints: Prints,
+    tip: Tip,
     ink: Ink,
     /// What came of it so far, by the places.
     made: FxHashMap<[i32; 2], (BlockName, Arc<Record>)>,
@@ -234,7 +253,11 @@ impl Painter {
         };
         Ok(Painter {
             ground: stroke.ground(&blocks, canvas.format),
-            way: Way::new(p.brush),
+            prints: Prints {
+                way: Way::new(p.brush),
+                at: canvas.at,
+            },
+            tip: Tip::of(&p.brush),
             ink: Ink::new(Tip::of(&p.brush), canvas.within),
             made: FxHashMap::default(),
             blocks,
@@ -248,16 +271,45 @@ impl Painter {
         &self.canvas.path
     }
 
+    /// Of a stroke that has not begun.
+    pub fn prints(&self) -> Prints {
+        self.prints.clone()
+    }
+
+    pub fn tip(&self) -> Tip {
+        self.tip
+    }
+
+    pub fn stroke(&self) -> &Stroke {
+        &self.stroke
+    }
+
+    /// The color it leaves, as the screen shows it: red, green, blue, or how light on a mask.
+    pub fn color(&self) -> [f32; 3] {
+        let Paint::Color(color, _) = &self.stroke.paint else {
+            return [0.0; 3];
+        };
+        if !self.canvas.alpha {
+            return [color[0]; 3];
+        }
+        let all = color.iter().chain(&[1.0]);
+        let bytes: Vec<u8> = all.flat_map(|v| v.to_le_bytes()).collect();
+        let [r, g, b, _] = crate::compose::color(&bytes, self.canvas.mode, 4);
+        [r, g, b]
+    }
+
+    /// The canvas in the layer's pixels.
+    pub fn within(&self) -> Area {
+        self.canvas.within
+    }
+
     /// The brush goes on to `points`, in pixels of the document. The areas of the document that
     /// change: of each tile where it begins.
     pub fn go(&mut self, points: &[Point]) -> Result<Vec<[i32; 2]>, NotHere> {
         let at = self.canvas.at;
         let mut dabs = Vec::new();
         for point in points {
-            dabs.extend(self.way.go(Point {
-                at: [0, 1].map(|i| point.at[i] - f64::from(at[i])),
-                pressure: point.pressure,
-            }));
+            dabs.extend(self.prints.go(*point));
         }
         let changed = self.ink.print(&dabs);
         let one = |at: &[i32; 2]| {

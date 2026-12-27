@@ -32,6 +32,10 @@ const ZH: &[(&str, &str)] = &[
         crate::elsewhere::NOT_HERE,
         "这个要在 {name} 里改，但这台电脑上没找到 {name}。不管它放在哪，启动它一次，以后就找得到。",
     ),
+    (
+        crate::elsewhere::TRIED_APART,
+        "这个要在 {name} 里改。试用包还不能和别的程序互相打开，正式版可以。",
+    ),
     (crate::elsewhere::NOT_STARTED, "没能启动 {name}：{error}"),
     (crate::elsewhere::NOT_THERE, "要看的内容不在这个工程里。"),
     ("Opening plug-in dialog…", "正在打开插件窗口…"),
@@ -657,6 +661,7 @@ mod tests {
                 crate::collab::UNSENT_AFTER_STOP,
                 crate::elsewhere::SAVE_FIRST,
                 crate::elsewhere::NOT_HERE,
+                crate::elsewhere::TRIED_APART,
                 crate::elsewhere::NOT_STARTED,
                 crate::elsewhere::NOT_THERE,
                 crate::collab::CLOSE_FAILED,

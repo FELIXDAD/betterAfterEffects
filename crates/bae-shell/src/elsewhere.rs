@@ -20,6 +20,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 pub const SAVE_FIRST: &str = "Save the project as a BAE project first. {name} then opens the same one, and each program sees the other’s changes at once.";
 pub const NOT_HERE: &str = "This is changed in {name}, which was not found on this computer. Start {name} once, wherever it is, and it will be found.";
+pub const TRIED_APART: &str = "This is changed in {name}. Programs that are here to be tried cannot open things in each other yet; the released ones can.";
 pub const NOT_STARTED: &str = "Could not start {name}: {error}";
 pub const NOT_THERE: &str = "What was to be shown is not in this project.";
 
@@ -55,6 +56,11 @@ pub fn open(
     what: &PrimPath,
 ) -> Result<(), PendingAlert> {
     let name = |text: &str| tr(text).replace("{name}", program.name);
+    // (Each has folders of its own, and would not find the other however often that is started.)
+    if bae_platform::trial().is_some() {
+        let text = name(TRIED_APART);
+        return Err(PendingAlert::new(Alert::ok(AlertKind::Info, text)));
+    }
     let Some(place) = place.filter(|p| crate::collab::is_team_project(p)) else {
         // (Two cannot work on one that is nowhere, or on After Effects' own.)
         let buttons = vec![
