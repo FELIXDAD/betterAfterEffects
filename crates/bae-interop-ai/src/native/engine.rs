@@ -15,6 +15,8 @@ use bae_vector::kurbo::{Affine, Point};
 use super::look::numbers;
 
 const BEGINS: &[u8] = b"/AI11TextDocument : /ASCII85Decode ,";
+/// Of the texts that looks and effects have drawn, which nobody types in: the same again.
+const DRAWN: &[u8] = b"/AI11UndoFreeTextDocument : /ASCII85Decode ,";
 /// Characters of a line.
 const LINE: usize = 100;
 
@@ -38,11 +40,20 @@ use Step::{Item, Key};
 
 impl Engine {
     pub fn read(file: &[u8]) -> Option<Self> {
+        Self::read_from(file, BEGINS, None)
+    }
+
+    /// Those that `self` belongs to have drawn. (The ruler is said once.)
+    pub fn read_drawn(&self, file: &[u8]) -> Option<Self> {
+        Self::read_from(file, DRAWN, Some(self.ruler))
+    }
+
+    fn read_from(file: &[u8], what: &[u8], ruler: Option<[f64; 2]>) -> Option<Self> {
         let find = |from: usize, what: &[u8]| {
             let at = file[from..].windows(what.len()).position(|w| w == what)?;
             Some(from + at)
         };
-        let begins = find(0, BEGINS)? + BEGINS.len();
+        let begins = find(0, what)? + what.len();
         let line_end: &[u8] = match file.get(begins..begins + 2)? {
             b"\r\n" => b"\r\n",
             [b'\n', _] => b"\n",
@@ -54,14 +65,18 @@ impl Engine {
             .flat_map(|line| line.strip_prefix(b"%").unwrap_or(line))
             .copied()
             .collect();
-        let after = String::from_utf8_lossy(&file[to..file.len().min(to + 200)]).into_owned();
-        let mut lines = after.split(['\r', '\n']);
-        let mut ruler = numbers(lines.find_map(|l| l.strip_suffix(" /RulerOrigin ,"))?);
+        let said = || {
+            let after = String::from_utf8_lossy(&file[to..file.len().min(to + 200)]).into_owned();
+            let mut lines = after.split(['\r', '\n']);
+            let mut ruler = numbers(lines.find_map(|l| l.strip_suffix(" /RulerOrigin ,"))?);
+            Some([ruler.next()?, ruler.next()?])
+        };
+        let ruler = ruler.or_else(said)?;
         Some(Engine {
             data: crate::pdf::file::ascii85(&packed).ok()?,
             packed: from..to,
             line_end: line_end.to_vec(),
-            ruler: [ruler.next()?, ruler.next()?],
+            ruler,
             changed: false,
         })
     }

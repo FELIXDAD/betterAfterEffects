@@ -26,7 +26,7 @@ use super::drawing::{self, OpenedDrawing, Ranges};
 use super::engine::Engine;
 use super::image;
 use super::look::{BLENDS, Ink, Ramp, UP};
-use super::moved::Move;
+use super::moved::{Move, TextAt};
 use super::palette;
 use super::parts::{self, Part, PartKind};
 use super::ramps::{self, Ramps};
@@ -108,6 +108,7 @@ pub(crate) fn save(
         lost: document.into_iter().collect(),
         ruler: super::look::ruler(&String::from_utf8_lossy(&data[cut.head.clone()])),
         texts: None,
+        drawn_texts: None,
         first_texts: Vec::new(),
         page: None,
         ramps: Ramps::of(&mut drawing::setup_of(&head_text)),
@@ -126,6 +127,10 @@ pub(crate) fn save(
     }
     out.out.extend_from_slice(&data[cut.tail]);
     if let Some(Some(texts)) = &out.texts {
+        // (Those come after the others.)
+        if let Some(Some(drawn)) = &out.drawn_texts {
+            drawn.write(&mut out.out);
+        }
         texts.write(&mut out.out);
     }
     if let (Some(page), false) = (out.page, out.first_texts.is_empty()) {
@@ -466,6 +471,8 @@ struct Save<'s, 'p> {
     /// The texts, once one is moved or says something else. `None` in it: there are none, or they
     /// are not read.
     texts: Option<Option<Engine>>,
+    /// Those that looks and effects have drawn, once one is moved.
+    drawn_texts: Option<Option<Engine>>,
     /// The texts of a document that had none.
     first_texts: Vec<IllustratorText>,
     /// Where the text engine has the origin of the page.
@@ -711,19 +718,8 @@ impl<'p> Save<'_, 'p> {
         if is_kept && !self.said_anew(art, own, &mut before, &mut lines) {
             return false;
         }
-        if !texts.is_empty() {
-            let data = self.data;
-            let engine = self.texts.get_or_insert_with(|| Engine::read(data));
-            let Some(engine) = engine
-                .as_mut()
-                .filter(|e| texts.iter().all(|t| e.knows(*t)))
-            else {
-                return false;
-            };
-            for text in texts {
-                let placed = engine.place(text, how);
-                debug_assert!(placed.is_some(), "it knows them");
-            }
+        if !texts.is_empty() && !self.place_texts(&texts, how) {
+            return false;
         }
         // (Its pattern can be one that was said before it.)
         for slot in [FILL, STROKE] {
@@ -735,6 +731,34 @@ impl<'p> Save<'_, 'p> {
         let all: Vec<usize> = (0..SLOTS).collect();
         self.hold(&before, &all);
         self.say(&lines);
+        true
+    }
+
+    /// Does `how` to texts of the file. `false`: they cannot be all, and none is.
+    fn place_texts(&mut self, texts: &[TextAt], how: Affine) -> bool {
+        let data = self.data;
+        let engine = self.texts.get_or_insert_with(|| Engine::read(data));
+        let Some(engine) = engine else { return false };
+        if texts.iter().any(|t| t.drawn) {
+            let drawn = &mut self.drawn_texts;
+            drawn.get_or_insert_with(|| engine.read_drawn(data));
+        }
+        let mut drawn = self.drawn_texts.as_mut().and_then(Option::as_mut);
+        let knows = |t: &TextAt| match t.drawn {
+            true => drawn.as_ref().is_some_and(|e| e.knows(t.story)),
+            false => engine.knows(t.story),
+        };
+        if !texts.iter().all(knows) {
+            return false;
+        }
+        for text in texts {
+            let engine = match (text.drawn, &mut drawn) {
+                (true, Some(drawn)) => &mut **drawn,
+                _ => &mut *engine,
+            };
+            let placed = engine.place(text.story, how);
+            debug_assert!(placed.is_some(), "it knows them");
+        }
         true
     }
 
@@ -858,7 +882,16 @@ impl<'p> Save<'_, 'p> {
         };
         let data = self.data;
         let engine = self.texts.get_or_insert_with(|| Engine::read(data));
-        let ([story], Some(engine)) = (texts.as_slice(), engine) else {
+        let (
+            [
+                TextAt {
+                    story,
+                    drawn: false,
+                },
+            ],
+            Some(engine),
+        ) = (texts.as_slice(), engine)
+        else {
             return false;
         };
         let new = illustrator_text(now, Affine::IDENTITY);

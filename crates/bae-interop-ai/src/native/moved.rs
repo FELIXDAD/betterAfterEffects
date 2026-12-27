@@ -17,6 +17,14 @@ pub(super) struct Move {
     canvas: Option<Affine>,
 }
 
+/// A text by its number in the text engine's data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TextAt {
+    pub story: usize,
+    /// It is what a look or an effect has drawn: those are in a piece of their own.
+    pub drawn: bool,
+}
+
 /// Lines that say of no place, by their last word.
 const PLAIN: &[&str] = &[
     "As", "Ar", "A", "AE", "Ae", "Ap", "O", "R", "D", "Xd", "XW", "Xy", "Xw", "XR", "J", "j", "w",
@@ -54,7 +62,7 @@ impl Move {
 
     /// `part` of the data there, and the numbers of the texts in it: where these are is in another
     /// piece of the data, too. `None`: something in it is in a place in a way that is not known.
-    pub fn part(&self, data: &[u8], part: &Part) -> Option<(Vec<u8>, Vec<usize>)> {
+    pub fn part(&self, data: &[u8], part: &Part) -> Option<(Vec<u8>, Vec<TextAt>)> {
         // (What an effect makes of it is another thing at another size.)
         fn is_made(part: &Part) -> bool {
             let mask = part.mask.iter().flat_map(|m| &m.parts);
@@ -68,8 +76,9 @@ impl Move {
     }
 
     /// The same of some lines.
-    pub fn lines(&self, data: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
+    pub fn lines(&self, data: &[u8]) -> Option<(Vec<u8>, Vec<TextAt>)> {
         let mut texts = Vec::new();
+        let mut drawn = false;
         let mut out = Vec::with_capacity(data.len() + data.len() / 8);
         // Where the dictionaries began that are open: what a live shape says of itself goes.
         let mut open: Vec<usize> = Vec::new();
@@ -103,8 +112,12 @@ impl Move {
             // (A byte a character: names can be in any encoding.)
             let text: String = line.iter().map(|b| char::from(*b)).collect();
             let bare = text.strip_prefix("%_").unwrap_or(&text);
+            if let Some(is) = bare.strip_suffix(" /FreeUndo ,") {
+                drawn = is.trim() == "1";
+            }
             if let Some(text) = bare.strip_suffix(" /StoryIndex ,") {
-                texts.push(text.trim().parse().ok()?);
+                let story = text.trim().parse().ok()?;
+                texts.push(TextAt { story, drawn });
             }
             match parts::entered(bare.as_bytes()) {
                 1 => open.push(out.len()),
@@ -256,8 +269,7 @@ fn stays(line: &str, op: &str) -> bool {
     }
     if line.starts_with(['/', ';']) || line.ends_with(" ,") {
         let places = ["/RealPoint", "/RealMatrix", "/Rect "];
-        // (A text that an effect drew is in yet another piece.)
-        return line != "1 /FreeUndo ," && !places.iter().any(|w| line.contains(w));
+        return !places.iter().any(|w| line.contains(w));
     }
     match op {
         "XP" => PLUGINS.iter().any(|name| line.starts_with(name)),
@@ -333,17 +345,20 @@ mod tests {
     fn what_is_not_known_is_not_moved() {
         let by = Affine::translate((1.0, 0.0));
         for text in [
-            "/AI11Text :\r1 /FreeUndo ,\r;\r",
             "(Somebody's) 1 0 0 XP\r",
             "%_1 2 /RealPoint (Center) ,\r",
             "1 2 3 Zz\r",
         ] {
             assert_eq!(moved(by, text), None, "{text}");
         }
-        // Of a text it is said which one it is.
-        let text = b"/AI11Text :\r0 /FreeUndo ,\r3 /StoryIndex ,\r;\r";
-        let (same, texts) = Move::new(by, None).lines(text).unwrap();
-        assert_eq!((same.as_slice(), texts.as_slice()), (&text[..], &[3][..]));
+        // Of a text it is said which one it is, and of which kind.
+        for drawn in [false, true] {
+            let kind = u8::from(drawn);
+            let text = format!("/AI11Text :\r{kind} /FreeUndo ,\r3 /StoryIndex ,\r;\r");
+            let (same, texts) = Move::new(by, None).lines(text.as_bytes()).unwrap();
+            assert_eq!(same, text.as_bytes());
+            assert_eq!(texts, [TextAt { story: 3, drawn }]);
+        }
         // A live shape is an ordinary path.
         let live = "%_/ArtDictionary :\r%_/XMLUID : (a) ; (AI10_ArtUID) ,\r%_/Dictionary :\r\
                     %_5 /Real (ai::Rectangle::CenterX) ,\r%_; (ai::LiveShape) ,\r%_;\r";

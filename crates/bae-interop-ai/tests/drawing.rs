@@ -2001,3 +2001,59 @@ fn an_object_with_a_look_is_painted_after_it() {
     assert_eq!(again.names(&layer), "after glowing(? ?)");
     assert_eq!(again.of("after", "fill:color"), blue);
 }
+
+/// A text with a look: what that has drawn is a text, too, in a piece of the file of its own. Both
+/// go where the object goes.
+#[test]
+fn a_text_with_a_look_is_moved_with_what_is_drawn_of_it() {
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, Artboard, write_native};
+    let mut text = AiText::new("Title", "Helvetica", 24.0);
+    text.position = [40.0, 50.0];
+    text.name = Some("title".into());
+    let mut layer = AiLayer::new("Art");
+    layer.items = vec![AiItem::Text(text)];
+    let board = Artboard {
+        name: "Page".into(),
+        origin: [0.0; 2],
+        size: [300.0, 200.0],
+        layers: vec![layer],
+    };
+    let file = write_native(&AiDocument {
+        artboards: vec![board],
+        ..AiDocument::default()
+    });
+    let file = String::from_utf8(file).unwrap();
+    // The engine's texts once more, for those that are drawn.
+    let texts = |file: &str, of: &str| -> String {
+        let begins = file.find(of).unwrap() + of.len();
+        let ends = file[begins..].find("~>").unwrap();
+        file[begins..begins + ends].to_owned()
+    };
+    let (own, drawn) = (
+        "/AI11TextDocument : /ASCII85Decode ,\r",
+        "/AI11UndoFreeTextDocument : /ASCII85Decode ,\r",
+    );
+    let again = format!("{drawn}{}~>\r;\r%AI11_EndTextDocument", texts(&file, own));
+    let file = file.replacen("%AI11_EndTextDocument", &again, 1);
+    let block = file.find("/AI11Text :").unwrap();
+    let end = block + file[block..].find("XW\r").unwrap() + 3;
+    let object = file[block..end].to_owned();
+    let is_drawn = object.replacen("0 /FreeUndo", "1 /FreeUndo", 1);
+    assert_ne!(is_drawn, object);
+    let last = object.trim_end().rfind('\r').unwrap() + 1;
+    let glowing = format!(
+        "0 Ae\ru\r{is_drawn}U\r0 0 Xd\r6 () XW\r{}1 (Glow) XW\r",
+        commented(&object[..last].replace('\r', "\n")).replace('\n', "\r")
+    );
+    let file = file.replacen(&object, &glowing, 1);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let kind = shown.of("title", "live:kind");
+    assert_eq!(kind, Some(Value::Enum("unknown".into())));
+    let params = json!({"objects": [shown.named("title")], "move": [10, 20]});
+    shown.run("art.transform", params);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let saved = String::from_utf8(saved.data).unwrap();
+    assert_ne!(texts(&saved, own), texts(&file, own));
+    assert_eq!(texts(&saved, own), texts(&saved, drawn));
+}
