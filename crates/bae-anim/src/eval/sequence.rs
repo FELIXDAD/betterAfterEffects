@@ -255,7 +255,8 @@ fn on_its_frame(
     if !(there || held) {
         return false;
     }
-    let last = source_frame(long - Time(1), rate).max(0);
+    // (Two: one flick before a frame is that frame already.)
+    let last = source_frame(long - Time(2), rate).max(0);
     let frame = source_frame(*time, rate).clamp(0, last);
     *time = match blends {
         true => (*time).clamp(Time::ZERO, rate.frame_to_time(last)),
