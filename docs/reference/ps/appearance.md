@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 348 对记录、2231 条用例。339 对包含 layout 数组，共 1468 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 349 对记录、2233 条用例。340 对包含 layout 数组，共 1469 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -22,7 +22,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 直方图 | `static.histogram` | 可用 | [histogram](interaction/histogram.md) |
 | 信息 | `static.info` | 可用 | [info](interaction/info.md)、[info-options](interaction/info-options.md) |
 | 路径 | `static.paths` | 可用 | [path-new](interaction/path-new.md)、[paths](interaction/paths.md)、[paths-options](interaction/paths-options.md) |
-| 形状 | `static.customshapes` | 可用 | [shapes](interaction/shapes.md) |
+| 形状 | `static.customshapes` | 可用 | [shape-group-new](interaction/shape-group-new.md)、[shapes](interaction/shapes.md) |
 | 工具预设 | `static.toolpresets` | 可用 | [tool-presets](interaction/tool-presets.md) |
 | 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[gallery-controls](interaction/gallery-controls.md)、[workspace](interaction/workspace.md) |
 | 通道 | `static.channels` | 可用 | [channel-new](interaction/channel-new.md)、[channels](interaction/channels.md)、[channels-options](interaction/channels-options.md)、[spot-channel-new](interaction/spot-channel-new.md) |
@@ -363,6 +363,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [可选颜色](interaction/selective-color.md) | 2 | 1 | 0 | 0 | — |
 | [阴影/高光](interaction/shadows-highlights.md) | 2 | 1 | 0 | 0 | — |
 | [形状模糊](interaction/shape-blur.md) | 2 | 1 | 0 | 0 | — |
+| [新建形状组（组名称）](interaction/shape-group-new.md) | 2 | 1 | 0 | 0 | — |
 | [形状](interaction/shapes.md) | 5 | 4 | 1 | 1 | 16 |
 | [切变](interaction/shear.md) | 2 | 1 | 0 | 0 | — |
 | [显示额外选项](interaction/show-extras.md) | 2 | 1 | 0 | 0 | — |

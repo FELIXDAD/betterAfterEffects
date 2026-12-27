@@ -300,6 +300,7 @@
       ],
       "visible": false,
       "observations": [
+        "shape-group-new",
         "shapes"
       ],
       "en": "Shapes",
