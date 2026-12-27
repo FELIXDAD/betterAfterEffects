@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from field_names import english
+from menu_states import link_menu_states
 from shortcut_map import link_defaults, report
 
 
@@ -202,12 +203,14 @@ def main():
 
     summary = files["shortcuts"]
     matched = link_defaults(files["menus"]["menus"], files["tools"]["tools"], summary)
-    keymap = root / "shortcut-map.md"
-    content = report(summary, matched)
-    if not keymap.exists() or keymap.read_text(encoding="utf-8") != content:
+    states = link_menu_states(folder, files["menus"])
+    for path, content in [(root / "shortcut-map.md", report(summary, matched)),
+                          (root / "menu-states.md", states)]:
+        if path.exists() and path.read_text(encoding="utf-8") == content:
+            continue
         if args.check:
-            raise ValueError(f"Out-of-date shortcut table: {keymap}")
-        keymap.write_text(content, encoding="utf-8", newline="\n")
+            raise ValueError(f"Out-of-date comparison: {path}")
+        path.write_text(content, encoding="utf-8", newline="\n")
 
     for name, data in files.items():
         path = root / f"{name}.json"
