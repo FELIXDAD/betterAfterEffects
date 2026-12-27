@@ -22,6 +22,8 @@ use egui::{Align2, Color32, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, Ui, 
 use serde_json::json;
 
 use crate::common;
+use crate::dialogs::simulate_output;
+use crate::display_color::SimulateOutput;
 use crate::render::View;
 use crate::why;
 
@@ -54,7 +56,7 @@ pub(crate) struct ViewOptions {
     /// View ▸ Use Display Color Management (AE's default: on).
     pub display_color_management: bool,
     /// View ▸ Simulate Output.
-    pub simulate_output: crate::display_color::SimulateOutput,
+    pub simulate_output: SimulateOutput,
 }
 
 impl Default for ViewOptions {
@@ -161,16 +163,24 @@ pub(crate) const ACTIONS: &[(&str, &str)] = &[
         "Use Display Color Management",
     ),
     (SIMULATE_OUTPUT, "Simulate Output"),
+    (CUSTOM_OUTPUT, "Custom Output Simulation"),
 ];
 
 /// View ▸ Simulate Output (`{"profile": …}`).
 pub(crate) const SIMULATE_OUTPUT: &str = "motion.view.simulate_output";
+/// View ▸ Simulate Output ▸ Custom….
+pub(crate) const CUSTOM_OUTPUT: &str = "motion.view.simulate_output_custom";
+/// The profile of View ▸ Simulate Output ▸ My Custom RGB.
+pub(crate) const CUSTOM_RGB: &str = "custom_rgb";
 
 /// Whether Simulate Output is set to `profile` (menu check marks).
 pub(crate) fn simulate_checked(resources: &bae_app::Resources, profile: &str) -> bool {
     let session = common::session(resources);
     let current = session.lock().view_options.simulate_output;
-    crate::display_color::SimulateOutput::from_param(profile) == Some(current)
+    match current {
+        SimulateOutput::Custom(_) => profile == CUSTOM_RGB,
+        current => SimulateOutput::from_param(profile) == Some(current),
+    }
 }
 
 /// The guides as AE's guide files write them: `{"guides": [{"orientationType":
@@ -319,12 +329,17 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
             return true;
         }
         SIMULATE_OUTPUT => {
-            if let Some(sim) = inv.params["profile"]
-                .as_str()
-                .and_then(crate::display_color::SimulateOutput::from_param)
-            {
-                session.lock().view_options.simulate_output = sim;
+            let simulate = match inv.params["profile"].as_str() {
+                Some(CUSTOM_RGB) => Some(simulate_output::custom(cx.resources)),
+                profile => profile.and_then(SimulateOutput::from_param),
+            };
+            if let Some(simulate) = simulate {
+                session.lock().view_options.simulate_output = simulate;
             }
+            return true;
+        }
+        CUSTOM_OUTPUT => {
+            simulate_output::open(cx);
             return true;
         }
         _ => {}
