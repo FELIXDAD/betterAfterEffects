@@ -5,11 +5,14 @@
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
 mod appearance;
+mod artboards;
 mod canvas;
 mod craft;
 mod documents;
 mod i18n;
+mod info;
 mod layers;
+mod live;
 mod names;
 mod objects;
 mod open;

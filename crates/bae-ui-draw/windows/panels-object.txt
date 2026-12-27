@@ -164,7 +164,10 @@ panel ai.artboards "Artboards" "画板"
     item options "Artboard Options..." "画板选项..." opens=ai.artboard_options
     line
     item rearrange "Rearrange..." "重新排列..." opens=ai.rearrange_artboards
-  own list "Artboards" "画板" high=200
+  list list "Artboards" "画板" high=200
+    - number "Number" "编号" wide=30 bare
+    - name "Name" "名称" bare
+    - size "Size" "大小" wide=24 bare
   row
     button rearrange "Rearrange All Artboards" "重新排列所有画板" icon=rearrange
     button up "Move Up" "上移" icon=up
