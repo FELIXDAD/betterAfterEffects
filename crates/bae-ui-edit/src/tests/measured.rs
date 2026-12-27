@@ -1512,7 +1512,7 @@ fn clips_become_a_comp() {
     b.frame(Vec::new());
     b.frame(Vec::new());
     assert_eq!(b.said, [bae_ui::action::ids::SHOW]);
-    b.click(at("V1", 3.0));
+    assert_eq!(b.picked(), "V1 2");
     b.said.clear();
     b.action("edit.open_original", Value::Null);
     assert_eq!(b.said, [bae_ui::action::ids::SHOW]);
