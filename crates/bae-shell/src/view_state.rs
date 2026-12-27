@@ -258,7 +258,19 @@ pub fn open_read_project(
     if let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>() {
         requests.read(Ok(()));
     }
+    if bae_host::files::leaves_alone(path) {
+        workspace.alert(crate::ui::PendingAlert::new(copied(path)));
+    }
     tracing::info!("opened {}", path.display());
+}
+
+/// What a package to try says when it opened another program's project.
+fn copied(path: &std::path::Path) -> bae_ui::dialog::Alert {
+    let file = path.file_name().unwrap_or(path.as_os_str());
+    let text = crate::i18n::tr("{name} is here to be tried and leaves BAE projects as they are. A copy of “{file}” is open; Save asks for a place of its own.")
+        .replace("{name}", bae_platform::product().name)
+        .replace("{file}", &file.to_string_lossy());
+    bae_ui::dialog::Alert::ok(bae_ui::dialog::AlertKind::Info, text)
 }
 
 /// The questions before quitting (a Save there keeps the view): unsaved

@@ -25,14 +25,28 @@ use crate::size::Budgets;
 use crate::util::{self, AEX_RUNNER_BIN, APPS, App, BuildArgs, Target, Verdict, Workspace};
 
 const USAGE: &str = "\
-Usage: cargo xtask dist [--app bae|bai|bpr|bps] [--target <triple>] [--no-build]
+Usage: cargo xtask dist [--app bae|bai|bpr|bps] [--trial <day>] [--target <triple>] [--no-build]
 
 Builds `bae` (or the pack named, as a program of its own) in release mode and packages it
 into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
 Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
+
+--trial 2026-12-27 makes a package of a pack that is not released yet, for people to try:
+  Windows  BPR-试用-2026-12-27-x86_64-windows.zip, with what can be done in it so far
+           (docs/trial/bpr.md) and settings and folders of its own.
 ";
+
+/// A day as `--trial` takes it.
+fn trial_day(day: String) -> Result<String> {
+    let parts: Vec<_> = day.split('-').map(str::len).collect();
+    let digits = day.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    if parts != [4, 2, 2] || !digits {
+        bail!("`--trial` takes a day like 2026-12-27, not `{day}`");
+    }
+    Ok(day)
+}
 
 /// Licenses and notices of third-party assets compiled into `bae` (source in the
 /// repository, path inside `ThirdPartyNotices/`): Adobe's open-source Spectrum icons
@@ -94,6 +108,7 @@ fn file_uti(app: &App) -> String {
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut build = BuildArgs::default();
     let mut program = &APPS[0];
+    let mut trial = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         if build.accept(&arg, &mut it)? {
@@ -101,6 +116,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         if arg == "--app" {
             program = App::find(&it.next().context("--app needs a program")?)?;
+            continue;
+        }
+        if let Some(day) = util::option_value(&arg, "--trial", &mut it)? {
+            trial = Some(trial_day(day)?);
             continue;
         }
         if arg == "-h" || arg == "--help" {
@@ -123,10 +142,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
         // Without the ad-hoc signature the bundle is reported as "damaged" once downloaded.
         bail!("packaging BAE.app needs `codesign`, so it has to run on macOS");
     }
+    if trial.is_some() && (!target.is_windows() || program.id == APPS[0].id) {
+        bail!("`--trial` is for BAI, BPR and BPS on Windows so far");
+    }
     let version = ws.package(program.id)?.version.clone();
 
     if !build.no_build {
-        ws.build_release(&target, program.id)?;
+        ws.build_release(&target, program.id, trial.as_deref())?;
     }
     let binary = ws.existing_release_binary_named(&target, program.id)?;
     let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
@@ -191,6 +213,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             program,
             binaries,
             &version,
+            trial.as_deref(),
             &target,
             &dist,
             dos_datetime(build_time()),
@@ -302,11 +325,14 @@ fn package_windows(
     program: &App,
     binaries: Binaries<'_>,
     version: &str,
+    trial: Option<&str>,
     target: &Target,
     dist: &Path,
     stamp: DateTime,
     shaders: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
+    // (One to try goes by its day.)
+    let version = trial.map_or_else(|| version.to_owned(), |day| format!("试用-{day}"));
     let name = format!("{}-{version}-{}-windows", program.name, target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
@@ -315,16 +341,28 @@ fn package_windows(
         binaries.runner,
         &stage.join(target.exe_name(AEX_RUNNER_BIN)),
     )?;
-    for doc in ["LICENSE", "README.md"] {
-        copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
-    }
+    copy_file(&ws.workspace_root.join("LICENSE"), &stage.join("LICENSE"))?;
     copy_third_party_notices(ws, &stage)?;
-    fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
-    for (folder, name, note) in USER_FOLDERS {
-        fs::create_dir_all(stage.join(folder))?;
-        // (Notepad reads it as UTF-8 with the mark, and ends lines as Windows does.)
-        let note = format!("\u{feff}{note}").replace('\n', "\r\n");
-        write_file(&stage.join(folder).join(name), note.as_bytes())?;
+    // Notepad reads it as UTF-8 with the mark, and ends lines as Windows does.
+    let note = |file: &Path, text: &str| {
+        write_file(
+            file,
+            format!("\u{feff}{text}").replace('\n', "\r\n").as_bytes(),
+        )
+    };
+    if let Some(day) = trial {
+        let text = trial_note(ws, program, day)?;
+        note(&stage.join(TRIAL_NOTE), &text)?;
+    } else {
+        copy_file(
+            &ws.workspace_root.join("README.md"),
+            &stage.join("README.md"),
+        )?;
+        fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
+        for (folder, name, text) in USER_FOLDERS {
+            fs::create_dir_all(stage.join(folder))?;
+            note(&stage.join(folder).join(name), text)?;
+        }
     }
     if let Some(shaders) = shaders {
         let destination = stage.join("shaders/fxc/v1");
@@ -344,6 +382,26 @@ fn package_windows(
     let zip = dist.join(format!("{name}.zip"));
     zip_dir(&stage, &zip, stamp)?;
     Ok((stage, zip))
+}
+
+/// What a package to try has instead of the README.
+const TRIAL_NOTE: &str = "先看这个.txt";
+
+/// [`TRIAL_NOTE`]: what can be done with `program` and what not yet (its makers say so in
+/// `docs/trial`), and what is so of every such package.
+fn trial_note(ws: &Workspace, program: &App, day: &str) -> Result<String> {
+    let file = ws
+        .workspace_root
+        .join(format!("docs/trial/{}.md", program.id));
+    let text = fs::read_to_string(&file)
+        .with_context(|| format!("{}: what can {} do so far?", file.display(), program.name))?;
+    let common = ws.workspace_root.join("docs/trial/common.md");
+    let common = fs::read_to_string(&common)
+        .with_context(|| format!("failed to read {}", common.display()))?;
+    Ok(format!("{}\n\n{}\n", text.trim(), common.trim())
+        .replace("{name}", program.name)
+        .replace("{program}", program.id)
+        .replace("{day}", day))
 }
 
 /// In the folder beside `bae.exe` that BAE looks for plug-ins in first
@@ -1163,6 +1221,54 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
+    /// A package to try says what it is, by its name and in a note, and has nothing that is
+    /// BAE's own.
+    #[test]
+    fn a_package_to_try() {
+        let tmp = scratch_dir("trial");
+        let binary = tmp.join("input.exe");
+        fs::write(&binary, b"MZ").unwrap();
+        let binaries = Binaries {
+            app: &binary,
+            runner: &binary,
+        };
+        let target = Target {
+            triple: "x86_64-pc-windows-msvc".into(),
+            explicit: true,
+        };
+        for app in &APPS[1..] {
+            let (stage, zip) = package_windows(
+                &test_workspace(&tmp),
+                app,
+                binaries,
+                "0.1.0",
+                Some("2026-12-27"),
+                &target,
+                &tmp,
+                DateTime::default(),
+                None,
+            )
+            .unwrap();
+            let name = format!("{}-试用-2026-12-27-x86_64-windows", app.name);
+            assert_eq!(file_name(&stage), name);
+            let names: Vec<String> = zip_entries(&zip).into_iter().map(|e| e.0).collect();
+            for there in [&format!("{}.exe", app.id), "LICENSE", TRIAL_NOTE] {
+                assert!(names.iter().any(|n| n == there), "{there}");
+            }
+            let own = ["README.md", "Plug-ins/", "Scripts/"];
+            assert!(!names.iter().any(|n| own.contains(&n.as_str())));
+            let note = fs::read_to_string(stage.join(TRIAL_NOTE)).unwrap();
+            assert!(note.starts_with('\u{feff}') && note.contains("\r\n"));
+            assert!(note.contains(app.name) && note.contains("2026-12-27"));
+            assert!(!note.contains('{'), "{note}");
+        }
+        assert!(trial_day("2026-12-27".into()).is_ok());
+        for wrong in ["today", "27.12.2026", "2026-1-1", "26-12-27"] {
+            assert!(trial_day(wrong.into()).is_err(), "{wrong}");
+        }
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
     #[test]
     fn windows_package_layout() {
         let tmp = scratch_dir("win");
@@ -1189,6 +1295,7 @@ mod tests {
             &APPS[0],
             binaries,
             "0.1.0",
+            None,
             &target,
             &tmp,
             DateTime::default(),
