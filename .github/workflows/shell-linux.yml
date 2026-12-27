@@ -1,0 +1,39 @@
+name: shell linux
+on:
+  push:
+    branches: ['tmp/linux-*']
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: shell-linux, cache-all-crates: true }
+      - run: |
+          git fetch -q --depth 1 origin dev-0.3 && git worktree add -q ../old FETCH_HEAD
+          cat speed_test.rs >> crates/bae-ui-motion/src/tests/artwork.rs
+          cat speed_test.rs >> ../old/crates/bae-ui-motion/src/tests/artwork.rs
+      - run: cargo test --no-run -p bae-ui-motion --lib
+        env: { CARGO_PROFILE_DEV_OPT_LEVEL: '2' }
+      - run: cd ../old && cargo test --no-run -p bae-ui-motion --lib
+        env: { CARGO_PROFILE_DEV_OPT_LEVEL: '2' }
+      - run: |
+          new=$PWD
+          for i in 1 2 3; do
+            echo "OLD"; (cd ../old && cargo test -q -p bae-ui-motion --lib -- how_long_twenty --nocapture 2>&1 | grep PASTE)
+            echo "NEW"; (cd $new && cargo test -q -p bae-ui-motion --lib -- how_long_twenty --nocapture 2>&1 | grep PASTE)
+          done
+        env: { CARGO_PROFILE_DEV_OPT_LEVEL: '2' }
