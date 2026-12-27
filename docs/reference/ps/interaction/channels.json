@@ -84,7 +84,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -122,7 +123,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "保存选区",
@@ -131,7 +133,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Save Selection"
         },
         {
           "label": "新建",
@@ -140,7 +143,8 @@
             764.0,
             10.67,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -149,7 +153,365 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "RGB通道行",
+          "en": "RGB Channel Row",
+          "rect": [
+            0.67,
+            34.0,
+            305.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "RGB缩略图内部",
+          "en": "RGB Thumbnail Interior",
+          "rect": [
+            26.67,
+            37.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "红通道行",
+          "en": "Red Channel Row",
+          "rect": [
+            0.67,
+            63.33,
+            305.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "红缩略图内部",
+          "en": "Red Thumbnail Interior",
+          "rect": [
+            26.67,
+            66.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "绿通道行",
+          "en": "Green Channel Row",
+          "rect": [
+            0.67,
+            92.0,
+            305.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "绿缩略图内部",
+          "en": "Green Thumbnail Interior",
+          "rect": [
+            26.67,
+            95.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "蓝通道行",
+          "en": "Blue Channel Row",
+          "rect": [
+            0.67,
+            121.33,
+            305.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "蓝缩略图内部",
+          "en": "Blue Thumbnail Interior",
+          "rect": [
+            26.67,
+            124.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            150.67,
+            305.33,
+            606.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            321.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "RGB眼睛",
+          "en": "RGB Visibility",
+          "rect": [
+            6.0,
+            44.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB缩略图含框",
+          "en": "RGB Thumbnail",
+          "rect": [
+            25.33,
+            36.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "RGB名称",
+          "en": "RGB Name",
+          "rect": [
+            63.33,
+            43.33,
+            20.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB键位 Ctrl+2",
+          "en": "RGB Ctrl+2",
+          "rect": [
+            264.0,
+            42.0,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+2"
+        },
+        {
+          "label": "红眼睛",
+          "en": "Red Visibility",
+          "rect": [
+            6.0,
+            74.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "红缩略图含框",
+          "en": "Red Thumbnail",
+          "rect": [
+            25.33,
+            64.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "红名称",
+          "en": "Red Name",
+          "rect": [
+            64.0,
+            70.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "label": "红键位 Ctrl+3",
+          "en": "Red Ctrl+3",
+          "rect": [
+            264.0,
+            70.67,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+3"
+        },
+        {
+          "label": "绿眼睛",
+          "en": "Green Visibility",
+          "rect": [
+            6.0,
+            102.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "绿缩略图含框",
+          "en": "Green Thumbnail",
+          "rect": [
+            25.33,
+            94.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "绿名称",
+          "en": "Green Name",
+          "rect": [
+            64.0,
+            98.67,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "绿键位 Ctrl+4",
+          "en": "Green Ctrl+4",
+          "rect": [
+            264.0,
+            100.0,
+            28.0,
+            8.0
+          ],
+          "display": "Ctrl+4"
+        },
+        {
+          "label": "蓝眼睛",
+          "en": "Blue Visibility",
+          "rect": [
+            6.0,
+            132.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "蓝缩略图含框",
+          "en": "Blue Thumbnail",
+          "rect": [
+            25.33,
+            122.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "蓝名称",
+          "en": "Blue Name",
+          "rect": [
+            64.0,
+            128.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "label": "蓝键位 Ctrl+5",
+          "en": "Blue Ctrl+5",
+          "rect": [
+            264.0,
+            129.33,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+5"
         }
       ]
     },
@@ -172,7 +534,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -210,7 +573,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "保存选区",
@@ -219,7 +583,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Save Selection"
         },
         {
           "label": "新建",
@@ -228,7 +593,8 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -237,7 +603,365 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "RGB通道行",
+          "en": "RGB Channel Row",
+          "rect": [
+            0.67,
+            34.0,
+            245.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "RGB缩略图内部",
+          "en": "RGB Thumbnail Interior",
+          "rect": [
+            26.67,
+            37.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "红通道行",
+          "en": "Red Channel Row",
+          "rect": [
+            0.67,
+            63.33,
+            245.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "红缩略图内部",
+          "en": "Red Thumbnail Interior",
+          "rect": [
+            26.67,
+            66.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "绿通道行",
+          "en": "Green Channel Row",
+          "rect": [
+            0.67,
+            92.0,
+            245.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "绿缩略图内部",
+          "en": "Green Thumbnail Interior",
+          "rect": [
+            26.67,
+            95.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "蓝通道行",
+          "en": "Blue Channel Row",
+          "rect": [
+            0.67,
+            121.33,
+            245.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "蓝缩略图内部",
+          "en": "Blue Thumbnail Interior",
+          "rect": [
+            26.67,
+            124.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            150.67,
+            245.33,
+            606.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            261.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "RGB眼睛",
+          "en": "RGB Visibility",
+          "rect": [
+            6.0,
+            44.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB缩略图含框",
+          "en": "RGB Thumbnail",
+          "rect": [
+            25.33,
+            36.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "RGB名称",
+          "en": "RGB Name",
+          "rect": [
+            63.33,
+            43.33,
+            20.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB键位 Ctrl+2",
+          "en": "RGB Ctrl+2",
+          "rect": [
+            204.0,
+            42.0,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+2"
+        },
+        {
+          "label": "红眼睛",
+          "en": "Red Visibility",
+          "rect": [
+            6.0,
+            74.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "红缩略图含框",
+          "en": "Red Thumbnail",
+          "rect": [
+            25.33,
+            64.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "红名称",
+          "en": "Red Name",
+          "rect": [
+            64.0,
+            70.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "label": "红键位 Ctrl+3",
+          "en": "Red Ctrl+3",
+          "rect": [
+            204.0,
+            70.67,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+3"
+        },
+        {
+          "label": "绿眼睛",
+          "en": "Green Visibility",
+          "rect": [
+            6.0,
+            102.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "绿缩略图含框",
+          "en": "Green Thumbnail",
+          "rect": [
+            25.33,
+            94.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "绿名称",
+          "en": "Green Name",
+          "rect": [
+            64.0,
+            98.67,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "绿键位 Ctrl+4",
+          "en": "Green Ctrl+4",
+          "rect": [
+            204.0,
+            100.0,
+            28.0,
+            8.0
+          ],
+          "display": "Ctrl+4"
+        },
+        {
+          "label": "蓝眼睛",
+          "en": "Blue Visibility",
+          "rect": [
+            6.0,
+            132.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "蓝缩略图含框",
+          "en": "Blue Thumbnail",
+          "rect": [
+            25.33,
+            122.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "蓝名称",
+          "en": "Blue Name",
+          "rect": [
+            64.0,
+            128.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "label": "蓝键位 Ctrl+5",
+          "en": "Blue Ctrl+5",
+          "rect": [
+            204.0,
+            129.33,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+5"
         }
       ]
     },
@@ -260,7 +984,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -298,7 +1023,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "保存选区",
@@ -307,7 +1033,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Save Selection"
         },
         {
           "label": "新建",
@@ -316,7 +1043,8 @@
             764.0,
             10.67,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -325,7 +1053,365 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "RGB通道行",
+          "en": "RGB Channel Row",
+          "rect": [
+            0.67,
+            34.0,
+            547.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "RGB缩略图内部",
+          "en": "RGB Thumbnail Interior",
+          "rect": [
+            26.67,
+            37.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "红通道行",
+          "en": "Red Channel Row",
+          "rect": [
+            0.67,
+            63.33,
+            547.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "红缩略图内部",
+          "en": "Red Thumbnail Interior",
+          "rect": [
+            26.67,
+            66.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "绿通道行",
+          "en": "Green Channel Row",
+          "rect": [
+            0.67,
+            92.0,
+            547.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "绿缩略图内部",
+          "en": "Green Thumbnail Interior",
+          "rect": [
+            26.67,
+            95.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "蓝通道行",
+          "en": "Blue Channel Row",
+          "rect": [
+            0.67,
+            121.33,
+            547.33,
+            28.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "蓝缩略图内部",
+          "en": "Blue Thumbnail Interior",
+          "rect": [
+            26.67,
+            124.0,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            150.67,
+            547.33,
+            606.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            563.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "RGB眼睛",
+          "en": "RGB Visibility",
+          "rect": [
+            6.0,
+            44.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB缩略图含框",
+          "en": "RGB Thumbnail",
+          "rect": [
+            25.33,
+            36.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "RGB名称",
+          "en": "RGB Name",
+          "rect": [
+            63.33,
+            43.33,
+            20.67,
+            8.0
+          ]
+        },
+        {
+          "label": "RGB键位 Ctrl+2",
+          "en": "RGB Ctrl+2",
+          "rect": [
+            506.0,
+            42.0,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+2"
+        },
+        {
+          "label": "红眼睛",
+          "en": "Red Visibility",
+          "rect": [
+            6.0,
+            74.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "红缩略图含框",
+          "en": "Red Thumbnail",
+          "rect": [
+            25.33,
+            64.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "红名称",
+          "en": "Red Name",
+          "rect": [
+            64.0,
+            70.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "label": "红键位 Ctrl+3",
+          "en": "Red Ctrl+3",
+          "rect": [
+            506.0,
+            70.67,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+3"
+        },
+        {
+          "label": "绿眼睛",
+          "en": "Green Visibility",
+          "rect": [
+            6.0,
+            102.67,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "绿缩略图含框",
+          "en": "Green Thumbnail",
+          "rect": [
+            25.33,
+            94.0,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "绿名称",
+          "en": "Green Name",
+          "rect": [
+            64.0,
+            98.67,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "绿键位 Ctrl+4",
+          "en": "Green Ctrl+4",
+          "rect": [
+            506.0,
+            100.0,
+            28.0,
+            8.0
+          ],
+          "display": "Ctrl+4"
+        },
+        {
+          "label": "蓝眼睛",
+          "en": "Blue Visibility",
+          "rect": [
+            6.0,
+            132.0,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "蓝缩略图含框",
+          "en": "Blue Thumbnail",
+          "rect": [
+            25.33,
+            122.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "蓝名称",
+          "en": "Blue Name",
+          "rect": [
+            64.0,
+            128.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "label": "蓝键位 Ctrl+5",
+          "en": "Blue Ctrl+5",
+          "rect": [
+            506.0,
+            129.33,
+            27.33,
+            8.0
+          ],
+          "display": "Ctrl+5"
         }
       ]
     },
