@@ -153,7 +153,8 @@ impl Desk {
         scale: f64,
         roi: Option<IRect>,
     ) -> Result<GpuImage, RenderError> {
-        let source = self.provider.source(&self.content()).unwrap();
+        let content = self.content();
+        let source = self.provider.source(&content).unwrap();
         let request = SourceRequest {
             roi: roi.unwrap_or(source.bounds()),
             scale,

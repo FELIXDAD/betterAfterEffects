@@ -1518,7 +1518,9 @@ mod tests {
             .stage
             .transact::<_, bae_model::ModelError>(&user, "edit", edit);
         done.unwrap();
-        let refused = write_aep(&project.stage, None, None, false, &aep).unwrap_err();
+        let refused = write_aep(&project.stage, None, None, false, &aep)
+            .err()
+            .unwrap();
         let refused = refused.downcast_ref::<AeRefused>().unwrap();
         let what = refused.without.as_ref().unwrap();
         assert_eq!(what, &[("Poster".to_owned(), tr(DOCUMENT).to_owned())]);

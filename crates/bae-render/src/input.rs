@@ -558,7 +558,9 @@ impl RenderLayer {
         let LayerContent::Footage(f) = &mut self.content else {
             return;
         };
-        let Some(sel) = &mut f.psd_layer else { return };
+        if f.psd_layer.is_none() {
+            return;
+        }
         if !stage
             .prim(&self.path)
             .is_some_and(|p| p.value("psd:separate_vectors") == Some(&Value::Bool(true)))
