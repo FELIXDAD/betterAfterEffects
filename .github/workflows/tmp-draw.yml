@@ -1,0 +1,46 @@
+name: tmp bai walk
+on: { push: { branches: ['tmp/draw-walk*'] } }
+permissions: { contents: read, actions: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env: { CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16', CARGO_PROFILE_RELEASE_DEBUG: '0', CARGO_PROFILE_RELEASE_OPT_LEVEL: '2' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bai-walk, cache-on-failure: true }
+      - run: cargo build --locked --release -p bai
+      - uses: actions/upload-artifact@v4
+        with: { name: bai-exe, path: target/release/bai.exe, retention-days: 3 }
+      - run: cargo check --locked --workspace --all-targets
+      - run: cargo test --locked -p bae-shell --lib every_program
+
+  walk:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bai-exe, path: program }
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $env:PYTHONUTF8 = '1'
+          python -u tools/windows/walk_bai.py program/bai.exe out --lang zh-CN 2>&1 | Tee-Object out.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk
+          path: |
+            out.txt
+            out/**/*.txt
+            out/**/*.png
+            out/**/*.log
+            out/walk.*
+          retention-days: 3
