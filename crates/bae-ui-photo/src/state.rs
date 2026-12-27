@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use bae_app::Resources;
 use bae_model::{PrimPath, Stage};
@@ -10,6 +11,8 @@ use bae_photo::query;
 use bae_ui_panels::view::Look;
 use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
+
+use crate::brushes::Set;
 
 /// An app resource.
 pub type SharedPhoto = Arc<Mutex<PhotoState>>;
@@ -26,6 +29,10 @@ pub struct PhotoState {
     selected: BTreeMap<PrimPath, Vec<PrimPath>>,
     /// The tool in use, by its name in the table; and the one before.
     pub tool: &'static str,
+    /// How the tools that paint are set, by their names.
+    pub sets: BTreeMap<&'static str, Set>,
+    /// The digit that was pressed last, and when.
+    pub digit: Option<(u8, Instant)>,
     /// Red, green, blue, 0–1.
     pub foreground: [f64; 3],
     pub background: [f64; 3],
@@ -48,6 +55,8 @@ impl Default for PhotoState {
             closed: Vec::new(),
             selected: BTreeMap::new(),
             tool: "move",
+            sets: BTreeMap::new(),
+            digit: None,
             foreground: [0.0; 3],
             background: [1.0; 3],
             looks: BTreeMap::new(),
@@ -64,6 +73,10 @@ pub fn of(resources: &Resources) -> SharedPhoto {
 }
 
 impl PhotoState {
+    pub fn set_of(&self, tool: &str) -> Set {
+        self.sets.get(tool).cloned().unwrap_or_default()
+    }
+
     /// The documents with a tab: new ones get one, at the end.
     pub fn tabs(&mut self, stage: &Stage) -> &[PrimPath] {
         let all = query::photos(stage);
@@ -149,10 +162,11 @@ impl PhotoState {
 
     /// Another project is open; `kept`: [`PhotoState::kept`] of when it was saved.
     pub fn begin(&mut self, stage: &Stage, kept: &Value) {
-        let tool = self.tool;
+        let (tool, sets) = (self.tool, std::mem::take(&mut self.sets));
         let colors = (self.foreground, self.background);
         *self = PhotoState {
             tool,
+            sets,
             foreground: colors.0,
             background: colors.1,
             fine: self.fine,

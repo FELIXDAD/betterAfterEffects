@@ -3,10 +3,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bae_draw::units::Carried;
 use bae_draw::{NewArt, NewKind, build};
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Value};
+use bae_vector::kurbo::Affine;
 use serde_json::{Value as Json, json};
 
 use super::sources::CanvasSources;
@@ -19,6 +21,7 @@ struct Shown {
     stage: Stage,
     drawing: PrimPath,
     objects: Vec<PrimPath>,
+    carried: Option<Carried>,
 }
 
 fn me() -> AuthorId {
@@ -67,6 +70,7 @@ fn shown(art: Vec<NewArt>, most: usize) -> Option<Shown> {
         stage,
         drawing,
         objects,
+        carried: None,
     })
 }
 
@@ -81,7 +85,9 @@ impl Shown {
 
     /// As the shell does each frame: the interface gets its numbers of the textures.
     fn frame(&mut self, view: View) {
-        self.tiles.look_at(&self.stage, &self.drawing, view);
+        let carried = self.carried.as_ref();
+        self.tiles
+            .look_at(&self.stage, &self.drawing, view, carried);
         for entry in self.registry.snapshot() {
             self.registry
                 .set_display_handle(entry.id, Some(entry.id.raw()));
@@ -252,7 +258,8 @@ fn what_changes_is_drawn_again_and_a_zoom_takes_the_place_of_another() {
         "{seen:?}"
     );
     // Zoomed, those of before stand in at once.
-    shown.tiles.look_at(&shown.stage, &shown.drawing, view(2.0));
+    let (stage, drawing) = (&shown.stage, &shown.drawing);
+    shown.tiles.look_at(stage, drawing, view(2.0), None);
     std::thread::sleep(Duration::from_millis(20));
     let stands_in = shown.tiles.placed();
     assert!(!stands_in.is_empty() && stands_in.iter().all(|t| t.side == 1024.0));
@@ -270,6 +277,45 @@ fn what_changes_is_drawn_again_and_a_zoom_takes_the_place_of_another() {
         shown.at(view(1.0), &[[5.0, 5.0], [5.0, 405.0]]),
         [RED, NONE]
     );
+}
+
+#[test]
+fn what_is_dragged_and_not_told_to_the_project_is_seen_where_it_is() {
+    let Some(mut shown) = squares(3000) else {
+        return;
+    };
+    let points = [[5.0, 5.0], [5.0, 405.0], [505.0, 5.0], [505.0, 405.0]];
+    assert_eq!(shown.at(view(1.0), &points), [RED, NONE, RED, NONE]);
+    let row = |n: usize| shown.objects[n * 100..n * 100 + 50].iter().cloned();
+    let objects = Arc::new((0..30).flat_map(row).collect());
+    let to = |y: f64, copies: bool| Carried {
+        objects: Arc::clone(&objects),
+        by: Affine::translate((0.0, y)),
+        copies,
+    };
+    shown.carried = Some(to(50.0, false));
+    assert_eq!(shown.at(view(1.0), &points[..2]), [NONE, NONE]);
+    shown.carried = Some(to(400.0, false));
+    assert_eq!(shown.at(view(1.0), &points), [NONE, RED, RED, NONE]);
+    // Larger: all are drawn again.
+    shown.carried = Some(Carried {
+        by: Affine::translate((0.0, 400.0)) * Affine::scale(2.0),
+        ..to(0.0, false)
+    });
+    let larger = [[5.0, 5.0], [10.0, 410.0], [17.0, 417.0], [20.0, 420.0]];
+    assert_eq!(shown.at(view(1.0), &larger), [NONE, RED, RED, NONE]);
+    shown.carried = Some(to(400.0, true));
+    assert_eq!(shown.at(view(1.0), &points), [RED, RED, RED, NONE]);
+    // Let go of, and given up.
+    let all: Vec<&PrimPath> = objects.iter().collect();
+    let moved = json!({"objects": all, "move": [0.0, 400.0]});
+    shown.carried = None;
+    shown.run("art.transform", moved);
+    assert_eq!(shown.at(view(1.0), &points), [NONE, RED, RED, NONE]);
+    shown.carried = Some(to(30.0, false));
+    assert_eq!(shown.at(view(1.0), &points[..2]), [NONE, NONE]);
+    shown.carried = None;
+    assert_eq!(shown.at(view(1.0), &points), [NONE, RED, RED, NONE]);
 }
 
 /// `cargo test --release -p bae-ui-draw -- --ignored --nocapture how_long`
@@ -303,6 +349,17 @@ fn how_long_the_canvas_takes() {
         );
         timed("one moved", &mut shown, whole);
     }
+    let all = Arc::new(shown.objects.iter().cloned().collect());
+    for n in 1..4 {
+        shown.carried = Some(Carried {
+            objects: Arc::clone(&all),
+            by: Affine::translate((3.0 * f64::from(n), 0.0)),
+            copies: false,
+        });
+        timed("all dragged", &mut shown, whole);
+    }
+    shown.carried = None;
+    timed("and back", &mut shown, whole);
     let many = shown.objects[4000..5000].to_vec();
     shown.run(
         "art.transform",

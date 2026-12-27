@@ -288,6 +288,15 @@ impl RenderComp {
                     path: c.prim.clone(),
                     time: layer.time,
                 }),
+                LayerContent::Custom(c) if c.provider == VECTOR_FOOTAGE_PROVIDER => {
+                    let footage = c.data.downcast_ref::<VectorFootageRef>();
+                    let drawing = footage.and_then(|f| f.drawing.as_ref());
+                    let all = drawing.map(|d| std::iter::once(&d.drawing).chain(&*d.shows));
+                    out.extend(all.into_iter().flatten().map(|path| Dependency {
+                        path: path.clone(),
+                        time: layer.time,
+                    }));
+                }
                 _ => {}
             }
             for (_, nested) in &layer.read_precomps {
@@ -878,6 +887,8 @@ pub struct VectorFootageRef {
     pub file: Option<PathBuf>,
     /// How its colors enter the buffers.
     pub color: Arc<FootageColor>,
+    /// `asset` is a drawing of the project, or a part of one, and there is no file.
+    pub drawing: Option<crate::DrawingRef>,
 }
 
 impl LayerContent {

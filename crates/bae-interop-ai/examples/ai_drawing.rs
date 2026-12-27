@@ -94,7 +94,7 @@ fn main() {
         }
         if let Some(folder) = again {
             let started = Instant::now();
-            let saved = save_drawing_file(&stage, &made.path, &NoSources, &bytes);
+            let saved = save_drawing_file(&stage, &made.path, &NoSources, Some(&bytes));
             let saved = saved.unwrap_or_else(|e| panic!("{file}: {e}"));
             let mut lost: BTreeMap<String, usize> = BTreeMap::new();
             for one in &saved.lost {

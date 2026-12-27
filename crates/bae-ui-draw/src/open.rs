@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::i18n::tr;
 use bae_app::Resources;
+use bae_blocks::OpenBlocks;
 use bae_interop_ai::{AiImage, KeptKind, OpenedDrawing};
 use bae_ui::files::{OpenRequest, ProjectFile, SharedFilePicker};
 use bae_ui::{Actions, Invocation};
@@ -45,6 +46,7 @@ pub fn open(resources: &Resources, file: PathBuf) {
         return;
     };
     let project = resources.get::<ProjectFile>().and_then(ProjectFile::get);
+    let blocks = resources.get::<OpenBlocks>().cloned();
     let spawned = std::thread::Builder::new()
         .name("bae-draw-open".into())
         .spawn(move || {
@@ -58,7 +60,10 @@ pub fn open(resources: &Resources, file: PathBuf) {
                 actions.send(Invocation::with_params(notice, json!({ "text": text })));
             };
             let opened = match bae_interop_ai::open_drawing_file(&file) {
-                Ok(opened) => opened,
+                Ok((opened, own)) => {
+                    keep(blocks.as_ref(), &opened.fingerprint, &own);
+                    opened
+                }
                 Err(e) => {
                     tracing::warn!("{name}: {e}");
                     let text = tr("{file} could not be opened: {error}");
@@ -81,6 +86,16 @@ pub fn open(resources: &Resources, file: PathBuf) {
         });
     if let Err(e) = spawned {
         tracing::warn!("open: {e}");
+    }
+}
+
+/// Keeps what is in a file for the program that it is from: what nobody changes is saved from there.
+pub fn keep(blocks: Option<&OpenBlocks>, fingerprint: &str, own: &[u8]) {
+    let Some(blocks) = blocks.and_then(OpenBlocks::get) else {
+        return;
+    };
+    if let Err(e) = blocks.originals().put(fingerprint, "ai", own) {
+        tracing::warn!("the original file is not kept: {e}");
     }
 }
 

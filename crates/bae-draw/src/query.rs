@@ -152,18 +152,11 @@ pub struct Shown {
 /// `None`: `source` is something else. `artboard` (`art:board` of who shows it): which of them, if
 /// `source` does not say it itself; else, and where that is gone, the first one.
 pub fn shown(stage: &Stage, source: &PrimPath, artboard: Option<&PrimPath>) -> Option<Shown> {
-    let view = stage.prim(source)?;
-    let own = view.is_a(&PrimType::ARTBOARD).then_some(source);
-    let layer = view.is_a(&PrimType::ART_LAYER).then(|| source.clone());
-    if own.is_none() && layer.is_none() && !view.is_a(&PrimType::DRAWING) {
-        return None;
-    }
-    let drawing = drawing_of(stage, source)?;
-    let boards = artboards(stage, &drawing);
-    let which = own.or(artboard.filter(|a| boards.contains(a)));
+    let shown = bae_model::document::shown(stage, source, artboard)?;
+    let layer = is(stage, source, &PrimType::ART_LAYER).then(|| source.clone());
     Some(Shown {
-        artboard: artboard_info(stage, which.or(boards.first())?)?,
-        drawing,
+        artboard: artboard_info(stage, &shown.board)?,
+        drawing: shown.drawing,
         layer,
     })
 }

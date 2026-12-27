@@ -1,14 +1,15 @@
 //! What a drawing looks like, and what of the canvas a change is about.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+use bae_draw::commands::TransformArtParams;
 use bae_draw::scene::{NoSources, Painter, Sources};
-use bae_draw::units::{Changed, Units};
+use bae_draw::units::{Carried, Carrying, Changed, Units};
 use bae_draw::{NewArt, NewArtboard, NewKind, NewMask, build, query};
 use bae_model::outline::{Anchor, Contour, Outline};
 use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, TextDocument, Value};
-use bae_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
+use bae_vector::kurbo::{Affine, BezPath, ParamCurve as _, Rect, Shape as _};
 use bae_vector::scene::{DrawItem, MaskBy, VectorScene};
 use bae_vector::{BlendMode, Brush, GradientKind, Picture};
 use serde_json::{Value as Json, json};
@@ -542,6 +543,106 @@ fn a_change_is_about_what_it_changes() {
         .map(|i| &me.units.list()[*i as usize].path)
         .collect();
     assert_eq!(seen, [&b]);
+}
+
+/// What is filled and drawn there, in the drawing: the points, the width of a line, the color.
+fn lies(items: &[DrawItem], by: Affine) -> Vec<(BezPath, f64, Brush)> {
+    let one = |item: &DrawItem| match item {
+        DrawItem::Fill(f) => (by * f.transform * &f.path, 0.0, f.brush.clone()),
+        DrawItem::Stroke(s) => {
+            let to = by * s.transform;
+            let wide = s.style.width * to.determinant().abs().sqrt();
+            (to * &s.path, wide, s.brush.clone())
+        }
+        other => panic!("{other:?}"),
+    };
+    items.iter().map(one).collect()
+}
+
+#[test]
+fn what_is_dragged_is_drawn_where_the_project_will_have_it() {
+    let line = [
+        ("stroke:kind", enumerated("color")),
+        ("stroke:width", Value::Float(6.0)),
+    ];
+    let art = || {
+        let turned = [("transform:rotation", Value::Float(30.0))];
+        let inside = vec![
+            shape("b", [100.0, 0.0], [10.0, 30.0]),
+            with(shape("c", [140.0, 40.0], [30.0, 10.0]), &line),
+        ];
+        vec![
+            with(shape("a", [0.0, 0.0], [20.0, 40.0]), &line),
+            shape("above", [110.0, 10.0], [50.0, 50.0]),
+            with(group("g", inside), &turned),
+            shape("below", [0.0, 5.0], [90.0, 90.0]),
+        ]
+    };
+    let about = [30.0, 12.0];
+    for (does, rigid) in [
+        (json!({"move": [31.5, -7.0]}), true),
+        (json!({"about": about, "rotate": 25.0}), true),
+        (json!({"about": about, "scale": [-100.0, 100.0]}), true),
+        (json!({"about": about, "scale": [150.0, 60.0]}), false),
+        (json!({"about": about, "shear": 20.0}), false),
+    ] {
+        for copies in [false, true] {
+            let mut me = Me::new(art());
+            let objects = vec![me.named("a"), me.named("g")];
+            let mut command = does.clone();
+            command["objects"] = json!(objects);
+            command["copy"] = json!(copies);
+            let does: TransformArtParams = serde_json::from_value(command.clone()).unwrap();
+            let carried = Carried {
+                objects: Arc::new(objects.into_iter().collect()),
+                by: does.does().unwrap(),
+                copies,
+            };
+            assert_eq!(carried.is_rigid(), rigid);
+            let mut carrying = Carrying::new(&me.units, &carried).unwrap();
+            let project: (_, _, &dyn Sources) = (&me.stage, &me.drawing, &NoSources);
+            // (From somewhere else, as it is on its way.)
+            carrying.go(Affine::translate((400.0, 0.0)), None);
+            let changed = carrying.go(carried.by, Some(project));
+            assert_ne!(changed, Changed::Nothing);
+            let seen: Vec<_> = carrying.units().list().to_vec();
+            for unit in &seen {
+                let at = Rect::from_center_size(unit.bounds.center(), (0.1, 0.1));
+                let there = carrying.units().within(at);
+                let is = |i: &u32| carrying.units().list()[*i as usize].path == unit.path;
+                assert!(there.iter().any(is));
+            }
+            me.run("art.transform", command);
+            let then = me.units.list();
+            assert_eq!(seen.len(), then.len());
+            for (now, then) in seen.iter().zip(then) {
+                let all = [(&now.scene, now.by), (&then.scene, then.by)];
+                let [now_lies, then_lies] = all.map(|(scene, by)| lies(&scene.items, by));
+                assert_eq!(now_lies.len(), then_lies.len());
+                for ((a, wide, brush), (b, width, paint)) in now_lies.iter().zip(&then_lies) {
+                    assert_eq!(brush, paint);
+                    assert!((wide - width).abs() < 1e-6, "{wide} {width}");
+                    let points = |path: &BezPath| -> Vec<_> {
+                        path.segments().flat_map(|s| [s.start(), s.end()]).collect()
+                    };
+                    let (a, b) = (points(a), points(b));
+                    let near = a.iter().zip(&b).all(|(a, b)| a.distance(*b) < 1e-6);
+                    assert!(a.len() == b.len() && near, "{carried:?}: {a:?} {b:?}");
+                }
+                let around = now.bounds.inflate(1e-6, 1e-6);
+                assert_eq!(around.union(then.bounds), around);
+            }
+        }
+    }
+    // What is a part of a piece does not go alone.
+    let half = [("transform:opacity", Value::Float(50.0))];
+    let one = group("whole", vec![shape("part", [0.0; 2], [9.0; 2])]);
+    let me = Me::new(vec![with(one, &half)]);
+    let of = |name: &str| {
+        let of = me.units.of(&HashSet::from([me.named(name)]))?;
+        Some(of.into_iter().flatten().collect::<Vec<u32>>())
+    };
+    assert_eq!((of("part"), of("whole")), (None, Some(vec![0])));
 }
 
 /// `cargo test --release -p bae-draw --test seen -- --ignored --nocapture how_long`

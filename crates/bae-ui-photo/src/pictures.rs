@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
 use crate::canvas::bounds;
+use crate::painting::{Painted, Records};
 use bae_blocks::{Blocks, OpenBlocks};
-use bae_model::{BlockName, PrimPath};
+use bae_model::{BlockName, PrimPath, Stage};
 use bae_photo::compose::{Lack, Plan};
 use bae_photo::query::PhotoInfo;
 use bae_photo::tiles::SIDE;
@@ -36,19 +37,24 @@ struct Tile {
     turn: u64,
 }
 
-struct Made {
-    photo: PrimPath,
-    key: Key,
-    stamp: u64,
-    turn: u64,
-    picture: Vec<u8>,
-    missing: Vec<BlockName>,
+pub struct Made {
+    pub photo: PrimPath,
+    pub key: Key,
+    pub stamp: u64,
+    pub turn: u64,
+    pub picture: Vec<u8>,
+    pub missing: Vec<BlockName>,
 }
 
 /// Of the document in front.
 pub struct Pictures {
     photo: Option<PrimPath>,
+    /// With what is `painted`.
     plan: Option<Arc<Plan>>,
+    /// Strokes that are not in the project yet.
+    painted: Vec<Painted>,
+    /// How far off it was seen last.
+    level: u32,
     /// At which revision of the project `plan` is.
     revision: u64,
     tiles: HashMap<Key, Tile>,
@@ -64,6 +70,8 @@ impl Default for Pictures {
         Pictures {
             photo: None,
             plan: None,
+            painted: Vec::new(),
+            level: 0,
             revision: 0,
             tiles: HashMap::new(),
             stamps: HashMap::new(),
@@ -75,6 +83,60 @@ impl Default for Pictures {
 }
 
 impl Pictures {
+    /// The document as it is now.
+    pub fn look(&mut self, stage: &Stage, info: &PhotoInfo) {
+        if self.photo.as_ref() != Some(&info.path) {
+            self.photo = Some(info.path.clone());
+            self.plan = None;
+            self.tiles.clear();
+            self.making.clear();
+        }
+        let revision = stage.revision();
+        if self.plan.is_none() || self.revision != revision {
+            let plan = Plan::of(stage, &info.path).map(|mut plan| {
+                for painted in &self.painted {
+                    plan.put(&painted.to, painted.tiles.clone());
+                }
+                plan
+            });
+            self.plan = plan.map(Arc::new);
+            self.revision = revision;
+            self.stamps.clear();
+        }
+    }
+
+    /// `now`: what is on the layer or the mask `to` before the project has it. `None`: the project
+    /// has it.
+    pub fn painted(&mut self, to: &PrimPath, now: Option<Painted>) {
+        self.painted.retain(|p| p.to != *to);
+        match (&mut self.plan, &now) {
+            (Some(plan), Some(now)) => {
+                Arc::make_mut(plan).put(to, now.tiles.clone());
+                // (Those of the distance it is seen from come with their pictures.)
+                let level = self.level;
+                self.stamps.retain(|key, _| key.0 == level);
+            }
+            _ => self.plan = None,
+        }
+        self.painted.extend(now);
+    }
+
+    /// The document that is shown, and from how far.
+    pub fn seen(&self) -> Option<(PrimPath, Arc<Plan>, u32)> {
+        Some((self.photo.clone()?, self.plan.clone()?, self.level))
+    }
+
+    /// The color of a pixel of the document; `None`: nothing is there.
+    pub fn color_at(&self, blocks: &Blocks, [x, y]: [i32; 2]) -> Option<[f64; 3]> {
+        let side = i32::from(SIDE);
+        let key = (0, [x.div_euclid(side), y.div_euclid(side)]);
+        let records: Vec<&Records> = self.painted.iter().map(|p| &*p.records).collect();
+        let (picture, _) = picture(self.plan.as_ref()?, blocks, &records, key);
+        let at = (y.rem_euclid(side) * side + x.rem_euclid(side)) as usize * 4;
+        let [r, g, b, a] = *picture.get(at..at + 4)?.as_array()?;
+        (a > 0).then(|| [r, g, b].map(|v| f64::from(v) / 255.0))
+    }
+
     /// Takes in what was made, and has made what is seen in `area` and is another one now.
     pub fn make(
         &mut self,
@@ -84,24 +146,20 @@ impl Pictures {
         screen: Screen,
         area: Rect,
     ) {
-        if self.photo.as_ref() != Some(&info.path) {
-            self.photo = Some(info.path.clone());
-            self.plan = None;
-            self.tiles.clear();
-            self.making.clear();
-        }
-        let revision = cx.stage.revision();
-        if self.plan.is_none() || self.revision != revision {
-            self.plan = Plan::of(cx.stage, &info.path).map(Arc::new);
-            self.revision = revision;
-            self.stamps.clear();
-        }
         let blocks = cx.resources.get::<OpenBlocks>().and_then(OpenBlocks::get);
-        self.take(ui, blocks.as_ref());
+        let made: Vec<Made> = self.made.1.try_iter().take(UPLOADS).collect();
+        for made in made {
+            self.making.remove(&made.key);
+            self.take(ui, blocks.as_ref(), made);
+            // (There may be more than are taken now.)
+            ui.ctx().request_repaint();
+        }
         let (Some(plan), Some(blocks)) = (self.plan.clone(), blocks) else {
             return;
         };
         let level = level(screen.zoom * f64::from(ui.pixels_per_point()));
+        self.level = level;
+        let records: Vec<Arc<Records>> = self.painted.iter().map(|p| p.records.clone()).collect();
         let seen = seen(info, screen, area, level);
         let there: HashSet<[i32; 2]> = seen.iter().copied().collect();
         self.tiles
@@ -133,10 +191,12 @@ impl Pictures {
             let turn = self.turn;
             let job = (plan.clone(), blocks.clone(), self.made.0.clone());
             let (photo, ctx) = (info.path.clone(), ui.ctx().clone());
+            let records = records.clone();
             // (The others are asked for when one of these is done: that paints again.)
             rayon::spawn(move || {
                 let (plan, blocks, done) = job;
-                let (picture, missing) = picture(&plan, &blocks, key);
+                let records: Vec<&Records> = records.iter().map(|r| &**r).collect();
+                let (picture, missing) = picture(&plan, &blocks, &records, key);
                 let _ = done.send(Made {
                     photo,
                     key,
@@ -158,50 +218,65 @@ impl Pictures {
         }
     }
 
-    fn take(&mut self, ui: &Ui, blocks: Option<&Blocks>) {
-        for made in self.made.1.try_iter().take(UPLOADS) {
-            // (There may be more than are taken now.)
-            ui.ctx().request_repaint();
-            if Some(&made.photo) != self.photo.as_ref() {
+    /// Tiles that somebody else made of [`Pictures::seen`].
+    pub fn put(&mut self, ui: &Ui, blocks: &Blocks, made: Vec<Made>) {
+        for mut made in made {
+            if made.key.0 != self.level || Some(&made.photo) != self.photo.as_ref() {
                 continue;
             }
-            self.making.remove(&made.key);
-            let without = (!made.missing.is_empty()).then(|| {
-                let there = Arc::new(AtomicBool::new(false));
-                let (ctx, some) = (ui.ctx().clone(), there.clone());
-                let ready = move || {
-                    some.store(true, Ordering::Relaxed);
-                    ctx.request_repaint();
-                };
-                if let Some(blocks) = blocks {
-                    blocks.want(&made.missing, ready);
-                }
-                there
-            });
-            let side = usize::from(SIDE);
-            let image = ColorImage::from_rgba_unmultiplied([side, side], &made.picture);
-            let options = TextureOptions {
-                magnification: match made.key.0 {
-                    0 => egui::TextureFilter::Nearest,
-                    _ => egui::TextureFilter::Linear,
-                },
-                ..TextureOptions::LINEAR
-            };
-            let texture = match self.tiles.remove(&made.key) {
-                Some(mut tile) => {
-                    tile.texture.set(image, options);
-                    tile.texture
-                }
-                None => ui.ctx().load_texture("photo", image, options),
-            };
-            let tile = Tile {
-                stamp: made.stamp,
-                texture,
-                without,
-                turn: made.turn,
-            };
-            self.tiles.insert(made.key, tile);
+            // (Asked again: the document may be another one by now.)
+            self.stamps.remove(&made.key);
+            self.turn += 1;
+            made.turn = self.turn;
+            self.take(ui, Some(blocks), made);
         }
+    }
+
+    fn take(&mut self, ui: &Ui, blocks: Option<&Blocks>, made: Made) {
+        if Some(&made.photo) != self.photo.as_ref() {
+            return;
+        }
+        // (One that was begun before a stroke, and the stroke was faster.)
+        let wanted = self.stamps.get(&made.key).copied().flatten();
+        let there = self.tiles.get(&made.key).map(|tile| tile.stamp);
+        if there.is_some() && there == wanted && wanted != Some(made.stamp) {
+            return;
+        }
+        let without = (!made.missing.is_empty()).then(|| {
+            let there = Arc::new(AtomicBool::new(false));
+            let (ctx, some) = (ui.ctx().clone(), there.clone());
+            let ready = move || {
+                some.store(true, Ordering::Relaxed);
+                ctx.request_repaint();
+            };
+            if let Some(blocks) = blocks {
+                blocks.want(&made.missing, ready);
+            }
+            there
+        });
+        let side = usize::from(SIDE);
+        let image = ColorImage::from_rgba_unmultiplied([side, side], &made.picture);
+        let options = TextureOptions {
+            magnification: match made.key.0 {
+                0 => egui::TextureFilter::Nearest,
+                _ => egui::TextureFilter::Linear,
+            },
+            ..TextureOptions::LINEAR
+        };
+        let texture = match self.tiles.remove(&made.key) {
+            Some(mut tile) => {
+                tile.texture.set(image, options);
+                tile.texture
+            }
+            None => ui.ctx().load_texture("photo", image, options),
+        };
+        let tile = Tile {
+            stamp: made.stamp,
+            texture,
+            without,
+            turn: made.turn,
+        };
+        self.tiles.insert(made.key, tile);
     }
 
     /// What is there to be shown, the farther ones first: closer ones cover them.
@@ -289,15 +364,23 @@ fn inside((level, [x, y]): Key) -> impl Iterator<Item = ([i32; 2], [usize; 2])> 
         .flat_map(move |j| (0..n).map(move |i| ([x * n + i, y * n + j], [i as usize, j as usize])))
 }
 
-fn stamp(plan: &Plan, key: Key) -> Option<u64> {
+pub fn stamp(plan: &Plan, key: Key) -> Option<u64> {
     let all = inside(key).filter_map(|(at, _)| plan.stamp(at));
     all.reduce(|a, b| a.rotate_left(5).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ b)
 }
 
-/// The picture of a tile of the screen, straight RGBA.
-fn picture(plan: &Plan, blocks: &Blocks, key: Key) -> (Vec<u8>, Vec<BlockName>) {
+/// The picture of a tile of the screen, straight RGBA. `records`: blocks that are in no store.
+pub fn picture(
+    plan: &Plan,
+    blocks: &Blocks,
+    records: &[&Records],
+    key: Key,
+) -> (Vec<u8>, Vec<BlockName>) {
     let mut missing = Vec::new();
-    let mut find = |name: BlockName| blocks.read(name).ok();
+    let mut find = |name: BlockName| {
+        let own = records.iter().find_map(|r| r.get(&name).cloned());
+        own.or_else(|| blocks.read(name).ok())
+    };
     if key.0 == 0 {
         let picture = plan.tile(key.1, &mut find);
         return (picture.rgba, picture.missing);

@@ -209,7 +209,7 @@ dialog ai.slice_options "Slice Options" "切片选项" runs=slice.set
     - matte "Matte" "杂边"
     - other "Other..." "其它..."
 
-dialog ai.average "Average" "平均" runs=path.average
+dialog ai.average "Average" "平均" runs=art.average
   radio axis "Axis:" "轴：" is=both down
     - horizontal "Horizontal" "水平"
     - vertical "Vertical" "垂直"
