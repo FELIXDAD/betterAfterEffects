@@ -9,6 +9,7 @@ use std::sync::Arc;
 use bae_agent::{AuditLog, AuditOutcome};
 use bae_model::{EditNote, PrimPath, Stage, SublayerId};
 use bae_ui::agent::{AgentActivity, AgentFeed, Kept, Proposal, ProposedPrim, TakenOver};
+use bae_ui::craft::{Crafts, name_of};
 use std::sync::Mutex;
 
 /// The proposal attributes the user took over this session by editing them
@@ -41,7 +42,7 @@ impl TakeOvers {
 
     /// Those of `proposal` still taken over: not back in it (an undo puts
     /// them back) and on a prim that still exists.
-    fn of(&self, stage: &Stage, proposal: &SublayerId) -> Vec<TakenOver> {
+    fn of(&self, crafts: &Crafts, stage: &Stage, proposal: &SublayerId) -> Vec<TakenOver> {
         let layer = stage.sublayer(proposal);
         self.0
             .lock()
@@ -54,7 +55,7 @@ impl TakeOvers {
             })
             .map(|(_, path, attr)| TakenOver {
                 path: path.to_string(),
-                label: bae_ui_motion::attr_display_name(stage, path, attr),
+                label: name_of(crafts, stage, path, attr).1,
             })
             .collect()
     }
@@ -65,6 +66,8 @@ pub struct BaeAgentFeed {
     audit: Arc<AuditLog>,
     service: Option<Arc<crate::agent_host::AgentService>>,
     taken: Arc<TakeOvers>,
+    /// They know what properties are called.
+    crafts: Arc<Crafts>,
 }
 
 impl BaeAgentFeed {
@@ -73,7 +76,13 @@ impl BaeAgentFeed {
             audit,
             service: None,
             taken: Arc::default(),
+            crafts: Arc::new(Crafts::new()),
         }
+    }
+
+    pub fn with_crafts(mut self, crafts: Arc<Crafts>) -> Self {
+        self.crafts = crafts;
+        self
     }
 
     /// Show the take-overs recorded in `taken` with their proposals.
@@ -119,12 +128,12 @@ impl AgentFeed for BaeAgentFeed {
         bae_agent::proposal::proposals(stage)
             .into_iter()
             .map(|p| Proposal {
-                taken_over: self.taken.of(stage, &p.sublayer),
+                taken_over: self.taken.of(&self.crafts, stage, &p.sublayer),
                 kept: p
                     .kept
                     .into_iter()
                     .map(|k| Kept {
-                        label: bae_ui_motion::attr_display_name(stage, &k.path, &k.attr),
+                        label: name_of(&self.crafts, stage, &k.path, &k.attr).1,
                         path: k.path.to_string(),
                         attr: k.attr,
                     })

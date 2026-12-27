@@ -401,3 +401,18 @@ panel ps.timeline "Timeline" "时间轴"
     button create_video "Create Video Timeline" "创建视频时间轴"
     button create_frames "Create Frame Animation" "创建帧动画"
   own tracks "Timeline" "时间轴" high=0
+
+# docs/reference/ps/interaction/history.md: what is in the menu and at the foot.
+panel ps.history "History" "历史记录"
+  menu
+    item step_forward "Step Forward" "前进一步" runs=edit.redo
+    item step_backward "Step Backward" "后退一步" runs=edit.undo
+    line
+    item new_snapshot "New Snapshot..." "新建快照..."
+    item delete "Delete" "删除"
+    item clear_history "Clear History" "清除历史记录"
+    line
+    item new_document "New Document" "新建文档"
+    line
+    item history_options "History Options..." "历史记录选项..."
+  own steps "History" "历史记录" high=0

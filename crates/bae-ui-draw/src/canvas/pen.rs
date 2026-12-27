@@ -12,6 +12,7 @@ use bae_vector::kurbo::{Affine, CubicBez, ParamCurve as _, Point, Vec2};
 use egui::{Color32, CursorIcon, Key, Pos2, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value as Json, json};
 
+use super::guides::Guides;
 use super::select::along;
 use crate::state::DrawState;
 
@@ -32,6 +33,9 @@ struct Drawn {
 #[derive(Debug, Default)]
 pub struct Pen {
     drawn: Option<Drawn>,
+    guides: Guides,
+    /// Where the next anchor would be.
+    next: Point,
     /// The name of a path that the command makes just now.
     coming: Option<String>,
     /// Where the button went down, and whether that is where the path is closed.
@@ -81,6 +85,11 @@ impl Pen {
         self.pressed.is_some()
     }
 
+    /// A path is being drawn, whether the button is down or not.
+    pub fn is_drawing(&self) -> bool {
+        self.drawn.is_some() || self.coming.is_some() || self.pressed.is_some()
+    }
+
     /// The path that is drawn is done: what comes next is another.
     pub fn stop(&mut self) {
         *self = Pen::default();
@@ -123,7 +132,12 @@ impl Pen {
             return;
         }
         let Some(at) = at else { return };
-        let mut to = screen.point_at(at);
+        let area = super::select::seen(response.rect, screen);
+        self.guides.keep(cx.stage, state, units, area);
+        // (A handle goes where it is pulled to, an anchor where something holds it.)
+        let free = [self.pressed.is_none() && !keys.shift; 2];
+        let mut to = self.guides.hold_point(screen.point_at(at), screen, free);
+        self.next = to;
         let reach = REACH / screen.zoom;
         let Some((from, closes)) = self.pressed else {
             if pressed && response.contains_pointer() && self.coming.is_none() {
@@ -284,7 +298,11 @@ impl Pen {
             square(end.last, true);
         }
         let Some(pointer) = pointer else { return };
-        let to = screen.point_at(pointer);
+        self.guides.paint(p, screen, Some(pointer));
+        let to = match self.pressed {
+            Some(_) => screen.point_at(pointer),
+            None => self.next,
+        };
         // The piece to the pointer; while it is pulled, to where it was pressed.
         let (at, pulled) = match self.pressed {
             Some((from, _)) => (from, to - from),

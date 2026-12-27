@@ -97,62 +97,74 @@
     {
       "label": "间隙检测",
       "rect": [33.33, 52.67, 12.0, 12.0],
-      "value": "已选，蓝色"
+      "value": "已选，蓝色",
+      "english": "Gap Detection"
     },
     {
       "label": "上色停止在",
       "rect": [143.33, 76.67, 90.0, 21.33],
-      "value": "小间隙"
+      "value": "小间隙",
+      "english": "Paint Stops At"
     },
     {
       "label": "间隙值",
       "rect": [243.33, 76.67, 96.67, 21.33],
-      "value": "3 pt，灰显"
+      "value": "3 pt，灰显",
+      "english": "Gap size"
     },
     {
       "label": "间隙示意",
       "rect": [351.33, 80.0, 14.67, 14.0],
-      "value": "右边开口"
+      "value": "右边开口",
+      "english": "Gap illustration"
     },
     {
       "label": "间隙预览颜色",
       "rect": [143.33, 108.0, 130.0, 21.33],
-      "value": "淡红色"
+      "value": "淡红色",
+      "english": "Gap Preview Color"
     },
     {
       "label": "预览色块",
       "rect": [283.33, 108.0, 21.33, 21.33],
-      "value": "#FF4F4F"
+      "value": "#FF4F4F",
+      "english": "Preview swatch"
     },
     {
       "label": "找到的间隙",
       "rect": [68.0, 154.67, 87.33, 15.33],
-      "value": "0"
+      "value": "0",
+      "english": "Gaps Found"
     },
     {
       "label": "用路径封闭间隙",
       "rect": [256.0, 150.67, 140.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Close Gaps With Paths"
     },
     {
       "label": "预览",
       "rect": [23.33, 304.67, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Preview"
     },
     {
       "label": "重置",
       "rect": [110.0, 298.67, 92.67, 26.67],
-      "value": "可用"
+      "value": "可用",
+      "english": "Reset"
     },
     {
       "label": "设为默认值",
       "rect": [217.33, 298.67, 92.0, 26.67],
-      "value": "粗框，未点"
+      "value": "粗框，未点",
+      "english": "Set as Default"
     },
     {
       "label": "取消",
       "rect": [314.0, 298.67, 92.67, 26.67],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -180,5 +192,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

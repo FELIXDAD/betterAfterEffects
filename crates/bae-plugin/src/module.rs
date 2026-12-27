@@ -87,6 +87,14 @@ impl PluginRuntime {
         loaded
     }
 
+    /// [`PluginHost::search_again`]: how many effects came and went.
+    pub fn search_again(&self, dirs: &[PluginDir]) -> (usize, usize) {
+        let mut target = self.registries.clone();
+        let (found, gone, problems) = self.host.lock().search_again(dirs, &mut target);
+        *self.problems.lock() = problems;
+        (found, gone)
+    }
+
     /// Loads (or updates) one package without restarting; returns its id.
     pub fn load(&self, source: &dyn PackageSource, scope: Scope) -> Result<String, LoadError> {
         let mut target = self.registries.clone();

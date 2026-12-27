@@ -133,7 +133,7 @@ impl Tip {
     }
 
     /// The fade is less than a pixel wide: the rim is smoothed instead. Where that is.
-    fn rim(&self, radius: f32) -> Option<f32> {
+    pub fn rim(&self, radius: f32) -> Option<f32> {
         // (Of what was measured a brush of 100 pixels is 99.2 across, one of 500 is 496.8.)
         (self.fade * radius < RIM).then(|| radius - (0.1 + 0.0059 * radius).min(1.6))
     }

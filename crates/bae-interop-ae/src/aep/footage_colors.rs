@@ -6,9 +6,10 @@
 //! taken for linear light, and with a working space every picture and movie
 //! looked different.
 
-use super::color::{base64, made};
+use super::color::made;
 use super::write::Chunks;
 use super::{Chunk, parse_chunks};
+use bae_color::ocio::base64;
 use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
 
 /// What AE takes a picture for that has no profile.
@@ -18,9 +19,24 @@ const NONE: [u8; 4] = [0; 4];
 /// More than any profile has.
 const LARGEST: u32 = 16 << 20;
 
+/// The colour space of the project's OCIO configuration a source (`CLRS`) has.
+pub(super) fn assigned(colors: &Chunk<'_>) -> Option<String> {
+    let at = colors.children.iter().position(|c| c.is(b"ocsp"))?;
+    let text = colors.children.get(at + 1).filter(|c| c.is(b"Utf8"))?;
+    let text = std::str::from_utf8(text.data).ok()?;
+    let json: serde_json::Value = serde_json::from_str(text).ok()?;
+    (json["baseProfileType"] == 3).then(|| bae_color::ocio::named_in(text))?
+}
+
 /// The colors of a source with the importer `code`. `linear`: Interpret As
-/// Linear Light, `icc`: the profile in the file.
-pub(super) fn written(code: &[u8; 4], linear: u8, icc: Option<&[u8]>) -> Chunks {
+/// Linear Light, `icc`: the profile in the file, `ocio`: the JSON of its space in a project OCIO
+/// manages the colors of.
+pub(super) fn written(
+    code: &[u8; 4],
+    linear: u8,
+    icc: Option<&[u8]>,
+    ocio: Option<String>,
+) -> Chunks {
     let solid = code == b"Soli";
     // Not converted: a solid has the project's colors, and AE knows none of a
     // DPX or a missing file.
@@ -46,6 +62,9 @@ pub(super) fn written(code: &[u8; 4], linear: u8, icc: Option<&[u8]>) -> Chunks 
         None if matches!(code, b"TIF " | b"8BPS" | b"TEXT") => (srgb(), None),
         None => (None, srgb()),
     };
+    let ocio = ocio.filter(|_| !solid);
+    let as_project = as_project && ocio.is_none();
+    let assigned = ocio.or(assigned);
     let mut out = Chunks::default();
     let id = icc.filter(|_| own.is_some());
     let id = id.and_then(|icc| icc.get(84..100));
@@ -102,7 +121,7 @@ pub(super) fn mended(pin: &[u8]) -> Option<Vec<u8>> {
         let linear = colors.child(b"linl")?.data.first()?;
         let file = chunks.iter().find(|c| c.is_list(b"Als2")).and_then(file_of);
         let icc = file.and_then(|f| embedded(&f, code));
-        new.list(b"CLRS", written(code, *linear, icc.as_deref()));
+        new.list(b"CLRS", written(code, *linear, icc.as_deref(), None));
     } else {
         // AE has saved it since, with what it knows of the file.
         let mut rest = Chunks::default();
@@ -357,14 +376,14 @@ mod tests {
 
         // A file with a profile has it as its own, one without is sRGB.
         let has = |c: Chunks, what: &str| c.0.windows(what.len()).any(|w| w == what.as_bytes());
-        assert!(has(written(b"TIF ", 2, Some(&icc)), P3));
-        assert!(!has(written(b"TIF ", 2, Some(&icc)), SRGB));
-        assert!(has(written(b"oEXR", 2, None), SRGB));
-        assert!(!has(written(b"ZPEG", 2, None), "colorProfile"));
-        assert!(!has(written(b"sDPX", 2, None), "colorProfile"));
+        assert!(has(written(b"TIF ", 2, Some(&icc), None), P3));
+        assert!(!has(written(b"TIF ", 2, Some(&icc), None), SRGB));
+        assert!(has(written(b"oEXR", 2, None, None), SRGB));
+        assert!(!has(written(b"ZPEG", 2, None, None), "colorProfile"));
+        assert!(!has(written(b"sDPX", 2, None, None), "colorProfile"));
         for code in [b"oEXR", b"ZPEG", b"sDPX", &NONE] {
-            assert!(!has(written(code, 2, None), "prgb"));
+            assert!(!has(written(code, 2, None, None), "prgb"));
         }
-        assert!(has(written(b"Soli", 2, None), "prgb"));
+        assert!(has(written(b"Soli", 2, None, None), "prgb"));
     }
 }

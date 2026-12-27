@@ -517,7 +517,7 @@ impl ProjectSide for MotionSide {
     ) {
         // AE projects dropped here are imported, as in AE; a BAE
         // project opens.
-        crate::import::take_drop(ctx);
+        bae_ui::drag::take_files(ctx);
         let (projects, files): (Vec<_>, Vec<_>) = files
             .into_iter()
             .partition(|p| crate::import::is_bae_project(p));

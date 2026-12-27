@@ -53,27 +53,32 @@
     {
       "label": "宽度",
       "rect": [81.33, 52.0, 97.33, 21.33],
-      "value": "100 pt，全选"
+      "value": "100 pt，全选",
+      "english": "Width"
     },
     {
       "label": "高度",
       "rect": [81.33, 82.67, 97.33, 21.33],
-      "value": "100 pt"
+      "value": "100 pt",
+      "english": "Height"
     },
     {
       "label": "约束比例",
       "rect": [194.0, 70.0, 15.33, 16.67],
-      "value": "断链"
+      "value": "断链",
+      "english": "Constrain Proportions"
     },
     {
       "label": "确定",
       "rect": [25.33, 126.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [122.0, 126.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -83,28 +88,32 @@
       "before": "100 pt",
       "input": "99999",
       "after": "16383 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-RECTDRAW-003"
     },
     {
       "field": "宽度",
       "before": "16383 pt",
       "input": "-1",
       "after": "0.0001 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-RECTDRAW-004"
     },
     {
       "field": "高度",
       "before": "100 pt",
       "input": "99999",
       "after": "16383 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-RECTDRAW-005"
     },
     {
       "field": "高度",
       "before": "16383 pt",
       "input": "-1",
       "after": "0.0001 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-RECTDRAW-006"
     }
   ],
   "cases": [
@@ -168,5 +177,31 @@
       "result": "框中显示 0.0001 pt。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "矩形",
+        "english": "Rectangle Tool",
+        "clickCase": "AI-RECTDRAW-001",
+        "clickShot": "rectangle-size.png",
+        "doubleClickCase": "AI-DBL-024",
+        "doubleClickShot": "tool-rectangle-shape-after.png",
+        "doubleClickResult": "没看到新窗口。",
+        "doubleClickRecord": "tool-double-click.md",
+        "toolId": "ai:tool/Adobe Rectangle Shape Tool"
+      }
+    ],
+    "finding": "双击工具按钮时未见新窗口。在画板空白处单击时出现本页的尺寸窗口。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

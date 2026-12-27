@@ -483,6 +483,10 @@ pub(super) fn bottom_bar(
             d.exposure = exposure as f32;
         }
     }
+    // With OCIO: the display and view the comp is seen through.
+    if room(ui, 170.0) {
+        crate::dialogs::display_color_space(ui, cx, 150.0);
+    }
     if room(ui, 56.0) {
         divider(ui);
         // Take Snapshot / Show Snapshot (held).

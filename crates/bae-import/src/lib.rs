@@ -9,11 +9,11 @@ pub mod xmp;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use bae_i18n::tr;
 use bae_media::sequence::{ScannedItem, scan_directory};
-use bae_media::{MediaFormats, OpenOptions, SequenceInfo, SequenceMode};
+use bae_media::{MediaFormats, MediaLibrary, OpenOptions, SequenceInfo, SequenceMode};
 use bae_model::{ColdSort as _, Time};
 use bae_motion::ImportFile;
 use bae_prefs::Preferences;
@@ -653,6 +653,17 @@ pub fn model_notice(name: &str, left: &bae_render::model::LeftOut) -> Option<Str
     (!out.is_empty()).then(|| format!("{name} — {out}"))
 }
 
+/// Frames a library of its own keeps: it reads one frame at a time.
+const OWN_CACHE_BYTES: u64 = 16 << 20;
+
+/// One of its own, for a few reads.
+pub fn own_library() -> Arc<MediaLibrary> {
+    Arc::new(MediaLibrary::new(
+        MediaFormats::builtin(),
+        Arc::new(bae_media::FrameCache::new(OWN_CACHE_BYTES)),
+    ))
+}
+
 /// Import page: frames per second of image sequences.
 pub fn sequence_fps(p: &Preferences) -> f64 {
     p.float("import.sequence_footage_fps")
@@ -681,8 +692,6 @@ pub fn footage_label(p: &Preferences, kind: bae_media::MediaKind) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
 
     #[cfg(windows)]

@@ -70,47 +70,56 @@
     {
       "label": "最大半径",
       "rect": [99.33, 38.0, 104.0, 20.0],
-      "value": "8 像素，全选"
+      "value": "8 像素，全选",
+      "english": "Max. Radius"
     },
     {
       "label": "网角",
       "rect": [20.67, 71.33, 53.33, 10.67],
-      "value": "度"
+      "value": "度",
+      "english": "Screen Angles"
     },
     {
       "label": "通道 1",
       "rect": [95.33, 96.0, 104.0, 20.0],
-      "value": "108°"
+      "value": "108°",
+      "english": "Channel 1"
     },
     {
       "label": "通道 2",
       "rect": [95.33, 132.0, 104.0, 20.0],
-      "value": "162°"
+      "value": "162°",
+      "english": "Channel 2"
     },
     {
       "label": "通道 3",
       "rect": [95.33, 168.0, 104.0, 20.0],
-      "value": "90°"
+      "value": "90°",
+      "english": "Channel 3"
     },
     {
       "label": "通道 4",
       "rect": [95.33, 204.0, 104.0, 20.0],
-      "value": "45°"
+      "value": "45°",
+      "english": "Channel 4"
     },
     {
       "label": "确定",
       "rect": [269.33, 42.0, 100.0, 26.0],
-      "value": "右侧"
+      "value": "右侧",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [269.33, 76.0, 100.0, 26.0],
-      "value": "右侧"
+      "value": "右侧",
+      "english": "Cancel"
     },
     {
       "label": "标题栏关闭叉",
       "rect": [360.0, 10.0, 10.0, 10.0],
-      "value": "右上"
+      "value": "右上",
+      "english": "Title bar close button"
     }
   ],
   "layout": [
@@ -141,5 +150,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

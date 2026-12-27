@@ -133,17 +133,33 @@ fn realigned(bytes: &[u8], order: Order) -> Vec<Property> {
     starts.iter().zip(ends).filter_map(property).collect()
 }
 
+/// A text of a PiPL: UTF-8, or else (on Windows) in the system's ANSI code page, as AE
+/// reads it. Plug-ins translated for Chinese Windows have their names in GBK.
+fn letters(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text.to_owned(),
+        #[cfg(windows)]
+        Err(_) => {
+            use bae_platform::code_page;
+            code_page::decode(code_page::ansi(), bytes)
+                .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
+        }
+        #[cfg(not(windows))]
+        Err(_) => String::from_utf8_lossy(bytes).into_owned(),
+    }
+}
+
 fn pascal(data: &[u8]) -> Option<String> {
     let n = usize::from(*data.first()?);
-    Some(String::from_utf8_lossy(data.get(1..1 + n)?).into_owned())
+    Some(letters(data.get(1..1 + n)?))
 }
 
 /// [`pascal`] where the length can be more than there is: up to the end, or to a zero.
 fn cut_text(data: &[u8]) -> Option<String> {
-    let (n, text) = data.split_first()?;
-    let text = &text[..text.len().min(usize::from(*n))];
-    let end = text.iter().position(|b| *b == 0).unwrap_or(text.len());
-    Some(String::from_utf8_lossy(&text[..end]).into_owned())
+    let (n, bytes) = data.split_first()?;
+    let bytes = &bytes[..bytes.len().min(usize::from(*n))];
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    Some(letters(&bytes[..end]))
 }
 
 fn c_string(data: &[u8]) -> String {
@@ -185,7 +201,7 @@ pub fn read_pipl(bytes: &[u8], order: Order) -> Result<PluginDescriptor> {
     }
     // (A text that makes no sense is none.)
     let sensible = |text: &str, most: usize| {
-        !text.is_empty() && text.len() <= most && !text.chars().any(char::is_control)
+        !text.is_empty() && text.chars().count() <= most && !text.chars().any(char::is_control)
     };
     let again = described(&realigned(bytes, order), order, cut_text)
         .ok()
@@ -574,6 +590,35 @@ pub(crate) mod tests {
         let mut data = pascal_bytes(s);
         data.resize(data.len().next_multiple_of(4), 0);
         data
+    }
+
+    /// The names of a translated plug-in, in the letters of the system it was made for ("é"
+    /// is one byte or two in Windows' code pages, and no UTF-8 in either).
+    #[test]
+    #[cfg(windows)]
+    fn names_are_in_the_systems_letters() {
+        use bae_platform::code_page;
+        let own = |text: &str| {
+            let text = code_page::encode(code_page::ansi(), text).unwrap();
+            let mut data = vec![text.len() as u8];
+            data.extend(text);
+            data.resize(data.len().next_multiple_of(4), 0);
+            data
+        };
+        let [name, category, match_name] = ["Vidéo", "éclat", "Vendor Glow"].map(own);
+        let pipl = windows(
+            5,
+            &[
+                (b"kind", b"TKFe", 4),
+                (b"name", &name, name.len()),
+                (b"catg", &category, category.len()),
+                (b"8664", b"Main\0\0\0\0", 8),
+                (b"eMNA", &match_name, match_name.len()),
+            ],
+        );
+        let read = read_pipl(&pipl, Order::Little).unwrap();
+        let texts = [read.name.as_str(), &read.category, read.match_name.as_str()];
+        assert_eq!(texts, ["Vidéo", "éclat", "Vendor Glow"]);
     }
 
     /// PiPLs that are wrong in one place, or everywhere, in every way that would do it:

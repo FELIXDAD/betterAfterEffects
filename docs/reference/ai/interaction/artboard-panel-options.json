@@ -134,107 +134,128 @@
     {
       "label": "名称",
       "rect": [91.33, 52.0, 305.33, 21.33],
-      "value": "画板 1，全选"
+      "value": "画板 1，全选",
+      "english": "Name"
     },
     {
       "label": "预设",
       "rect": [91.33, 88.0, 290.0, 21.33],
-      "value": "自定"
+      "value": "自定",
+      "english": "Preset"
     },
     {
       "label": "宽度",
       "rect": [91.33, 118.67, 84.0, 21.33],
-      "value": "1200 pt"
+      "value": "1200 pt",
+      "english": "Width"
     },
     {
       "label": "高度",
       "rect": [91.33, 150.0, 84.0, 21.33],
-      "value": "720 pt"
+      "value": "720 pt",
+      "english": "Height"
     },
     {
       "label": "约束比例",
       "rect": [188.67, 136.67, 15.33, 16.67],
-      "value": "链形断开"
+      "value": "链形断开",
+      "english": "Constrain Proportions"
     },
     {
       "label": "参考点",
       "rect": [237.33, 134.67, 19.33, 19.33],
-      "value": "九点，中点实心"
+      "value": "九点，中点实心",
+      "english": "Reference Point"
     },
     {
       "label": "X",
       "rect": [302.67, 118.67, 84.0, 21.33],
-      "value": "600 pt"
+      "value": "600 pt",
+      "english": "X"
     },
     {
       "label": "Y",
       "rect": [302.67, 150.0, 84.0, 21.33],
-      "value": "−360 pt"
+      "value": "−360 pt",
+      "english": "Y"
     },
     {
       "label": "方向",
       "rect": [91.33, 180.67, 49.33, 24.67],
-      "value": "两项，横向深底"
+      "value": "两项，横向深底",
+      "english": "Orientation"
     },
     {
       "label": "填充",
       "rect": [263.33, 180.67, 95.33, 21.33],
-      "value": "透明，后半被裁"
+      "value": "透明，后半被裁",
+      "english": "Fill"
     },
     {
       "label": "填充色",
       "rect": [368.0, 182.0, 18.67, 18.0],
-      "value": "白底斜红线"
+      "value": "白底斜红线",
+      "english": "Fill color"
     },
     {
       "label": "显示中心标记",
       "rect": [33.33, 260.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Show Center Mark"
     },
     {
       "label": "显示十字线",
       "rect": [33.33, 285.33, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Show Cross Hairs"
     },
     {
       "label": "显示视频安全区域",
       "rect": [33.33, 310.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Show Video Safe Areas"
     },
     {
       "label": "视频标尺像素长宽比",
       "rect": [182.0, 335.33, 84.0, 20.67],
-      "value": "1"
+      "value": "1",
+      "english": "Video Ruler Pixel Aspect Ratio"
     },
     {
       "label": "渐隐画板之外的区域",
       "rect": [33.33, 412.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Fade Region Outside Artboard"
     },
     {
       "label": "拖动时更新",
       "rect": [53.33, 437.33, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Update While Dragging"
     },
     {
       "label": "信息区",
       "rect": [22.67, 481.33, 373.33, 80.67],
-      "value": "画板总数 2，另有 Alt 拖动复制的提示"
+      "value": "画板总数 2，另有 Alt 拖动复制的提示",
+      "english": "Information"
     },
     {
       "label": "删除",
       "rect": [100.0, 584.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Delete"
     },
     {
       "label": "确定",
       "rect": [207.33, 584.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [304.0, 584.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -265,5 +286,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

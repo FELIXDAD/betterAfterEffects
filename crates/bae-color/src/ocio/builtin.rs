@@ -3,8 +3,9 @@
 //! Matrices are derived from the chromaticities with the adaptation OCIO
 //! documents in the style name (`_BFD` = Bradford; camera styles use their
 //! vendor's CAT). Curves OCIO bakes into LUTs (PQ, Canon Log 3) use the exact
-//! analytic formulas here. ACES output transforms (RRT / ODT, ACES 2.0) are not
-//! implemented yet and return [`ColorError::Unsupported`].
+//! analytic formulas here. Of the ACES output transforms there are those of 48
+//! and 100 nits of ACES 1.x ([`crate::aces`]); the brighter ones and ACES 2.0
+//! return [`ColorError::Unsupported`].
 
 use crate::ColorError;
 use crate::math::{self, Affine};
@@ -37,14 +38,20 @@ fn to_ap0(src: &Chromaticities, cat: Adaptation) -> ColorOp {
 }
 
 /// CIE XYZ (D65) → linear RGB of `dst`, adapting D65 to the target white with Bradford.
-fn xyz_to(dst: &Chromaticities) -> ColorOp {
+pub(crate) fn xyz_to(dst: &Chromaticities) -> ColorOp {
     let cat = Adaptation::Bradford.matrix(white::D65, dst.white);
     ColorOp::Matrix(Affine::from_mat3(math::mul(&dst.xyz_to_rgb(), &cat)))
 }
 
-fn ap_to_xyz(src: &Chromaticities) -> ColorOp {
+pub(crate) fn ap_to_xyz(src: &Chromaticities) -> ColorOp {
     let cat = Adaptation::Bradford.matrix(src.white, white::D65);
     ColorOp::Matrix(Affine::from_mat3(math::mul(&cat, &src.rgb_to_xyz())))
+}
+
+/// ACES2065-1 → ACEScg.
+pub(crate) fn ap0_to_ap1() -> ColorOp {
+    let to = to_ap0(&Chromaticities::ACES_AP1, Adaptation::Bradford);
+    to.inverse().expect("primaries that are a triangle")
 }
 
 fn power_inv(gamma: f64, mirror: bool) -> ColorOp {
@@ -161,6 +168,25 @@ pub fn expand(style: &str) -> Result<ColorTransform, ColorError> {
         "CURVE - LINEAR_to_ST-2084" => vec![ColorOp::Encode(T::Pq)],
         "CURVE - HLG-OETF" => vec![ColorOp::Encode(T::Hlg)],
         "CURVE - HLG-OETF-INVERSE" => vec![ColorOp::Decode(T::Hlg)],
+        s if s.starts_with("ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - ") => {
+            use crate::aces::{Device, output};
+            let device = |dim, limit, own_white| Device {
+                dim,
+                limit,
+                own_white,
+            };
+            let device = match &s["ACES-OUTPUT - ACES2065-1_to_CIE-XYZ-D65 - ".len()..] {
+                "SDR-VIDEO_1.0" => device(true, None, None),
+                "SDR-VIDEO-REC709lim_1.1" => device(true, Some(C::REC709), None),
+                "SDR-VIDEO-P3lim_1.1" => device(true, Some(C::P3_D65), None),
+                "SDR-VIDEO-D60sim-D65_1.0" => device(true, None, Some(0.955)),
+                "SDR-CINEMA_1.0" => device(false, None, None),
+                "SDR-CINEMA-REC709lim_1.1" => device(false, Some(C::REC709), None),
+                "SDR-CINEMA-D60sim-D65_1.1" => device(false, None, Some(0.964)),
+                _ => return Err(ColorError::Unsupported(format!("OCIO builtin `{style}`"))),
+            };
+            return Ok(output(device));
+        }
         s if s.starts_with("DISPLAY - CIE-XYZ-D65_to_") => {
             let rest = &s["DISPLAY - CIE-XYZ-D65_to_".len()..];
             let (target, mirror) = match rest.strip_suffix(" - MIRROR NEGS") {

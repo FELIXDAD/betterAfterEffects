@@ -277,7 +277,7 @@ mod tests {
             })
         };
         let there = PathBuf::from(save().unwrap());
-        let folder = share.join(crate::autosave::FOLDER);
+        let folder = share.join(bae_host::copies::FOLDER);
         assert!(there.starts_with(&folder) && !app.exists());
 
         // A file in the folder's place: nothing can be written there.

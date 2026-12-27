@@ -237,57 +237,68 @@
     {
       "label": "形状",
       "rect": [117.33, 52.0, 181.33, 21.33],
-      "value": "下拉框"
+      "value": "下拉框",
+      "english": "Shape"
     },
     {
       "label": "选项",
       "rect": [22.67, 102.0, 275.33, 110.67],
-      "value": "分组"
+      "value": "分组",
+      "english": "Options"
     },
     {
       "label": "大小为绝对",
       "rect": [118.0, 121.33, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Absolute size"
     },
     {
       "label": "大小为相对",
       "rect": [195.33, 121.33, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Relative size"
     },
     {
       "label": "额外宽度",
       "rect": [117.33, 146.0, 96.0, 21.33],
-      "value": "18 pt，文字全选"
+      "value": "18 pt，文字全选",
+      "english": "Extra Width"
     },
     {
       "label": "额外高度",
       "rect": [117.33, 177.33, 96.0, 20.67],
-      "value": "18 pt"
+      "value": "18 pt",
+      "english": "Extra Height"
     },
     {
       "label": "半径区",
       "rect": [22.67, 228.0, 275.33, 46.0],
-      "value": "单独分组"
+      "value": "单独分组",
+      "english": "Radius section"
     },
     {
       "label": "圆角半径",
       "rect": [117.33, 238.0, 96.0, 21.33],
-      "value": "9 pt，仅圆角矩形亮"
+      "value": "9 pt，仅圆角矩形亮",
+      "english": "Corner Radius"
     },
     {
       "label": "预览",
       "rect": [23.33, 302.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 296.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 296.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -328,5 +339,6 @@
       "result": "形状为椭圆。相对大小，额外宽度和高度各 18 pt。圆角半径 9 pt，灰显。 关闭后 A 保持选中。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

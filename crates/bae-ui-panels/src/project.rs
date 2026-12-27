@@ -4,6 +4,7 @@
 //! [`ProjectSide`].
 
 mod cells;
+pub mod elsewhere;
 mod side;
 
 use std::cell::RefCell;

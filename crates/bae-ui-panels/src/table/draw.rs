@@ -701,8 +701,16 @@ impl Draw<'_, '_> {
                     };
                     let can = !matches!(is, Is::NotDone | Is::Idle(_)) && self.is_so(part.when);
                     let on = is == Is::Now(Value::On(true));
-                    let line = egui::Button::selectable(on, part.name.get());
+                    // (What is on has a check mark behind it, not the bar of what is pointed at.)
+                    let line = egui::Button::selectable(false, part.name.get());
+                    let line = if on { line.right_text("      ") } else { line };
                     let mut line = ui.add_enabled(can, line);
+                    if on {
+                        let at = line.rect.right_center() - vec2(10.0, 0.0);
+                        let at = egui::Rect::from_center_size(at, vec2(12.0, 12.0));
+                        widgets::paint_check(ui.painter(), at, color::TEXT_STRONG);
+                        line = line.labeled_toggle(WidgetType::Checkbox, part.name.get(), on);
+                    }
                     if is == Is::NotDone {
                         line = line.on_disabled_hover_text(tr("Not done yet"));
                     }

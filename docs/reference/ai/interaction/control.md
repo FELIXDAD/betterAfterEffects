@@ -2,7 +2,7 @@
 
 Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中文 · 3840 × 2160，150% · 2026-12-27
 
-9 条记录。顶部停放实测。[各工具的控制栏](tool-control-bar.md)另测到最小宽度。各组消失的临界值没测。尚未试底部停放、拖离、编辑焦点和撤销。
+22 条实测。已测顶端停放和 13 种选区布局。[各工具的控制栏](tool-control-bar.md)另测到最小宽度。各组消失的临界值、底部停放、拖离和编辑焦点未测。
 
 坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。 [结构化数据](control.json) 逐状态列出原生文本框和可见内容分组。可见内容为像素边界，点击热区另测。
 
@@ -112,3 +112,48 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 | 45 | 重新着色图稿 | Recolor Artwork | 可用、勾选 | — | 2, 996.67, 181.33, 23.33 |
 | 46 | 锚点 | Anchor Point | 可用、勾选 | — | 2, 1020, 181.33, 23.33 |
 | 47 | 镜像重复 | Mirror Repeat | 可用、勾选 | — | 2, 1043.33, 181.33, 23.33 |
+
+## 选区改变时的整条布局
+
+使用[选择工具的测试路径](selection.md)。选择工具下由脚本切换对象。点文字在文档坐标 (803, 421) pt 插入，内容为 Label，字号设成 24 pt。另用六个工具实际拖出形状。形状的拖动起点、位移和还原结果见[变换 053 至 058](transform.md)。全宽控制栏保持顶端停放。画布 47.06%。每次从主窗 (4, 34) 起截 2552.67 × 34.67，最底一行物理像素未截入。图中位置按系统 150% 除以 1.5 换算到 100%。
+
+| 编号 | 起始状态 | 操作 | 结果 | 本机截图 | 清单 ID |
+|---|---|---|---|---|---|
+| AI-CONTROL-010 | 选择工具，宽 2552.67 | 单选 A | 路径。红填色，描边无。无宽度配置，画笔基本。不透明度 100%。定位器左 1038。 | control-variant-path.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-011 | 选择工具，宽 2552.67 | 选 A 和 B | 路径。填色显示问号，描边无。对齐后增加六个分布图案。定位器左 1204。 | control-variant-two.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-012 | 选择工具，宽 2552.67 | 单选 D | 路径。填色无，黑色描边 2 pt。宽度配置从灰色空框变成带线样的等比。定位器左 1038。 | control-variant-stroke.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-013 | 选择工具，宽 2552.67 | 选 A 和 D | 路径。填色、描边各一个问号。粗细为空，宽度配置灰显。仍有六个分布图案。定位器左 1204。 | control-variant-mixed.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-014 | 选择工具，宽 2552.67 | 选外层组 | 编组。填色问号，描边无。定位器回到单路径位置。右端图案比 A 多一项。定位器左 1038。 | control-variant-group.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-015 | 选择工具，宽 2552.67 | 只选 24 pt 点文字 Label | 文字。填色黑，描边无。出现字体、字形、字号、段落和列表控件。段落左对齐为深底。定位器左 1493.33。 | control-variant-type.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-016 | 选择工具，宽 2552.67 | 选文字和 A | 混合对象。无字符和段落控件，也无画笔和样式。六个对齐和六个分布图案同时出现。定位器左 1010。 | control-variant-typemix.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin` |
+| AI-CONTROL-017 | 未选图稿，画布 47.06% | 用矩形工具拖出形状 | 矩形。形状栏宽 167、高 68.5，链闭合，圆角 0 pt。定位器左 1437.33。 | control-variant-rectangle.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Rectangle Shape Tool` |
+| AI-CONTROL-018 | 未选图稿，画布 47.06% | 用圆角矩形工具拖出形状 | 仍为矩形。形状栏宽高不变。圆角标记变为实弧，数值 12 pt。定位器左 1437.33。 | control-variant-rounded.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Rounded Rectangle Tool` |
+| AI-CONTROL-019 | 未选图稿，画布 47.06% | 用椭圆工具拖出形状 | 椭圆。有宽高和闭合链，无圆角。定位器比矩形靠左 106。定位器左 1331.33。 | control-variant-ellipse.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Ellipse Shape Tool` |
+| AI-CONTROL-020 | 未选图稿，画布 47.06% | 用多边形工具拖出形状 | 多边形。形状后直接接一个图案，再到九点定位器。没有宽高或边数的独立形状框。定位器左 1121.33。 | control-variant-polygon.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Shape Construction Regular Polygon Tool` |
+| AI-CONTROL-021 | 未选图稿，画布 47.06% | 用星形工具拖出形状 | 星形。形状组与多边形同宽。没有两只半径框。定位器左 1121.33。 | control-variant-star.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Shape Construction Star Tool` |
+| AI-CONTROL-022 | 未选图稿，画布 47.06% | 用直线段工具拖出形状 | 直线。填色描边均为无。形状组与多边形同宽。右边最后一组图案减少。定位器左 1121.33。 | control-variant-line.png | `ai:panel/drover control palette plugin`、`ai:menu/drover control palette plugin`、`ai:tool/Adobe Line Tool` |
+
+### 定位器和字段
+
+定位器位于 y=6.67，宽高均为 19.33。中心点 #CDCDCD，外框 #999999，底色 #323232。下表为同一时刻的字段读数，单位 pt。因控制栏有截断，用另外打开的面板读全值。前七条取属性面板，后六条取变换面板。右四列只量编辑框内部的 #262626 深底，顶为 8，高约 18.67，未计步进箭头、描边及下拉按钮。JSON 中 darkFields 列出全部实测深底矩形。
+
+| 编号 | X、Y、宽、高 | X 框左 | Y 框左 | 宽框左 | 高框左 |
+|---|---|---|---|---|---|
+| 010 | 260、-530、160、100 | 1103.33 | 1203.33 | 1312.67 | 1450.67 |
+| 011 | 380、-510、400、140 | 1269.33 | 1369.33 | 1478.67 | 1616.67 |
+| 012 | 260、-280、160、100 | 1103.33 | 1203.33 | 1312.67 | 1450.67 |
+| 013 | 260、-405、160、350 | 1269.33 | 1369.33 | 1478.67 | 1616.67 |
+| 014 | 645、-280、330、100 | 1103.33 | 1203.33 | 1312.67 | 1450.67 |
+| 015 | 828.0674、-428.5122、50.1348、27.2158 | 1558.67 | 1658.67 | 1767.33 | 1905.33 |
+| 016 | 516.5674、-497.4521、673.1348、165.0957 | 1075.33 | 1175.33 | 1284.67 | 1422.67 |
+| 017 | 218.5、-405.75、167、68.5 | 1502.67 | 1602.67 | 1711.33 | 1849.33 |
+| 018 | 218.5、-405.75、167、68.5 | 1502.67 | 1602.67 | 1711.33 | 1849.33 |
+| 019 | 218.5、-405.75、167、68.5 | 1396.67 | 1496.67 | 1605.33 | 1743.33 |
+| 020 | 135、-440、334、357.7525 | 1186.67 | 1286.67 | 1395.33 | 1533.33 |
+| 021 | 130.8154、-426.7918、342.3691、333.5719 | 1186.67 | 1286.67 | 1395.33 | 1533.33 |
+| 022 | 218.5、-405.75、167、68.5 | 1186.67 | 1286.67 | 1395.33 | 1533.33 |
+
+- 点文字的字符 / Character 从 x≈631.33 开始。字体、字形、字号框左边分别为 670.67、849.33、964.67。读到 Adobe 宋体 Std、短横线、24 pt。段落 / Paragraph 从 x≈1033.33 开始，依次为左、中、右三种对齐，项目符号、编号和变形。再向右依次为对齐依据、六只对齐图案和定位器。
+- 混合对象 / Mixed Objects 保留点文字较靠左的不透明度框和色轮。对齐依据从 x≈636.67 开始，随后增加两组三只分布图案。
+- 矩形、圆角矩形和椭圆的形状 / Shape 标签左缘同为 1040.67。宽高深底左缘为 1105.33 和 1206.67，均宽约 62.67。中间链闭合，右方变换宽高之间的链断开。两种矩形的圆角框左缘为 1348.67。
+- 多边形、星形、直线的形状标签后只见一个图案，左缘 1088。三者定位器在同一位置。所有带生成入口的图案均只量位置。

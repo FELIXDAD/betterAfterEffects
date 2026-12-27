@@ -247,15 +247,7 @@ pub fn item_mnemonic(ae: u32) -> Option<char> {
     Some(mnemonics::ITEMS[i].1)
 }
 
-/// AE's Windows mnemonic of the menu or submenu titled `en` (looked up by its
-/// Chinese title, whatever the UI language).
-pub fn menu_mnemonic(en: &str) -> Option<char> {
-    let zh = bae_ui::i18n::translation(en)
-        .or_else(|| menu_zh().iter().find(|(e, _)| *e == en).map(|(_, z)| *z))
-        .unwrap_or(en);
-    let zh = zh.trim_end_matches("...").trim_end_matches('…');
-    mnemonics::MENUS
-        .iter()
-        .find(|(t, _)| *t == zh)
-        .map(|(_, c)| *c)
+/// AE's Windows mnemonics of menus and submenus.
+pub(crate) fn register_mnemonics() {
+    bae_ui::menu::register_mnemonics(mnemonics::MENUS);
 }

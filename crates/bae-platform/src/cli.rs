@@ -316,6 +316,8 @@ pub struct GlobalOptions {
     pub log: Option<String>,
     /// Project paths to open.
     pub open: Vec<PathBuf>,
+    /// `--show <OBJECT>`: the path of what is to be seen in it (a drawing, a composition).
+    pub show: Option<String>,
 }
 
 /// What the user asked for.
@@ -379,6 +381,12 @@ pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> 
                 .help("Log filter, e.g. \"info,bae_gpu=debug\" (overrides BAE_LOG)"),
         )
         .arg(
+            Arg::new("show")
+                .long("show")
+                .value_name("OBJECT")
+                .help("What to show in it: the path of a composition, a drawing…"),
+        )
+        .arg(
             Arg::new("paths")
                 .value_name("PROJECT")
                 .num_args(0..)
@@ -432,6 +440,7 @@ where
             .get_many::<PathBuf>("paths")
             .map(|paths| paths.cloned().collect())
             .unwrap_or_default(),
+        show: matches.get_one::<String>("show").cloned(),
     };
     Ok(match matches.subcommand() {
         Some((name, sub_matches)) => {
@@ -522,6 +531,9 @@ mod tests {
         assert_eq!(global.log.as_deref(), Some("debug"));
         let inv = parse_args(&mut app, &["a.bae", "b.bae"]).unwrap();
         assert_eq!(inv.global().open.len(), 2);
+        let inv = parse_args(&mut app, &["a.bae", "--show", "/drawings/Logo"]).unwrap();
+        assert_eq!(inv.global().open.len(), 1);
+        assert_eq!(inv.global().show.as_deref(), Some("/drawings/Logo"));
         assert!(parse_args(&mut app, &["--smoke-test", "0"]).is_err());
     }
 

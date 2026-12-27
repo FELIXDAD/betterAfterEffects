@@ -190,6 +190,21 @@ fn is_navigation_key(key: Key) -> bool {
     )
 }
 
+/// The key a clipboard event is of, for which egui-winit sends no key event: C, X or V with
+/// Cmd/Ctrl, and on Windows Delete or Insert with Shift alone.
+pub fn clipboard_key(event: &egui::Event, modifiers: Modifiers) -> Option<Key> {
+    let m = modifiers;
+    let shift_alone = m.shift && !(m.command || m.ctrl || m.alt);
+    Some(match event {
+        egui::Event::Copy => Key::C,
+        egui::Event::Cut if shift_alone => Key::Delete,
+        egui::Event::Cut => Key::X,
+        egui::Event::Paste(_) if shift_alone => Key::Insert,
+        egui::Event::Paste(_) => Key::V,
+        _ => return None,
+    })
+}
+
 /// AE's numpad Enter (`PadEnter`; AE's `Enter`, while its `Return` is the main
 /// Enter key). The shell keeps Enter as the logical key of a numpad Enter press,
 /// so text fields and dialogs take it as Enter, and gives it this physical key
