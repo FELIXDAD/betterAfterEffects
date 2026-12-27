@@ -2,7 +2,9 @@
 
 use std::sync::Once;
 
-pub use bae_i18n::{Lang, lang, lang_for_setting, set_lang, set_system_lang, system_lang};
+pub use bae_i18n::{
+    Lang, lang, lang_for_setting, set_lang, set_program, set_system_lang, system_lang,
+};
 
 /// Puts the shell's strings into the table, below everything registered.
 fn with_shell_strings() {
@@ -22,7 +24,7 @@ pub fn register(pairs: &[(&'static str, &'static str)]) {
 /// [`bae_i18n::tr`].
 pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {
-        return en;
+        return bae_i18n::tr(en);
     }
     with_shell_strings();
     bae_i18n::tr(en)

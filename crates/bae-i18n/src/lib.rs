@@ -8,7 +8,7 @@
 //! Apart from the interface (`bae-ui` has its strings in the same table), so that
 //! programs and crates without a window word their messages with it too.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{OnceLock, RwLock};
 
@@ -97,14 +97,82 @@ pub fn register_base(pairs: impl IntoIterator<Item = (&'static str, &'static str
     }
 }
 
-/// Translate `en` into the current UI language. Unknown strings are returned unchanged.
+/// Translate `en` into the current UI language. Unknown strings are returned unchanged, but for
+/// the name of the program ([`set_program`]).
 pub fn tr(en: &str) -> &str {
-    if lang() == Lang::En {
-        return en;
+    let text = match lang() {
+        Lang::En => en,
+        Lang::Zh => tables().read().unwrap().get(en).copied().unwrap_or(en),
+    };
+    match PROGRAM.get() {
+        Some(name) if text.contains(BAE) => with_name(text, name),
+        _ => text,
     }
-    let t = tables().read().unwrap();
-    t.get(en).copied().unwrap_or(en)
 }
+
+/// What the texts here call the program.
+const BAE: &str = "BAE";
+
+static PROGRAM: OnceLock<&'static str> = OnceLock::new();
+
+/// The program is not BAE but another one made of the same crates, called `name`: so it calls
+/// itself in every text.
+pub fn set_program(name: &'static str) {
+    if name != BAE {
+        let _ = PROGRAM.set(name);
+    }
+}
+
+/// `text` with `name` for the program's. Made once; there are only so many texts.
+fn with_name(text: &str, name: &str) -> &'static str {
+    static MADE: RwLock<BTreeMap<String, &'static str>> = RwLock::new(BTreeMap::new());
+    if let Some(made) = MADE.read().unwrap().get(text) {
+        return made;
+    }
+    let made: &'static str = Box::leak(named(text, name).into_boxed_str());
+    MADE.write().unwrap().insert(text.to_owned(), made);
+    made
+}
+
+/// `text` with `name` where it says BAE and means the program; a BAE project is one whichever
+/// of them saves it.
+fn named(text: &str, name: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(BAE) {
+        let (before, after) = (&rest[..at], &rest[at + BAE.len()..]);
+        let word = |c: char| c.is_ascii_alphanumeric();
+        let whole = !before.ends_with(word) && !after.starts_with(word);
+        let of_all = OF_ALL.iter().any(|what| after.starts_with(what))
+            || BEFORE.contains(&before) && out.is_empty();
+        out.push_str(before);
+        out.push_str(if whole && !of_all { name } else { BAE });
+        rest = after;
+    }
+    out + rest
+}
+
+/// After “BAE”: what is not the program's but everybody's.
+const OF_ALL: &[&str] = &[
+    " Project",
+    " project",
+    " Package",
+    " Interchange",
+    " Skin",
+    " skin",
+    " plug-in",
+    " script",
+    " 项目",
+    " 工程",
+    " 打包",
+    " 交换",
+    " 皮肤",
+    " 插件",
+    " 导出脚本",
+];
+
+/// At the start of a text, before it: BAE itself is meant.
+const BEFORE: &[&str] = &["Open in ", "用 "];
 
 /// Whether `en` has a Chinese translation in the registered tables, whatever the
 /// current language (for tests that check coverage without switching the global
@@ -144,6 +212,37 @@ mod tests {
         assert!(has_translation("Close") && !has_translation("No such string"));
         set_lang(Lang::En);
         assert_eq!(tr("Project"), "Project");
+    }
+
+    #[test]
+    fn a_program_calls_itself_by_its_name() {
+        for (text, says) in [
+            ("Quit BAE", "Quit BPR"),
+            ("退出 BAE", "退出 BPR"),
+            (
+                "Update BAE to open it: BAE is old.",
+                "Update BPR to open it: BPR is old.",
+            ),
+            (
+                "“{file}” is not a BAE project. Open it in BAE.",
+                "“{file}” is not a BAE project. Open it in BPR.",
+            ),
+            ("BAE 项目（.bae、.baez）", "BAE 项目（.bae、.baez）"),
+            ("用 BAE 打开", "用 BAE 打开"),
+            ("Open in BAE", "Open in BAE"),
+            ("欢迎使用 BAE", "欢迎使用 BPR"),
+            ("BAEX", "BAEX"),
+            ("Close", "Close"),
+        ] {
+            assert_eq!(named(text, "BPR"), says);
+            assert_eq!(with_name(text, "BPR"), says);
+        }
+        // Not said twice what was made once.
+        let made = with_name("Quit BAE", "BPR");
+        assert!(std::ptr::eq(made, with_name("Quit BAE", "BPR")));
+        // BAE itself changes nothing.
+        set_program("BAE");
+        assert_eq!(tr("About BAE"), "About BAE");
     }
 
     #[test]
