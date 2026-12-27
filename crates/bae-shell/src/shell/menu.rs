@@ -19,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bae_ui::action::ids;
-use bae_ui::menu::{APP_MENU, MenuContext, MenuEntry, MenuItemSpec, MenuPos, MenuTree};
+use bae_ui::menu::{APP_MENU, MenuContext, MenuEntry, MenuItemSpec, MenuPos, MenuTree, mnemonic};
 use bae_ui::{Chord, Invocation, Keymap};
 use muda::accelerator::{Accelerator, Code, Modifiers};
 use muda::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -438,7 +438,7 @@ impl AppMenu {
                 }
                 continue;
             }
-            let sub = Submenu::new(menu_text(tr(title), menu_mnemonic(title)), true);
+            let sub = Submenu::new(menu_text(tr(title), mnemonic(title)), true);
             append_entries(&sub, entries, &mut items, &mut special)?;
             #[cfg(target_os = "macos")]
             if title == "View" {
@@ -536,7 +536,7 @@ impl AppMenu {
             if unchanged.contains(title.as_str()) {
                 continue;
             }
-            let label = menu_text(tr(title), menu_mnemonic(title));
+            let label = menu_text(tr(title), mnemonic(title));
             let sub = if let Some(muda::MenuItemKind::Submenu(sub)) = current.get(at) {
                 if sub.text() != label {
                     sub.set_text(label);
@@ -610,7 +610,7 @@ impl AppMenu {
         }
         if let Some(index) = menu_id.strip_prefix(RECENT_PRESET) {
             return Some(Invocation::with_params(
-                bae_ui_motion::effects::LAST_PRESET,
+                bae_ui_panels::presets::LAST,
                 serde_json::json!({ "index": index.parse::<usize>().ok()? }),
             ));
         }
@@ -647,7 +647,7 @@ impl AppMenu {
     /// (newest first, greyed when none), refilled when the list changed.
     pub fn sync_recent_presets(&mut self, resources: &bae_app::Resources) {
         let (Some(recent), Some((sub, shown))) = (
-            resources.get::<Arc<bae_ui_motion::RecentPresets>>(),
+            resources.get::<Arc<bae_ui_panels::presets::RecentPresets>>(),
             &mut self.recent_presets,
         ) else {
             return;
@@ -920,11 +920,6 @@ fn outer_height_with_menu(outer: u32, before: u32, after: u32) -> Option<i32> {
 /// A title as the native menu needs it: muda reads a single `&` as a mnemonic
 /// marker and drops it (Windows and macOS), so "Effects & Presets" showed as
 /// "Effects  Presets" (#226); `&&` shows one `&`.
-/// AE's Windows mnemonic of a menu or submenu (Alt+letter).
-fn menu_mnemonic(title: &str) -> Option<char> {
-    bae_ui_motion::catalog::menu_mnemonic(title)
-}
-
 /// A title as the native menu shows it, with AE's mnemonic on Windows
 /// (`文件(&F)`, `&File`); macOS menus have none.
 fn menu_text(text: &str, mnemonic: Option<char>) -> String {
@@ -1098,10 +1093,7 @@ fn append_entries(
             }
             MenuEntry::Submenu { title, entries } => {
                 // AE shows a submenu with nothing in it (History) greyed.
-                let sub = Submenu::new(
-                    menu_text(tr(title), menu_mnemonic(title)),
-                    !entries.is_empty(),
-                );
+                let sub = Submenu::new(menu_text(tr(title), mnemonic(title)), !entries.is_empty());
                 if title == "Assign Shortcut to Workspace" {
                     special.assign = Some(sub.clone());
                 }
@@ -1276,10 +1268,10 @@ fn mac_extended_key(key: egui::Key) -> Option<Code> {
 #[cfg(target_os = "macos")]
 fn about_metadata() -> AboutMetadata {
     AboutMetadata {
-        name: Some(bae_platform::product().name.to_owned()),
+        name: Some(crate::ui::program_name()),
         version: Some(bae_platform::VERSION.to_owned()),
         license: Some("Apache-2.0".to_owned()),
-        comments: Some(tr("GPU-first motion graphics and compositing.").to_owned()),
+        comments: Some(crate::ui::about().to_owned()),
         ..Default::default()
     }
 }
@@ -1675,7 +1667,7 @@ mod tests {
         // none in AE 26).
         let _app = crate::acceptance::build_app();
         crate::i18n::register_tables();
-        assert_eq!(menu_mnemonic("Window"), None);
+        assert_eq!(mnemonic("Window"), None);
         for (title, letter) in [
             ("File", 'F'),
             ("Edit", 'E'),
@@ -1686,7 +1678,7 @@ mod tests {
             ("View", 'V'),
             ("Help", 'H'),
         ] {
-            assert_eq!(menu_mnemonic(title), Some(letter), "{title}");
+            assert_eq!(mnemonic(title), Some(letter), "{title}");
         }
     }
 

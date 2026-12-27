@@ -69,41 +69,49 @@
       "controls": [
         {
           "label": "选取列设计",
+          "english": "Select column design",
           "rect": [22.67, 70.67, 180.0, 201.33],
           "value": "无"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [212.0, 70.67, 180.67, 201.33],
           "value": "空，深底"
         },
         {
           "label": "列类型",
+          "english": "Column Type",
           "rect": [133.33, 280.67, 90.0, 21.33],
           "value": "垂直缩放，灰显"
         },
         {
           "label": "旋转图例设计",
+          "english": "Rotate Legend Design",
           "rect": [134.0, 312.67, 12.0, 12.0],
           "value": "已选，灰显"
         },
         {
           "label": "每个设计表示",
+          "english": "Each Design Represents",
           "rect": [133.33, 336.67, 84.0, 21.33],
           "value": "空，灰显，单位数"
         },
         {
           "label": "对于分数",
+          "english": "For Fractions",
           "rect": [133.33, 368.0, 90.0, 21.33],
           "value": "缩放设计，灰显"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [203.33, 412.0, 92.67, 26.0],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [300.0, 412.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -162,41 +170,49 @@
       "controls": [
         {
           "label": "选取列设计",
+          "english": "Select column design",
           "rect": [22.67, 70.67, 180.0, 201.33],
           "value": "新建设计，蓝框"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [212.0, 70.67, 180.67, 201.33],
           "value": "白底红矩形"
         },
         {
           "label": "列类型",
+          "english": "Column Type",
           "rect": [133.33, 280.67, 90.0, 21.33],
           "value": "垂直缩放"
         },
         {
           "label": "旋转图例设计",
+          "english": "Rotate Legend Design",
           "rect": [134.0, 312.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "每个设计表示",
+          "english": "Each Design Represents",
           "rect": [133.33, 336.67, 84.0, 21.33],
           "value": "空，灰显，单位数"
         },
         {
           "label": "对于分数",
+          "english": "For Fractions",
           "rect": [133.33, 368.0, 90.0, 21.33],
           "value": "缩放设计，灰显"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [203.33, 412.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [300.0, 412.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -238,5 +254,6 @@
       "result": "关闭窗口，图表仍选中。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

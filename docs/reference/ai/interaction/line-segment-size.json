@@ -60,32 +60,68 @@
     {
       "label": "长度",
       "rect": [81.33, 52.0, 97.33, 21.33],
-      "value": "100 pt，全选"
+      "value": "100 pt，全选",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-001",
+            "input": "99999",
+            "readout": "16383 pt"
+          },
+          {
+            "case": "AI-LINEFIELDS-002",
+            "input": "-99",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Length"
     },
     {
       "label": "角度盘",
       "rect": [81.33, 83.33, 34.67, 34.67],
-      "value": "斜向右上"
+      "value": "斜向右上",
+      "english": "Angle dial"
     },
     {
       "label": "角度",
       "rect": [122.0, 90.67, 58.67, 20.67],
-      "value": "45°"
+      "value": "45°",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-003",
+            "input": "99999",
+            "readout": "360°"
+          },
+          {
+            "case": "AI-LINEFIELDS-004",
+            "input": "-99",
+            "readout": "0°"
+          }
+        ]
+      },
+      "english": "Angle"
     },
     {
       "label": "线段填色",
       "rect": [23.33, 130.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Fill Line"
     },
     {
       "label": "确定",
       "rect": [23.33, 168.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [120.0, 168.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -111,5 +147,31 @@
       "result": "窗口关闭，未选中对象，路径数仍为 9。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "直线段",
+        "english": "Line Segment Tool",
+        "clickCase": "AI-LINEDRAW-001",
+        "clickShot": "line-segment-size.png",
+        "doubleClickCase": "AI-DBL-019",
+        "doubleClickShot": "tool-line.png",
+        "doubleClickResult": "直线段工具选项。",
+        "doubleClickRecord": "line-tool-options.md",
+        "toolId": "ai:tool/Adobe Line Tool"
+      }
+    ],
+    "finding": "两种入口的外框尺寸相同。去掉标题和边框，差异只有首个数值框内的一条竖线，宽 1、高 20 物理 px，换算后为 0.67 × 13.33。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

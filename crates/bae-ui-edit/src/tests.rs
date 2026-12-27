@@ -40,6 +40,8 @@ struct Bench {
     refuses: bool,
     /// Files from outside, let go in the next frame.
     dropped: Vec<std::sync::Arc<dyn egui::DroppedFile + Send + Sync>>,
+    /// What was written in the last frame.
+    words: Vec<String>,
 }
 
 fn s(seconds: f64) -> Time {
@@ -66,6 +68,7 @@ impl Bench {
             keys: Modifiers::NONE,
             refuses: false,
             dropped: Vec::new(),
+            words: Vec::new(),
         };
         bench.run(
             "prim.create",
@@ -175,6 +178,10 @@ impl Bench {
                 .show(ui, |ui| self.panel.ui(ui, &mut cx));
         });
         output.textures_delta.clear();
+        self.words.clear();
+        for shape in &output.shapes {
+            words(&shape.shape, &mut self.words);
+        }
         self.apply(requests);
     }
 
@@ -254,6 +261,15 @@ impl Bench {
 
     fn selected(&self) -> usize {
         self.session.lock().selected.len()
+    }
+}
+
+/// What is written in a picture.
+fn words(shape: &egui::Shape, out: &mut Vec<String>) {
+    match shape {
+        egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+        egui::Shape::Vec(all) => all.iter().for_each(|s| words(s, out)),
+        _ => {}
     }
 }
 
@@ -1157,8 +1173,10 @@ fn a_right_click_selects_what_it_is_on() {
     };
     right(&mut b, at("V1", 1.0));
     assert_eq!(b.selected(), 2);
-    // The menu is there: a click beside it closes it, and does nothing else.
+    // The menu is there, with its lines: a click beside it closes it, and does nothing else.
     assert!(egui::Popup::is_any_open(&b.ctx));
+    let line = bae_ui::tr("Ripple Delete");
+    assert!(b.words.iter().any(|w| w == line), "{:?}", b.words);
     b.action("edit.select_all", Value::Null);
     b.click(at("V1", 5.9));
     b.action("edit.select_all", Value::Null);

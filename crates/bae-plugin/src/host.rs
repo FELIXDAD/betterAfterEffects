@@ -392,6 +392,49 @@ impl PluginHost {
         (loaded, problems)
     }
 
+    /// Looks through `dirs` again: loads the packages that are new or another version and
+    /// unloads those that are gone; the rest is left as it is. How many effects came and went,
+    /// and the packages that could not be loaded.
+    pub fn search_again(
+        &mut self,
+        dirs: &[PluginDir],
+        target: &mut dyn EffectRegistrar,
+    ) -> (usize, usize, Vec<(PathBuf, Vec<Diagnostic>)>) {
+        let report = Self::scan(dirs);
+        let mut problems = report.failed;
+        let chosen = Self::select(&report.candidates);
+        let as_before = |p: &LoadedPlugin, c: &Candidate| {
+            let (old, new) = (&p.package.manifest.plugin, &c.manifest.plugin);
+            old.id == new.id && old.version == new.version
+        };
+        // (Those that are part of BAE are nowhere on the disk.)
+        let gone =
+            |p: &&LoadedPlugin| p.package.root.is_some() && !chosen.iter().any(|c| as_before(p, c));
+        let gone: Vec<_> = (self.plugins().filter(gone))
+            .map(|p| p.id().to_owned())
+            .collect();
+        let mut away = 0;
+        for id in gone {
+            away += (self.unload(&id, target)).map_or(0, |r| r.definitions_removed);
+        }
+        let mut found = 0;
+        for c in chosen {
+            if self.plugins().any(|p| as_before(p, c)) {
+                continue;
+            }
+            let problem = match self.load_from(&DirSource::new(&c.path), c.scope, target) {
+                Ok(p) => {
+                    found += p.effects.len() + p.native_effects.len();
+                    continue;
+                }
+                Err(LoadError::Invalid(d)) => d,
+                Err(e) => vec![Diagnostic::error(MANIFEST_FILE, e.to_string())],
+            };
+            problems.push((c.path.clone(), problem));
+        }
+        (found, away, problems)
+    }
+
     /// Loads one package and registers its effects. A plugin with the same id
     /// that is already loaded is unloaded first (update without restart).
     pub fn load_from(

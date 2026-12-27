@@ -23,6 +23,7 @@ pub(crate) const NO_KEYS: &str = "Select keyframes first.";
 pub(crate) const TWO_KEYS: &str = "Select two or more keyframes first.";
 pub(crate) const NO_PROPERTY: &str = "Select a property in the Timeline first.";
 pub(crate) const NO_FOOTAGE: &str = "Select footage in the Project panel first.";
+pub(crate) const NO_LAYERED: &str = "Select footage of a Photoshop file with layers first.";
 pub(crate) const NO_ITEM: &str = "Select items in the Project panel first.";
 pub(crate) const NO_RENDER_ITEM: &str = "Select a render item first.";
 pub(crate) const OF_LAYERS: &str = "This works on layers. Click the Timeline first.";
@@ -51,6 +52,8 @@ pub(crate) const NO_SWITCH: &str = "The selected layers do not have this switch.
 pub(crate) const NO_MASK: &str = "The selected layers have no masks.";
 pub(crate) const TAKES_NO_MASK: &str = "The selected layers cannot have masks.";
 pub(crate) const SELECT_MASK: &str = "Select a mask first.";
+pub(crate) const MASK_IS_LOCKED: &str =
+    "This mask is locked. Click the lock at the left of its row first.";
 pub(crate) const SELECT_PATH: &str = "Select a mask path or a shape path first.";
 pub(crate) const SELECT_SHAPE: &str = "Select shapes in the layer's contents first.";
 pub(crate) const SELECT_GROUP: &str = "Select a shape group first.";
@@ -415,6 +418,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (NO_MASK, "选中的图层没有蒙版。"),
     (TAKES_NO_MASK, "选中的图层不能加蒙版。"),
     (SELECT_MASK, "请先选中蒙版。"),
+    (MASK_IS_LOCKED, "这个蒙版锁着，先点它那一行左边的锁。"),
     (SELECT_PATH, "请先选中蒙版路径或形状路径。"),
     (SELECT_SHAPE, "请先在图层的内容里选中形状。"),
     (SELECT_GROUP, "请先选中形状组。"),
@@ -450,4 +454,5 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (NO_SOUND_DEVICE, "没有可用的声音输出设备：{error}"),
     (NO_LOG, "渲染日志没能写入：{error}"),
     (NO_ITEM_FILE, "选中的项目没有对应的文件。"),
+    (NO_LAYERED, "先选中有图层的 Photoshop 文件素材。"),
 ];

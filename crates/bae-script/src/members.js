@@ -122,8 +122,7 @@
   var STANDS = {
     "FileSource.removePulldown": 5813, "FileSource.fieldSeparationType": 5613,
     "Project.compensateForSceneReferredProfiles": true,
-    "Project.colorManagementSystem": 0, "Project.lutInterpolationMethod": 0,
-    "Project.ocioConfigurationFile": "ACES 1.2",
+    "Project.lutInterpolationMethod": 0,
   };
   // Settings of After Effects' own windows, dialogs, logs and files: what
   // they say until a script sets them.

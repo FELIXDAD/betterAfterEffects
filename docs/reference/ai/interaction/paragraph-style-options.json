@@ -57,36 +57,43 @@
       "controls": [
         {
           "label": "样式名称",
+          "english": "Style Name",
           "rect": [68.67, 56.67, 163.33, 14.67],
           "value": "正常段落样式，文字标签"
         },
         {
           "label": "分类",
+          "english": "Category",
           "rect": [22.0, 82.67, 99.33, 310.67],
           "value": "14 项，蓝框"
         },
         {
           "label": "样式设置",
+          "english": "Style Settings",
           "rect": [131.33, 146.0, 505.33, 219.33],
           "value": "明细可展开，右侧有滚动条"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [23.33, 416.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "重置面板",
+          "english": "Reset Panel",
           "rect": [340.0, 413.33, 92.67, 26.0],
           "value": "灰显"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [447.33, 412.67, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [544.0, 412.67, 92.67, 26.0],
           "value": "可用"
         }
@@ -145,61 +152,73 @@
       "controls": [
         {
           "label": "字体系列",
+          "english": "Font Family",
           "rect": [242.67, 121.33, 166.0, 20.67],
           "value": "空"
         },
         {
           "label": "字体样式",
+          "english": "Font Style",
           "rect": [242.67, 152.0, 166.0, 20.67],
           "value": "空"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [242.67, 183.33, 166.0, 20.67],
           "value": "空"
         },
         {
           "label": "字偶间距调整",
+          "english": "Kerning",
           "rect": [242.67, 214.0, 166.0, 20.67],
           "value": "空"
         },
         {
           "label": "下划线",
+          "english": "Underline",
           "rect": [504.0, 122.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "删除线",
+          "english": "Strikethrough",
           "rect": [504.0, 148.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "行距",
+          "english": "Leading",
           "rect": [503.33, 183.33, 132.67, 21.33],
           "value": "空"
         },
         {
           "label": "字距调整",
+          "english": "Character spacing",
           "rect": [503.33, 215.33, 132.67, 22.0],
           "value": "空"
         },
         {
           "label": "大小写",
+          "english": "Case",
           "rect": [242.67, 260.0, 159.33, 21.33],
           "value": "空"
         },
         {
           "label": "位置",
+          "english": "Position",
           "rect": [503.33, 260.0, 93.33, 21.33],
           "value": "空"
         },
         {
           "label": "对齐方式",
+          "english": "Alignment",
           "rect": [242.67, 291.33, 159.33, 20.67],
           "value": "空"
         },
         {
           "label": "标准垂直罗马对齐方式",
+          "english": "Standard Vertical Roman Alignment",
           "rect": [406.0, 292.0, 12.0, 12.0],
           "value": "横杠"
         }
@@ -262,46 +281,55 @@
       "controls": [
         {
           "label": "水平缩放",
+          "english": "Horizontal scale",
           "rect": [216.67, 121.33, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "垂直缩放",
+          "english": "Vertical scale",
           "rect": [216.67, 152.0, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "基线偏移",
+          "english": "Baseline Shift",
           "rect": [216.67, 183.33, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "字符旋转",
+          "english": "Character Rotation",
           "rect": [216.67, 214.0, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "比例间距",
+          "english": "Proportional Spacing",
           "rect": [437.33, 121.33, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "字后加空格（上）",
+          "english": "Space above character",
           "rect": [437.33, 152.0, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "字后加空格（下）",
+          "english": "Space below character",
           "rect": [437.33, 183.33, 132.67, 20.67],
           "value": "空"
         },
         {
           "label": "替代字形",
+          "english": "Alternate Glyphs",
           "rect": [216.67, 267.33, 167.33, 20.67],
           "value": "空"
         },
         {
           "label": "语言",
+          "english": "Language",
           "rect": [216.67, 298.0, 249.33, 20.67],
           "value": "空"
         }
@@ -359,31 +387,37 @@
       "controls": [
         {
           "label": "对齐方式",
+          "english": "Alignment",
           "rect": [216.67, 121.33, 114.67, 20.67],
           "value": "左"
         },
         {
           "label": "左缩进",
+          "english": "Left Indent",
           "rect": [216.67, 152.0, 114.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "首行缩进",
+          "english": "First Line Indent",
           "rect": [216.67, 183.33, 114.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "右缩进",
+          "english": "Right Indent",
           "rect": [216.67, 214.0, 114.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "段前间距",
+          "english": "Space Before",
           "rect": [216.67, 245.33, 114.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "段后间距",
+          "english": "Space After",
           "rect": [216.67, 276.0, 114.67, 20.67],
           "value": "0 pt"
         }
@@ -435,41 +469,49 @@
       "controls": [
         {
           "label": "制表符方向 1 至 4",
+          "english": "Tab alignment 1–4",
           "rect": [131.33, 121.33, 125.33, 23.33],
           "value": "第一枚深底，中心距约 34 px"
         },
         {
           "label": "标尺",
+          "english": "Ruler",
           "rect": [131.33, 154.67, 400.0, 26.67],
           "value": "标数 0 至 360，每隔 36 标数"
         },
         {
           "label": "标尺滚动条",
+          "english": "Ruler scrollbar",
           "rect": [131.33, 181.33, 400.0, 16.0],
           "value": "滑块靠左"
         },
         {
           "label": "X",
+          "english": "X",
           "rect": [216.67, 207.33, 96.67, 20.67],
           "value": "空"
         },
         {
           "label": "重复",
+          "english": "Repeat",
           "rect": [323.33, 207.33, 75.33, 20.67],
           "value": "灰显"
         },
         {
           "label": "全部清除",
+          "english": "Clear All",
           "rect": [408.0, 207.33, 101.33, 20.67],
           "value": "灰显"
         },
         {
           "label": "前导符",
+          "english": "Leader",
           "rect": [216.67, 238.0, 64.67, 20.67],
           "value": "空"
         },
         {
           "label": "对齐位置",
+          "english": "Align On",
           "rect": [216.67, 268.67, 64.67, 21.33],
           "value": "点号，灰显"
         }
@@ -514,11 +556,13 @@
       "controls": [
         {
           "label": "书写器",
+          "english": "Composer",
           "rect": [183.33, 121.33, 167.33, 20.67],
           "value": "Adobe 中文单行书写器"
         },
         {
           "label": "罗马式悬挂标点",
+          "english": "Roman Hanging Punctuation",
           "rect": [132.0, 152.67, 12.0, 12.0],
           "value": "未选"
         }
@@ -579,41 +623,49 @@
       "controls": [
         {
           "label": "连字",
+          "english": "Hyphenate",
           "rect": [142.0, 122.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "单词长度超过",
+          "english": "Words Longer Than",
           "rect": [252.0, 146.0, 115.33, 21.33],
           "value": "6 个字母，灰显"
         },
         {
           "label": "断开前",
+          "english": "After First",
           "rect": [252.0, 176.67, 115.33, 21.33],
           "value": "2 个字母，灰显"
         },
         {
           "label": "断开后",
+          "english": "Before Last",
           "rect": [252.0, 208.0, 115.33, 21.33],
           "value": "2 个字母，灰显"
         },
         {
           "label": "连字符限制",
+          "english": "Hyphen Limit",
           "rect": [252.0, 238.67, 115.33, 21.33],
           "value": "0 个连字符，灰显"
         },
         {
           "label": "连字区",
+          "english": "Hyphenation Zone",
           "rect": [252.0, 270.0, 115.33, 21.33],
           "value": "36 pt，灰显"
         },
         {
           "label": "间距与连字符取舍",
+          "english": "Spacing and hyphenation balance",
           "rect": [253.33, 302.0, 198.0, 12.0],
           "value": "滑块居中，灰显"
         },
         {
           "label": "连字大写的单词",
+          "english": "Hyphenate Capitalized Words",
           "rect": [253.33, 336.0, 12.0, 12.0],
           "value": "未选，灰显"
         }
@@ -679,56 +731,67 @@
       "controls": [
         {
           "label": "单词间距 · 最小值",
+          "english": "Minimum word spacing",
           "rect": [216.67, 146.0, 96.67, 20.67],
           "value": "80%"
         },
         {
           "label": "单词间距 · 所需值",
+          "english": "Desired word spacing",
           "rect": [323.33, 146.0, 96.67, 20.67],
           "value": "100%"
         },
         {
           "label": "单词间距 · 最大值",
+          "english": "Maximum word spacing",
           "rect": [430.67, 146.0, 96.67, 20.67],
           "value": "133%"
         },
         {
           "label": "字母间距 · 最小值",
+          "english": "Minimum letter spacing",
           "rect": [216.67, 177.33, 96.67, 20.67],
           "value": "0%"
         },
         {
           "label": "字母间距 · 所需值",
+          "english": "Desired letter spacing",
           "rect": [323.33, 177.33, 96.67, 20.67],
           "value": "0%"
         },
         {
           "label": "字母间距 · 最大值",
+          "english": "Maximum letter spacing",
           "rect": [430.67, 177.33, 96.67, 20.67],
           "value": "0%"
         },
         {
           "label": "字形间距 · 最小值",
+          "english": "Minimum glyph spacing",
           "rect": [216.67, 208.0, 96.67, 20.67],
           "value": "100%"
         },
         {
           "label": "字形间距 · 所需值",
+          "english": "Desired glyph spacing",
           "rect": [323.33, 208.0, 96.67, 20.67],
           "value": "100%"
         },
         {
           "label": "字形间距 · 最大值",
+          "english": "Maximum glyph spacing",
           "rect": [430.67, 208.0, 96.67, 20.67],
           "value": "100%"
         },
         {
           "label": "自动行距",
+          "english": "Auto Leading",
           "rect": [216.67, 251.33, 96.67, 20.67],
           "value": "120%"
         },
         {
           "label": "单字对齐",
+          "english": "Single Word Justification",
           "rect": [216.67, 282.0, 89.33, 21.33],
           "value": "两端对齐"
         }
@@ -785,56 +848,67 @@
       "controls": [
         {
           "label": "项目符号",
+          "english": "Bullets",
           "rect": [131.33, 92.67, 52.0, 16.67],
           "value": "下划线"
         },
         {
           "label": "数字",
+          "english": "Figures",
           "rect": [204.0, 92.67, 26.67, 13.33],
           "value": "未选"
         },
         {
           "label": "色阶",
+          "english": "Level",
           "rect": [141.33, 150.0, 89.33, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "无",
+          "english": "None",
           "rect": [260.0, 150.0, 32.0, 32.0],
           "value": "蓝框"
         },
         {
           "label": "实心圆",
+          "english": "Solid circle",
           "rect": [296.0, 150.0, 32.0, 32.0],
           "value": "浅色底"
         },
         {
           "label": "短横",
+          "english": "Dash",
           "rect": [332.0, 150.0, 32.0, 32.0],
           "value": "浅色底"
         },
         {
           "label": "空心圆",
+          "english": "Hollow circle",
           "rect": [368.0, 150.0, 32.0, 32.0],
           "value": "浅色底"
         },
         {
           "label": "方块",
+          "english": "Square",
           "rect": [404.0, 150.0, 32.0, 32.0],
           "value": "浅色底"
         },
         {
           "label": "对齐方式",
+          "english": "Alignment",
           "rect": [141.33, 292.67, 95.33, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "左缩进",
+          "english": "Left Indent",
           "rect": [283.33, 292.67, 96.0, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "首行缩进",
+          "english": "First Line Indent",
           "rect": [426.0, 292.67, 96.67, 21.33],
           "value": "空，灰显"
         }
@@ -891,46 +965,55 @@
       "controls": [
         {
           "label": "填色",
+          "english": "Fill",
           "rect": [131.33, 121.33, 36.0, 36.0],
           "value": "问号，在前"
         },
         {
           "label": "描边",
+          "english": "Stroke",
           "rect": [149.33, 139.33, 36.0, 36.0],
           "value": "问号，部分被挡"
         },
         {
           "label": "交换填色和描边",
+          "english": "Swap Fill and Stroke",
           "rect": [176.0, 122.0, 12.0, 12.0],
           "value": "箭头"
         },
         {
           "label": "默认填色和描边",
+          "english": "Default Fill and Stroke",
           "rect": [131.33, 162.0, 12.67, 12.67],
           "value": "白底黑边"
         },
         {
           "label": "色板列表",
+          "english": "Swatch list",
           "rect": [195.33, 121.33, 300.0, 150.0],
           "value": "从无、套版色、白、黑起，行距约 19 px"
         },
         {
           "label": "色调",
+          "english": "Tint",
           "rect": [190.0, 280.67, 133.33, 21.33],
           "value": "0%，灰显"
         },
         {
           "label": "粗细",
+          "english": "Thickness",
           "rect": [190.0, 312.0, 84.67, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "叠印填色",
+          "english": "Overprint Fill",
           "rect": [334.0, 284.67, 12.0, 12.0],
           "value": "横杠，灰显"
         },
         {
           "label": "叠印描边",
+          "english": "Overprint Stroke",
           "rect": [334.0, 316.0, 12.0, 12.0],
           "value": "横杠，灰显"
         }
@@ -976,71 +1059,85 @@
       "controls": [
         {
           "label": "数字",
+          "english": "Figures",
           "rect": [190.0, 121.33, 195.33, 20.67],
           "value": "空"
         },
         {
           "label": "位置",
+          "english": "Position",
           "rect": [190.0, 152.0, 195.33, 20.67],
           "value": "空"
         },
         {
           "label": "标准连字",
+          "english": "Standard Ligatures",
           "rect": [132.0, 184.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "上下文替代字",
+          "english": "Contextual Alternates",
           "rect": [132.0, 209.33, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "自由连字",
+          "english": "Discretionary Ligatures",
           "rect": [132.0, 234.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "花饰字",
+          "english": "Swash",
           "rect": [132.0, 258.67, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "文体替代字",
+          "english": "Stylistic Alternates",
           "rect": [132.0, 284.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "标题替代字",
+          "english": "Titling Alternates",
           "rect": [132.0, 309.33, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "序数字",
+          "english": "Ordinals",
           "rect": [238.0, 184.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "分数字",
+          "english": "Fractions",
           "rect": [238.0, 209.33, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "使用等比公制字",
+          "english": "Use Proportional Metrics",
           "rect": [238.0, 234.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "使用水平或垂直样式字",
+          "english": "Use Horizontal or Vertical Alternates",
           "rect": [238.0, 258.67, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "罗马斜体字",
+          "english": "Roman Italics",
           "rect": [238.0, 284.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "风格组合",
+          "english": "Stylistic Sets",
           "rect": [208.67, 336.67, 41.33, 12.0],
           "value": "列表符号和短横线"
         }
@@ -1096,16 +1193,19 @@
       "controls": [
         {
           "label": "直排内横排",
+          "english": "Tate-chu-yoko",
           "rect": [194.0, 122.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "上 / 下",
+          "english": "Up / Down",
           "rect": [193.33, 146.0, 133.33, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "左 / 右",
+          "english": "Left / Right",
           "rect": [193.33, 176.67, 133.33, 21.33],
           "value": "空，灰显"
         }
@@ -1152,31 +1252,37 @@
       "controls": [
         {
           "label": "避头尾集",
+          "english": "Kinsoku set",
           "rect": [222.67, 121.33, 213.33, 20.67],
           "value": "无"
         },
         {
           "label": "避头尾类型",
+          "english": "Kinsoku Type",
           "rect": [222.67, 152.0, 213.33, 20.67],
           "value": "先推入"
         },
         {
           "label": "中文标点溢出",
+          "english": "Burasagari",
           "rect": [222.67, 183.33, 213.33, 20.67],
           "value": "无"
         },
         {
           "label": "标点挤压",
+          "english": "Mojikumi",
           "rect": [222.67, 239.33, 213.33, 20.67],
           "value": "无"
         },
         {
           "label": "行距",
+          "english": "Leading",
           "rect": [222.67, 270.0, 213.33, 20.67],
           "value": "底到底行距"
         },
         {
           "label": "禁止断字",
+          "english": "No Break",
           "rect": [223.33, 214.67, 12.0, 12.0],
           "value": "未选"
         }
@@ -1244,36 +1350,43 @@
       "controls": [
         {
           "label": "分行缩排",
+          "english": "Warichu",
           "rect": [207.33, 122.0, 12.0, 12.0],
           "value": "横杠"
         },
         {
           "label": "行数",
+          "english": "Lines",
           "rect": [206.0, 146.0, 88.67, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [343.33, 146.0, 88.0, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "行距",
+          "english": "Leading",
           "rect": [206.0, 176.67, 89.33, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "对齐方式",
+          "english": "Alignment",
           "rect": [206.0, 208.0, 116.67, 20.67],
           "value": "空，灰显"
         },
         {
           "label": "首行最少字符数",
+          "english": "Minimum characters on first line",
           "rect": [245.33, 264.0, 133.33, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "末行最少字符数",
+          "english": "Minimum characters on last line",
           "rect": [245.33, 294.67, 133.33, 21.33],
           "value": "空，灰显"
         }
@@ -1450,5 +1563,6 @@
       "result": "关闭窗口，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

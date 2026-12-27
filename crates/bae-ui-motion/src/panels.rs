@@ -555,7 +555,7 @@ impl Panel for EffectControlsPanel {
         );
         ui.separator();
         if ui.button(tr("Manage Effects...")).clicked() {
-            crate::effects::manager::open(cx);
+            crate::effects::open_manager(cx);
             ui.close();
         }
     }

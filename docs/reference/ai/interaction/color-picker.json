@@ -66,136 +66,163 @@
       "controls": [
         {
           "label": "吸管",
+          "english": "Eyedropper",
           "rect": [238.0, 52.0, 20.67, 17.33],
           "value": "图案"
         },
         {
           "label": "颜色选择区",
+          "english": "Color field",
           "rect": [23.33, 81.33, 255.33, 255.33],
           "value": "白、红、黑渐变，白圈中心在 (210.67, 35.33)，相对色区"
         },
         {
           "label": "通道色条",
+          "english": "Channel strip",
           "rect": [297.33, 78.0, 25.33, 255.33],
           "value": "色相，上下为红色，标记靠下"
         },
         {
           "label": "上下对比色块",
+          "english": "Comparison swatches",
           "rect": [341.33, 80.67, 62.0, 80.67],
           "value": "两半均为红色"
         },
         {
           "label": "邻近色样",
+          "english": "Adjacent swatch",
           "rect": [417.33, 141.33, 16.0, 16.0],
           "value": "上方有立方体"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [447.33, 72.67, 92.0, 26.67],
           "value": "粗边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [447.33, 104.0, 92.0, 26.0],
           "value": "细边"
         },
         {
           "label": "颜色色板",
+          "english": "Color Swatches",
           "rect": [447.33, 134.67, 92.0, 26.67],
           "value": "细边"
         },
         {
           "label": "仅限 Web 颜色",
+          "english": "Only Web Colors",
           "rect": [24.0, 356.0, 12.67, 12.0],
           "value": "未选"
         },
         {
           "label": "H 单选",
+          "english": "H selector",
           "rect": [342.67, 175.33, 12.67, 12.67],
           "value": "已选"
         },
         {
           "label": "H",
+          "english": "H",
           "rect": [375.33, 171.33, 58.0, 20.67],
           "value": "5°"
         },
         {
           "label": "S 单选",
+          "english": "S selector",
           "rect": [342.67, 200.0, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "S",
+          "english": "S",
           "rect": [375.33, 196.0, 58.0, 20.67],
           "value": "83%"
         },
         {
           "label": "B（亮度） 单选",
+          "english": "Brightness selector",
           "rect": [342.67, 225.33, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "B（亮度）",
+          "english": "Brightness",
           "rect": [375.33, 221.33, 58.0, 20.67],
           "value": "86%"
         },
         {
           "label": "R 单选",
+          "english": "R selector",
           "rect": [342.67, 250.67, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "R",
+          "english": "R",
           "rect": [375.33, 246.67, 58.0, 20.67],
           "value": "220"
         },
         {
           "label": "G 单选",
+          "english": "G selector",
           "rect": [342.67, 275.33, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "G",
+          "english": "G",
           "rect": [375.33, 271.33, 58.0, 20.67],
           "value": "55"
         },
         {
           "label": "B（蓝色） 单选",
+          "english": "Blue selector",
           "rect": [342.67, 300.0, 12.67, 12.67],
           "value": "未选"
         },
         {
           "label": "B（蓝色）",
+          "english": "Blue",
           "rect": [375.33, 296.0, 58.0, 20.67],
           "value": "35"
         },
         {
           "label": "C",
+          "english": "C",
           "rect": [470.0, 246.0, 58.0, 20.67],
           "value": "16%"
         },
         {
           "label": "M",
+          "english": "M",
           "rect": [470.0, 270.67, 58.0, 20.67],
           "value": "91%"
         },
         {
           "label": "Y",
+          "english": "Y",
           "rect": [470.0, 296.0, 58.0, 20.67],
           "value": "91%"
         },
         {
           "label": "K",
+          "english": "K",
           "rect": [470.0, 321.33, 58.0, 20.67],
           "value": "0%"
         },
         {
           "label": "十六进制颜色",
+          "english": "Hex color",
           "rect": [341.33, 320.67, 75.33, 23.33],
           "value": "#dc3723，六个字符全选"
         },
         {
           "label": "邻近按钮",
+          "english": "Adjacent button",
           "rect": [425.33, 326.0, 14.67, 14.67],
           "value": "两个叠方框"
         }
@@ -254,21 +281,25 @@
       "controls": [
         {
           "label": "颜色选择区",
+          "english": "Color field",
           "rect": [23.33, 81.33, 255.33, 255.33],
           "value": "横向色相带，向下变黑。白圈中心贴左侧"
         },
         {
           "label": "通道色条",
+          "english": "Channel strip",
           "rect": [297.33, 78.0, 25.33, 255.33],
           "value": "上红下浅灰，标记在上部"
         },
         {
           "label": "S 单选",
+          "english": "S selector",
           "rect": [342.67, 200.0, 12.67, 12.67],
           "value": "蓝色已选，H 为空心"
         },
         {
           "label": "十六进制颜色",
+          "english": "Hex color",
           "rect": [341.33, 320.67, 75.33, 23.33],
           "value": "#dc3723，未全选"
         }
@@ -313,66 +344,79 @@
       "controls": [
         {
           "label": "吸管",
+          "english": "Eyedropper",
           "rect": [238.0, 52.0, 20.67, 17.33],
           "value": "图案"
         },
         {
           "label": "色板列表",
+          "english": "Swatch list",
           "rect": [23.33, 80.0, 255.33, 255.33],
           "value": "蓝边，11 行可见，从白色、黑色开始"
         },
         {
           "label": "首行色块",
+          "english": "First swatch",
           "rect": [27.33, 85.33, 16.0, 16.0],
           "value": "白色"
         },
         {
           "label": "首行颜色名称",
+          "english": "First color name",
           "rect": [50.0, 86.67, 27.33, 13.33],
           "value": "白色"
         },
         {
           "label": "首行颜色模式",
+          "english": "First color mode",
           "rect": [250.0, 87.33, 10.67, 12.0],
           "value": "三色标记"
         },
         {
           "label": "滚动条",
+          "english": "Scrollbar",
           "rect": [264.0, 80.67, 13.33, 254.0],
           "value": "滚块靠上"
         },
         {
           "label": "搜索",
+          "english": "Search",
           "rect": [23.33, 352.0, 255.33, 20.0],
           "value": "空，左侧放大镜"
         },
         {
           "label": "纵向色条",
+          "english": "Vertical color strip",
           "rect": [297.33, 78.0, 25.33, 255.33],
           "value": "离散色带，双箭头在顶部"
         },
         {
           "label": "上下对比色块",
+          "english": "Comparison swatches",
           "rect": [341.33, 80.67, 62.0, 80.67],
           "value": "两半均为红色"
         },
         {
           "label": "邻近色样",
+          "english": "Adjacent swatch",
           "rect": [417.33, 141.33, 16.0, 16.0],
           "value": "上方有立方体"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [447.33, 72.67, 92.0, 26.67],
           "value": "粗边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [447.33, 104.0, 92.0, 26.0],
           "value": "细边"
         },
         {
           "label": "颜色模型",
+          "english": "Color Model",
           "rect": [447.33, 134.67, 92.0, 26.67],
           "value": "替代颜色色板，指针悬停"
         }
@@ -435,5 +479,6 @@
       "result": "窗口关闭，仍选中矩形，脚本读回填色为 RGB 220、55、35。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

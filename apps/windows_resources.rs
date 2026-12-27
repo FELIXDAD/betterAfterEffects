@@ -29,15 +29,30 @@ pub fn link(program: &str, name: &str) {
             .parse::<u16>()
             .expect("Windows version parts must fit in a WORD")
     });
-    append_version(&mut resources, name, version);
+    // Of a package to try, with its day (`bae_platform::trial`).
+    println!("cargo:rerun-if-env-changed=BAE_TRIAL");
+    let trial = env::var("BAE_TRIAL").unwrap_or_default();
+    append_version(&mut resources, name, version, &trial);
     fs::write(&output, resources).expect("write application resources");
     println!("cargo:rustc-link-arg-bins={}", output.display());
 }
 
-fn append_version(resources: &mut Vec<u8>, name: &str, [major, minor, patch]: [u16; 3]) {
+fn append_version(
+    resources: &mut Vec<u8>,
+    name: &str,
+    [major, minor, patch]: [u16; 3],
+    trial: &str,
+) {
     const LANGUAGE: u16 = 0x0409; // English (United States)
     const CODE_PAGE: u16 = 1200; // Unicode
     let version = format!("{major}.{minor}.{patch}.0");
+    let (shown, product_version) = match trial {
+        "" => (name.to_owned(), version.clone()),
+        day => (
+            format!("{name} 试用 {day}"),
+            format!("{version} trial {day}"),
+        ),
+    };
     let ms = u32::from(major) << 16 | u32::from(minor);
     let ls = u32::from(patch) << 16;
     let fixed = [
@@ -64,11 +79,11 @@ fn append_version(resources: &mut Vec<u8>, name: &str, [major, minor, patch]: [u
             let table = format!("{LANGUAGE:04x}{CODE_PAGE:04x}");
             version_block(out, &table, 0, 1, |out| {
                 for (name, value) in [
-                    ("FileDescription", name),
+                    ("FileDescription", shown.as_str()),
                     ("FileVersion", version.as_str()),
                     ("LegalCopyright", "Copyright 2026 FELIXDAD"),
                     ("ProductName", name),
-                    ("ProductVersion", version.as_str()),
+                    ("ProductVersion", product_version.as_str()),
                 ] {
                     let words = u16::try_from(value.encode_utf16().count() + 1).expect("fits");
                     version_block(out, name, words, 1, |out| write_utf16(out, value));

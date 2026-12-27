@@ -146,97 +146,116 @@
     {
       "label": "宽度",
       "rect": [71.33, 52.0, 115.33, 21.33],
-      "value": "190 pt，全选"
+      "value": "190 pt，全选",
+      "english": "Width"
     },
     {
       "label": "高度",
       "rect": [265.33, 52.0, 115.33, 21.33],
-      "value": "96 pt"
+      "value": "96 pt",
+      "english": "Height"
     },
     {
       "label": "行数量",
       "rect": [71.33, 108.0, 115.33, 21.33],
-      "value": "1"
+      "value": "1",
+      "english": "Number of rows"
     },
     {
       "label": "行跨距",
       "rect": [71.33, 138.67, 115.33, 21.33],
-      "value": "96 pt"
+      "value": "96 pt",
+      "english": "Row span"
     },
     {
       "label": "行固定",
       "rect": [72.0, 170.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Fixed row span"
     },
     {
       "label": "行间距",
       "rect": [71.33, 194.67, 115.33, 21.33],
-      "value": "18 pt，灰显"
+      "value": "18 pt，灰显",
+      "english": "Row gutter"
     },
     {
       "label": "列数量",
       "rect": [265.33, 108.0, 115.33, 21.33],
-      "value": "1"
+      "value": "1",
+      "english": "Number of columns"
     },
     {
       "label": "列跨距",
       "rect": [265.33, 138.67, 115.33, 21.33],
-      "value": "190 pt"
+      "value": "190 pt",
+      "english": "Column span"
     },
     {
       "label": "列固定",
       "rect": [266.0, 170.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Fixed column span"
     },
     {
       "label": "列间距",
       "rect": [265.33, 194.67, 115.33, 21.33],
-      "value": "18 pt，灰显"
+      "value": "18 pt，灰显",
+      "english": "Column gutter"
     },
     {
       "label": "内边距",
       "rect": [97.33, 266.0, 115.33, 21.33],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Inset Spacing"
     },
     {
       "label": "首行基线",
       "rect": [97.33, 296.67, 115.33, 21.33],
-      "value": "全角字框高度"
+      "value": "全角字框高度",
+      "english": "First Baseline"
     },
     {
       "label": "最小值",
       "rect": [275.33, 296.67, 115.33, 21.33],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Minimum"
     },
     {
       "label": "水平",
       "rect": [78.0, 368.0, 68.67, 21.33],
-      "value": "顶"
+      "value": "顶",
+      "english": "Horizontal"
     },
     {
       "label": "文本排列",
       "rect": [97.33, 438.67, 45.33, 22.67],
-      "value": "左项选中"
+      "value": "左项选中",
+      "english": "Text Flow"
     },
     {
       "label": "自动调整大小",
       "rect": [23.33, 498.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Auto Size"
     },
     {
       "label": "预览",
       "rect": [23.33, 540.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [211.33, 534.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [308.0, 534.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -274,5 +293,6 @@
       "result": "区域文字选项灰显。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

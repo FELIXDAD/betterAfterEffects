@@ -13,7 +13,7 @@
   "coverage": {
     "total": 41,
     "observed": 41,
-    "remaining": "已展开弧线段两个下拉框。画布单击和拖动另测。"
+    "remaining": "已展开弧线段两个下拉框。已核对五个画板单击入口。拖动绘制尚未补齐。"
   },
   "setup": [
     "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
@@ -1043,5 +1043,78 @@
         }
       }
     }
-  }
+  },
+  "canvasComparison": "弧形窗口在双击时右上有 98 × 98 px 白底方块，画板单击时对应区域为 #323232。两次的类型、基线轴和斜率相同。螺旋线的半径、衰减和段数在画板单击后输入。",
+  "canvasEntries": [
+    {
+      "tool": "直线段",
+      "english": "Line Segment Tool",
+      "clickCase": "AI-LINEDRAW-001",
+      "clickShot": "line-segment-size.png",
+      "doubleClickCase": "AI-DBL-019",
+      "doubleClickShot": "tool-line.png",
+      "doubleClickResult": "直线段工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Line Tool",
+      "clickRecord": "line-segment-size.md",
+      "clickTitle": "直线段工具选项",
+      "clickEnglish": "Line Segment Tool Options"
+    },
+    {
+      "tool": "弧形",
+      "english": "Arc Tool",
+      "clickCase": "AI-ARCDRAW-001",
+      "clickShot": "arc-size.png",
+      "doubleClickCase": "AI-DBL-020",
+      "doubleClickShot": "tool-arc.png",
+      "doubleClickResult": "弧线段工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Arc Tool",
+      "clickRecord": "arc-size.md",
+      "clickTitle": "弧线段工具选项",
+      "clickEnglish": "Arc Segment Tool Options"
+    },
+    {
+      "tool": "螺旋线",
+      "english": "Spiral Tool",
+      "clickCase": "AI-SPIRALDRAW-001",
+      "clickShot": "spiral-size.png",
+      "doubleClickCase": "AI-DBL-021",
+      "doubleClickShot": "tool-shape-construction-spiral-after.png",
+      "doubleClickResult": "没看到新窗口。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Shape Construction Spiral Tool",
+      "clickRecord": "spiral-size.md",
+      "clickTitle": "螺旋线",
+      "clickEnglish": "Spiral"
+    },
+    {
+      "tool": "矩形网格",
+      "english": "Rectangular Grid Tool",
+      "clickCase": "AI-RECTGRIDDRAW-001",
+      "clickShot": "rectangular-grid-size.png",
+      "doubleClickCase": "AI-DBL-022",
+      "doubleClickShot": "tool-rectangular-grid.png",
+      "doubleClickResult": "矩形网格工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Rectangular Grid Tool",
+      "clickRecord": "rectangular-grid-size.md",
+      "clickTitle": "矩形网格工具选项",
+      "clickEnglish": "Rectangular Grid Tool Options"
+    },
+    {
+      "tool": "极坐标网格",
+      "english": "Polar Grid Tool",
+      "clickCase": "AI-POLARGRIDDRAW-001",
+      "clickShot": "polar-grid-size.png",
+      "doubleClickCase": "AI-DBL-023",
+      "doubleClickShot": "tool-polar-grid.png",
+      "doubleClickResult": "极坐标网格工具选项。",
+      "doubleClickRecord": "line-tool-options.md",
+      "toolId": "ai:tool/Adobe Polar Grid Tool",
+      "clickRecord": "polar-grid-size.md",
+      "clickTitle": "极坐标网格工具选项",
+      "clickEnglish": "Polar Grid Tool Options"
+    }
+  ]
 }

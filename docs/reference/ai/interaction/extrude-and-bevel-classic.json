@@ -98,106 +98,127 @@
       "controls": [
         {
           "label": "位置",
+          "english": "Position",
           "rect": [86.0, 40.0, 110.67, 21.33],
           "value": "离轴－前方"
         },
         {
           "label": "方向预览",
+          "english": "Orientation preview",
           "rect": [30.0, 74.0, 170.0, 170.0],
           "value": "立方体与十字轴"
         },
         {
           "label": "第 1 轴角度盘",
+          "english": "First axis dial",
           "rect": [240.67, 71.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 2 轴角度盘",
+          "english": "Second axis dial",
           "rect": [240.67, 117.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 3 轴角度盘",
+          "english": "Third axis dial",
           "rect": [240.67, 163.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 1 轴角度",
+          "english": "First axis angle",
           "rect": [281.33, 79.33, 58.0, 20.0],
           "value": "−18°"
         },
         {
           "label": "第 2 轴角度",
+          "english": "Second axis angle",
           "rect": [281.33, 125.33, 58.0, 20.0],
           "value": "−26°"
         },
         {
           "label": "第 3 轴角度",
+          "english": "Third axis angle",
           "rect": [281.33, 171.33, 58.0, 20.0],
           "value": "8°"
         },
         {
           "label": "透视",
+          "english": "Perspective",
           "rect": [282.67, 209.33, 56.67, 20.67],
           "value": "0°"
         },
         {
           "label": "凸出与斜角",
+          "english": "Extrude & Bevel",
           "rect": [17.33, 273.33, 497.33, 77.33],
           "value": "分组"
         },
         {
           "label": "凸出厚度",
+          "english": "Extrude Depth",
           "rect": [112.67, 292.0, 75.33, 21.33],
           "value": "50 pt"
         },
         {
           "label": "端点",
+          "english": "Cap",
           "rect": [238.0, 291.33, 48.67, 24.0],
           "value": "两个图案，左侧选中"
         },
         {
           "label": "斜角",
+          "english": "Bevel",
           "rect": [67.33, 317.33, 159.33, 20.67],
           "value": "无，含剖面小图"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [295.33, 318.0, 70.0, 20.67],
           "value": "4 pt，灰"
         },
         {
           "label": "斜角方向",
+          "english": "Bevel direction",
           "rect": [375.33, 316.67, 49.33, 24.0],
           "value": "两个图案，灰"
         },
         {
           "label": "表面",
+          "english": "Surface",
           "rect": [76.0, 361.33, 116.0, 20.67],
           "value": "塑料效果底纹"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [18.0, 408.0, 12.67, 12.0],
           "value": "开"
         },
         {
           "label": "贴图",
+          "english": "Map Art",
           "rect": [99.33, 402.0, 95.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "更多选项",
+          "english": "More Options",
           "rect": [209.33, 402.0, 101.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [325.33, 402.0, 92.0, 26.0],
           "value": "粗描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [422.0, 402.0, 92.67, 26.0],
           "value": "细描边"
         }
@@ -326,81 +347,97 @@
       "controls": [
         {
           "label": "表面",
+          "english": "Surface",
           "rect": [86.0, 361.33, 116.0, 20.67],
           "value": "塑料效果底纹"
         },
         {
           "label": "光源球",
+          "english": "Light sphere",
           "rect": [33.33, 398.67, 60.67, 60.0],
           "value": "亮点在右上"
         },
         {
           "label": "光源操作",
+          "english": "Light controls",
           "rect": [32.67, 468.67, 65.33, 12.0],
           "value": "左起箭头、加号、灰色删除"
         },
         {
           "label": "光源强度",
+          "english": "Light Intensity",
           "rect": [200.67, 392.0, 69.33, 20.67],
           "value": "100%"
         },
         {
           "label": "环境光",
+          "english": "Ambient Light",
           "rect": [200.67, 423.33, 69.33, 20.67],
           "value": "50%"
         },
         {
           "label": "高光强度",
+          "english": "Highlight Intensity",
           "rect": [200.67, 454.0, 69.33, 20.67],
           "value": "60%"
         },
         {
           "label": "高光大小",
+          "english": "Highlight Size",
           "rect": [200.67, 485.33, 69.33, 20.67],
           "value": "90%"
         },
         {
           "label": "混合步骤",
+          "english": "Blend Steps",
           "rect": [200.67, 516.0, 69.33, 20.67],
           "value": "25"
         },
         {
           "label": "底纹颜色",
+          "english": "Shading Color",
           "rect": [200.67, 547.33, 67.33, 20.67],
           "value": "黑色"
         },
         {
           "label": "保留专色",
+          "english": "Preserve Spot Colors",
           "rect": [28.67, 579.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "绘制隐藏表面",
+          "english": "Draw Hidden Faces",
           "rect": [131.33, 579.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [18.0, 629.33, 12.67, 12.0],
           "value": "开"
         },
         {
           "label": "贴图",
+          "english": "Map Art",
           "rect": [99.33, 623.33, 95.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "较少选项",
+          "english": "Fewer Options",
           "rect": [209.33, 623.33, 101.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [325.33, 623.33, 92.0, 26.0],
           "value": "粗描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [422.0, 623.33, 92.67, 26.0],
           "value": "细描边"
         }
@@ -446,5 +483,6 @@
       "result": "关闭窗口，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

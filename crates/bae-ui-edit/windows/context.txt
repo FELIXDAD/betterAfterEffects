@@ -4,7 +4,7 @@
 # the same. Effects panel and Project panel have menus of their own in the code.
 
 panel context.clip "Clip" "剪辑"
-  menu clip "Clip" "剪辑"
+  menu "Clip" "剪辑"
     item edit_cut "Cut" "剪切"
     item edit_copy "Copy" "复制"
     item edit_paste_attributes "Paste Attributes..." "粘贴属性..."
@@ -91,11 +91,11 @@ panel context.clip "Clip" "剪辑"
 
 # A gap between clips (PR-TIMELINE-025). Behind the last clip there is no menu (024, 026).
 panel context.gap "Gap" "间隙"
-  menu gap "Gap" "间隙"
+  menu "Gap" "间隙"
     item edit_ripple_delete "Ripple Delete" "波纹删除"
 
 panel context.point "Edit Point" "编辑点"
-  menu point "Edit Point" "编辑点"
+  menu "Edit Point" "编辑点"
     item trim_ripple_in "Ripple Trim In" "波纹修剪入点"
     item trim_ripple_out "Ripple Trim Out" "波纹修剪出点"
     item trim_roll "Roll Edit" "滚动编辑"
@@ -107,13 +107,13 @@ panel context.point "Edit Point" "编辑点"
 
 # Not measured.
 panel context.fade "Transition" "过渡"
-  menu fade "Transition" "过渡"
+  menu "Transition" "过渡"
     item fade_duration "Set Transition Duration..." "设置过渡持续时间..."
     line
     item edit_clear "Clear" "清除"
 
 panel context.ruler "Time Ruler" "时间标尺"
-  menu ruler "Time Ruler" "时间标尺"
+  menu "Time Ruler" "时间标尺"
     item markers_mark_in "Mark In" "标记入点"
     item markers_mark_out "Mark Out" "标记出点"
     item markers_mark_clip "Mark Clip" "标记剪辑"
@@ -142,7 +142,7 @@ panel context.ruler "Time Ruler" "时间标尺"
     item ruler_numbers "Time Ruler Numbers" "时间标尺数字"
 
 panel context.head "Track Header" "轨道头"
-  menu head "Track Header" "轨道头"
+  menu "Track Header" "轨道头"
     item head_rename "Rename" "重命名"
     line
     item head_add "Add Track" "添加单个轨道"
@@ -163,7 +163,7 @@ panel context.head "Track Header" "轨道头"
     item head_customize "Customize..." "自定义..."
 
 panel context.patch "Source Patching" "源修补"
-  menu patch "Source Patching" "源修补"
+  menu "Source Patching" "源修补"
     item patch_all "Toggle All Sources" "切换所有源"
     item patch_gap_all "Set All Sources to Gap" "将所有源设置为间隙"
     item patch_up "Move All Sources Up" "向上移动所有源"
@@ -180,7 +180,7 @@ panel context.patch "Source Patching" "源修补"
     item patch_nest "Nest Source Sequence" "嵌套源序列"
 
 panel context.target "Track Targeting" "轨道定位"
-  menu target "Track Targeting" "轨道定位"
+  menu "Track Targeting" "轨道定位"
     item target_all "Toggle All Targets" "切换所有目标"
     item target_up "Move All Targets Up" "向上移动所有目标"
     item target_down "Move All Targets Down" "向下移动所有目标"
@@ -188,7 +188,7 @@ panel context.target "Track Targeting" "轨道定位"
     item target_follows "Targeting Follows Insert and Overwrite" "目标跟随插入和覆盖"
 
 panel context.settings "Timeline Display Settings" "时间轴显示设置"
-  menu settings "Timeline Display Settings" "时间轴显示设置"
+  menu "Timeline Display Settings" "时间轴显示设置"
     item show_source_names "Show Source Clip Name and Label" "显示源剪辑名称和标签"
     line
     item show_thumbnails "Show Video Thumbnails" "显示视频缩览图"

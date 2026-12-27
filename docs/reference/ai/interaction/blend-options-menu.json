@@ -52,27 +52,32 @@
     {
       "label": "间距",
       "rect": [81.33, 52.0, 103.33, 21.33],
-      "value": "平滑颜色，蓝框"
+      "value": "平滑颜色，蓝框",
+      "english": "Spacing"
     },
     {
       "label": "取向",
       "rect": [81.33, 94.67, 85.33, 26.67],
-      "value": "左项选中"
+      "value": "左项选中",
+      "english": "Orientation"
     },
     {
       "label": "预览",
       "rect": [23.33, 148.67, 12.0, 12.0],
-      "value": "已选，灰显"
+      "value": "已选，灰显",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 142.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 142.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -100,5 +105,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -57,22 +57,26 @@
     {
       "label": "半径",
       "rect": [81.33, 52.0, 91.33, 21.33],
-      "value": "50 pt"
+      "value": "50 pt",
+      "english": "Radius"
     },
     {
       "label": "边数",
       "rect": [81.33, 94.67, 76.0, 21.33],
-      "value": "6，全选，带上下箭头"
+      "value": "6，全选，带上下箭头",
+      "english": "Sides"
     },
     {
       "label": "确定",
       "rect": [23.33, 138.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [120.0, 138.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -82,28 +86,32 @@
       "before": "50 pt",
       "input": "99999",
       "after": "8191.5 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-POLYDRAW-003"
     },
     {
       "field": "半径",
       "before": "8191.5 pt",
       "input": "-1",
       "after": "0.0001 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-POLYDRAW-004"
     },
     {
       "field": "边数",
       "before": "6",
       "input": "99999",
       "after": "1000",
-      "warning": false
+      "warning": false,
+      "case": "AI-POLYDRAW-005"
     },
     {
       "field": "边数",
       "before": "1000",
       "input": "-1",
       "after": "3",
-      "warning": false
+      "warning": false,
+      "case": "AI-POLYDRAW-006"
     }
   ],
   "cases": [
@@ -167,5 +175,31 @@
       "result": "框中显示 3。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "多边形",
+        "english": "Polygon Tool",
+        "clickCase": "AI-POLYDRAW-001",
+        "clickShot": "polygon-size.png",
+        "doubleClickCase": "AI-DBL-027",
+        "doubleClickShot": "tool-shape-construction-regular-polygon-after.png",
+        "doubleClickResult": "没看到新窗口。",
+        "doubleClickRecord": "tool-double-click.md",
+        "toolId": "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      }
+    ],
+    "finding": "双击工具按钮时未见新窗口。在画板空白处单击时出现本页的尺寸窗口。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

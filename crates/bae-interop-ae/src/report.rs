@@ -72,6 +72,19 @@ pub struct ReportEntry {
     pub detail: String,
 }
 
+/// Section titles, in the report's order (`timeline`: of an editing
+/// application's project, not of After Effects').
+fn section(kind: EntryKind, timeline: bool) -> &'static str {
+    match kind {
+        EntryKind::Export if timeline => "Not brought over",
+        EntryKind::Footage => "Footage not found",
+        EntryKind::Effect => "Effects BAE does not have (kept as placeholders)",
+        EntryKind::Property => "Properties and values",
+        EntryKind::Export => "Not brought over from After Effects",
+        EntryKind::Setting => "Project settings not applied",
+    }
+}
+
 impl ImportReport {
     pub(crate) fn new(folder: PrimPath) -> Self {
         ImportReport {
@@ -106,6 +119,58 @@ impl ImportReport {
             (a.kind, &a.location, &a.what).cmp(&(b.kind, &b.location, &b.what))
         });
         self.entries.dedup();
+    }
+
+    /// It in words, `tr` in the user's language.
+    pub fn text(&self, tr: fn(&str) -> &str) -> String {
+        let c = &self.counts;
+        // Opened (File ▸ Open Project): the items are at the root, no folder.
+        let summary = if self.folder.is_root() {
+            "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects opened."
+        } else {
+            "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”."
+        };
+        let mut out = tr(summary)
+            .replace("{comps}", &c.comps.to_string())
+            .replace("{layers}", &c.layers.to_string())
+            .replace("{keys}", &c.keyframes.to_string())
+            .replace("{expressions}", &c.expressions.to_string())
+            .replace("{effects}", &c.effects.to_string())
+            .replace("{folder}", self.folder.name());
+        if self.is_clean() {
+            out.push_str("\n\n");
+            out.push_str(tr(if self.timeline {
+                "Everything in the project came over."
+            } else {
+                "Everything in the After Effects project came over."
+            }));
+            return out;
+        }
+        for kind in [
+            EntryKind::Footage,
+            EntryKind::Effect,
+            EntryKind::Property,
+            EntryKind::Export,
+            EntryKind::Setting,
+        ] {
+            let mut entries = self.of(kind).peekable();
+            if entries.peek().is_none() {
+                continue;
+            }
+            out.push_str("\n\n");
+            out.push_str(tr(section(kind, self.timeline)));
+            for e in entries {
+                out.push_str("\n• ");
+                if !e.location.is_empty() {
+                    out.push_str(&e.location);
+                    out.push_str(" — ");
+                }
+                out.push_str(&e.what);
+                out.push_str(": ");
+                out.push_str(tr(&e.detail));
+            }
+        }
+        out
     }
 
     /// Lines of one kind.

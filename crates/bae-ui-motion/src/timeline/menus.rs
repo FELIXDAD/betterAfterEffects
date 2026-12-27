@@ -387,6 +387,16 @@ pub(crate) fn catalog_entry(top: &str, title: &str) -> Option<&'static Node> {
     })
 }
 
+/// The entries of a menu of modes: title and token.
+pub(super) fn modes_in(nodes: &[Node]) -> Vec<(&'static str, String)> {
+    let mode = |n: &Node| {
+        let Node::Item(it) = n else { return None };
+        let params: serde_json::Value = serde_json::from_str(it.params).ok()?;
+        Some((it.title, params["mode"].as_str()?.to_owned()))
+    };
+    nodes.iter().filter_map(mode).collect()
+}
+
 /// AE's title of a catalog item on this platform.
 pub(crate) fn menu_title(title: &'static str) -> &'static str {
     match title {

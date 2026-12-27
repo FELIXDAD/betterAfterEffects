@@ -74,72 +74,86 @@
     {
       "label": "查找输入",
       "rect": [94.0, 52.0, 186.67, 19.33],
-      "value": "空，白底，右端下拉"
+      "value": "空，白底，右端下拉",
+      "english": "Find field"
     },
     {
       "label": "查找特殊字符",
       "rect": [290.0, 52.0, 39.33, 19.33],
-      "value": "@ 下拉"
+      "value": "@ 下拉",
+      "english": "Find special character"
     },
     {
       "label": "替换为",
       "rect": [94.0, 100.67, 186.67, 19.33],
-      "value": "空，深底，右端下拉"
+      "value": "空，深底，右端下拉",
+      "english": "Replace With"
     },
     {
       "label": "替换特殊字符",
       "rect": [290.0, 100.67, 39.33, 19.33],
-      "value": "@ 下拉"
+      "value": "@ 下拉",
+      "english": "Replacement special character"
     },
     {
       "label": "区分大小写",
       "rect": [95.33, 130.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Match Case"
     },
     {
       "label": "全字匹配",
       "rect": [95.33, 156.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Whole Word"
     },
     {
       "label": "向后搜索",
       "rect": [95.33, 180.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Search Backwards"
     },
     {
       "label": "检查隐藏图层",
       "rect": [211.33, 130.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Check Hidden Layers"
     },
     {
       "label": "检查锁定图层",
       "rect": [211.33, 156.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Check Locked Layers"
     },
     {
       "label": "查找",
       "rect": [344.0, 52.0, 114.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Find"
     },
     {
       "label": "替换",
       "rect": [344.0, 82.67, 114.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Replace"
     },
     {
       "label": "替换和查找",
       "rect": [344.0, 114.0, 114.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Replace & Find"
     },
     {
       "label": "全部替换",
       "rect": [344.0, 144.67, 114.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Replace All"
     },
     {
       "label": "完成",
       "rect": [344.0, 186.0, 114.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Done"
     }
   ],
   "layout": [
@@ -167,5 +181,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

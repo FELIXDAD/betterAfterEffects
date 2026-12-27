@@ -156,3 +156,17 @@ BAE 有的，三个都有：多人同时编辑、历史和版本、撤销、MCP 
 - 不做的写进 `tools/packs/left_out.txt`，一行一条，写明原因。
 - 写错 ID、“一部分”没说差什么、不做的又标了做完，每个 PR 的快速检查都会报错。测试里的注释不算。
 - 数字在 [packs-progress.md](packs-progress.md)，每天并 `dev` 的时候更新；PR 里不用动它，免得大家改同一个文件。
+
+## 9. 试用包
+
+还没发布的包，给人先试。不求全，求能真的做完一件小事；没做的点了要说“还没做”，不能没反应，不能丢东西。
+
+```
+python3 tools/packs/trial.py bpr              # 打 dev-0.3 现在的，打印运行号
+python3 tools/packs/trial.py bpr --to ~/Desktop   # 等它打好，放到桌面
+```
+
+- 包叫 `BPR-试用-2026-12-27-x86_64-windows.zip`，窗口标题和“关于”里也写着“BPR 试用 2026-12-27”。现在只有 Windows，Mac 以后加。
+- **发包前先写 `docs/trial/<包>.md`**：这一版能做完什么、一步一步怎么做，常用的还有哪些没做。它是包里的“先看这个.txt”，用的人第一眼看它。
+- **不碰 BAE。** 设置、自动保存、缓存、日志都在自己的文件夹（`BPR Trial`），和 BAE 的、和以后正式的 BPR 的都分开。打开 `.bae`、`.baez` 得到的是一份副本，存的时候另外问放在哪里；不登记任何文件类型。插件只去 BAE 的文件夹里找，不往里写。规则在 `bae_platform::trial` 和 `bae_host::files::leaves_alone`。
+- 每次打包，GitHub 上另一台机器会装上发布过的 BAE，两个一起开：BAE 的文件夹和工程一个字节都不能变（`tools/windows/trial_beside_bae.py`）。这一步没过的包不发。

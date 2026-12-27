@@ -7074,6 +7074,93 @@ fn mesh_layers_come_in_with_their_options() {
     }
 }
 
+/// A project OCIO manages the colors of: engine, working space, display and the space of each
+/// file go into a new `.aep` and into the project's own, and come back. A file without a space
+/// of its own gets the one After Effects 26.2.1 writes for it, and is still without one.
+#[test]
+fn ocio_projects_go_out_and_come_back() {
+    use bae_interop_ae::{aep, export};
+    let bytes = fixture_bytes("footage_tracks");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "p.aep").unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, Path::new("p.aep"), &mut stage, &effects).unwrap();
+        stage
+    };
+    let defs = ae_defs(&bytes);
+    let mut stage = open(&bytes);
+    let before = export::export(&stage, &Default::default());
+    let is_file = |stage: &Stage, p: &PrimPath| {
+        let view = stage.prim(p);
+        view.is_some_and(|v| v.value("file:original").is_some())
+    };
+    let files: Vec<PrimPath> = stage.traverse();
+    let files: Vec<PrimPath> = files.into_iter().filter(|p| is_file(&stage, p)).collect();
+    assert!(!files.is_empty());
+    let config = bae_color::ocio::config("ACES 1.2").unwrap();
+    let project = PrimPath::new("/project").unwrap();
+    let set = [
+        (
+            project.clone(),
+            "ae:colorManagement",
+            r#"{"colorManagementSystem":1,"ocioConfigurationFile":"ACES 1.2"}"#.to_owned(),
+        ),
+        (
+            project.clone(),
+            "working_space",
+            "ACES/ACES - ACEScct".into(),
+        ),
+        (
+            project.clone(),
+            "ae:displayColorSpace",
+            config.view_json("ACES/Rec.709").unwrap(),
+        ),
+        (
+            files[0].clone(),
+            "color_space",
+            "Utility/Utility - sRGB - Texture".into(),
+        ),
+    ];
+    let says = |stage: &Stage| {
+        set.clone().map(|(path, attr, _)| {
+            let view = stage.prim(&path).unwrap();
+            let value = view.value(attr).and_then(Value::as_str);
+            value.unwrap_or_default().to_owned()
+        })
+    };
+    stage
+        .transact(&AuthorId::system(), "Settings", |tx| {
+            set.clone().into_iter().try_for_each(|(path, attr, value)| {
+                tx.apply(bae_model::Op::SetValue {
+                    path,
+                    attr: attr.into(),
+                    value: Some(Value::String(value)),
+                })
+            })
+        })
+        .unwrap();
+    let after = export::export(&stage, &Default::default());
+    let new = aep::encode(&after, &defs).unwrap();
+    let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("ocio_new.aep"), &new).unwrap();
+        std::fs::write(Path::new(&out).join("ocio_edited.aep"), &edited).unwrap();
+    }
+    let role = config.space_json("ACES - ACES2065-1").unwrap();
+    let count = |bytes: &[u8], text: &str| {
+        let text = text.as_bytes();
+        bytes.windows(text.len()).filter(|w| *w == text).count()
+    };
+    for bytes in [&new, &edited] {
+        let back = open(bytes);
+        assert_eq!(says(&back), set.clone().map(|(.., value)| value));
+        assert_eq!(count(bytes, &role), files.len() - 1);
+        for file in &files[1..] {
+            assert!(back.prim(file).unwrap().value("color_space").is_none());
+        }
+    }
+}
+
 /// The working space, linearized or blended with a gamma of 1, goes into a
 /// new file and into the project's own: AE's profile as AE had it, one BAE
 /// makes for a space chosen in BAE. A space BAE knows nothing of is named
@@ -7121,10 +7208,15 @@ fn working_spaces_go_out() {
         "HDTV (Rec. 709)",
         "Rec.709 Gamma 2.4",
         "Rec.2020 Gamma 2.4",
+        "Rec.2100 PQ",
+        "Rec.2100 HLG W100",
+        "P3 D65 Gamma 2.4",
+        "P3 D65 Gamma 2.6",
         "Adobe RGB (1998)",
         "image P3",
         "ProPhoto RGB",
         "ACEScg ACES Working Space AMPAS S-2014-004",
+        "ACEScct",
     ] {
         for (linearize, blend) in [(false, false), (true, false), (false, true)] {
             stage

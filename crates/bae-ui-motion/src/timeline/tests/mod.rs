@@ -472,6 +472,7 @@ mod layer_bars;
 mod layers;
 mod markers;
 mod marquee;
+mod mask_row;
 mod multi_edit;
 mod outline;
 mod preview;

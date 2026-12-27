@@ -54,27 +54,32 @@
     {
       "label": "角度",
       "rect": [81.33, 52.0, 115.33, 21.33],
-      "value": "0°，左侧带上下箭头"
+      "value": "0°，左侧带上下箭头",
+      "english": "Angle"
     },
     {
       "label": "微调区",
       "rect": [82.0, 52.67, 18.67, 20.0],
-      "value": "上下两段"
+      "value": "上下两段",
+      "english": "Stepper"
     },
     {
       "label": "预览",
       "rect": [23.33, 101.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 95.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 95.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -105,5 +110,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

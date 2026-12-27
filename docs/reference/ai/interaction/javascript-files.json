@@ -53,32 +53,38 @@
     {
       "label": "关联对象说明",
       "rect": [22.67, 53.33, 262.67, 13.33],
-      "value": "列出 JavaScript、SVG、HTML 三类"
+      "value": "列出 JavaScript、SVG、HTML 三类",
+      "english": "Associated object description"
     },
     {
       "label": "文件列表",
       "rect": [22.67, 78.0, 446.0, 150.0],
-      "value": "空，蓝框"
+      "value": "空，蓝框",
+      "english": "File list"
     },
     {
       "label": "添加…",
       "rect": [22.0, 250.0, 95.33, 26.0],
-      "value": "描边"
+      "value": "描边",
+      "english": "Add..."
     },
     {
       "label": "移去",
       "rect": [127.33, 250.0, 92.0, 26.0],
-      "value": "亮字"
+      "value": "亮字",
+      "english": "Remove"
     },
     {
       "label": "清除",
       "rect": [229.33, 250.0, 92.0, 26.0],
-      "value": "亮字"
+      "value": "亮字",
+      "english": "Clear"
     },
     {
       "label": "完成",
       "rect": [376.0, 250.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "Done"
     }
   ],
   "layout": [
@@ -109,5 +115,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

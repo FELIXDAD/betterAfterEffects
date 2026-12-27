@@ -189,7 +189,7 @@ impl Floats {
                         });
                 }
                 viewport_ui_cb(ui);
-                dropped = bae_ui_motion::import::untaken_project_drop(ui.ctx());
+                dropped = bae_ui::drag::untaken_file(ui.ctx(), crate::files::opens_on_drop);
             });
             if let (Some(floats), Some(path)) = (weak.upgrade(), dropped) {
                 floats.borrow_mut().dropped.push(path);

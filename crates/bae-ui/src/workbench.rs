@@ -1129,6 +1129,13 @@ impl Workbench {
                 .or_else(|| keymap.match_event(key, physical, mods, focused.as_deref()))
                 .filter(|b| only.is_none_or(|takes| takes(&b.invocation().id)))
         };
+        // Windows' Shift+Delete and Shift+Insert, where they are something else here (Ripple
+        // Delete): egui-winit makes Cut and Paste of them.
+        let other = |event: &Event, mods: egui::Modifiers| {
+            let key = crate::keymap::clipboard_key(event, mods);
+            let key = key.filter(|key| matches!(key, Key::Delete | Key::Insert))?;
+            lookup(key, Some(key), mods)
+        };
         let mut hits = Vec::new();
         let mut captured_tab = false;
         let held = ctx.input_mut(|input| {
@@ -1155,18 +1162,18 @@ impl Workbench {
                 Event::Copy | Event::Cut | Event::Paste(_)
                     if mods.command && (mods.shift || mods.alt) =>
                 {
-                    let key = match event {
-                        Event::Copy => Key::C,
-                        Event::Cut => Key::X,
-                        _ => Key::V,
-                    };
-                    match lookup(key, Some(key), mods) {
+                    let key = crate::keymap::clipboard_key(event, mods);
+                    match key.and_then(|key| lookup(key, Some(key), mods)) {
                         Some(binding) if !typing || own(binding) => {
                             hits.push(binding.invocation());
                             false
                         }
                         _ => true,
                     }
+                }
+                Event::Cut | Event::Paste(_) if !typing && other(event, mods).is_some() => {
+                    hits.extend(other(event, mods).map(|b| b.invocation()));
+                    false
                 }
                 Event::Key {
                     key,
@@ -1269,6 +1276,9 @@ impl Workbench {
             && let Some(f) = preset.layout.frames().iter().find(|f| f.tabs.contains(id))
         {
             near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
+        }
+        if let Some(kind) = self.kinds.snapshot().get(id.kind()) {
+            near.extend(kind.beside.iter().map(|k| PanelId::new(*k)));
         }
         // AE 26's Default workspace reopens these there (its frames' ReanimTabs).
         let group: &[&str] = match id.kind() {
@@ -2247,6 +2257,7 @@ mod tests {
                     vec![
                         Binding::new("Cmd+Shift+C", "motion.layer.pre_compose"),
                         Binding::new("Cmd+Alt+Shift+C", "motion.new_layer").params(camera.clone()),
+                        Binding::new("Shift+Delete", "edit.ripple_delete"),
                     ],
                 )),
             )
@@ -2273,6 +2284,18 @@ mod tests {
             frame_mods(&ctx, &mut wb, cmd, vec![Event::Copy]),
             vec![Invocation::new("edit.copy")]
         );
+        // Windows' Shift+Delete, which comes as Cut; where Shift+Insert is nothing else it pastes.
+        assert_eq!(
+            frame_mods(&ctx, &mut wb, Modifiers::SHIFT, vec![Event::Cut]),
+            vec![Invocation::new("edit.ripple_delete")]
+        );
+        assert_eq!(
+            frame_mods(&ctx, &mut wb, cmd, vec![Event::Cut]),
+            vec![Invocation::new("edit.cut")]
+        );
+        let paste = vec![Event::Paste("x".into())];
+        let pasted = frame_mods(&ctx, &mut wb, Modifiers::SHIFT, paste);
+        assert_eq!(pasted[0].id, "edit.paste");
         // Fast input (#279): modifiers down, Copy, modifiers up in one frame.
         assert_eq!(
             frame_in(

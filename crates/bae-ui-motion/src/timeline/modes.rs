@@ -15,21 +15,9 @@ const MODE_W: f32 = 96.0;
 /// Blending Mode items of the command catalog).
 fn blend_modes() -> &'static [(&'static str, String)] {
     static MODES: OnceLock<Vec<(&'static str, String)>> = OnceLock::new();
-    MODES.get_or_init(|| {
-        let mut out = Vec::new();
-        if let Some(crate::catalog::Node::Submenu(sub)) =
-            menus::catalog_entry("Layer", "Blending Mode")
-        {
-            for n in sub.children {
-                if let crate::catalog::Node::Item(it) = n
-                    && let Ok(p) = serde_json::from_str::<serde_json::Value>(it.params)
-                    && let Some(m) = p["mode"].as_str()
-                {
-                    out.push((it.title, m.to_owned()));
-                }
-            }
-        }
-        out
+    MODES.get_or_init(|| match menus::catalog_entry("Layer", "Blending Mode") {
+        Some(crate::catalog::Node::Submenu(sub)) => menus::modes_in(sub.children),
+        _ => Vec::new(),
     })
 }
 

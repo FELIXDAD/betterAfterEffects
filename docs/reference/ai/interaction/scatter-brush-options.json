@@ -163,146 +163,175 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "rect": [91.33, 76.67, 485.33, 21.33],
           "value": "散点画笔 1"
         },
         {
           "label": "大小控制",
+          "english": "Size control",
           "rect": [91.33, 108.0, 76.67, 21.33],
           "value": "固定"
         },
         {
           "label": "大小左滑杆",
+          "english": "Left size slider",
           "rect": [197.33, 112.67, 118.0, 12.0],
           "value": "中间"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [321.33, 108.67, 50.67, 20.0],
           "value": "100%"
         },
         {
           "label": "大小右滑杆",
+          "english": "Right size slider",
           "rect": [401.33, 112.67, 118.0, 12.0],
           "value": "灰显"
         },
         {
           "label": "大小右值",
+          "english": "Right size value",
           "rect": [525.33, 108.67, 51.33, 20.0],
           "value": "100%，灰显"
         },
         {
           "label": "间距控制",
+          "english": "Spacing control",
           "rect": [91.33, 139.33, 76.67, 21.33],
           "value": "固定"
         },
         {
           "label": "间距左滑杆",
+          "english": "Left spacing slider",
           "rect": [197.33, 144.0, 118.0, 12.0],
           "value": "中间"
         },
         {
           "label": "间距",
+          "english": "Spacing",
           "rect": [321.33, 140.0, 50.67, 20.0],
           "value": "100%"
         },
         {
           "label": "间距右滑杆",
+          "english": "Right spacing slider",
           "rect": [401.33, 144.0, 118.0, 12.0],
           "value": "灰显"
         },
         {
           "label": "间距右值",
+          "english": "Right spacing value",
           "rect": [525.33, 140.0, 51.33, 20.0],
           "value": "100%，灰显"
         },
         {
           "label": "分布控制",
+          "english": "Scatter control",
           "rect": [91.33, 170.0, 76.67, 21.33],
           "value": "固定"
         },
         {
           "label": "分布左滑杆",
+          "english": "Left scatter slider",
           "rect": [197.33, 174.67, 118.0, 12.0],
           "value": "中间"
         },
         {
           "label": "分布",
+          "english": "Scatter",
           "rect": [321.33, 170.67, 50.67, 20.0],
           "value": "0%"
         },
         {
           "label": "分布右滑杆",
+          "english": "Right scatter slider",
           "rect": [401.33, 174.67, 118.0, 12.0],
           "value": "灰显"
         },
         {
           "label": "分布右值",
+          "english": "Right scatter value",
           "rect": [525.33, 170.67, 51.33, 20.0],
           "value": "0%，灰显"
         },
         {
           "label": "旋转控制",
+          "english": "Rotation control",
           "rect": [91.33, 201.33, 76.67, 21.33],
           "value": "固定"
         },
         {
           "label": "旋转左滑杆",
+          "english": "Left rotation slider",
           "rect": [197.33, 206.0, 118.0, 12.0],
           "value": "中间"
         },
         {
           "label": "旋转",
+          "english": "Rotation",
           "rect": [321.33, 202.0, 50.67, 20.0],
           "value": "0°"
         },
         {
           "label": "旋转右滑杆",
+          "english": "Right rotation slider",
           "rect": [401.33, 206.0, 118.0, 12.0],
           "value": "灰显"
         },
         {
           "label": "旋转右值",
+          "english": "Right rotation value",
           "rect": [525.33, 202.0, 51.33, 20.0],
           "value": "0°，灰显"
         },
         {
           "label": "旋转相对于",
+          "english": "Rotation Relative To",
           "rect": [304.67, 232.0, 67.33, 21.33],
           "value": "页面"
         },
         {
           "label": "着色方法",
+          "english": "Colorization Method",
           "rect": [91.33, 308.0, 102.67, 26.0],
           "value": "无"
         },
         {
           "label": "灯泡图形",
+          "english": "Light bulb icon",
           "rect": [212.67, 312.67, 10.0, 16.0],
           "value": "可见"
         },
         {
           "label": "吸管",
+          "english": "Eyedropper",
           "rect": [97.33, 348.0, 18.0, 18.0],
           "value": "可见"
         },
         {
           "label": "主色",
+          "english": "Key Color",
           "rect": [131.33, 345.33, 24.0, 24.0],
           "value": "红，与图稿一致"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [400.67, 292.67, 128.67, 128.67],
           "value": "白底红矩形"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [397.33, 458.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [494.0, 458.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -348,5 +377,6 @@
       "result": "退回文档，画笔面板仍在，未创建画笔。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }
