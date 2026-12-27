@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 9 项。弹层折算 116.67 × 219.33 px。按 Esc 收起。",
       "screenshot": "history-menu.png"
+    },
+    {
+      "id": "PS-HISTORY-005",
+      "covers": [
+        "ps:panel/static.history",
+        "ps:menu/window-1199"
+      ],
+      "start": "普通像素层 A，无选区，历史记录在前",
+      "action": "单击面板菜单按钮 (3277, 137)",
+      "result": "共 9 项，灰显 1 项，另有 4 条分隔线。",
+      "screenshot": "popup-history.png"
     }
   ],
   "layout": [
@@ -322,6 +333,337 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        175,
+        329
+      ],
+      "size": [
+        116.67,
+        219.33
+      ],
+      "origin": [
+        2194.67,
+        84.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1962,
+          "label": "前进一步",
+          "en": "Step Forward",
+          "submenu": false,
+          "shortcutRef": "panels-149"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1961,
+          "label": "后退一步",
+          "en": "Step Backward",
+          "submenu": false,
+          "shortcutRef": "panels-150"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1963,
+          "label": "新建快照",
+          "en": "New Snapshot",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-151"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1964,
+          "label": "删除",
+          "en": "Delete",
+          "submenu": false,
+          "shortcutRef": "panels-152"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1969,
+          "label": "清除历史记录",
+          "en": "Clear History",
+          "submenu": false,
+          "shortcutRef": "panels-153"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            112.67,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1968,
+          "label": "新建文档",
+          "en": "New Document",
+          "submenu": false,
+          "shortcutRef": "panels-154"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            140.67,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5123,
+          "label": "历史记录选项",
+          "en": "History Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-155"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            168.67,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            176.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7956,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-156"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            196.67,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7957,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-157"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            55.33,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            76.0,
+            25.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            116.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            18.67,
+            123.33,
+            48.67,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            152.0,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            172.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            180.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            201.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-HISTORY-005",
+      "screenshot": "popup-history.png",
+      "originPx": [
+        3292,
+        127
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#C0C0C0",
+        "#000000",
+        "#A0A0A0",
+        "#CE8736",
+        "#873600"
       ]
     }
   ],
