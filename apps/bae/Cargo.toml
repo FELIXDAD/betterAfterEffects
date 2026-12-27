@@ -20,12 +20,14 @@ path = "main.rs"
 [features]
 bai = ["dep:bae-ui-draw"]
 bpr = ["dep:bae-ui-edit"]
+bps = ["dep:bae-ui-photo"]
 
 [dependencies]
 bae-platform.workspace = true
 bae-shell.workspace = true
 bae-ui-draw = { workspace = true, optional = true }
 bae-ui-edit = { workspace = true, optional = true }
+bae-ui-photo = { workspace = true, optional = true }
 bae-ui-motion.workspace = true
 
 # The tests run the program and read what it wrote.

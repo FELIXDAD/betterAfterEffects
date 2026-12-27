@@ -554,6 +554,7 @@ dependencies = [
  "bae-ui-draw",
  "bae-ui-edit",
  "bae-ui-motion",
+ "bae-ui-photo",
  "flate2",
  "objc2-foundation 0.3.2",
  "png",
