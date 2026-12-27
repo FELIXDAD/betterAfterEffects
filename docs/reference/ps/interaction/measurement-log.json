@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、子菜单和焦点操作未测。",
+  "summary": "图片文档，未创建时间轴或测量数据。底栏宽随左右停靠栏变化，本轮固定两侧栏，分别测量通常高度、最小高度、拉高和折叠。独立浮窗的最小宽度、填入数据后的状态、灰显命令和焦点操作未测。",
   "cases": [
     {
       "id": "PS-MEASUREMENTLOG-001",
@@ -117,7 +117,8 @@
             2344.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -128,7 +129,8 @@
             16.0,
             61.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -144,7 +146,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Record Measurements"
         }
       ],
       "frequentColors": [
@@ -189,7 +192,120 @@
           "#262626"
         ]
       ],
-      "screenshot": "measurement-log.png"
+      "screenshot": "measurement-log.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.67,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "框内标尺",
+          "en": "Framed Ruler",
+          "rect": [
+            2291.33,
+            38.0,
+            14.67,
+            14.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带斜线标尺",
+          "en": "Crossed Ruler",
+          "rect": [
+            2318.67,
+            38.67,
+            14.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带箭头标尺",
+          "en": "Ruler with Arrow",
+          "rect": [
+            2344.67,
+            42.0,
+            15.33,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            2374.67,
+            38.67,
+            10.67,
+            12.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "记录测量文字",
+          "en": "Record Measurements Label",
+          "rect": [
+            20.67,
+            39.33,
+            48.0,
+            11.33
+          ],
+          "enabled": false
+        }
+      ],
+      "containers": [
+        {
+          "label": "列头下分隔线",
+          "en": "Header Rule",
+          "rect": [
+            0.67,
+            80.0,
+            2383.33,
+            0.67
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "空白表格",
+          "en": "Empty Table",
+          "rect": [
+            40.67,
+            81.33,
+            2344.0,
+            61.33
+          ],
+          "background": "#2B2B2B"
+        }
+      ]
     },
     {
       "sizePx": [
@@ -210,7 +326,8 @@
             2344.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -221,7 +338,8 @@
             16.0,
             61.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -237,7 +355,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Record Measurements"
         }
       ],
       "frequentColors": [
@@ -282,7 +401,120 @@
           "#262626"
         ]
       ],
-      "screenshot": "measurement-log-min.png"
+      "screenshot": "measurement-log-min.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.67,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "框内标尺",
+          "en": "Framed Ruler",
+          "rect": [
+            2291.33,
+            38.0,
+            14.67,
+            14.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带斜线标尺",
+          "en": "Crossed Ruler",
+          "rect": [
+            2318.67,
+            38.67,
+            14.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带箭头标尺",
+          "en": "Ruler with Arrow",
+          "rect": [
+            2344.67,
+            42.0,
+            15.33,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            2374.67,
+            38.67,
+            10.67,
+            12.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "记录测量文字",
+          "en": "Record Measurements Label",
+          "rect": [
+            20.67,
+            39.33,
+            48.0,
+            11.33
+          ],
+          "enabled": false
+        }
+      ],
+      "containers": [
+        {
+          "label": "列头下分隔线",
+          "en": "Header Rule",
+          "rect": [
+            0.67,
+            80.0,
+            2383.33,
+            0.67
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "空白表格",
+          "en": "Empty Table",
+          "rect": [
+            40.67,
+            81.33,
+            2344.0,
+            61.33
+          ],
+          "background": "#2B2B2B"
+        }
+      ]
     },
     {
       "sizePx": [
@@ -303,7 +535,8 @@
             2344.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -314,7 +547,8 @@
             16.0,
             328.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -330,7 +564,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Record Measurements"
         }
       ],
       "frequentColors": [
@@ -375,7 +610,179 @@
           "#262626"
         ]
       ],
-      "screenshot": "measurement-log-wide.png"
+      "screenshot": "measurement-log-wide.png",
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.67,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "框内标尺",
+          "en": "Framed Ruler",
+          "rect": [
+            2291.33,
+            38.0,
+            14.67,
+            14.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带斜线标尺",
+          "en": "Crossed Ruler",
+          "rect": [
+            2318.67,
+            38.67,
+            14.67,
+            12.67
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "带箭头标尺",
+          "en": "Ruler with Arrow",
+          "rect": [
+            2344.67,
+            42.0,
+            15.33,
+            9.33
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            2374.67,
+            38.67,
+            10.67,
+            12.0
+          ],
+          "redAbove": 90
+        },
+        {
+          "label": "记录测量文字",
+          "en": "Record Measurements Label",
+          "rect": [
+            20.67,
+            39.33,
+            48.0,
+            11.33
+          ],
+          "enabled": false
+        }
+      ],
+      "containers": [
+        {
+          "label": "列头下分隔线",
+          "en": "Header Rule",
+          "rect": [
+            0.67,
+            80.0,
+            2383.33,
+            0.67
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "空白表格",
+          "en": "Empty Table",
+          "rect": [
+            40.67,
+            81.33,
+            2344.0,
+            328.0
+          ],
+          "background": "#2B2B2B"
+        }
+      ]
+    },
+    {
+      "screenshot": "measurement-log-collapsed.png",
+      "case": "PS-MEASUREMENTLOG-004",
+      "sizePx": [
+        3603,
+        58
+      ],
+      "size": [
+        2402.0,
+        38.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "时间轴标签",
+          "en": "Timeline Tab",
+          "rect": [
+            10.0,
+            14.0,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "测量记录标签",
+          "en": "Measurement Log Tab",
+          "rect": [
+            60.67,
+            14.67,
+            44.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            2385.33,
+            18.67,
+            10.0,
+            7.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "折叠面板组",
+          "en": "Collapsed Dock",
+          "rect": [
+            0.0,
+            7.33,
+            2402.0,
+            31.33
+          ]
+        }
+      ]
     },
     {
       "sizePx": [
