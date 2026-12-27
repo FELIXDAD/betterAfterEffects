@@ -207,7 +207,7 @@ mod tests {
         let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), 192, 96);
         encoder.set_color(png::ColorType::Rgb);
         let mut writer = encoder.write_header().unwrap();
-        writer.write_image_data(&[200; 192 * 96 * 3]).unwrap();
+        writer.write_image_data(&vec![200; 192 * 96 * 3]).unwrap();
         writer.finish().unwrap();
         let (ctx, all) = (Context::default(), Thumbnails::default());
         let missing = dir.path().join("missing.png");
