@@ -1092,8 +1092,8 @@ fn labels_of_clips() {
     let teal = json!({"path": "/film", "attr": "label", "time": Time::ZERO, "value": teal});
     b.run("attr.set", teal);
     assert_eq!(labels(&b), [1, 11, 1, 11]);
-    b.click(at("V1", 4.0));
     b.film(6.0, 9.0);
+    b.click(at("V1", 4.0));
     b.action("edit.select_label_group", Value::Null);
     assert_eq!(b.selected(), 4);
 }
