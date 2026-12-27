@@ -65,6 +65,8 @@ pub struct Canvas {
     pen: Pen,
     turns: Turns,
     boards: Boards,
+    /// The tool of the last frame.
+    used: Tool,
     /// Where the canvas was, for what menus and keys do.
     area: Rect,
 }
@@ -88,6 +90,7 @@ impl Canvas {
             pen: Pen::default(),
             turns: Turns::default(),
             boards: Boards::default(),
+            used: Tool::default(),
             area: Rect::NOTHING,
         }
     }
@@ -238,7 +241,14 @@ impl Canvas {
         let state = &mut *state;
         shapes::follow_paint(state, cx.stage);
         let tool = state.tool;
-        if tool != Tool::Pen {
+        if tool != self.used {
+            // (Another tool was chosen while something was dragged: nothing comes of that.)
+            self.used = tool;
+            self.select.stop(cx);
+            self.direct.stop(cx);
+            self.turns.stop(cx);
+            self.boards.stop(cx);
+            self.shapes.stop();
             self.pen.stop();
         }
         let direct = tool == Tool::DirectSelection;
@@ -296,8 +306,9 @@ impl Canvas {
                 }
             }
         }
+        state.partly = direct && self.direct.is_partly();
         state.anchors = match direct {
-            true => self.direct.some(stage),
+            true => self.direct.anchors(),
             false => Vec::new(),
         };
     }
@@ -426,7 +437,7 @@ impl Panel for Canvas {
         self.look(cx.stage, &drawing);
         for action in asked {
             match action.as_str() {
-                ids::CLEAR => _ = self.direct.delete(cx),
+                ids::CLEAR => self.direct.delete(cx, &mut self.state.lock()),
                 action => self.act(action, cx.stage, &drawing),
             }
         }

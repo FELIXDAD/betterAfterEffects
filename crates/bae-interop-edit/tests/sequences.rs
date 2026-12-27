@@ -166,6 +166,10 @@ fn what_a_clip_has() {
                     "AE.ADBE Gaussian Blur 2",
                     &[(1, "VideoComponentParam", &number(12.0))],
                 )
+                .effect(
+                    "AE.ADBE Motion Blur",
+                    &[(2, "VideoComponentParam", &number(40.0))],
+                )
                 .scaled_to_frame();
             p.video(&[clip]);
         })
@@ -197,9 +201,14 @@ fn what_a_clip_has() {
         panic!()
     };
     assert_eq!(path.vertices[2], [960.0, 1080.0]);
-    let effect = m.stage.children(&p(&format!("{clip}/effects")))[0].to_string();
+    let effects = m.stage.children(&p(&format!("{clip}/effects")));
+    // (The file has the last one first.)
+    let [older, effect] = [0, 1].map(|i| effects[i].to_string());
     assert_eq!(m.word(&effect, "match_name"), "ADBE Gaussian Blur 2");
     assert_eq!(m.number(&effect, "param:0001"), 12.0);
+    // (One Premiere draws in another way than After Effects says so.)
+    assert_eq!(m.word(&older, "match_name"), "AE.ADBE Motion Blur");
+    assert_eq!(m.number(&older, "param:0002"), 40.0);
 }
 
 /// One side or two, where the cut is in it, and by Premiere's own name.

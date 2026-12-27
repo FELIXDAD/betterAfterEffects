@@ -606,7 +606,7 @@ impl Command for TransformArt {
 }
 
 /// Copies of `objects`, each right above its own.
-fn copies(
+pub(super) fn copies(
     tx: &mut Transaction<'_>,
     objects: &[PrimPath],
     names: Vec<String>,

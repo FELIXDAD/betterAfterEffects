@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
+use bae_draw::commands::{DeletePoints, PointsOf, new_name};
 use bae_draw::units::Units;
 use bae_draw::{pick, place, query, shape};
 use bae_model::outline::{Anchor, Outline};
@@ -39,6 +40,8 @@ type At = (usize, usize);
 #[derive(Clone, Debug, PartialEq)]
 struct Picked {
     path: PrimPath,
+    /// All anchors it has; none: it is a text or a picture.
+    count: usize,
     anchors: BTreeSet<At>,
     pieces: BTreeSet<At>,
 }
@@ -100,9 +103,11 @@ enum Doing {
 pub struct Direct {
     picked: Vec<Picked>,
     doing: Doing,
-    /// The paths as they were before they were dragged: while something is shown the project has
-    /// them where they go.
-    before: Vec<(PrimPath, Lies)>,
+    /// What is dragged, as it was before: while something is shown the project has it where it
+    /// goes.
+    goes: Goes,
+    /// The one path that is bent, or whose handle is turned.
+    before: Option<Lies>,
     /// The commands that are shown.
     shown: Vec<Json>,
     /// The revision and the selection that `picked` is of.
@@ -112,6 +117,36 @@ pub struct Direct {
 }
 
 type Known = (u64, HashMap<PrimPath, Option<Arc<Lies>>>);
+
+/// What goes with the pointer.
+#[derive(Debug, Default)]
+struct Goes {
+    /// All of these.
+    whole: Vec<PrimPath>,
+    /// Some anchors of these.
+    parts: Vec<(PrimPath, Lies, BTreeSet<At>)>,
+}
+
+impl Goes {
+    /// The commands that move it by `by`.
+    fn by(&self, by: Vec2) -> Vec<Json> {
+        let mut commands = Vec::new();
+        if !self.whole.is_empty() {
+            commands.push(json!({"objects": self.whole, "move": [by.x, by.y]}));
+        }
+        commands.extend(self.parts.iter().filter_map(|(path, lies, anchors)| {
+            let by = lies.own(by);
+            let changes = anchors.iter().filter_map(|at| {
+                let was = lies.anchor(*at)?.at;
+                let now = [was[0] + by[0], was[1] + by[1]];
+                Some(json!({"do": "set", "contour": at.0, "anchor": at.1, "at": now}))
+            });
+            let changes: Vec<Json> = changes.collect();
+            (!changes.is_empty()).then(|| json!({"path": path, "changes": changes}))
+        }));
+        commands
+    }
+}
 
 /// A path as it lies in the drawing.
 #[derive(Clone, Debug)]
@@ -148,6 +183,15 @@ impl Lies {
         match a + 1 < contour.anchors.len() {
             true => Some((c, a + 1)),
             false => contour.closed.then_some((c, 0)),
+        }
+    }
+
+    /// Where the piece begins that ends at `at`.
+    fn start(&self, (c, a): At) -> Option<At> {
+        let contour = self.outline.contours.get(c)?;
+        match a.checked_sub(1) {
+            Some(before) => Some((c, before)),
+            None => contour.closed.then_some((c, contour.anchors.len() - 1)),
         }
     }
 
@@ -200,14 +244,28 @@ impl Hit {
 impl Picked {
     fn whole(stage: &Stage, path: &PrimPath) -> Self {
         let lies = Lies::of(stage, path);
+        let all = lies.iter().flat_map(|l| l.all().map(|(at, _)| at));
+        let anchors: BTreeSet<At> = all.collect();
         Picked {
             path: path.clone(),
-            anchors: lies
-                .iter()
-                .flat_map(|l| l.all().map(|(at, _)| at))
-                .collect(),
+            count: anchors.len(),
+            anchors,
             pieces: BTreeSet::new(),
         }
+    }
+
+    /// Whether it is all of the object.
+    fn is_whole(&self) -> bool {
+        self.anchors.len() == self.count
+    }
+
+    /// The anchors whose handles are seen: selected ones, those at the ends of selected pieces, and
+    /// those beside them.
+    fn shows(&self, lies: &Lies) -> BTreeSet<At> {
+        let mut out = self.moves(lies);
+        let beside = |at: &At| lies.start(*at).into_iter().chain(lies.end(*at));
+        out.extend(self.anchors.iter().flat_map(beside));
+        out
     }
 
     /// The anchors that go with it: both ends of a piece.
@@ -259,6 +317,7 @@ impl Direct {
             let picked = match old.remove(&path) {
                 Some(mut picked) => {
                     let lies = self.now(stage, &path);
+                    picked.count = lies.as_ref().map_or(0, |l| l.all().count());
                     let there = |at: &At| lies.as_ref().is_some_and(|l| l.anchor(*at).is_some());
                     picked.anchors.retain(there);
                     picked.pieces.retain(there);
@@ -282,7 +341,10 @@ impl Direct {
             let Some(lies) = self.now(stage, &picked.path) else {
                 continue;
             };
-            for (which, anchor) in lies.all().filter(|(which, _)| shows(picked, &lies, *which)) {
+            for which in picked.shows(&lies) {
+                let Some(anchor) = lies.anchor(which) else {
+                    continue;
+                };
                 for out in [true, false] {
                     let handle = lies.handle(anchor, out);
                     if handle.is_some_and(|h| h.distance(at) <= reach) {
@@ -323,6 +385,7 @@ impl Direct {
     /// A click; with `more` (Shift) what is hit goes in, or out again.
     fn click(&mut self, stage: &Stage, state: &mut DrawState, hit: Hit, more: bool) {
         let one = |path: PrimPath, anchor: Option<At>, piece: Option<At>| Picked {
+            count: self.now(stage, &path).map_or(0, |l| l.all().count()),
             path,
             anchors: anchor.into_iter().collect(),
             pieces: piece.into_iter().collect(),
@@ -364,48 +427,35 @@ impl Direct {
     }
 
     /// Whether a click there changes nothing of what a drag from there moves.
-    fn is_picked(&self, stage: &Stage, hit: &Hit) -> bool {
+    fn is_picked(&self, hit: &Hit) -> bool {
         let of = |path: &PrimPath| self.picked.iter().find(|p| p.path == *path);
         match hit {
             Hit::Anchor { path, at } => of(path).is_some_and(|p| p.anchors.contains(at)),
             Hit::Piece { path, at, .. } => of(path).is_some_and(|p| p.pieces.contains(at)),
-            Hit::Whole(path) => of(path).is_some_and(|p| {
-                let count = self.now(stage, path).map(|l| l.all().count());
-                count.is_none_or(|n| p.anchors.len() == n)
-            }),
+            Hit::Whole(path) => of(path).is_some_and(Picked::is_whole),
             Hit::Handle { .. } => true,
             Hit::Nothing => false,
         }
     }
 
-    fn lies(&self, stage: &Stage, path: &PrimPath) -> Option<Lies> {
-        let before = self.before.iter().find(|(p, _)| p == path);
-        before.map_or_else(|| Lies::of(stage, path), |(_, lies)| Some(lies.clone()))
-    }
-
-    /// The changes that move all that is selected by `by`.
-    fn moved(&self, stage: &Stage, by: Vec2) -> Vec<Json> {
-        let commands = self.picked.iter().filter_map(|picked| {
-            let Some(lies) = self.lies(stage, &picked.path) else {
-                // (A text, a picture.)
-                let by = [by.x, by.y];
-                return Some(json!({"objects": [picked.path], "move": by}));
-            };
-            let anchors = picked.moves(&lies);
-            if anchors.len() == lies.all().count() {
-                let by = [by.x, by.y];
-                return Some(json!({"objects": [picked.path], "move": by}));
+    /// What goes when what is selected is moved.
+    fn goes(&self, stage: &Stage) -> Goes {
+        let mut out = Goes::default();
+        for picked in &self.picked {
+            let lies = self.now(stage, &picked.path);
+            let some = lies
+                .map(|lies| (picked.moves(&lies), lies))
+                .filter(|(anchors, _)| anchors.len() < picked.count);
+            match some {
+                Some((anchors, lies)) => {
+                    let part = (picked.path.clone(), (*lies).clone(), anchors);
+                    out.parts.push(part);
+                }
+                // (A text and a picture, too.)
+                None => out.whole.push(picked.path.clone()),
             }
-            let by = lies.own(by);
-            let changes = anchors.iter().filter_map(|at| {
-                let was = lies.anchor(*at)?.at;
-                let now = [was[0] + by[0], was[1] + by[1]];
-                Some(json!({"do": "set", "contour": at.0, "anchor": at.1, "at": now}))
-            });
-            let changes: Vec<Json> = changes.collect();
-            (!changes.is_empty()).then(|| json!({"path": picked.path, "changes": changes}))
-        });
-        commands.collect()
+        }
+        out
     }
 
     /// Shows `commands`, or runs them as one step.
@@ -449,11 +499,21 @@ impl Direct {
         if self.shown.is_empty() {
             self.follow(cx.stage, state);
         }
-        let (pressed, down, at, keys) = ui.input(|i| {
+        let (pressed, down, at, keys, escape) = ui.input(|i| {
             let p = &i.pointer;
-            let at = p.interact_pos();
-            (p.primary_pressed(), p.primary_down(), at, i.modifiers)
+            let escape = i.key_pressed(egui::Key::Escape);
+            (
+                p.primary_pressed(),
+                p.primary_down(),
+                p.interact_pos(),
+                i.modifiers,
+                escape,
+            )
         });
+        // (What is moved is not given up with it: AI-DIRECT-024.)
+        if escape && matches!(self.doing, Doing::Pressed { .. } | Doing::Framing { .. }) {
+            return self.stop(cx);
+        }
         let Some(at) = at else { return };
         let to = screen.point_at(at);
         match self.doing.clone() {
@@ -490,13 +550,25 @@ impl Direct {
             }
             Doing::Framing { .. } => {}
             doing => {
-                let commands = self.dragged(cx.stage, &doing, to, keys);
+                let commands = self.dragged(&doing, to, keys);
                 self.run(cx, commands, !down);
                 if !down {
                     self.doing = Doing::Nothing;
-                    self.before.clear();
+                    self.goes = Goes::default();
+                    self.before = None;
                 }
             }
+        }
+    }
+
+    /// Nothing comes of what is being done.
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
+        self.doing = Doing::Nothing;
+        self.goes = Goes::default();
+        self.before = None;
+        if !self.shown.is_empty() {
+            self.shown.clear();
+            cx.invoke(REVERT_PREVIEW);
         }
     }
 
@@ -506,41 +578,38 @@ impl Direct {
             self.doing = Doing::Framing { from, more };
             return;
         }
-        if !self.is_picked(stage, &hit) {
+        if !self.is_picked(&hit) {
             self.click(stage, state, hit.clone(), more);
         }
-        let paths = self.picked.iter().map(|p| p.path.clone());
-        let before = paths.filter_map(|p| Some((p.clone(), Lies::of(stage, &p)?)));
-        self.before = before.collect();
-        if let Hit::Handle { path, at, out } = hit {
-            self.doing = Doing::Turning { path, at, out };
-            return;
-        }
-        let curved = |path: &PrimPath, at: At| {
-            let piece = Lies::of(stage, path).and_then(|l| l.piece(at));
+        self.before = hit.path().and_then(|path| Lies::of(stage, path));
+        let curved = |at: At| {
+            let piece = self.before.as_ref().and_then(|l| l.piece(at));
             piece.is_some_and(|(_, straight)| !straight)
         };
         self.doing = match hit {
-            Hit::Piece { path, at, t } if curved(&path, at) => Doing::Bending { from, path, at, t },
-            _ => Doing::Moving { from },
+            Hit::Handle { path, at, out } => Doing::Turning { path, at, out },
+            Hit::Piece { path, at, t } if curved(at) => Doing::Bending { from, path, at, t },
+            _ => {
+                self.goes = self.goes(stage);
+                Doing::Moving { from }
+            }
         };
     }
 
-    fn dragged(&self, stage: &Stage, doing: &Doing, to: Point, keys: Modifiers) -> Vec<Json> {
+    fn dragged(&self, doing: &Doing, to: Point, keys: Modifiers) -> Vec<Json> {
         let straight = |by: Vec2| if keys.shift { along(by, 45.0) } else { by };
         match doing {
-            Doing::Moving { from } => self.moved(stage, straight(to - *from)),
+            Doing::Moving { from } => self.goes.by(straight(to - *from)),
             Doing::Bending { from, path, at, t } => {
-                let bent = self
-                    .lies(stage, path)
-                    .and_then(|l| bent(&l, *at, *t, to - *from));
+                let before = self.before.as_ref();
+                let bent = before.and_then(|l| bent(l, *at, *t, to - *from));
                 let changes = bent.map(|changes| json!({"path": path, "changes": changes}));
                 changes.into_iter().collect()
             }
             Doing::Turning { path, at, out } => {
-                let turned = self.lies(stage, path).and_then(|l| {
+                let turned = self.before.as_ref().and_then(|l| {
                     let from = l.place(l.anchor(*at)?);
-                    turned(&l, *at, *out, straight(to - from), keys.alt)
+                    turned(l, *at, *out, straight(to - from), keys.alt)
                 });
                 let changes = turned.map(|change| json!({"path": path, "changes": [change]}));
                 changes.into_iter().collect()
@@ -579,6 +648,7 @@ impl Direct {
                 if !anchors.is_empty() || !pieces.is_empty() {
                     new.push(Picked {
                         path,
+                        count: lies.all().count(),
                         anchors,
                         pieces,
                     });
@@ -618,52 +688,55 @@ impl Direct {
         (out, pieces)
     }
 
-    /// The anchors that are selected, if they are not all of their paths: Delete is about these.
-    pub fn some(&self, stage: &Stage) -> Vec<(PrimPath, usize, usize)> {
-        let partly = |p: &Picked| {
-            let count = self.now(stage, &p.path).map(|l| l.all().count());
-            p.pieces.is_empty() && count.is_some_and(|n| p.anchors.len() < n)
-        };
-        if !self.picked.iter().all(partly) {
-            return Vec::new();
-        }
-        let of = |p: &Picked| {
-            p.anchors
-                .iter()
-                .map(|(c, a)| (p.path.clone(), *c, *a))
-                .collect::<Vec<_>>()
-        };
-        self.picked.iter().flat_map(of).collect()
+    /// Whether of something only anchors or pieces are selected: Delete is about these.
+    pub fn is_partly(&self) -> bool {
+        self.picked.iter().any(|p| !p.is_whole())
+    }
+
+    /// The anchors that are selected of objects of which that is not all.
+    pub fn anchors(&self) -> Vec<(PrimPath, usize, usize)> {
+        let some = self.picked.iter().filter(|p| !p.is_whole());
+        let all = some.flat_map(|p| p.anchors.iter().map(|(c, a)| (p.path.clone(), *c, *a)));
+        all.collect()
     }
 
     /// The arrow keys: what is selected goes by `by`.
     pub fn nudge(&mut self, cx: &mut PanelContext<'_>, by: [f64; 2]) {
-        let commands = self.moved(cx.stage, Vec2::new(by[0], by[1]));
+        let commands = self.goes(cx.stage).by(Vec2::new(by[0], by[1]));
         self.run(cx, commands, true);
     }
 
-    /// The Delete key: the anchors and pieces that are selected. `false`: whole objects are, that
-    /// is what the menu does.
-    pub fn delete(&mut self, cx: &mut PanelContext<'_>) -> bool {
-        let mut commands = Vec::new();
+    /// The Delete key: of each object what is selected of it. What is left is selected, all of it,
+    /// as in Illustrator.
+    pub fn delete(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
+        let (mut points, mut objects) = (Vec::new(), Vec::new());
+        let (mut names, mut left) = (Vec::new(), Vec::new());
         for picked in &self.picked {
-            let Some(lies) = Lies::of(cx.stage, &picked.path) else {
-                return false;
+            let lies = self.now(cx.stage, &picked.path);
+            let Some(lies) = lies.filter(|_| !picked.is_whole()) else {
+                objects.push(picked.path.clone());
+                continue;
             };
-            if picked.anchors.len() == lies.all().count() || !picked.pieces.is_empty() {
-                return false;
-            }
-            let gone = picked.anchors.iter();
-            let gone = gone.map(|at| json!({"do": "delete", "contour": at.0, "anchor": at.1}));
-            let changes: Vec<Json> = gone.collect();
-            commands.push(json!({"path": picked.path, "changes": changes}));
+            let all = |of: &BTreeSet<At>| of.iter().map(|at| [at.0, at.1]).collect();
+            let of = PointsOf {
+                path: picked.path.clone(),
+                anchors: all(&picked.anchors),
+                pieces: all(&picked.pieces),
+            };
+            let new = (0..DeletePoints::cut_off(&lies.outline, &of)).map(|_| new_name("path"));
+            names.extend(new);
+            left.push(picked.path.name().to_owned());
+            points.push(json!({"path": of.path, "anchors": of.anchors, "pieces": of.pieces}));
         }
-        if commands.is_empty() {
-            return false;
+        if points.is_empty() {
+            return;
         }
-        self.run(cx, commands, true);
-        self.picked.iter_mut().for_each(|p| p.anchors.clear());
-        true
+        left.extend(names.iter().cloned());
+        state.select_after(cx.stage, left);
+        let params = json!({"points": points, "objects": objects, "prims": names});
+        cx.invoke_with("art.delete_points", params);
+        self.picked.clear();
+        self.seen = None;
     }
 
     /// Outlines, anchors and handles of what is selected, and the frame that is drawn.
@@ -680,9 +753,10 @@ impl Direct {
                 screen,
                 line,
             );
+            let shows = picked.shows(&lies);
             for (at, anchor) in lies.all() {
                 let middle = screen.place_of(lies.place(anchor));
-                if shows(picked, &lies, at) {
+                if shows.contains(&at) {
                     for handle in [true, false].map(|out| lies.handle(anchor, out)) {
                         let Some(handle) = handle.map(|h| screen.place_of(h)) else {
                             continue;
@@ -705,17 +779,6 @@ impl Direct {
             p.rect_stroke(frame, 0.0, dim, StrokeKind::Middle);
         }
     }
-}
-
-/// Handles are seen at selected anchors, at the ends of selected pieces, and at those beside them.
-fn shows(picked: &Picked, lies: &Lies, at: At) -> bool {
-    if picked.anchors.contains(&at) || picked.moves(lies).contains(&at) {
-        return true;
-    }
-    let after = lies.end(at);
-    let before = lies.all().find(|(b, _)| lies.end(*b) == Some(at));
-    let beside = after.into_iter().chain(before.map(|(b, _)| b));
-    beside.into_iter().any(|b| picked.anchors.contains(&b))
 }
 
 fn toggle(was: &mut BTreeSet<At>, new: &BTreeSet<At>) {

@@ -436,8 +436,11 @@ impl<'t> Items<'t> {
             if other(self, e) {
                 continue;
             }
-            // After Effects' own have its name after `AE.`.
-            let name = e.match_name.strip_prefix("AE.").unwrap_or(&e.match_name);
+            let name = if self.keeps && AS_PREMIERE.contains(&e.match_name.as_str()) {
+                &e.match_name
+            } else {
+                without_ae(&e.match_name)
+            };
             if !e.masks.is_empty() {
                 self.note(
                     at,
@@ -487,6 +490,16 @@ impl<'t> Items<'t> {
         }
         out
     }
+}
+
+/// The effects of After Effects' Premiere draws in a way of its own: in a sequence they keep
+/// the `AE.` Premiere puts before their names, which is what BAE calls the way they look there
+/// (`bae-effects`, `premiere`).
+pub const AS_PREMIERE: [&str; 2] = ["AE.ADBE Linear Wipe", "AE.ADBE Motion Blur"];
+
+/// After Effects' own name for one of its effects, which Premiere has after `AE.`.
+fn without_ae(name: &str) -> &str {
+    name.strip_prefix("AE.").unwrap_or(name)
 }
 
 /// A parameter's value as BAE's has it, a point as it is.

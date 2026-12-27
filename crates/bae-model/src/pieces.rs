@@ -531,20 +531,20 @@ impl<P: Pieces> Change<P> {
                 stays
             });
         }
-        for placed in &self.added {
-            if !here.insert(placed.id) {
-                continue;
-            }
-            let new = (placed.id, placed.piece.clone());
-            let find = |id: &PieceId| {
-                out.iter().enumerate().find_map(|(row, (_, pieces))| {
-                    Some((row, pieces.iter().position(|(there, _)| there == id)?))
-                })
-            };
-            let after = placed.before.iter().find_map(find).map(|(r, i)| (r, i + 1));
-            match after.or_else(|| placed.after.iter().find_map(find)) {
-                Some((row, i)) => out[row].1.insert(i, new),
-                None => out.push((placed.row.clone(), vec![new])),
+        let mut left: Vec<&Placed<P>> = self.added.iter().collect();
+        left.retain(|placed| here.insert(placed.id));
+        // What is beside something that is there first: that is then there for the others. (Now
+        // from the first on, now from the last.)
+        while !left.is_empty() {
+            let count = left.len();
+            left.retain(|placed| !place(&mut out, placed));
+            left.reverse();
+            if left.len() == count {
+                // Nothing of theirs is there: they are a row of their own.
+                let first = left.iter().position(|p| p.before.is_empty()).unwrap_or(0);
+                let first = left.remove(first);
+                let new = (first.id, first.piece.clone());
+                out.push((first.row.clone(), vec![new]));
             }
         }
         // A row that nobody else changed.
@@ -571,6 +571,26 @@ impl<P: Pieces> Change<P> {
         out.retain(|(_, pieces)| !pieces.is_empty());
         P::from_rows(out)
     }
+}
+
+/// Where a piece goes in `rows`: beside the nearest that was beside it.
+fn place_of<P: Pieces>(rows: &Rows<P>, placed: &Placed<P>) -> Option<(usize, usize)> {
+    let find = |id: &PieceId| {
+        rows.iter().enumerate().find_map(|(row, (_, pieces))| {
+            Some((row, pieces.iter().position(|(there, _)| there == id)?))
+        })
+    };
+    let after = placed.before.iter().find_map(find).map(|(r, i)| (r, i + 1));
+    after.or_else(|| placed.after.iter().find_map(find))
+}
+
+/// Puts it there. `false`: nothing that was beside it is there.
+fn place<P: Pieces>(rows: &mut Rows<P>, placed: &Placed<P>) -> bool {
+    let at = place_of(rows, placed);
+    if let Some((row, i)) = at {
+        rows[row].1.insert(i, (placed.id, placed.piece.clone()));
+    }
+    at.is_some()
 }
 
 /// [`Change::between`] without the order and the rows.

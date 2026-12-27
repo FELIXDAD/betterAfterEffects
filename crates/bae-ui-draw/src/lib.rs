@@ -164,8 +164,8 @@ impl ActionHandler for Views {
         } else {
             let state = state::of(cx.resources);
             // (Single anchors are the canvas's.)
-            let anchors = !state.lock().anchors.is_empty();
-            if action.id == canvas::ids::CLEAR && anchors || !objects::act(&action.id, cx) {
+            let partly = state.lock().partly;
+            if action.id == canvas::ids::CLEAR && partly || !objects::act(&action.id, cx) {
                 state.lock().ask(&action.id);
             }
         }
