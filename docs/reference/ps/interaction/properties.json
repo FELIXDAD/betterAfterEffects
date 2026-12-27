@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 2 项。弹层折算 107.33 × 45.33 px。按 Esc 收起。",
       "screenshot": "properties-menu.png"
+    },
+    {
+      "id": "PS-PROPERTIES-005",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/window-6478"
+      ],
+      "start": "普通像素层 A，无选区，属性在前",
+      "action": "单击面板菜单按钮 (3822, 383)",
+      "result": "共 2 项，灰显 0 项，另有 0 条分隔线。",
+      "screenshot": "popup-properties.png"
     }
   ],
   "layout": [
@@ -866,6 +877,88 @@
         30.0,
         563.33,
         336.67
+      ]
+    },
+    {
+      "sizePx": [
+        161,
+        68
+      ],
+      "size": [
+        107.33,
+        45.33
+      ],
+      "origin": [
+        2452.67,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7988,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-257"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7989,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-258"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PROPERTIES-005",
+      "screenshot": "popup-properties.png",
+      "originPx": [
+        3679,
+        384
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#CE8736",
+        "#3687CE",
+        "#003687"
       ]
     }
   ],
