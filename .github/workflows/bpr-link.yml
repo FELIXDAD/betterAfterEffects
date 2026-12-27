@@ -1,0 +1,28 @@
+name: tmp bpr-link
+on: { push: { branches: ['tmp/bpr-link'] } }
+permissions: { contents: read }
+concurrency: { group: 'bpr-link', cancel-in-progress: true }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: '0', CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16', CARGO_PROFILE_RELEASE_DEBUG: '0', CARGO_PROFILE_RELEASE_OPT_LEVEL: '2' }
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-bpr-walk, cache-all-crates: true, save-if: 'false' }
+      - run: |
+          bad=0
+          say() { echo "RESULT $*" | tee -a sum; }
+          cargo clippy --locked --no-deps --keep-going -p bae-shell --all-targets -- -D warnings > log 2>&1 && say clippy ok || { bad=1; say clippy FAILED; grep -E '^error' -A12 log | head -120; }
+          for t in  '-p bae-shell --lib premiere_link'; do
+            cargo test --locked --no-fail-fast $t > log 2>&1 && ok=ok || { ok=FAILED; bad=1; }
+            say "$t $ok $(grep '^test result' log | cut -c14-60 | tr '\n' '|')"
+            [ $ok = ok ] || grep -E '^error|FAILED|panicked' -A7 log | head -90
+          done
+          echo; cat sum; exit $bad
+      - run: cargo build --locked --release -p bae
+      - uses: actions/upload-artifact@v4
+        with: { name: bae-exe, path: target/release/bae.exe, retention-days: 3 }
