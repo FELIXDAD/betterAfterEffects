@@ -207,6 +207,12 @@ impl Command for CutPath {
         let mut outline = shape::outline(&view).unwrap_or_default();
         let none = || fail(format!("{} has no such anchor", p.path));
         let contour = outline.contours.get(p.contour).ok_or_else(none)?;
+        if p.anchor >= contour.anchors.len() {
+            return Err(none());
+        }
+        if p.t.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
+            return Err(fail("t is a place within a piece: 0 to 1".to_owned()));
+        }
         let parts = cut(contour, p.anchor, p.t).ok_or_else(none)?;
         let mut paths = Vec::new();
         let compound = outline.contours.len() > 1;

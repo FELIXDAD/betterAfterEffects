@@ -278,6 +278,7 @@ const ZH: &[(&str, &str)] = &[
     ("Change Appearance", "更改外观"),
     ("Edit Outline", "编辑路径"),
     ("Cut Path", "剪切路径"),
+    ("Clear Guides", "清除参考线"),
     ("Shape Builder", "形状生成器"),
     ("Edit Text", "编辑文字"),
     ("Text Style", "文字样式"),
