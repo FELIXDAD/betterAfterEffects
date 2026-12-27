@@ -304,6 +304,22 @@ mod tests {
         }
     }
 
+    /// Every key the menus show does what its line does.
+    #[test]
+    fn the_keys_of_the_menus_are_there() {
+        let (menus, keys) = (menu_bar(), PREMIERE.keymap());
+        for shown in menus.bindings() {
+            let id = shown.action.strip_prefix(menus.prefix);
+            let id = id.unwrap_or(&shown.action);
+            let Some((action, json)) = PREMIERE.line(id) else {
+                continue;
+            };
+            let mut own = keys.bindings.iter().filter(|k| k.chord == shown.chord);
+            let does = own.any(|k| k.action == action && k.params == params(json));
+            assert!(does, "{id}: {:?}", shown.chord);
+        }
+    }
+
     /// Every menu a right click opens has its lines. (For a morning all of them were empty.)
     #[test]
     fn the_menus_have_their_lines() {
