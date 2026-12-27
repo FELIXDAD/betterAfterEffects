@@ -153,7 +153,7 @@ impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
-        let known = known.chain([&crate::symbols::RUN]);
+        let known = known.chain([&crate::symbols::RUN, &crate::brushes::RUN]);
         let known = known.chain([
             &crate::export::RUN,
             &crate::screens::RUN,
@@ -166,16 +166,22 @@ impl DialogSide for Dialogs {
         !documents::is_missing(window.id, control.id)
             && !swatches::is_missing(window.id, control.id)
             && !crate::symbols::is_missing(window.id, control.id)
+            && !crate::brushes::is_missing(window.id, control.id)
             && !crate::effects::is_missing(window.id, control.id)
             && !crate::screens::is_missing(window.id, control.id)
             && !crate::find::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
     }
 
+    fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
+        crate::brushes::has_choice(window.id, control.id, choice)
+    }
+
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         documents::opens(cx, window, values);
         swatches::opens(cx, window, values);
         crate::symbols::opens(cx, window, values);
+        crate::brushes::opens(cx, window, values);
         crate::export::opens(cx, window, values);
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
@@ -218,6 +224,7 @@ impl DialogSide for Dialogs {
     ) -> bool {
         swatches::own(ui, part, values)
             || crate::symbols::own(ui, part, values)
+            || crate::brushes::own(ui, part, values)
             || crate::screens::own(ui, cx, part, values)
             || crate::tool_options::own(ui, part, values)
     }
@@ -242,6 +249,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::symbols::RUN {
             return crate::symbols::runs(cx, &values);
+        }
+        if [crate::brushes::RUN, "brush.create"].contains(&command) {
+            return crate::brushes::runs(cx, window.id, &values);
         }
         if crate::find::is_smart(command) {
             return crate::find::runs(cx, &values);
@@ -384,6 +394,7 @@ pub fn register(app: &mut AppBuilder) {
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
             colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
             swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
+            crate::brushes::BRUSHES => Box::new(crate::brushes::BrushPanel::new(spawn, window)),
             crate::symbols::SYMBOLS => Box::new(crate::symbols::SymbolPanel::new(spawn, window)),
             gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
             wand::PANEL => Box::new(TablePanel::new(window, wand::WandPanel::new(spawn))),

@@ -40,6 +40,9 @@ pub struct CreateDrawingParams {
     /// The swatches it begins with (default none): those in no group, and color groups.
     #[serde(default)]
     pub swatches: Vec<NewSwatches>,
+    /// The brushes it begins with (default none).
+    #[serde(default)]
+    pub brushes: Vec<NewBrush>,
     /// Its layers come next.
     #[serde(skip)]
     pub without_layer: bool,
@@ -109,6 +112,9 @@ impl Command for CreateDrawing {
         }
         for all in p.swatches {
             build::swatches(tx, &path, all.group, all.swatches)?;
+        }
+        for new in p.brushes {
+            brush::add(tx, &path, None, new.name, new.set)?;
         }
         let layers = child(&path, LAYERS)?;
         let layer = match p.without_layer {

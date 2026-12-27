@@ -244,7 +244,10 @@ pub fn follow_paint(state: &mut DrawState, stage: &Stage) {
         }
         if view.is_a(&PrimType::ART_PATH) {
             let names = view.attr_names().into_iter();
-            let paint = names.filter(|n| n.starts_with("fill:") || n.starts_with("stroke:"));
+            // (A brush is not on what is new, as Illustrator has it at first.)
+            let paint = names.filter(|n| {
+                (n.starts_with("fill:") || n.starts_with("stroke:")) && *n != "stroke:brush"
+            });
             let paint = paint.filter_map(|n| Some((n.to_owned(), view.value(n)?.clone())));
             state.paint = paint.collect();
             break;

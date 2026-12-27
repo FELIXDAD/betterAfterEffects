@@ -24,6 +24,15 @@ pub enum Heading {
     Down,
 }
 
+/// A brush that is made with something else, without artwork.
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+pub struct NewBrush {
+    pub name: String,
+    /// `brush_kind`, `diameter` …: as in `brush.create`.
+    #[serde(default)]
+    pub set: BTreeMap<String, Value>,
+}
+
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct BrushOutput {
     pub brush: PrimPath,
@@ -122,6 +131,37 @@ impl Command for CreateBrush {
     }
 }
 
+impl Heading {
+    /// What turns artwork that goes that way to the right.
+    fn turn(self) -> Affine {
+        let turn = match self {
+            Heading::Right => 0.0,
+            Heading::Left => 180.0,
+            Heading::Up => 90.0,
+            Heading::Down => -90.0,
+        };
+        Affine::rotate(f64::to_radians(turn))
+    }
+}
+
+/// Has the artwork of `brush` go along a path as it goes to `heading` now.
+fn turn(tx: &mut Transaction<'_>, brush: &PrimPath, heading: Heading) -> Result<(), CommandError> {
+    let view = tx.stage().require_prim(brush)?;
+    let [w, h] = match view.value("size") {
+        Some(Value::Vec2(size)) if heading != Heading::Right => *size,
+        _ => return Ok(()),
+    };
+    let area = heading
+        .turn()
+        .transform_rect_bbox(Rect::new(0.0, 0.0, w, h));
+    let to = Affine::translate(-Vec2::new(area.x0, area.y0)) * heading.turn();
+    for art in query::artwork(tx.stage(), brush) {
+        shift(tx, &art, to)?;
+    }
+    let size = Value::Vec2([area.width(), area.height()]);
+    set(tx, brush, "size", size)
+}
+
 /// Copies of `objects` become the artwork of `brush`.
 fn fill(
     tx: &mut Transaction<'_>,
@@ -130,13 +170,7 @@ fn fill(
     heading: Heading,
 ) -> Result<(), CommandError> {
     let objects = in_order(tx.stage(), outermost(objects));
-    let turn = match heading {
-        Heading::Right => 0.0,
-        Heading::Left => 180.0,
-        Heading::Up => 90.0,
-        Heading::Down => -90.0,
-    };
-    let turn = Affine::rotate(f64::to_radians(turn));
+    let turn = heading.turn();
     let mut all: Option<Rect> = None;
     for object in &objects {
         require_art(tx.stage(), object)?;
@@ -211,6 +245,7 @@ pub struct UpdateBrushParams {
     /// Other artwork for an art brush.
     #[serde(default)]
     pub objects: Vec<PrimPath>,
+    /// Which way that, or the artwork it has, goes along a path.
     #[serde(default)]
     pub heading: Heading,
 }
@@ -246,6 +281,7 @@ impl Command for UpdateBrush {
             set(tx, &p.brush, &attr, value)?;
         }
         match (p.objects.is_empty(), is_art) {
+            (true, true) => turn(tx, &p.brush, p.heading),
             (true, _) => Ok(()),
             (_, true) => fill(tx, &p.brush, &p.objects, p.heading),
             (_, false) => Err(fail(format!("{} has no artwork", p.brush))),

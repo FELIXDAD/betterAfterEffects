@@ -1,7 +1,7 @@
 //! The pencil and the paintbrush: a line that is drawn is a path of smooth curves when it is let go
 //! of.
 // Covers in part: `ai:tool/Adobe Freehand Tool`: new paths, no changing of the selected one, no smoothing with Alt, of its options those of changing paths are missing, not compared with Illustrator in a window yet
-// Covers in part: `ai:tool/Adobe Brush Tool`: a plain stroke, no brush along it
+// Covers in part: `ai:tool/Adobe Brush Tool`: with calligraphic and art brushes, no changing of the selected path, not compared with Illustrator in a window yet
 
 use bae_draw::fit;
 use bae_ui::PanelContext;
@@ -101,6 +101,11 @@ impl Freehand {
             set.entry("stroke:color".into()).or_insert(black);
             set.entry("stroke:width".into())
                 .or_insert(Value::Float(1.0));
+        }
+        if tool == Tool::Paintbrush
+            && let Some(brush) = crate::brushes::current(cx.stage, state)
+        {
+            set.insert("stroke:brush".into(), bae_model::Value::PrimRef(brush));
         }
         let name = bae_draw::commands::new_name("path");
         let params = json!({

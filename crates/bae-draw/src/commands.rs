@@ -45,7 +45,7 @@ use bae_model::making::{child, create, ensure_folder, fail, outermost, set};
 pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
-pub use brush::{BrushOutput, BrushesOutput, Heading};
+pub use brush::{BrushOutput, BrushesOutput, Heading, NewBrush};
 pub use builder::faces;
 pub use by_hand::{knifed, loose};
 pub use drawing::{ColorMode, DrawingOutput};

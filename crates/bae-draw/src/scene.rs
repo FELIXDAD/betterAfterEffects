@@ -660,6 +660,39 @@ impl<'s> Painter<'s> {
         out
     }
 
+    /// A picture of the brush at `path`: an ellipse as large as it is at a stroke width of 1, or
+    /// the artwork as long as it is itself. The size is that of a page around it.
+    pub fn brush_sample(&self, path: &PrimPath) -> Option<(VectorScene, [f64; 2])> {
+        let brush = self.with_brush(path)?;
+        let view = self.stage.prim(path)?;
+        let (long, page) = match (&*brush, view.value("size")) {
+            (crate::brush::Brush::Art(_), Some(Value::Vec2([w, _]))) => {
+                let high = 2.0 * brush.reach(1.0);
+                (*w, [w * 1.04, (high * 1.1).max(w * 0.1)])
+            }
+            _ => {
+                let side = (2.2 * brush.reach(1.0)).max(32.0);
+                (1e-3, [side; 2])
+            }
+        };
+        let mut line = BezPath::new();
+        line.move_to((-long / 2.0, 0.0));
+        line.line_to((long / 2.0, 0.0));
+        let transform = Affine::translate((page[0] / 2.0, page[1] / 2.0));
+        let one = |(path, color)| {
+            DrawItem::Fill(FillDraw {
+                path,
+                transform,
+                rule: FillRule::NonZero,
+                brush: Brush::Solid(color),
+                opacity: 1.0,
+            })
+        };
+        let all = brush.along(&line, 1.0, [0.0, 0.0, 0.0, 1.0]).into_iter();
+        let items = all.map(one).collect();
+        Some((VectorScene { items }, page))
+    }
+
     /// What a stroke with a brush covers of `path`, the lowest first, and its colors. `None`: it
     /// has none, or none that is known.
     fn brushed(

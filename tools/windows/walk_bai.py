@@ -30,6 +30,7 @@ WORDS = {
               "Export Options": "导出选项", "Place...": "置入...",
               "Find And Replace...": "查找和替换...", "Replace & Find": "替换和查找", "Find:": "查找：",
               "Replace With:": "替换为：", "Replace": "替换", "Done": "完成",
+              "Brushes": "画笔", "Flat, 6 pt": "6 点平头",
               "Arrange": "排列", "Stylize": "风格化", "Drop Shadow...": "投影...", "Drop Shadow": "投影",
               "Appearance": "外观", "Export for Screens...": "导出为多种屏幕所用格式...",
               "Export for Screens": "导出为多种屏幕所用格式",
@@ -475,6 +476,15 @@ def alone(w):
     press("Esc")
     w.settle(2)
     w.step("group_left", not bar(), "Esc: out of it")
+    # A brush: the paintbrush draws with the first one, a click gives another.
+    w.step("panel_brushes", w.open_panel("Brushes"), "Window > Brushes shows those a new document has")
+    w.drag("B", (0.84, 0.10), (0.94, 0.20))
+    brushed = len(re.findall(r"stroke:brush: ", w.tree("/drawings")))
+    w.step("paintbrush", brushed == 1, f"B and a drag: {brushed} stroke with a brush")
+    before = w.tree("/drawings")
+    hand.click(w.middle("Flat, 6 pt") or w.canvas(0.99, 0.99))
+    w.settle(2)
+    w.step("brush_given", w.tree("/drawings") != before, "a click on another brush: the line is drawn with that")
     w.step("panel_attributes", w.open_panel("Attributes") and w.rect("Overprint Fill"), "Window > Attributes")
 
 

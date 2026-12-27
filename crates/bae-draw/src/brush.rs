@@ -271,9 +271,11 @@ impl Leg {
         if to.hypot2() < 1e-18 {
             to = self.curve.p3 - self.curve.p0;
         }
-        match to.hypot() {
-            0.0 => Vec2::new(1.0, 0.0),
-            long => to / long,
+        let long = to.hypot();
+        if long > 0.0 {
+            to / long
+        } else {
+            Vec2::new(1.0, 0.0)
         }
     }
 }

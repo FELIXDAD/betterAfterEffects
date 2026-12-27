@@ -354,7 +354,7 @@ panel ai.graphic_styles "Graphic Styles" "图形样式"
 
 panel ai.brushes "Brushes" "画笔"
   menu
-    item new "New Brush..." "新建画笔..." opens=ai.new_brush
+    item new "New Brush..." "新建画笔..."
     item duplicate "Duplicate Brush" "复制画笔"
     item delete "Delete Brush" "删除画笔"
     line
@@ -372,7 +372,7 @@ panel ai.brushes "Brushes" "画笔"
     item view_list "List View" "列表视图"
     line
     item object_options "Options of Selected Object..." "所选对象的选项..." opens=ai.brush.selected
-    item options "Brush Options..." "画笔选项..." opens=ai.brush.calligraphic
+    item options "Brush Options..." "画笔选项..."
     line
     menu libraries "Open Brush Library" "打开画笔库"
     item save_library "Save Brush Library..." "存储画笔库..."

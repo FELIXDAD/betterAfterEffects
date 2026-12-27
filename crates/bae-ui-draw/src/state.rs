@@ -126,6 +126,11 @@ pub struct DrawState {
     pub recent: Vec<Mixed>,
     /// The swatches that are selected in their panel, and color groups.
     pub swatches: Vec<PrimPath>,
+    /// The brushes that are selected in their panel, the one a dialog is asked for, and the one the
+    /// paintbrush draws with.
+    pub brushes: Vec<PrimPath>,
+    pub asked_brush: Option<PrimPath>,
+    pub brush: Option<PrimPath>,
     /// The symbols that are selected in their panel, and the one a dialog is asked for.
     pub symbols: Vec<PrimPath>,
     pub symbol: Option<PrimPath>,
@@ -220,6 +225,9 @@ impl Default for DrawState {
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
+            brushes: Vec::new(),
+            asked_brush: None,
+            brush: None,
             symbols: Vec::new(),
             symbol: None,
             clicked: Point::ZERO,

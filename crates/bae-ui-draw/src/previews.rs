@@ -1,11 +1,13 @@
-//! Small pictures of layers and objects, for the Layers panel, and of symbols. They are made on another thread once
-//! nothing has changed for a moment, and again only where something looks otherwise.
+//! Small pictures of layers and objects, for the Layers panel, and of symbols and brushes. They are
+//! made on another thread once nothing has changed for a moment, and again only where something
+//! looks otherwise.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bae_interop_ai::export::{Pages, drawn};
+use bae_draw::scene::Painter;
+use bae_interop_ai::export::{DrawnPage, Pages, drawn};
 use bae_model::{PrimPath, PrimType};
 use bae_ui::PanelContext;
 use bae_ui::files::ProjectFile;
@@ -90,17 +92,26 @@ impl Previews {
         let work = move || {
             bae_gpu::warm_up::lower_priority();
             for art in asked {
-                // (A symbol is what is in it.)
-                let is_symbol = stage.prim(&art).is_some_and(|v| v.is_a(&PrimType::SYMBOL));
-                let of = match is_symbol {
-                    true => bae_draw::query::artwork(&stage, &art),
-                    false => vec![art.clone()],
+                let is = |t: &PrimType| stage.prim(&art).is_some_and(|v| v.is_a(t));
+                let is_brush = is(&PrimType::BRUSH);
+                let page = if is_brush {
+                    let painter = Painter::new(&stage, &drawing, &sources);
+                    painter.brush_sample(&art).map(|(scene, size)| DrawnPage {
+                        name: String::new(),
+                        scene,
+                        size,
+                    })
+                } else {
+                    // (A symbol is what is in it.)
+                    let of = match is(&PrimType::SYMBOL) {
+                        true => bae_draw::query::artwork(&stage, &art),
+                        false => vec![art.clone()],
+                    };
+                    if of.is_empty() {
+                        continue;
+                    }
+                    drawn(&stage, &drawing, &sources, &Pages::Objects(of)).pop()
                 };
-                if of.is_empty() {
-                    continue;
-                }
-                let of = Pages::Objects(of);
-                let page = drawn(&stage, &drawing, &sources, &of).pop();
                 let hash = page
                     .as_ref()
                     .map_or(0, |page| page.scene.content_hash() | 1);
@@ -110,7 +121,9 @@ impl Previews {
                 let picture = page.map(|page| {
                     let scale = most / page.size[0].max(page.size[1]).max(1e-3);
                     let size = page.size.map(|v| (v * scale).round().max(1.0) as u32);
-                    let pixels = page.pixels(scale, size, None);
+                    // (Strokes with a brush are black there: they need something light below.)
+                    let ground = is_brush.then_some([227; 3]);
+                    let pixels = page.pixels(scale, size, ground);
                     let size = size.map(|v| v as usize);
                     let image = ColorImage::from_rgba_unmultiplied(size, &pixels);
                     ctx.load_texture("artwork", image, TextureOptions::LINEAR)
