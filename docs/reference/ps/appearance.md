@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 331 对记录、2146 条用例。322 对包含 layout 数组，共 1400 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 331 对记录、2147 条用例。322 对包含 layout 数组，共 1401 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -111,7 +111,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [颜色与通道输入边界](interaction/color-ranges.md) | 31 | 1 | 0 | 0 | — |
 | [颜色设置](interaction/color-settings.md) | 2 | 1 | 0 | 0 | — |
 | [颜色表](interaction/color-table.md) | 2 | 1 | 0 | 0 | — |
-| [颜色](interaction/color.md) | 4 | 3 | 1 | 1 | 18 |
+| [颜色](interaction/color.md) | 5 | 4 | 1 | 1 | 18 |
 | [图层复合导出到文件](interaction/comps-to-files.md) | 2 | 1 | 0 | 0 | — |
 | [将图层复合导出到 PDF（未保存）](interaction/comps-to-pdf-unsaved.md) | 2 | 1 | 0 | 0 | — |
 | [将图层复合导出到 PDF](interaction/comps-to-pdf.md) | 2 | 1 | 0 | 0 | — |
