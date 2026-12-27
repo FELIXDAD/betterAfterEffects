@@ -202,6 +202,8 @@ pub struct Shows {
     pub video_names: bool,
     pub audio_names: bool,
     pub waves: bool,
+    /// A picture at the beginning of a clip.
+    pub pictures: bool,
 }
 
 impl Default for Shows {
@@ -211,6 +213,7 @@ impl Default for Shows {
             video_names: true,
             audio_names: false,
             waves: true,
+            pictures: true,
         }
     }
 }

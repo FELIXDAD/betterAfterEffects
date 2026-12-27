@@ -2,7 +2,7 @@
 //! sequence is as an item of it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bae_edit::query;
 use bae_import::ImportDefaults;
@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use crate::actions;
 use crate::dialogs;
 use crate::habits::Habits;
+use crate::pictures::Pictures;
 use crate::session::SharedEdit;
 use crate::windows::{self, State};
 
@@ -59,6 +60,7 @@ impl ItemKind for Sequences {
 pub(crate) struct EditSide {
     pub program: SharedEdit,
     pub source: SharedEdit,
+    pub pictures: std::sync::Mutex<Pictures>,
 }
 
 /// Whether `file` is a project itself, ours or After Effects': opened, not imported.
@@ -205,6 +207,22 @@ impl ProjectSide for EditSide {
             params["parent"] = json!(folder);
         }
         cx.invoke_with("folder.create", params);
+    }
+
+    /// What a file shows first; the rest have their icon.
+    fn thumbnail(&self, ui: &mut Ui, cx: &PanelContext<'_>, item: Item<'_>, at: Rect) -> bool {
+        let of = (cx.stage, cx.resources);
+        let mut pictures = self.pictures.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(picture) = pictures.of(ui.ctx(), of, item.path, Time::ZERO) else {
+            return false;
+        };
+        let size = picture.size_vec2();
+        let fits = (at.width() / size.x).min(at.height() / size.y);
+        let place = Rect::from_center_size(at.center(), size * fits);
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        ui.painter()
+            .image(picture.id(), place, whole, Color32::WHITE);
+        true
     }
 
     fn footer(&self, ui: &mut Ui, cx: &mut PanelContext<'_>, at: Rect) -> Footer {

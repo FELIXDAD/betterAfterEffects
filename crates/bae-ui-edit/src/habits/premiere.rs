@@ -313,6 +313,10 @@ pub static PREMIERE: Habits = Habits {
         ),
         ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),
         (
+            "show_thumbnails",
+            ("timeline.show", r#"{"what":"pictures"}"#),
+        ),
+        (
             "show_audio_names",
             ("timeline.show", r#"{"what":"audio_names"}"#),
         ),

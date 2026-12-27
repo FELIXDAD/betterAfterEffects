@@ -16,6 +16,7 @@ mod markers;
 mod meters;
 mod mixer;
 mod monitor;
+mod pictures;
 mod play;
 mod project;
 mod session;
@@ -65,6 +66,7 @@ impl AppModule for EditUiModule {
         let craft: Arc<dyn bae_ui::Craft> = Arc::new(craft::EditCraft::new(&session));
         let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         bae_ui_panels::import::register_text();
+        bae_ui_panels::thumbnails::register(app);
         app.insert_resource(session.clone());
         actions::register(app, habits);
         let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));
@@ -212,6 +214,7 @@ impl AppModule for EditUiModule {
                     let side = project::EditSide {
                         program: session.clone(),
                         source: source.clone(),
+                        pictures: Default::default(),
                     };
                     Box::new(ProjectPanel::new(
                         std::sync::Arc::new(side),

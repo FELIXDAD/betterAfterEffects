@@ -178,7 +178,9 @@ fn picture(file: &Path, frame: i64, last: &mut Option<Open>) -> Option<ColorImag
     if w == 0 || h == 0 {
         return None;
     }
-    let scale = (SIZE[0] / f64::from(w)).min(SIZE[1] / f64::from(h)).min(1.0);
+    let scale = (SIZE[0] / f64::from(w))
+        .min(SIZE[1] / f64::from(h))
+        .min(1.0);
     let side = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
     let (width, height) = (side(w), side(h));
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);

@@ -1450,6 +1450,7 @@ dependencies = [
  "bae-aex",
  "bae-anim",
  "bae-app",
+ "bae-color",
  "bae-effects",
  "bae-gpu",
  "bae-import",

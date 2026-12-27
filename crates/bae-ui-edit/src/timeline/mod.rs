@@ -8,6 +8,7 @@ mod ends;
 mod heads;
 mod paint;
 mod scale;
+mod thumbs;
 mod waves;
 
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::effects::Lists;
 use crate::habits::Hold;
 use crate::markers;
 use crate::monitor::PartDrag;
+use crate::pictures::Pictures;
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use crate::windows::{self, State};
 use drag::{Drag, Grip, Held};
@@ -55,6 +57,7 @@ pub(crate) struct TimelinePanel {
     grip: Option<Grip>,
     settling: Option<Settling>,
     waves: waves::Waves,
+    pictures: Pictures,
     /// What comes from another panel, and the items it is.
     guests: Option<(Coming, Grip)>,
     /// A track whose name is written, that name, and whether it has not begun yet.
@@ -90,6 +93,7 @@ impl TimelinePanel {
             grip: None,
             settling: None,
             waves: waves::Waves::default(),
+            pictures: Pictures::default(),
             guests: None,
             naming: None,
             marks: None,
@@ -283,6 +287,20 @@ impl TimelinePanel {
             look.gap(&ui.painter_at(tracks), &rows, track, gap);
         }
         look.tracks(&ui.painter_at(tracks), shown, &rows);
+        if shows.pictures {
+            let of = (cx.stage, cx.resources);
+            let clips = waves::Shown {
+                timeline: shown,
+                rows: &rows,
+                scale,
+            };
+            thumbs::draw(
+                &mut self.pictures,
+                &ui.painter_at(rows.halves[0]),
+                of,
+                &clips,
+            );
+        }
         if shows.waves {
             let of = (cx.stage, cx.resources);
             let color = |clip: &Clip| look.sound(clip);
