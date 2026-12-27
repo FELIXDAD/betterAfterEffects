@@ -979,7 +979,8 @@ fn a_frame_is_held() {
         (vec![("where", text("in"))], Some(4.0)),
         (vec![("where", text("out"))], Some(5.96)),
         (vec![("where", text("playhead"))], Some(4.6)),
-        (vec![("frame", text("00:00:05:05"))], Some(5.2)),
+        // (The film says no rate: thirty a second.)
+        (vec![("frame", text("00:00:05:06"))], Some(5.2)),
         (
             vec![("where", text("sequence")), ("frame", text("00:00:03:00"))],
             Some(5.0),
