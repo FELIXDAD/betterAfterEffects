@@ -1197,6 +1197,17 @@
       "property": "protectTexture",
       "checked": true,
       "screenshot": "brush-settings-switches.png"
+    },
+    {
+      "id": "PS-BRUSHSETTINGS-078",
+      "covers": [
+        "ps:panel/static.brushstyler",
+        "ps:menu/window-1025"
+      ],
+      "start": "普通像素层 A，无选区，画笔设置在前",
+      "action": "单击面板菜单按钮 (3277, 447)",
+      "result": "共 6 项，灰显 4 项，另有 2 条分隔线。",
+      "screenshot": "popup-brush-settings.png"
     }
   ],
   "layout": [
@@ -1914,6 +1925,223 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        233,
+        214
+      ],
+      "size": [
+        155.33,
+        142.67
+      ],
+      "origin": [
+        2194.67,
+        291.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1026,
+          "label": "新建画笔预设",
+          "en": "New Brush Preset",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-128"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            151.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 5817,
+          "label": "清除画笔控制",
+          "en": "Clear Brush Controls",
+          "submenu": false,
+          "shortcutRef": "panels-129"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 5819,
+          "label": "复位所有锁定设置",
+          "en": "Reset All Locked Settings",
+          "submenu": false,
+          "shortcutRef": "panels-130"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 5818,
+          "label": "将纹理拷贝到其它工具",
+          "en": "Copy Texture to Other Tools",
+          "submenu": false,
+          "shortcutRef": "panels-131"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            151.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7944,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7945,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            5.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            151.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            33.33,
+            71.33,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            96.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            151.33,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-BRUSHSETTINGS-078",
+      "screenshot": "popup-brush-settings.png",
+      "originPx": [
+        3292,
+        437
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#6D6D6D",
+        "#A0A0A0",
+        "#C0C0C0",
+        "#6D6D9B",
+        "#F0C79B"
       ]
     }
   ],
