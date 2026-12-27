@@ -1,0 +1,331 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-LAYERS-005](layers.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-LAYEROPTIONS-001",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "普通像素层 A 选中，无选区。图层面板在前",
+      "action": "单击面板菜单 (3822, 935)，再点“面板选项” (3684, 1808)",
+      "result": "缩览图选小，内容选整个文档。填充图层默认蒙版、扩展新效果、为副本添加后缀、排序时在画布预览均勾选。图层蒙版徽章未勾。",
+      "screenshot": "layers-options.png",
+      "nativeCommand": 1132,
+      "sourceCase": "PS-LAYERS-005"
+    },
+    {
+      "id": "PS-LAYEROPTIONS-002",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "图层面板选项，初次打开",
+      "action": "单击取消 (2105, 508)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        526,
+        843
+      ],
+      "size": [
+        350.67,
+        562.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无",
+          "rect": [
+            37.33,
+            72.0,
+            70.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "None",
+          "accessKey": "N",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "小缩览图",
+          "rect": [
+            37.33,
+            105.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Small Thumbnail",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "中缩览图",
+          "rect": [
+            37.33,
+            158.67,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Medium Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "大缩览图",
+          "rect": [
+            37.33,
+            237.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Large Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "图层边界",
+          "rect": [
+            37.33,
+            348.0,
+            109.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Layer Bounds",
+          "accessKey": "L",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "整个文档",
+          "rect": [
+            37.33,
+            374.67,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Entire Document",
+          "accessKey": "E",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "在填充图层上使用默认蒙版",
+          "rect": [
+            17.33,
+            421.33,
+            218.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Default Masks on Fill Layers",
+          "accessKey": "M",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "扩展新效果",
+          "rect": [
+            17.33,
+            447.33,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Expand New Effects",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "将 “拷贝” 添加到拷贝的图层和组",
+          "rect": [
+            17.33,
+            474.0,
+            248.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Copy Suffix",
+          "accessKey": "C",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "重新排序图层时在画布上预览",
+          "rect": [
+            17.33,
+            500.67,
+            204.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Canvas Preview During Reordering",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示图层蒙版徽章",
+          "rect": [
+            17.33,
+            527.33,
+            137.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Layer Mask Badges",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            280.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            280.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#E1E1E1",
+        "#161616",
+        "#171717",
+        "#262626",
+        "#3C3C3C"
+      ],
+      "screenshot": "layers-options.png",
+      "originPx": [
+        1646,
+        369
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "小缩览图",
+          "rect": [
+            68.67,
+            100.0,
+            31.33,
+            31.33
+          ]
+        },
+        {
+          "label": "中缩览图",
+          "rect": [
+            68.67,
+            140.67,
+            56.0,
+            56.0
+          ]
+        },
+        {
+          "label": "大缩览图",
+          "rect": [
+            68.67,
+            206.67,
+            81.33,
+            81.33
+          ]
+        }
+      ],
+      "case": "PS-LAYEROPTIONS-001"
+    }
+  ]
+}
