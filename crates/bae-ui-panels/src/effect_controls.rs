@@ -341,6 +341,11 @@ pub trait ControlsSide {
         let _ = (ui, cx, of, beside);
     }
 
+    /// Above the parameters of an open one.
+    fn above(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, of: &Controls) {
+        let _ = (ui, cx, of);
+    }
+
     /// Draws the whole row of `param` another way. `false`: as usual.
     fn own_row(
         &mut self,
