@@ -10,7 +10,7 @@ use bae_model::{PrimPath, PrimType, Stage};
 use bae_prefs::PrefsStore;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::icons::{self, Icon};
-use bae_ui::{Invocation, PanelContext, tr};
+use bae_ui::{Invocation, PanelContext, tr, widgets};
 use bae_ui_panels::columns::Column;
 use bae_ui_panels::project::{
     Chosen, Facts, Footer, Item, ItemKind, Kind, On, OpenFolder, ProjectPanel, ProjectSide, View,
@@ -144,29 +144,99 @@ impl ProjectSide for EditSide {
         &[View::List, View::Icons]
     }
 
+    fn look(&self) -> Look {
+        self.program.lock().habits.list
+    }
+
+    fn title(&self, cx: &PanelContext<'_>) -> Option<String> {
+        let saved = cx.resources.get::<bae_ui::files::ProjectFile>();
+        let name = saved.and_then(|p| Some(p.get()?.file_stem()?.to_string_lossy().into_owned()));
+        let name = name.unwrap_or_else(|| tr("Untitled Project").to_owned());
+        Some(tr("Project: {}").replace("{}", &name))
+    }
+
+    fn beside(&self, ui: &mut Ui, _: &PanelContext<'_>, shown: usize) {
+        let selected = self.program.lock().items.len();
+        let text = match selected {
+            0 => tr("{} items").replace("{}", &shown.to_string()),
+            _ => {
+                let text = tr("{} of {} items selected");
+                let text = text.replacen("{}", &selected.to_string(), 1);
+                text.replacen("{}", &shown.to_string(), 1)
+            }
+        };
+        let text = egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DIM);
+        ui.add(egui::Label::new(text).truncate());
+    }
+
     fn footer(&self, ui: &mut Ui, cx: &mut PanelContext<'_>, at: Rect) -> Footer {
         let mut footer = Footer::default();
-        let button = |ui: &mut Ui, x: f32, icon: Icon, tip: &str| {
-            let place = Rect::from_center_size(pos2(x, at.center().y), vec2(22.0, 22.0));
-            let r = ui.put(place, |ui: &mut Ui| icons::button(ui, icon, 22.0, false));
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(tip)));
-            r.on_hover_text(tr(tip))
+        let button = |ui: &mut Ui, x: f32, icon: Icon, tip: &str, works: bool| {
+            let place = Rect::from_center_size(pos2(x, at.center().y), vec2(24.0, 22.0));
+            let put = ui.scope_builder(egui::UiBuilder::new().max_rect(place), |ui| {
+                ui.add_enabled_ui(works, |ui| icons::button(ui, icon, 22.0, false))
+                    .inner
+            });
+            let r = put.inner;
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, works, tr(tip)));
+            let r = r.on_hover_text(tr(tip));
+            r.on_disabled_hover_text(format!("{}: {}", tr(tip), tr("Not made yet")))
         };
-        let left = at.left();
-        if button(ui, left + 16.0, Icon::PaneSwitches, "List View").clicked() {
+        // (From the left as they were measured, from the right as they are there.)
+        let left = |x: f32| at.left() + x;
+        let right = |n: f32| at.right() - 16.0 - n * 28.0;
+        button(
+            ui,
+            left(30.0),
+            Icon::Pen,
+            "The project can be changed",
+            false,
+        );
+        if button(ui, left(62.0), Icon::PaneSwitches, "List View", true).clicked() {
             footer.view = Some(View::List);
         }
-        if button(ui, left + 40.0, Icon::CompButton, "Icon View").clicked() {
+        if button(ui, left(94.0), Icon::CompButton, "Icon View", true).clicked() {
             footer.view = Some(View::Icons);
         }
-        let right = at.right();
-        footer.new_folder = button(ui, right - 64.0, Icon::Folder, "New Bin").clicked();
-        let new = button(ui, right - 40.0, Icon::Add, "New Sequence");
+        // (What does nothing yet goes first where there is no room.)
+        let room = right(5.0);
+        if room > left(126.0) {
+            button(
+                ui,
+                left(126.0),
+                Icon::RegionOfInterest,
+                "Freeform View",
+                false,
+            );
+        }
+        if room > left(225.0) {
+            let place = Rect::from_x_y_ranges(left(148.0)..=left(225.0), at.y_range());
+            ui.add_enabled_ui(false, |ui| {
+                let name = tr("Size of the pictures");
+                widgets::ae_slider(ui, place, &mut 0.3, 0.0..=1.0, name)
+                    .on_disabled_hover_text(format!("{name}: {}", tr("Not made yet")));
+            });
+        }
+        if room > left(253.0) {
+            button(ui, left(253.0), Icon::SortUp, "Sort Icons", false);
+        }
+        if right(4.0) > left(110.0) {
+            button(
+                ui,
+                right(4.0),
+                Icon::DistributeLeftEdge,
+                "Automate to Sequence",
+                false,
+            );
+        }
+        button(ui, right(3.0), Icon::Search, "Find...", false);
+        footer.new_folder = button(ui, right(2.0), Icon::Folder, "New Bin", true).clicked();
+        let new = button(ui, right(1.0), Icon::Add, "New Sequence", true);
         footer.new_from = Some(new.rect);
         if new.clicked() {
             Self::new_sequence(cx);
         }
-        footer.delete = button(ui, right - 16.0, Icon::Trash, "Clear").clicked();
+        footer.delete = button(ui, right(0.0), Icon::Trash, "Clear", true).clicked();
         footer
     }
 

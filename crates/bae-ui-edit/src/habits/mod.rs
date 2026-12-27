@@ -11,6 +11,7 @@ use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
 use bae_ui_panels::columns::Column;
+use bae_ui_panels::project::Look;
 use egui::{Color32, Key, Modifiers};
 use serde_json::Value;
 
@@ -44,6 +45,7 @@ pub struct Habits {
     pub editor: ((usize, usize), (usize, usize)),
     /// Of the Project panel.
     pub columns: &'static [Column],
+    pub list: Look,
     pub colors: Colors,
     /// The default transitions, of pictures and of sounds, until the user has others.
     pub fades: [&'static str; 2],

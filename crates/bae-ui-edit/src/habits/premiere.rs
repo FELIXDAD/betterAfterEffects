@@ -6,6 +6,7 @@ use egui::{Color32, Key};
 
 use bae_ui::icons::Icon;
 use bae_ui_panels::columns::Column;
+use bae_ui_panels::project::Look;
 
 use super::{Button, Colors, Ends, Face, Habits, Held, Hold, Layout, Mark, Monitors};
 use crate::session::Tool;
@@ -602,7 +603,6 @@ pub static PREMIERE: Habits = Habits {
     editor: ((9, 5), (8, 4)),
     columns: &[
         Column::new("Name", 180.0, true, true),
-        Column::new("Label", 23.0, true, false),
         Column::new("Frame Rate", 74.0, true, false),
         Column::new("Media Start", 90.0, true, false),
         Column::new("Media End", 90.0, true, false),
@@ -614,6 +614,11 @@ pub static PREMIERE: Habits = Habits {
         Column::new("File Path", 200.0, false, false),
         Column::new("Comment", 110.0, false, false),
     ],
+    list: Look {
+        row: 24.0,
+        labels_by_name: true,
+        beside: 130.0,
+    },
     colors: Colors {
         picture: 8,
         sound: 14,
@@ -844,6 +849,14 @@ const ZH: &[(&str, &str)] = &[
     ("Rename", "重命名"),
     ("List View", "列表视图"),
     ("Icon View", "图标视图"),
+    ("Project: {}", "项目: {}"),
+    ("{} items", "{} 项"),
+    ("{} of {} items selected", "已选择 {} 项，共 {} 项"),
+    ("Freeform View", "自由变换视图"),
+    ("The project can be changed", "项目可写"),
+    ("Size of the pictures", "缩览图大小"),
+    ("Sort Icons", "排序图标"),
+    ("Automate to Sequence", "自动匹配序列"),
     ("Insert", "插入"),
     ("Overwrite", "覆盖"),
     ("Go to In", "转到入点"),
