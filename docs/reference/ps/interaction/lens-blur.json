@@ -65,25 +65,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             248.67,
             1356.0,
             2032.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2280.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -99,7 +101,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -115,7 +118,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -131,7 +135,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2331.33,
+            115.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -147,7 +159,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2324.67,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Faster"
         },
         {
           "kind": "Button",
@@ -163,7 +183,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2401.33,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "More Accurate"
         },
         {
           "kind": "ComboBox",
@@ -174,7 +202,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "源",
+          "listCase": "PS-LENSFILTERLIST-001",
+          "display": "无",
+          "en": "Source"
         },
         {
           "kind": "Edit",
@@ -190,7 +222,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-004",
+          "display": "0",
+          "field": "模糊焦距",
+          "en": "Blur Focal Distance"
         },
         {
           "kind": "Button",
@@ -206,7 +242,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2320.67,
+            292.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Invert"
         },
         {
           "kind": "ComboBox",
@@ -217,7 +261,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "形状",
+          "listCase": "PS-LENSFILTERLIST-002",
+          "display": "六边形（6）",
+          "en": "Shape"
         },
         {
           "kind": "Edit",
@@ -233,7 +281,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-005",
+          "display": "15",
+          "field": "半径",
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -249,7 +301,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-006",
+          "display": "0",
+          "field": "叶片弯度",
+          "en": "Blade Curvature"
         },
         {
           "kind": "Edit",
@@ -265,7 +321,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-007",
+          "display": "0",
+          "field": "旋转",
+          "en": "Rotation"
         },
         {
           "kind": "Edit",
@@ -281,7 +341,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-008",
+          "display": "0",
+          "field": "亮度",
+          "en": "Brightness"
         },
         {
           "kind": "Edit",
@@ -297,7 +361,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-009",
+          "display": "255",
+          "field": "阈值",
+          "en": "Threshold"
         },
         {
           "kind": "Edit",
@@ -313,7 +381,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-010",
+          "display": "0",
+          "field": "数量",
+          "en": "Amount"
         },
         {
           "kind": "Button",
@@ -329,7 +401,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2330.67,
+            670.0,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Uniform"
         },
         {
           "kind": "Button",
@@ -345,7 +425,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2330.67,
+            686.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Gaussian"
         },
         {
           "kind": "Button",
@@ -361,7 +449,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            2318.67,
+            712.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Monochromatic"
         }
       ],
       "frequentColors": [
@@ -373,46 +469,116 @@
         "#3669AD",
         "#292929"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "深度映射",
+          "en": "Depth Map",
+          "rect": [
+            2330.67,
+            163.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "设置焦点",
+          "en": "Set Focus",
+          "rect": [
+            2320.67,
+            213.33,
+            76.67,
+            26.67
+          ]
+        },
+        {
+          "label": "光圈",
+          "en": "Iris",
+          "rect": [
+            2330.67,
+            321.33,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "镜面高光",
+          "en": "Specular Highlights",
+          "rect": [
+            2330.67,
+            490.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "杂色",
+          "en": "Noise",
+          "rect": [
+            2330.67,
+            592.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "分布",
+          "en": "Distribution",
+          "rect": [
+            2336.67,
+            650.67,
+            22.67,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "lens-blur.png",
       "fields": [
         {
           "label": "模糊焦距",
-          "display": "0"
+          "display": "0",
+          "en": "Blur Focal Distance"
         },
         {
           "label": "半径",
-          "display": "15"
+          "display": "15",
+          "en": "Radius"
         },
         {
           "label": "叶片弯度",
-          "display": "0"
+          "display": "0",
+          "en": "Blade Curvature"
         },
         {
           "label": "旋转",
-          "display": "0"
+          "display": "0",
+          "en": "Rotation"
         },
         {
           "label": "亮度",
-          "display": "0"
+          "display": "0",
+          "en": "Brightness"
         },
         {
           "label": "阈值",
-          "display": "255"
+          "display": "255",
+          "en": "Threshold"
         },
         {
           "label": "数量",
-          "display": "0"
+          "display": "0",
+          "en": "Amount"
         },
         {
           "label": "源",
           "kind": "dropdown",
-          "display": "无"
+          "display": "无",
+          "en": "Source"
         },
         {
           "label": "形状",
           "kind": "dropdown",
-          "display": "六边形（6）"
+          "display": "六边形（6）",
+          "en": "Shape"
         }
       ],
       "styleResizable": true,
@@ -455,6 +621,120 @@
         39.33,
         2264.0,
         1316.67
+      ],
+      "tracks": [
+        {
+          "label": "模糊焦距",
+          "en": "Blur Focal Distance",
+          "rect": [
+            2318.67,
+            271.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            2318.67,
+            272.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "半径",
+          "en": "Radius",
+          "rect": [
+            2321.33,
+            393.33,
+            204.0,
+            8.0
+          ],
+          "thumb": [
+            2348.67,
+            394.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "叶片弯度",
+          "en": "Blade Curvature",
+          "rect": [
+            2318.67,
+            431.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            2318.67,
+            432.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "旋转",
+          "en": "Rotation",
+          "rect": [
+            2318.67,
+            469.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            2318.67,
+            470.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "亮度",
+          "en": "Brightness",
+          "rect": [
+            2318.67,
+            533.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            2318.67,
+            534.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "阈值",
+          "en": "Threshold",
+          "rect": [
+            2321.33,
+            571.33,
+            206.0,
+            8.0
+          ],
+          "thumb": [
+            2518.67,
+            572.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "数量",
+          "en": "Amount",
+          "rect": [
+            2318.67,
+            635.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            2318.67,
+            636.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -469,25 +749,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             248.67,
             710.67,
             146.67,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             395.33,
             39.33,
             16.0,
             671.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -503,7 +785,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -519,7 +802,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -535,7 +819,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            446.0,
+            115.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -551,7 +843,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            439.33,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Faster"
         },
         {
           "kind": "Button",
@@ -567,7 +867,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            516.0,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "More Accurate"
         },
         {
           "kind": "ComboBox",
@@ -578,7 +886,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "源",
+          "listCase": "PS-LENSFILTERLIST-001",
+          "display": "无",
+          "en": "Source"
         },
         {
           "kind": "Edit",
@@ -594,7 +906,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-004",
+          "display": "0",
+          "field": "模糊焦距",
+          "en": "Blur Focal Distance"
         },
         {
           "kind": "Button",
@@ -610,7 +926,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            435.33,
+            292.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Invert"
         },
         {
           "kind": "ComboBox",
@@ -621,7 +945,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "形状",
+          "listCase": "PS-LENSFILTERLIST-002",
+          "display": "六边形（6）",
+          "en": "Shape"
         },
         {
           "kind": "Edit",
@@ -637,7 +965,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-005",
+          "display": "15",
+          "field": "半径",
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -653,7 +985,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-006",
+          "display": "0",
+          "field": "叶片弯度",
+          "en": "Blade Curvature"
         },
         {
           "kind": "Edit",
@@ -669,7 +1005,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-007",
+          "display": "0",
+          "field": "旋转",
+          "en": "Rotation"
         },
         {
           "kind": "Edit",
@@ -685,7 +1025,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-008",
+          "display": "0",
+          "field": "亮度",
+          "en": "Brightness"
         },
         {
           "kind": "Edit",
@@ -701,7 +1045,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-009",
+          "display": "255",
+          "field": "阈值",
+          "en": "Threshold"
         },
         {
           "kind": "Edit",
@@ -717,7 +1065,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-010",
+          "display": "0",
+          "field": "数量",
+          "en": "Amount"
         },
         {
           "kind": "Button",
@@ -733,7 +1085,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            445.33,
+            670.0,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Uniform"
         },
         {
           "kind": "Button",
@@ -749,7 +1109,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            445.33,
+            686.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Gaussian"
         },
         {
           "kind": "Button",
@@ -765,7 +1133,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            433.33,
+            712.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Monochromatic"
         }
       ],
       "frequentColors": [
@@ -777,36 +1153,115 @@
         "#292929",
         "#2C2C2C"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "预览滑块",
+          "en": "Preview Scroll Thumb",
+          "rect": [
+            265.33,
+            711.33,
+            49.33,
+            15.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "深度映射",
+          "en": "Depth Map",
+          "rect": [
+            445.33,
+            163.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "设置焦点",
+          "en": "Set Focus",
+          "rect": [
+            435.33,
+            213.33,
+            76.67,
+            26.67
+          ]
+        },
+        {
+          "label": "光圈",
+          "en": "Iris",
+          "rect": [
+            445.33,
+            321.33,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "镜面高光",
+          "en": "Specular Highlights",
+          "rect": [
+            445.33,
+            490.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "杂色",
+          "en": "Noise",
+          "rect": [
+            445.33,
+            592.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "分布",
+          "en": "Distribution",
+          "rect": [
+            451.33,
+            650.67,
+            22.67,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "lens-blur-min.png",
       "fields": [
         {
           "label": "模糊焦距",
-          "display": "0"
+          "display": "0",
+          "en": "Blur Focal Distance"
         },
         {
           "label": "半径",
-          "display": "15"
+          "display": "15",
+          "en": "Radius"
         },
         {
           "label": "叶片弯度",
-          "display": "0"
+          "display": "0",
+          "en": "Blade Curvature"
         },
         {
           "label": "旋转",
-          "display": "0"
+          "display": "0",
+          "en": "Rotation"
         },
         {
           "label": "亮度",
-          "display": "0"
+          "display": "0",
+          "en": "Brightness"
         },
         {
           "label": "阈值",
-          "display": "255"
+          "display": "255",
+          "en": "Threshold"
         },
         {
           "label": "数量",
-          "display": "0"
+          "display": "0",
+          "en": "Amount"
         }
       ],
       "styleResizable": true,
@@ -849,6 +1304,120 @@
         39.33,
         378.67,
         671.33
+      ],
+      "tracks": [
+        {
+          "label": "模糊焦距",
+          "en": "Blur Focal Distance",
+          "rect": [
+            433.33,
+            271.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            433.33,
+            272.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "半径",
+          "en": "Radius",
+          "rect": [
+            436.0,
+            393.33,
+            204.0,
+            8.0
+          ],
+          "thumb": [
+            463.33,
+            394.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "叶片弯度",
+          "en": "Blade Curvature",
+          "rect": [
+            433.33,
+            431.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            433.33,
+            432.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "旋转",
+          "en": "Rotation",
+          "rect": [
+            433.33,
+            469.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            433.33,
+            470.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "亮度",
+          "en": "Brightness",
+          "rect": [
+            433.33,
+            533.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            433.33,
+            534.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "阈值",
+          "en": "Threshold",
+          "rect": [
+            436.0,
+            571.33,
+            206.0,
+            8.0
+          ],
+          "thumb": [
+            633.33,
+            572.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "数量",
+          "en": "Amount",
+          "rect": [
+            433.33,
+            635.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            433.33,
+            636.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -863,25 +1432,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             248.67,
             1012.0,
             1100.0,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             1348.67,
             39.33,
             16.0,
             972.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -897,7 +1468,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -913,7 +1485,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -929,7 +1502,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1399.33,
+            115.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -945,7 +1526,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1392.67,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Faster"
         },
         {
           "kind": "Button",
@@ -961,7 +1550,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1469.33,
+            137.33,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "More Accurate"
         },
         {
           "kind": "ComboBox",
@@ -972,7 +1569,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "源",
+          "listCase": "PS-LENSFILTERLIST-001",
+          "display": "无",
+          "en": "Source"
         },
         {
           "kind": "Edit",
@@ -988,7 +1589,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-004",
+          "display": "0",
+          "field": "模糊焦距",
+          "en": "Blur Focal Distance"
         },
         {
           "kind": "Button",
@@ -1004,7 +1609,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1388.67,
+            292.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Invert"
         },
         {
           "kind": "ComboBox",
@@ -1015,7 +1628,11 @@
             120.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "形状",
+          "listCase": "PS-LENSFILTERLIST-002",
+          "display": "六边形（6）",
+          "en": "Shape"
         },
         {
           "kind": "Edit",
@@ -1031,7 +1648,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-005",
+          "display": "15",
+          "field": "半径",
+          "en": "Radius"
         },
         {
           "kind": "Edit",
@@ -1047,7 +1668,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-006",
+          "display": "0",
+          "field": "叶片弯度",
+          "en": "Blade Curvature"
         },
         {
           "kind": "Edit",
@@ -1063,7 +1688,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-007",
+          "display": "0",
+          "field": "旋转",
+          "en": "Rotation"
         },
         {
           "kind": "Edit",
@@ -1079,7 +1708,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-008",
+          "display": "0",
+          "field": "亮度",
+          "en": "Brightness"
         },
         {
           "kind": "Edit",
@@ -1095,7 +1728,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-009",
+          "display": "255",
+          "field": "阈值",
+          "en": "Threshold"
         },
         {
           "kind": "Edit",
@@ -1111,7 +1748,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-010",
+          "display": "0",
+          "field": "数量",
+          "en": "Amount"
         },
         {
           "kind": "Button",
@@ -1127,7 +1768,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1398.67,
+            670.0,
+            12.67,
+            12.67
+          ],
+          "checked": true,
+          "en": "Uniform"
         },
         {
           "kind": "Button",
@@ -1143,7 +1792,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1398.67,
+            686.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Gaussian"
         },
         {
           "kind": "Button",
@@ -1159,7 +1816,15 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checkRect": [
+            1386.67,
+            712.0,
+            12.67,
+            12.67
+          ],
+          "checked": false,
+          "en": "Monochromatic"
         }
       ],
       "frequentColors": [
@@ -1171,36 +1836,104 @@
         "#3669AD",
         "#292929"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "深度映射",
+          "en": "Depth Map",
+          "rect": [
+            1398.67,
+            163.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "设置焦点",
+          "en": "Set Focus",
+          "rect": [
+            1388.67,
+            213.33,
+            76.67,
+            26.67
+          ]
+        },
+        {
+          "label": "光圈",
+          "en": "Iris",
+          "rect": [
+            1398.67,
+            321.33,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "镜面高光",
+          "en": "Specular Highlights",
+          "rect": [
+            1398.67,
+            490.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "杂色",
+          "en": "Noise",
+          "rect": [
+            1398.67,
+            592.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "分布",
+          "en": "Distribution",
+          "rect": [
+            1404.67,
+            650.67,
+            22.67,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "lens-blur-mid.png",
       "fields": [
         {
           "label": "模糊焦距",
-          "display": "0"
+          "display": "0",
+          "en": "Blur Focal Distance"
         },
         {
           "label": "半径",
-          "display": "15"
+          "display": "15",
+          "en": "Radius"
         },
         {
           "label": "叶片弯度",
-          "display": "0"
+          "display": "0",
+          "en": "Blade Curvature"
         },
         {
           "label": "旋转",
-          "display": "0"
+          "display": "0",
+          "en": "Rotation"
         },
         {
           "label": "亮度",
-          "display": "0"
+          "display": "0",
+          "en": "Brightness"
         },
         {
           "label": "阈值",
-          "display": "255"
+          "display": "255",
+          "en": "Threshold"
         },
         {
           "label": "数量",
-          "display": "0"
+          "display": "0",
+          "en": "Amount"
         }
       ],
       "styleResizable": true,
@@ -1243,6 +1976,120 @@
         39.33,
         1332.0,
         972.67
+      ],
+      "tracks": [
+        {
+          "label": "模糊焦距",
+          "en": "Blur Focal Distance",
+          "rect": [
+            1386.67,
+            271.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            1386.67,
+            272.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "半径",
+          "en": "Radius",
+          "rect": [
+            1389.33,
+            393.33,
+            204.0,
+            8.0
+          ],
+          "thumb": [
+            1416.67,
+            394.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "叶片弯度",
+          "en": "Blade Curvature",
+          "rect": [
+            1386.67,
+            431.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            1386.67,
+            432.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "旋转",
+          "en": "Rotation",
+          "rect": [
+            1386.67,
+            469.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            1386.67,
+            470.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "亮度",
+          "en": "Brightness",
+          "rect": [
+            1386.67,
+            533.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            1386.67,
+            534.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "阈值",
+          "en": "Threshold",
+          "rect": [
+            1389.33,
+            571.33,
+            206.0,
+            8.0
+          ],
+          "thumb": [
+            1586.67,
+            572.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "数量",
+          "en": "Amount",
+          "rect": [
+            1386.67,
+            635.33,
+            206.67,
+            8.0
+          ],
+          "thumb": [
+            1386.67,
+            636.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     }
   ]
