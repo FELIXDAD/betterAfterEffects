@@ -88,8 +88,15 @@ pub(crate) struct Chosen {
 /// What a line does of itself, or the menu bar's line of the same name: a dialog it opens, an
 /// action all programs have.
 fn does(line: &Part) -> Option<Invocation> {
-    let menus = tables().get(menu_bar().id);
-    let other = menus.and_then(|m| m.part(line.id)).map(|l| l.runs);
+    // (The controls of a window are found with `Window::part`; it leaves out what is in menus.)
+    let mut other = None;
+    if let Some(menus) = tables().get(menu_bar().id) {
+        menus.each(&mut |l| {
+            if l.kind == table::Kind::Item && l.id == line.id {
+                other = other.or(Some(l.runs));
+            }
+        });
+    }
     [Some(line.runs), other]
         .into_iter()
         .flatten()
@@ -293,7 +300,7 @@ mod tests {
         let resources = bae_app::Resources::default();
         let all = tables().all().iter();
         let own = all.filter_map(|w| Some((w, w.id.strip_prefix(CONTEXT)?)));
-        let mut menus = 0;
+        let (mut menus, mut known) = (0, 0);
         for (window, name) in own {
             menus += 1;
             let drawn = bae_ui::testing::drawn_menu_lines(&ctx, |ui| {
@@ -308,12 +315,25 @@ mod tests {
             let lines = lines.filter(|p| matches!(p.kind, table::Kind::Item | table::Kind::Menu));
             let lines: Vec<_> = lines.map(|p| p.name.get().to_owned()).collect();
             assert!(!lines.is_empty(), "{name}");
+            // (What opens a window from the menu bar opens it from here.)
+            window.each(&mut |line| {
+                let opens = |l: &Part| {
+                    let window = l.runs.opens.and_then(|id| tables().get(id));
+                    window.is_some_and(|w| w.place == Place::Dialog)
+                };
+                let mut there = false;
+                let menus = tables().get(menu_bar().id).unwrap();
+                menus.each(&mut |l| there |= l.id == line.id && opens(l));
+                assert!(!there || does(line).is_some(), "{name}: {}", line.id);
+                known += usize::from(there);
+            });
             // (A menu in it has an arrow behind its name.)
             let same = |(drawn, line): (&String, &String)| drawn.starts_with(line.as_str());
             assert_eq!(drawn.len(), lines.len(), "{name}: {drawn:?}");
             assert!(drawn.iter().zip(&lines).all(same), "{name}: {drawn:?}");
         }
         assert!(menus >= 20, "{menus}");
+        assert!(known >= 10, "{known}");
     }
 
     /// Pictures of all of them, where somebody wants them (docs/spec/table-windows.md).
