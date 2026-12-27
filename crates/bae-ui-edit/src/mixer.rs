@@ -252,7 +252,7 @@ impl Mixer {
     }
 
     /// Once no button is down any more (the strip may be out of sight by then).
-    fn let_go(&mut self, cx: &PanelContext<'_>) {
+    fn let_go(&mut self, cx: &mut PanelContext<'_>) {
         let Some(hand) = self.hand.take() else {
             return;
         };
