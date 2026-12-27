@@ -1001,6 +1001,17 @@ impl TimelinePanel {
                     state.off = draft.close_gap(track, gap.start, true).is_err();
                 }
                 "edit.enable" => state.on = own.iter().all(|c| c.enabled),
+                actions::FIT_FRAME => {
+                    let is = |c: &&&Clip| {
+                        t.clip(&c.path)
+                            .is_some_and(|(i, _)| t.tracks[i].info.kind == TrackKind::Video)
+                    };
+                    let mut pictures = own.iter().filter(is).peekable();
+                    state.off = pictures.peek().is_none();
+                    state.on = word("how") == "scale"
+                        && !state.off
+                        && pictures.all(|c| actions::is_fitted(stage, c));
+                }
                 "edit.join" => {
                     let points = session.points.as_ref();
                     let mut draft = bae_edit::Draft::new(stage, t);

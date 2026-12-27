@@ -267,7 +267,7 @@ fn on_its_frame(
 /// A clip as a layer: it has a layer's names for what they have in common.
 fn compile_clip(stage: &Stage, clip: &Clip, s: &SequenceInfo) -> CompiledLayer {
     let of = &PrimType::CLIP;
-    let (frame, aspect) = ((s.size[0], s.size[1]), s.pixel_aspect);
+    let frame = (s.size[0], s.size[1]);
     let view = stage
         .prim(&clip.path)
         .expect("the timeline has just read it");
@@ -300,9 +300,8 @@ fn compile_clip(stage: &Stage, clip: &Clip, s: &SequenceInfo) -> CompiledLayer {
     layer.transform.anchor = p(tr::ANCHOR_POINT, middle(size));
     layer.transform.scale = p(tr::SCALE, Value::Vec2([100.0; 2]));
     if setting_str(v, of, "fit").as_deref() == Some("scale_to_frame") {
-        let wide = f64::from(size.0) * layer.pixel_aspect.unwrap_or(1.0);
-        let whole = f64::from(frame.0) * aspect / wide;
-        layer.fit = whole.min(f64::from(frame.1) / f64::from(size.1));
+        let own = ([size.0, size.1], layer.pixel_aspect.unwrap_or(1.0));
+        layer.fit = bae_edit::query::fits(own, s, false);
     }
     let remap = clip.remapped.then(|| spec_of(v, "time:remap")).flatten();
     layer.time_remap = remap.and_then(|s| Prop::from_spec(&s, v, "time:remap"));
