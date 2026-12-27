@@ -805,7 +805,7 @@ pub static PREMIERE: Habits = Habits {
         ("/", ("edit.mark", r#"{"what":"selection"}"#)),
         ("Cmd+G", ("edit.group", r#"{"on":true}"#)),
         ("Shift+T", ("edit.trim", "")),
-        ("Cmd+T", ("edit.trim_type", "")),
+        ("Cmd+Shift+T", ("edit.trim_type", "")),
         (";", ("edit.lift", "")),
         ("'", ("edit.lift", r#"{"close":true}"#)),
         (
