@@ -20926,6 +20926,7 @@
         "on"
       ],
       "observations": [
+        "comp-new",
         "layer-comps"
       ]
     },

@@ -483,6 +483,7 @@
       ],
       "visible": false,
       "observations": [
+        "comp-new",
         "layer-comps"
       ],
       "en": "Layer Comps",

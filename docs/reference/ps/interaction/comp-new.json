@@ -1,0 +1,300 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-LAYERCOMPS-005](layer-comps.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWCOMP-001",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "普通像素层 A 选中，无选区。图层复合面板在前",
+      "action": "单击面板菜单 (3277, 839)，再点“新建图层复合” (3435, 847)",
+      "result": "名称预填“图层复合 1”并全选。应用于图层的四项中只勾选可见性。注释为空。",
+      "screenshot": "comp-new.png",
+      "nativeCommand": 4243,
+      "sourceCase": "PS-LAYERCOMPS-005"
+    },
+    {
+      "id": "PS-NEWCOMP-002",
+      "covers": [
+        "ps:panel/static.comps",
+        "ps:menu/window-1167"
+      ],
+      "start": "新建图层复合，初次打开",
+      "action": "单击取消 (2262, 640)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        838,
+        421
+      ],
+      "size": [
+        558.67,
+        280.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            32.0,
+            44.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            101.33,
+            44.0,
+            368.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "图层复合 1"
+        },
+        {
+          "kind": "Static",
+          "label": "应用于图层",
+          "rect": [
+            17.33,
+            70.67,
+            77.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Apply to Layers"
+        },
+        {
+          "kind": "Button",
+          "label": "可见性",
+          "rect": [
+            98.67,
+            70.67,
+            94.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Visibility",
+          "accessKey": "V",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "位置",
+          "rect": [
+            98.67,
+            104.0,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Position",
+          "accessKey": "P",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "外观（图层样式）",
+          "rect": [
+            98.67,
+            137.33,
+            162.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Appearance (Layer Style)",
+          "accessKey": "A",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "智能对象的图层复合选区",
+          "rect": [
+            98.67,
+            171.33,
+            202.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Layer Comp Selection for Smart Objects",
+          "accessKey": "L",
+          "checked": false
+        },
+        {
+          "kind": "Static",
+          "label": "注释",
+          "rect": [
+            32.67,
+            200.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Comment",
+          "accessKey": "C"
+        },
+        {
+          "kind": "PSScrollableEdit",
+          "label": "注释区域",
+          "rect": [
+            101.33,
+            200.67,
+            368.67,
+            60.0
+          ],
+          "enabled": true,
+          "en": "Comment Area"
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "注释滚动条",
+          "rect": [
+            454.0,
+            200.67,
+            16.0,
+            60.0
+          ],
+          "enabled": true,
+          "en": "Scroll Bar"
+        },
+        {
+          "kind": "Edit",
+          "label": "注释输入",
+          "rect": [
+            101.33,
+            200.67,
+            352.67,
+            60.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Comment",
+          "display": ""
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            488.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            488.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#151515",
+        "#161616",
+        "#3C3C3C",
+        "#0078D4"
+      ],
+      "screenshot": "comp-new.png",
+      "originPx": [
+        1490,
+        510
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "名称焦点框",
+          "rect": [
+            98.67,
+            40.0,
+            374.67,
+            22.67
+          ],
+          "color": "#0F64D2"
+        }
+      ],
+      "case": "PS-NEWCOMP-001"
+    }
+  ]
+}

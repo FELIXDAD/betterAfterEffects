@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 335 对记录、2170 条用例。326 对包含 layout 数组，共 1420 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 336 对记录、2172 条用例。327 对包含 layout 数组，共 1421 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -27,7 +27,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[gallery-controls](interaction/gallery-controls.md)、[workspace](interaction/workspace.md) |
 | 通道 | `static.channels` | 可用 | [channels](interaction/channels.md) |
 | 图层 | `static.layers` | 可用 | [blend-modes](interaction/blend-modes.md)、[clipping](interaction/clipping.md)、[decontaminate](interaction/decontaminate.md)、[layer-style](interaction/layer-style.md)、[layer-style-order](interaction/layer-style-order.md)、[layers](interaction/layers.md)、[layers-options](interaction/layers-options.md)、[rename-layer](interaction/rename-layer.md)、[workspace](interaction/workspace.md) |
-| 图层复合 | `static.comps` | 可用 | [layer-comps](interaction/layer-comps.md) |
+| 图层复合 | `static.comps` | 可用 | [comp-new](interaction/comp-new.md)、[layer-comps](interaction/layer-comps.md) |
 | 时间轴 | `static.animation` | 可用 | [timeline](interaction/timeline.md)、[timeline-options](interaction/timeline-options.md) |
 | 仿制源 | `static.clonesource` | 可用 | [clone-source](interaction/clone-source.md) |
 | 测量记录 | `static.measurement` | 可用 | [measurement-log](interaction/measurement-log.md) |
@@ -112,6 +112,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [颜色设置](interaction/color-settings.md) | 2 | 1 | 0 | 0 | — |
 | [颜色表](interaction/color-table.md) | 2 | 1 | 0 | 0 | — |
 | [颜色](interaction/color.md) | 5 | 4 | 1 | 1 | 18 |
+| [新建图层复合](interaction/comp-new.md) | 2 | 1 | 0 | 0 | — |
 | [图层复合导出到文件](interaction/comps-to-files.md) | 2 | 1 | 0 | 0 | — |
 | [将图层复合导出到 PDF（未保存）](interaction/comps-to-pdf-unsaved.md) | 2 | 1 | 0 | 0 | — |
 | [将图层复合导出到 PDF](interaction/comps-to-pdf.md) | 2 | 1 | 0 | 0 | — |
