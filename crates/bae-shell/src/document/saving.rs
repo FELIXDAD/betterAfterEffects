@@ -18,11 +18,12 @@ use anyhow::Context as _;
 use bae_model::asset::Place;
 use bae_model::loro::VersionVector;
 use bae_model::project::{Saved, sublayer_file};
-use bae_model::{ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
+use bae_model::{BlockName, ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
 use bae_package::embed::{self, Carried, Footage, Preparation};
 use bae_package::{AssetLocator, LeftOut, PackSource};
 use bae_sync::{DocKey, Line, ProjectDocs};
 
+use super::blocks::TakeIn;
 use super::{
     Document, SavePoint, SharingNotice, StorageNotice, fault, is_baez, put_in_place, sibling,
 };
@@ -61,6 +62,9 @@ pub(super) struct Job {
     found: Preparation,
     /// What is not in the file of a project that carries its footage.
     left_out: Option<LeftOut>,
+    /// The pixels of its photo documents ([`super::blocks`]), and which of them are nowhere.
+    blocks: Option<TakeIn>,
+    missing: Vec<BlockName>,
     progress: Arc<Progress>,
 }
 
@@ -118,6 +122,8 @@ pub(super) struct Written {
     folder: bool,
     /// For a project that carries its footage: what is not in it.
     left_out: Option<LeftOut>,
+    /// Pixels that are not in it.
+    missing: Vec<BlockName>,
 }
 
 /// How far a [`Job`] got on its thread.
@@ -163,6 +169,9 @@ impl Job {
             self.contents = self.contents.edited(|stage| found.apply(stage))?;
         }
         self.contents = found.into_contents(self.contents);
+        if let Some(blocks) = &self.blocks {
+            (self.contents, self.missing) = blocks.save(self.contents)?;
+        }
         let folder = self.target.is_dir();
         if folder && !self.in_place {
             // Another project's folder, or an empty one: the user chose to
@@ -207,6 +216,7 @@ impl Job {
             place: Place::of(target),
             folder,
             left_out: self.left_out,
+            missing: self.missing,
         }))
     }
 }
@@ -306,6 +316,8 @@ pub(super) struct Begun {
     generation: u64,
     /// What the project says about its footage for this save.
     applied: Preparation,
+    /// To be told when it is over.
+    blocks: Option<TakeIn>,
 }
 
 /// A save that ended on another thread ([`Document::poll_save`]).
@@ -321,7 +333,7 @@ pub struct SaveDone {
 #[derive(Default)]
 pub(super) struct Saves {
     /// Saves run on another thread; called there when one ends.
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub(super) wake: Option<Arc<dyn Fn() + Send + Sync>>,
     running: Option<Running>,
     /// Asked for while one was running, in order.
     waiting: VecDeque<(PathBuf, Kind)>,
@@ -721,6 +733,7 @@ impl Document {
             relink: false,
             generation: self.generation,
             applied: Preparation::default(),
+            blocks: None,
         };
         let version = history.version();
         drop(versions);
@@ -775,6 +788,8 @@ impl Document {
             && self.folder
             && self.unread.first().is_none()
             && self.alone();
+        let alone = self.sharing.as_ref().is_none_or(|s| !s.others_here);
+        let blocks = self.blocks_to_save(alone);
         let job = Job {
             contents: self.contents(),
             target: target.to_owned(),
@@ -785,6 +800,8 @@ impl Document {
                 .then(|| (self.shown(), self.saves.carried.clone())),
             found: Preparation::default(),
             left_out: None,
+            blocks: blocks.clone(),
+            missing: Vec::new(),
             progress: Arc::default(),
         };
         let begun = Begun {
@@ -797,6 +814,7 @@ impl Document {
             relink: false,
             generation: self.generation,
             applied: Preparation::default(),
+            blocks,
         };
         (job, begun)
     }
@@ -830,9 +848,16 @@ impl Document {
 
     fn finish_save(
         &mut self,
-        begun: Begun,
+        mut begun: Begun,
         mut result: anyhow::Result<Written>,
     ) -> anyhow::Result<()> {
+        let blocks = begun.blocks.take();
+        if let Some(blocks) = &blocks {
+            // (Of a project that was closed meanwhile it does not matter.)
+            let here = begun.generation == self.generation && begun.kind == Kind::Project;
+            let now = result.as_ref().ok().filter(|_| here);
+            blocks.saved(now.map_or(self.project.location(), |w| Some(&w.saved.path)));
+        }
         if let Ok(written) = &mut result
             && begun.generation == self.generation
             && let Some(left_out) = written.left_out.take()
@@ -872,6 +897,9 @@ impl Document {
             true => p.saved_while_linked(&written.saved),
             false => p.saved(&written.saved),
         });
+        if blocks.is_some() {
+            self.blocks_saved(&written.missing);
+        }
         self.take_in_side_docs(&written.saved);
         if begun.in_place && written.saved.path != begun.target {
             self.follow_to(written.saved.path.clone());

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bae_blocks::{Blocks, Record, needed, places_of};
+use bae_blocks::{Blocks, Record, in_event, in_history, needed, places_of};
 use bae_model::project::Saved;
 use bae_model::tiles::Content;
 use bae_model::{
@@ -194,6 +194,44 @@ fn where_a_missing_block_is_can_be_told() {
     let other = Blocks::new(&dir.path().join("other"), Some(&file));
     let absent = other.absent(needed(&there.stage));
     assert_eq!(places_of(&there.stage, &absent), at);
+}
+
+/// What was painted over is needed as long as an undo or a redo leads to it.
+#[test]
+fn the_history_needs_what_was_painted_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let blocks = Blocks::new(&dir.path().join("cache"), None);
+    let mut project = start();
+    let me = AuthorId::new("user:me").unwrap();
+    let name = |n| record(n).name();
+    let one =
+        |project: &mut Project, n| paint(&mut project.stage, &blocks, [([0, 0], n)].into_iter());
+    for n in 0..3 {
+        one(&mut project, n);
+    }
+    let old = in_history(&project.stage);
+    assert!(old.contains(&name(0)) && old.contains(&name(1)));
+    assert_eq!(needed(&project.stage), [name(2)]);
+    let event = project.stage.undo(&me).unwrap();
+    assert_eq!(in_event(&project.stage, &event), [name(1)]);
+    assert!(in_history(&project.stage).contains(&name(2)));
+    // A deleted layer comes back with all of it.
+    let delete = Op::DeletePrim { path: layer() };
+    run(&mut project.stage, vec![delete]);
+    assert_eq!(needed(&project.stage), []);
+    assert!(in_history(&project.stage).contains(&name(1)));
+    let event = project.stage.undo(&me).unwrap();
+    assert_eq!(in_event(&project.stage, &event), [name(1)]);
+    // Two steps are kept: what is older is nobody's.
+    project.stage.set_undo_limit(2);
+    for n in 10..14 {
+        one(&mut project, n);
+    }
+    let old = in_history(&project.stage);
+    assert!(
+        !old.contains(&name(1)) && old.contains(&name(12)),
+        "{old:?}"
+    );
 }
 
 #[test]

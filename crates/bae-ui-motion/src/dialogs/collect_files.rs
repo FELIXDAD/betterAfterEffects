@@ -125,6 +125,8 @@ struct Summary {
 struct Source {
     location: Option<PathBuf>,
     name: String,
+    /// The pixels of its photo documents.
+    blocks: Option<bae_blocks::Blocks>,
 }
 
 /// The project as it is now, read on a worker.
@@ -487,7 +489,7 @@ fn pack_source<'a>(
 ) -> PackSource<'a> {
     PackSource {
         manifest,
-        ..PackSource::stage(stage, source.location.as_deref())
+        ..PackSource::stage(stage, source.location.as_deref()).with_blocks(source.blocks.as_ref())
     }
 }
 
@@ -738,7 +740,11 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
             editing: None,
             selected_comps,
             queued_comps,
-            source: Source { location, name },
+            source: Source {
+                location,
+                name,
+                blocks: (cx.resources.get::<bae_blocks::OpenBlocks>()).and_then(|open| open.get()),
+            },
             summary: None,
             scanning: None,
             collecting: None,
@@ -784,6 +790,7 @@ mod tests {
         let source = Source {
             location: None,
             name: "Shot".into(),
+            blocks: None,
         };
         let out = dir.path().join("Shot folder");
         let job = Job {
