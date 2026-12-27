@@ -166,11 +166,14 @@ fn add(to: &mut [f32], [a, b]: [&[f32]; 2], much: f32) {
 
 /// From the middle to one side, all of it one.
 fn kernel(by: f64) -> Vec<f32> {
-    // How wide one of the three is, how far it goes to each side, and how much of its last pixel.
-    let wide = (4.0 * by * by + 1.0).sqrt();
-    let half = (wide - 1.0) / 2.0;
-    let far = half.ceil() as usize;
-    let last = 1.0 - (far as f64 - half);
+    // Each of the three has a third of the width, squared: how far it goes to each side, and how
+    // much of its last pixel makes it exactly as wide.
+    let square = by * by / 3.0;
+    let is_enough = |far: &u32| f64::from(far * (far + 1)) / 3.0 >= square;
+    let far = (1u32..).find(is_enough).unwrap_or(1);
+    let inside = f64::from((far - 1) * far * (2 * far - 1)) / 6.0;
+    let (f, far) = (f64::from(far), far as usize);
+    let last = (square * (2.0 * f - 1.0) - 2.0 * inside) / (2.0 * (f * f - square));
     let one: Vec<f64> = (0..=2 * far)
         .map(|i| if i.abs_diff(far) < far { 1.0 } else { last })
         .collect();
@@ -230,7 +233,7 @@ pub(crate) mod tests {
             assert!((all + f64::from(half[0]) - 1.0).abs() < 1e-5);
             let square = |(i, k): (usize, &f32)| (i * i) as f64 * f64::from(*k) * 2.0;
             let wide = half.iter().enumerate().map(square).sum::<f64>().sqrt();
-            assert!((wide / by - 1.0).abs() < 0.03, "{by}: {wide}");
+            assert!((wide / by - 1.0).abs() < 1e-3, "{by}: {wide}");
             assert!((half.len() as f64) < by * 3.0 + 4.0, "{by}: {}", half.len());
         }
     }
