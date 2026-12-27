@@ -464,11 +464,13 @@ fn graphics(stage: &Stage, t: &Timeline) -> Vec<Line> {
     let own = clips.filter_map(|c| Some((c, c.source.as_ref()?)));
     let own = own.filter(|(_, comp)| is_graphic(stage, comp));
     let own = own.flat_map(|(clip, comp)| {
-        texts(stage, comp).into_iter().map(|(layer, says)| Line {
-            says: says.into(),
-            layer: Some(layer),
-            ..said(clip)
-        })
+        texts(stage, comp)
+            .into_iter()
+            .map(move |(layer, says)| Line {
+                says: says.into(),
+                layer: Some(layer),
+                ..said(clip)
+            })
     });
     let mut own: Vec<Line> = own.collect();
     own.sort_by_key(|l| l.from);
