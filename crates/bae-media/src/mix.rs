@@ -4,6 +4,8 @@
 mod aside;
 mod clips;
 pub use clips::level_at;
+mod live;
+pub use live::{Held, Knob, Live};
 mod loudness;
 mod nested;
 mod remap;
@@ -35,6 +37,8 @@ struct Track {
     /// Of the thousands of clips of a sequence few are heard at a time: its file
     /// is opened shortly before and closed again.
     late: bool,
+    /// Of a sequence: which clip and which track it is of. (Those of one track follow each other.)
+    whose: Option<live::Whose>,
 }
 
 /// Where a layer's sound comes from.
@@ -159,6 +163,10 @@ type Place<'a> = &'a dyn Fn(&PrimView<'_>) -> Option<PathBuf>;
 pub struct AudioMix {
     cache: Option<Arc<ConformedAudio>>,
     tracks: Vec<Track>,
+    /// Somebody mixes while it is heard.
+    live: Option<Arc<Live>>,
+    /// One track by itself, before it is in the mix.
+    alone: Vec<[f32; 2]>,
 }
 
 /// Whether an edit since the project version `since` may change what one
@@ -312,6 +320,7 @@ impl AudioMix {
                         },
                         effects,
                         late: false,
+                        whose: None,
                     },
                 ))
             })
@@ -321,6 +330,8 @@ impl AudioMix {
         }
         Self {
             cache: None,
+            live: None,
+            alone: Vec::new(),
             tracks: tracks.into_iter().map(|(_, t)| t).collect(),
         }
     }
@@ -345,6 +356,8 @@ impl AudioMix {
     fn of_footage(file: Footage) -> Self {
         Self {
             cache: None,
+            live: None,
+            alone: Vec::new(),
             tracks: vec![Track {
                 input: Input::File(file),
                 kernel: None,
@@ -353,6 +366,7 @@ impl AudioMix {
                 loudness: Loudness::default(),
                 effects: crate::audio_fx::Rack::default(),
                 late: false,
+                whose: None,
             }],
         }
     }
@@ -435,6 +449,9 @@ impl AudioMix {
         out: &mut [[f32; 2]],
     ) -> Result<(), MediaError> {
         out.fill([0.0; 2]);
+        if let Some(live) = self.live.clone() {
+            return self.render_live(&live, start, rate, out);
+        }
         for track in &mut self.tracks {
             if track.late {
                 track.come_and_go(start, rate, self.cache.as_ref());
@@ -442,6 +459,56 @@ impl AudioMix {
             track.add(start, rate, out, self.cache.as_deref())?;
         }
         Ok(())
+    }
+
+    /// As [`AudioMix::render`], one track after the other: with what is held, and how loud each
+    /// of them is.
+    fn render_live(
+        &mut self,
+        live: &Live,
+        start: i64,
+        rate: u32,
+        out: &mut [[f32; 2]],
+    ) -> Result<(), MediaError> {
+        let held = live.held();
+        let mut own = std::mem::take(&mut self.alone);
+        let mut rest = &mut self.tracks[..];
+        while let Some(first) = rest.first() {
+            let of = first.whose.as_ref().map(|w| w.track.clone());
+            let same = |t: &Track| t.whose.as_ref().map(|w| &w.track) == of.as_ref();
+            let n = rest.iter().take_while(|t| same(t)).count();
+            let (these, others) = std::mem::take(&mut rest).split_at_mut(n);
+            rest = others;
+            own.clear();
+            own.resize(out.len(), [0.0; 2]);
+            for track in these {
+                if track.late {
+                    track.come_and_go(start, rate, self.cache.as_ref());
+                }
+                let held = held.as_ref().zip(track.whose.as_ref());
+                let now = held.and_then(|(held, whose)| whose.with(held, &track.loudness));
+                let was = now.map(|now| std::mem::replace(&mut track.loudness, now));
+                let added = track.add(start, rate, &mut own, self.cache.as_deref());
+                if let Some(was) = was {
+                    track.loudness = was;
+                }
+                added?;
+            }
+            live.heard(of.as_ref(), &own);
+            for (sum, frame) in out.iter_mut().zip(&own) {
+                sum[0] += frame[0];
+                sum[1] += frame[1];
+            }
+        }
+        live.heard(None, out);
+        self.alone = own;
+        Ok(())
+    }
+
+    /// Somebody mixes while it is heard ([`Live`]).
+    pub fn with_live(mut self, live: Arc<Live>) -> Self {
+        self.live = Some(live);
+        self
     }
 }
 
