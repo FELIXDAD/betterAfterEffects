@@ -2442,12 +2442,28 @@ fn range_of(curves: &[[Point; 4]], closed: bool, margins: [f64; 2], flipped: boo
         .collect();
     let long: Vec<f64> = all.iter().map(|c| c.arclen(1e-3)).collect();
     let whole: f64 = long.iter().sum();
+    let before: Vec<f64> = long
+        .iter()
+        .scan(0.0, |sum, long| Some(std::mem::replace(sum, *sum + long)))
+        .collect();
     // The other way round it begins at the other end.
     let [from, to] = match flipped {
         true => [-margins[1], whole - margins[0]],
         false => [margins[0], whole + margins[1]],
     };
+    let more = if closed && from < 0.0 { whole } else { 0.0 };
+    let (from, to) = (from + more, to + more);
     let at = |mut far: f64| {
+        // (Farther round than where it began: Illustrator counts on.)
+        if closed && far > whole + 1e-6 && whole > 0.0 {
+            let more = far - whole;
+            for (i, (curve, long)) in all.iter().zip(&long).enumerate() {
+                if more < long + before[i] {
+                    let t = curve.inv_arclen((more - before[i]).max(0.0), 1e-3);
+                    return (all.len() + i) as f64 + t - 0.01;
+                }
+            }
+        }
         for (i, (curve, long)) in all.iter().zip(&long).enumerate() {
             if far < *long {
                 return i as f64 + curve.inv_arclen(far.max(0.0), 1e-3);

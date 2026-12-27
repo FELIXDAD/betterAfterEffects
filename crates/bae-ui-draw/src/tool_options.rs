@@ -150,6 +150,8 @@ pub const ZH: &[(&str, &str)] = &[
     ("Knife", "美工刀"),
     ("Erase Path", "擦除路径"),
     ("Smooth Path", "平滑路径"),
+    ("Type on a Path", "路径文字"),
+    ("Click on a path", "点在一条路径上"),
 ];
 
 #[cfg(test)]

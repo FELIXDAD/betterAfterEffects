@@ -58,6 +58,7 @@ pub enum Tool {
     Artboard,
     Type,
     VerticalType,
+    PathType,
 }
 
 impl Tool {
@@ -119,6 +120,7 @@ impl Tool {
             "artboard" => Tool::Artboard,
             "type" => Tool::Type,
             "vertical_type" => Tool::VerticalType,
+            "path_type" => Tool::PathType,
             _ => return None,
         })
     }

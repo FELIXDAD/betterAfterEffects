@@ -7,8 +7,8 @@ use std::time::SystemTime;
 
 use bae_draw::effects::Soft;
 use bae_draw::scene::{Along, Sources};
-use bae_model::{PrimPath, Stage, TextDocument};
-use bae_text::{FontSystem, char_outlines, layout_text};
+use bae_model::{BezierPath, PrimPath, Stage, TextDocument};
+use bae_text::{FontSystem, TextLayout, char_outlines, layout_text};
 use bae_vector::kurbo::Affine;
 use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw};
 use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
@@ -169,23 +169,79 @@ impl Drawn {
     }
 }
 
+/// A text that runs along a line, still on a straight one.
+pub struct OnLine {
+    /// Only what there is room for. Its `x` are how far it is from [`OnLine::from`].
+    pub layout: TextLayout,
+    pub line: BezierPath,
+    /// How far from the beginning of the line it begins.
+    pub from: f64,
+    /// It goes from the end of the line to its beginning, on the other side.
+    pub reverse: bool,
+}
+
+/// As measured in Illustrator 30.4: a text along a line is set as in a box as wide as that is
+/// long, and only the first line of it is seen. `None`: it is at a point or in an area, or there
+/// is no line.
+pub fn on_line(fonts: &mut FontSystem, text: &TextDocument, along: &Along) -> Option<OnLine> {
+    let line = bae_vector::path::from_bez_path(&along.path);
+    let line = line.into_iter().next().filter(|_| !along.is_area)?;
+    let [from, to] = along.margins;
+    let room = bae_text::path::length(&line) + to - from;
+    let mut boxed = text.clone();
+    (boxed.box_position, boxed.box_size) = (None, Some([room.max(1.0), 1e6]));
+    boxed.text_box = Default::default();
+    let mut layout = layout_text(fonts, &boxed);
+    let is_long = |l: &TextLayout| l.lines.first().is_some_and(|l| l.width > room + 1e-3);
+    if is_long(&layout) {
+        // (A word that is longer than the line goes as far as there is room, letter by letter.)
+        boxed.paragraph.justification = "left".into();
+        layout = layout_text(fonts, &boxed);
+    }
+    let mut end = layout.lines.first().map_or(0, |l| l.chars.end);
+    if is_long(&layout) {
+        let begins = layout.lines[0].x;
+        let beside =
+            |c: &bae_text::TextChar| c.origin.x + c.advance - c.tracking - begins > room + 1e-3;
+        let first = layout.chars[..end].iter().position(beside);
+        end = first.unwrap_or(end);
+        layout.lines[0].chars.end = end;
+    }
+    if layout.chars.len() > end {
+        layout = layout.subset(|i| i < end);
+        layout.chars.truncate(end);
+        layout.lines.truncate(1);
+        layout.styles.truncate(end);
+        layout.overset = true;
+    }
+    layout.box_rect = None;
+    Some(OnLine {
+        layout,
+        line,
+        from,
+        reverse: along.flipped,
+    })
+}
+
 /// The outlines of its letters, in their colors.
 fn letters(fonts: &mut FontSystem, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
-    let mut layout = layout_text(fonts, text);
-    if let Some(along) = along.filter(|a| !a.is_area)
-        && let Some(shape) = bae_vector::path::from_bez_path(&along.path).first()
-    {
-        let options = bae_anim::TextPathOptions {
-            mask: PrimPath::root(),
-            reverse: along.flipped,
-            perpendicular: true,
-            force_alignment: false,
-            first_margin: along.margins[0],
-            last_margin: along.margins[1],
-        };
-        let justification = &text.paragraph.justification;
-        bae_text::path::place_on_path(&mut layout, shape, &options, justification, [0.0; 2]);
-    }
+    let layout = match along.and_then(|along| on_line(fonts, text, along)) {
+        Some(mut on) => {
+            let begins = on.layout.lines.first().map_or(0.0, |l| l.x);
+            let options = bae_anim::TextPathOptions {
+                mask: PrimPath::root(),
+                reverse: on.reverse,
+                perpendicular: true,
+                force_alignment: false,
+                // (Where its line has it, whichever side it is aligned to.)
+                first_margin: on.from + begins,
+                last_margin: 0.0,
+            };
+            bae_text::path::place_on_path(&mut on.layout, &on.line, &options, "left", [0.0; 2]);
+            on.layout
+        }
+        None => layout_text(fonts, text),
+    };
     let mut out = Vec::new();
     for letter in char_outlines(&layout) {
         let paint = letter.paint;
@@ -364,6 +420,28 @@ mod tests {
         let up = area(Some(&along));
         assert!((up.y1 - 300.0 + straight.x0).abs() < 0.5, "{up:?}");
         assert!(down.x0 > -8.0 && up.x1 < 8.0 && down.x1 > 8.0 && up.x0 < -8.0);
+        // What there is no room for is not seen, word by word; the first one letter by letter.
+        along = Along {
+            path: bae_vector::kurbo::Line::new((0.0, 0.0), (400.0, 0.0)).to_path(0.1),
+            margins: [0.0; 2],
+            flipped: false,
+            ..along
+        };
+        let words = TextDocument::new("Hello wonderful world", "Inter", 20.0);
+        let count = |along: &Along, text: &TextDocument| drawn.text(text, Some(along)).len();
+        assert_eq!(count(&along, &words), 19);
+        along.margins[1] = -240.0;
+        assert_eq!(count(&along, &words), 14);
+        let word = TextDocument::new("Incomprehensibilities", "Inter", 20.0);
+        along.margins[1] = -300.0;
+        let seen = count(&along, &word);
+        assert!((5..21).contains(&seen), "{seen}");
+        // In the middle of what there is room for.
+        let mut middle = TextDocument::new("Hello", "Inter", 20.0);
+        middle.paragraph.justification = "center".into();
+        along.margins = [50.0, -150.0];
+        let is = bae_draw::scene::bounds(&drawn.text(&middle, Some(&along))).unwrap();
+        assert!((is.center().x - 150.0).abs() < 1.0, "{is:?}");
         // In a shape it is as in a box, so far.
         along.is_area = true;
         assert_eq!(area(Some(&along)), straight);

@@ -1588,3 +1588,50 @@ fn paths_are_changed_along_a_line() {
     let (contours, closed, _) = wide(&hand);
     assert!(contours == 1 && closed && hand.of("A") != [[180.0, 140.0]; 4]);
 }
+
+/// A click on a path makes a text that runs along it, from there on.
+#[test]
+fn a_text_is_typed_along_a_path() {
+    let mut hand = hand(Tool::Type);
+    let line = json!({"within": query::layers(&hand.desk.stage, &hand.desk.drawing)[0],
+        "prims": ["line"], "objects": [{"kind": "path", "name": "Line",
+            "outline": [{"anchors": [[100.0, 600.0], [500.0, 600.0]]}],
+            "set": {"stroke:kind": Value::Enum("color".into()), "stroke:width": Value::Float(1.0)}}]});
+    hand.desk.go(|cx| cx.invoke_with("art.create", line));
+    let count = hand.count();
+    let text = |hand: &Hand| {
+        let selection = hand.desk.state.lock().selection(&hand.desk.stage);
+        let view = hand.desk.stage.prim(&selection[0]).unwrap();
+        let Some(Value::TextDocument(doc)) = view.value("text:source") else {
+            panic!("{selection:?}")
+        };
+        let along = bae_draw::scene::Along::of(&hand.desk.stage, &selection[0]).unwrap();
+        (doc.text.clone(), along.margins, along.is_area)
+    };
+    hand.click([200.0, 601.0], NONE);
+    hand.frame(vec![Event::Text("Along".into())]);
+    hand.frame(Vec::new());
+    hand.key(Key::Escape, NONE);
+    hand.frame(Vec::new());
+    assert_eq!(hand.count(), count);
+    let (is, [from, to], area) = text(&hand);
+    assert_eq!((is.as_str(), to, area), ("Along", 0.0, false));
+    assert!((from - 100.0).abs() < 1e-3, "{from}");
+    hand.desk.undo();
+    assert!(hand.desk.stage.prim(&hand.named("Line")).is_some());
+    // Round a closed one with the tool for it, until it is there again.
+    hand.desk.state.lock().tool = Tool::PathType;
+    hand.click([180.0, 190.0], NONE);
+    hand.frame(vec![Event::Text("Round".into())]);
+    hand.frame(Vec::new());
+    hand.key(Key::Escape, NONE);
+    hand.frame(Vec::new());
+    let (is, [from, to], _) = text(&hand);
+    assert_eq!(is, "Round");
+    assert!((from - to).abs() < 1e-9 && from > 1.0);
+    // Beside all of them nothing is typed.
+    hand.desk.state.lock().tool = Tool::PathType;
+    hand.click([1100.0, 50.0], NONE);
+    hand.frame(vec![Event::Text("Nowhere".into())]);
+    assert_eq!(hand.count(), count);
+}

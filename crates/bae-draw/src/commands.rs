@@ -52,6 +52,7 @@ pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
 pub use points::{DeletePoints, PointsOf, split};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
+pub use text::{LineForText, along, line_for_text};
 
 pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/new`: the command only, no dialog and no presets
@@ -88,6 +89,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(tidy::SplitGrid)?;
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
+    to.register(text::TypeOnPath)?;
     to.register(outlines::CreateOutlines)?;
     to.register(paths::JoinPaths)?;
     to.register(paths::AddAnchors)?;
