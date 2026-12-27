@@ -526,6 +526,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             };
             let group = bae_model::UndoGroup::new();
             let up = number("up");
+            session.moves();
             for (kind, up) in [(TrackKind::Video, up), (TrackKind::Audio, -up)] {
                 let info = |c: &bae_model::PrimPath| Some(&t.tracks[t.clip(c)?.0].info);
                 let own = |c: &&bae_model::PrimPath| info(c).is_some_and(|i| i.kind == kind);
@@ -541,7 +542,6 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 let mut params = json!({"clips": own, "up": up, "linked": false});
                 params[bae_model::UNDO_GROUP] = json!(group);
                 cx.invoke_with("clip.move", params);
-                session.moves();
             }
         }
         LIFT | TO_PLAYHEAD => {
