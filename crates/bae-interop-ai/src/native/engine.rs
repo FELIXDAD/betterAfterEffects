@@ -13,6 +13,7 @@ use bae_model::TextDocument;
 use bae_vector::kurbo::{Affine, Point};
 
 use super::look::numbers;
+use super::parts;
 
 const BEGINS: &[u8] = b"/AI11TextDocument : /ASCII85Decode ,";
 /// Of the texts that looks and effects have drawn, which nobody types in: the same again.
@@ -23,8 +24,8 @@ const LINE: usize = 100;
 /// The texts of a document.
 pub(super) struct Engine {
     data: Vec<u8>,
-    /// Where they are packed in the file's data.
-    packed: Range<usize>,
+    /// What they come after in the file's data.
+    what: &'static [u8],
     /// How lines end there.
     line_end: Vec<u8>,
     /// Where the engine has the origin of the document's ruler.
@@ -48,19 +49,14 @@ impl Engine {
         Self::read_from(file, DRAWN, Some(self.ruler))
     }
 
-    fn read_from(file: &[u8], what: &[u8], ruler: Option<[f64; 2]>) -> Option<Self> {
-        let find = |from: usize, what: &[u8]| {
-            let at = file[from..].windows(what.len()).position(|w| w == what)?;
-            Some(from + at)
-        };
-        let begins = find(0, what)? + what.len();
-        let line_end: &[u8] = match file.get(begins..begins + 2)? {
-            b"\r\n" => b"\r\n",
-            [b'\n', _] => b"\n",
-            _ => b"\r",
-        };
-        let from = begins + line_end.len();
-        let to = find(from, b"~>")?;
+    fn read_from(file: &[u8], what: &'static [u8], ruler: Option<[f64; 2]>) -> Option<Self> {
+        let (
+            Range {
+                start: from,
+                end: to,
+            },
+            line_end,
+        ) = packed_in(file, what)?;
         let packed: Vec<u8> = (file[from..to].split(|b| matches!(b, b'\r' | b'\n')))
             .flat_map(|line| line.strip_prefix(b"%").unwrap_or(line))
             .copied()
@@ -74,7 +70,7 @@ impl Engine {
         let ruler = ruler.or_else(said)?;
         Some(Engine {
             data: crate::pdf::file::ascii85(&packed).ok()?,
-            packed: from..to,
+            what,
             line_end: line_end.to_vec(),
             ruler,
             changed: false,
@@ -291,11 +287,15 @@ impl Engine {
         self.data.splice(end..end, new);
     }
 
-    /// `file` with the texts as they are now; it begins as the one they were read from.
+    /// `file` with the texts as they are now, where it had them. (What is before them can be
+    /// another by then: artboards.)
     pub fn write(&self, file: &mut Vec<u8>) {
         if !self.changed {
             return;
         }
+        let Some((there, _)) = packed_in(file, self.what) else {
+            return;
+        };
         let packed = packed(&self.data);
         let mut out = Vec::with_capacity(packed.len() + packed.len() / 40);
         for (i, line) in packed.chunks(LINE).enumerate() {
@@ -305,8 +305,19 @@ impl Engine {
             out.push(b'%');
             out.extend_from_slice(line);
         }
-        file.splice(self.packed.clone(), out);
+        file.splice(there, out);
     }
+}
+
+/// Where the packed data are in `file` that come after `what`, and how lines end there.
+fn packed_in<'f>(file: &'f [u8], what: &[u8]) -> Option<(Range<usize>, &'f [u8])> {
+    let begins = parts::find(file, 0, what)? + what.len();
+    let line_end = match file.get(begins..begins + 2)? {
+        b"\r\n" => 2,
+        _ => 1,
+    };
+    let from = begins + line_end;
+    Some((from..parts::find(file, from, b"~>")?, &file[begins..from]))
 }
 
 /// What `frame` says how it lies, and where in it; nothing is where it would be.

@@ -1369,6 +1369,11 @@ fn boxes_and_paths_of_texts_are_saved() {
     let line = shown.0.children(&shown.named("Arc")).remove(0);
     let more = json!([{"do": "insert", "contour": 0, "anchor": 2, "at": [180.0, -10.0]}]);
     shown.run("art.set_path", json!({"path": line, "changes": more}));
+    // (What the file says of artboards is before its texts, and longer then.)
+    let board = &query::artboards(&shown.0, &shown.1)[0];
+    let named =
+        json!({"artboard": board, "name": "One with a much longer name", "size": [1234.5, 345.6]});
+    shown.run("artboard.update", named);
     check(&shown, Some(&first), "around-2.ai");
 }
 
