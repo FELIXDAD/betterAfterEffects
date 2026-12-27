@@ -1,0 +1,25 @@
+name: tmp photo check
+on: { push: { branches: ['tmp/photo-*', '!tmp/photo-*-done*'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-photo-linux, save-if: true }
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq libasound2-dev libudev-dev pkg-config libfontconfig1-dev libfreetype-dev libgtk-3-dev libwebkit2gtk-4.1-dev >/dev/null || true
+      - shell: bash
+        run: |
+          bad=0; touch log.txt
+          echo '== echo IyEvYmluL2Jhc2gKIyBUaGUgbWVhc3VyZW1lbnRzIG9mIHRoZSB0cmlhbCBicmFuY2g6IHRoZSBpbnRlcmZhY2UsIHRoZW4gc2VsZWN0LnJzIG5ldyBhbmQgb2xkLgpjYXJnbyB0ZXN0IC0tcmVsZWFzZSAtcCBiYWUtdWktcGhvdG8gLS1saWIgaG93X2xvbmdfYSAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8XmVycm9yfHRlc3QgcmVzdWx0fHBhbmlja2VkIiB8IHNlZCAncy9eLz09IFVJIC8nCmNhcmdvIHRlc3QgLS1yZWxlYXNlIC1wIGJhZS1waG90byAtLWxpYiBob3dfbG9uZyAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8ZXJyb3J8dGVzdCByZXN1bHQiIHwgc2VkICdzL14vPT0gTkVXIC8nCg== | base64 -d > /tmp/t.sh; bash /tmp/t.sh' >> log.txt; ( echo IyEvYmluL2Jhc2gKIyBUaGUgbWVhc3VyZW1lbnRzIG9mIHRoZSB0cmlhbCBicmFuY2g6IHRoZSBpbnRlcmZhY2UsIHRoZW4gc2VsZWN0LnJzIG5ldyBhbmQgb2xkLgpjYXJnbyB0ZXN0IC0tcmVsZWFzZSAtcCBiYWUtdWktcGhvdG8gLS1saWIgaG93X2xvbmdfYSAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8XmVycm9yfHRlc3QgcmVzdWx0fHBhbmlja2VkIiB8IHNlZCAncy9eLz09IFVJIC8nCmNhcmdvIHRlc3QgLS1yZWxlYXNlIC1wIGJhZS1waG90byAtLWxpYiBob3dfbG9uZyAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8ZXJyb3J8dGVzdCByZXN1bHQiIHwgc2VkICdzL14vPT0gTkVXIC8nCg== | base64 -d > /tmp/t.sh; bash /tmp/t.sh ) >> log.txt 2>&1 || { echo 'FAILED: echo IyEvYmluL2Jhc2gKIyBUaGUgbWVhc3VyZW1lbnRzIG9mIHRoZSB0cmlhbCBicmFuY2g6IHRoZSBpbnRlcmZhY2UsIHRoZW4gc2VsZWN0LnJzIG5ldyBhbmQgb2xkLgpjYXJnbyB0ZXN0IC0tcmVsZWFzZSAtcCBiYWUtdWktcGhvdG8gLS1saWIgaG93X2xvbmdfYSAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8XmVycm9yfHRlc3QgcmVzdWx0fHBhbmlja2VkIiB8IHNlZCAncy9eLz09IFVJIC8nCmNhcmdvIHRlc3QgLS1yZWxlYXNlIC1wIGJhZS1waG90byAtLWxpYiBob3dfbG9uZyAtLSAtLWlnbm9yZWQgLS1ub2NhcHR1cmUgMj4mMSB8IGdyZXAgLUUgIlRJTUV8ZXJyb3J8dGVzdCByZXN1bHQiIHwgc2VkICdzL14vPT0gTkVXIC8nCg== | base64 -d > /tmp/t.sh; bash /tmp/t.sh' >> log.txt; bad=1; }
+
+          grep -aE '^(== |FAILED|error|warning: unused)|^ +-->|panicked|^test .*FAILED|^test result|^failures' -A6 log.txt | grep -vE 'clipboard.rs|fn worth|function .worth|^ *(Compiling|Checking|Downloaded|Downloading|Updating)|^ +\|$' | cut -c1-220 | head -700 > /tmp/result.txt
+          echo "run ${{ github.run_id }} bad=$bad" >> /tmp/result.txt
+          git config user.name FELIXDAD; git config user.email 72555794+FELIXDAD@users.noreply.github.com
+          t=$(git hash-object -w /tmp/result.txt); tree=$(printf '100644 blob %s\tresult.txt\n' "$t" | git mktree)
+          c=$(git commit-tree "$tree" -m "tmp: result"); git push -f origin "$c:refs/heads/${{ github.ref_name }}-done"
