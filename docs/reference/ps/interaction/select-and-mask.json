@@ -54,6 +54,25 @@
       "start": "查看参数后，未确认处理",
       "action": "按 Esc",
       "result": "关闭专用工作区，回到文档窗口。"
+    },
+    {
+      "id": "PS-SELECTANDMASK-004",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush",
+        "ps:tool/selectionLabSmartBrushTool",
+        "ps:tool/selectionLabRefineTool",
+        "ps:tool/selectionLabDumbBrushTool",
+        "ps:tool/selectionLabMagicLassoTool",
+        "ps:tool/selectionLabLassoTool"
+      ],
+      "start": "选择并遮住，展开输出设置，未勾净化颜色",
+      "action": "单击输出到 · Output To 的下拉箭头，屏幕物理坐标 (3753, 1507)，按 Esc 收起",
+      "result": "依次为选区、图层蒙版、新建图层、新建带有图层蒙版的图层、新建文档、新建带有图层蒙版的文档。展开和收起后均选中选区。",
+      "screenshot": "choices-select-and-mask-1.png",
+      "label": "输出到",
+      "en": "Output To",
+      "index": 0
     }
   ],
   "dpi": 144,
@@ -1976,6 +1995,167 @@
           ]
         }
       ]
+    },
+    {
+      "screenshot": "choices-select-and-mask-1.png",
+      "sizePx": [
+        247,
+        163
+      ],
+      "size": [
+        164.67,
+        108.67
+      ],
+      "origin": [
+        2345.33,
+        1014.0
+      ],
+      "case": "PS-SELECTANDMASK-004",
+      "box": [
+        2344.67,
+        994.0,
+        164.67,
+        21.33
+      ],
+      "colors": {
+        "normal": "#FFFFFF",
+        "selected": "#0078D4"
+      },
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "选区",
+          "en": "Selection",
+          "selected": true,
+          "rect": [
+            0.67,
+            0.67,
+            163.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "图层蒙版",
+          "en": "Layer Mask",
+          "selected": false,
+          "rect": [
+            0.67,
+            18.0,
+            163.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "新建图层",
+          "en": "New Layer",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            163.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "新建带有图层蒙版的图层",
+          "en": "New Layer with Layer Mask",
+          "selected": false,
+          "rect": [
+            0.67,
+            52.67,
+            163.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "新建文档",
+          "en": "New Document",
+          "selected": false,
+          "rect": [
+            0.67,
+            70.0,
+            163.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "新建带有图层蒙版的文档",
+          "en": "New Document with Layer Mask",
+          "selected": false,
+          "rect": [
+            0.67,
+            87.33,
+            163.33,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            4.67,
+            4.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            6.0,
+            21.33,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.67,
+            56.0,
+            131.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            4.67,
+            73.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            4.67,
+            90.0,
+            131.33,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
     }
   ]
 }
