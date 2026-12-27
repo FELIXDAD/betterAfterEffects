@@ -38,9 +38,12 @@ fn names(stage: &Stage, drawing: &PrimPath) -> HashSet<String> {
         .collect()
 }
 
-/// `name`, or with a number if another one has it.
 fn free(stage: &Stage, drawing: &PrimPath, name: &str) -> String {
-    let taken = names(stage, drawing);
+    numbered(&names(stage, drawing), name)
+}
+
+/// `name`, or with a number if another one has it.
+pub(super) fn numbered(taken: &HashSet<String>, name: &str) -> String {
     let name = name.trim();
     let numbered = (1..).map(|i| format!("{name} {i}"));
     let mut all = std::iter::once(name.to_owned()).chain(numbered);

@@ -1,6 +1,9 @@
 //! What artwork looks like: a display list in the drawing's coordinates, for the canvas, for a
 //! layer of a comp or a clip that shows it, and for the preview in an .ai file.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use bae_model::gradient::GradientColors;
@@ -96,6 +99,8 @@ pub struct Painter<'s> {
     stage: &'s Stage,
     drawing: PrimPath,
     sources: &'s dyn Sources,
+    /// The brushes that something was drawn with. `None`: nothing here draws with it.
+    brushes: RefCell<HashMap<PrimPath, Option<Rc<crate::brush::Brush>>>>,
 }
 
 impl<'s> Painter<'s> {
@@ -105,7 +110,29 @@ impl<'s> Painter<'s> {
             stage,
             drawing: drawing.clone(),
             sources,
+            brushes: RefCell::default(),
         }
+    }
+
+    /// The brush at `path`.
+    fn with_brush(&self, path: &PrimPath) -> Option<Rc<crate::brush::Brush>> {
+        if let Some(known) = self.brushes.borrow().get(path) {
+            return known.clone();
+        }
+        let view = self.stage.prim(path);
+        let view = view.filter(|v| v.is_a(&PrimType::BRUSH));
+        // (Its artwork can have strokes with brushes, too: not in here.)
+        self.brushes.borrow_mut().insert(path.clone(), None);
+        let inside = || {
+            let all = query::artwork(self.stage, path);
+            self.all(&all, Affine::IDENTITY, MAX_DEPTH)
+        };
+        let brush = view.and_then(|v| crate::brush::Brush::read(&v, inside));
+        let brush = brush.map(Rc::new);
+        self.brushes
+            .borrow_mut()
+            .insert(path.clone(), brush.clone());
+        brush
     }
 
     /// Only outlines, `width` wide in the drawing. `None`: all as it looks.
@@ -608,7 +635,22 @@ impl<'s> Painter<'s> {
                     brush,
                     opacity,
                 })],
-                true => stroke(view, item, path, transform, brush, opacity),
+                true => match self.brushed(view, item, path, &brush) {
+                    Some(all) => {
+                        let one = |(path, color)| {
+                            DrawItem::Fill(FillDraw {
+                                path,
+                                transform,
+                                rule: FillRule::NonZero,
+                                brush: Brush::Solid(color),
+                                opacity: 1.0,
+                            })
+                        };
+                        let all = all.into_iter().map(one).collect();
+                        whole(all, f64::from(opacity), BlendMode::Normal, false)
+                    }
+                    None => stroke(view, item, path, transform, brush, opacity),
+                },
             };
             match blend {
                 BlendMode::Normal => out.extend(drawn),
@@ -616,6 +658,38 @@ impl<'s> Painter<'s> {
             }
         }
         out
+    }
+
+    /// What a stroke with a brush covers of `path`, the lowest first, and its colors. `None`: it
+    /// has none, or none that is known.
+    fn brushed(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+        paint: &Brush,
+    ) -> Option<Vec<(BezPath, [f32; 4])>> {
+        let of = |what: &str| view.value(&look::attr(item, what));
+        let brush = self.with_brush(of("brush")?.as_prim_ref()?)?;
+        let width = of("width").and_then(Value::as_f64).unwrap_or(1.0);
+        let color = match paint {
+            Brush::Solid(color) => *color,
+            // (Artwork has colors of its own.)
+            Brush::Gradient(_) => [0.0, 0.0, 0.0, 1.0],
+        };
+        Some(brush.along(path, width, color))
+    }
+
+    /// What the stroke `item` of `view` covers of `path` if it has a brush: paths and colors.
+    pub fn brush_outlines(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+    ) -> Option<Vec<(BezPath, [f32; 4])>> {
+        view.value(&look::attr(item, "brush"))?;
+        let paint = self.brush(view, item, Affine::IDENTITY)?;
+        self.brushed(view, item, path, &paint)
     }
 
     /// `None`: it is not painted.

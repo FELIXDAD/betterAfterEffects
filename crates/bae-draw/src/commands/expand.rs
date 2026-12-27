@@ -18,7 +18,7 @@ use super::paths::paths_of;
 use super::points::write;
 use super::*;
 use crate::effects::{self, Set, is_soft, reshaped};
-use crate::scene::around;
+use crate::scene::{NoSources, Painter, around};
 use crate::{look, place, query, shape};
 
 pub struct ExpandAppearance;
@@ -126,8 +126,16 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     let (sets, prims, rest) = split(tx.stage(), art);
     let paints = paints(&view);
     let kinds = |kind: &str| paints.iter().filter(|p| p.starts_with(kind)).count();
+    let drawing = query::drawing_of(tx.stage(), art).unwrap_or_else(PrimPath::root);
+    let painter = Painter::new(tx.stage(), &drawing, &NoSources);
+    let none = BezPath::new();
+    let brushed: Vec<bool> = paints
+        .iter()
+        .map(|item| painter.brush_outlines(&view, item, &none).is_some())
+        .collect();
+    let has_brush = brushed.contains(&true);
     // (A fill and a stroke alone are what every path has.)
-    if sets.is_empty() && kinds("fill") < 2 && kinds("stroke") < 2 {
+    if sets.is_empty() && kinds("fill") < 2 && kinds("stroke") < 2 && !has_brush {
         return Ok(Vec::new());
     }
     let Some(outline) = shape::outline(&view) else {
@@ -136,7 +144,7 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     let own = place::in_drawing(tx.stage(), art);
     let was = own * place::bez_path(&outline);
     let shown = reshaped(&[was], &sets, around(&view));
-    if let ([(now, by)], true) = (shown.as_slice(), paints.len() < 2)
+    if let ([(now, by)], true) = (shown.as_slice(), paints.len() < 2 && !has_brush)
         && *by == Affine::IDENTITY
     {
         let now = new_outline(&(own.inverse() * now.clone()));
@@ -150,8 +158,12 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     let rule = view.value("fill:fill_rule").cloned();
     let mut objects = Vec::new();
     for (now, by) in shown.iter().rev() {
-        for item in &paints {
-            objects.push(piece(now, within, &look.moved(*by), item, rule.as_ref()));
+        for (item, brushed) in paints.iter().zip(&brushed) {
+            let outlines = brushed.then(|| painter.brush_outlines(&view, item, now));
+            objects.push(match outlines.flatten() {
+                Some(all) => strokes(all, within, &view, item),
+                None => piece(now, within, &look.moved(*by), item, rule.as_ref()),
+            });
         }
     }
     let name = view.value("name").and_then(Value::as_str);
@@ -163,6 +175,37 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
         effects: rest,
     };
     replace(tx, art, vec![new])
+}
+
+/// The outlines of a stroke with a brush, each with its color, as a group.
+fn strokes(
+    all: Vec<(BezPath, [f32; 4])>,
+    within: Affine,
+    view: &PrimView<'_>,
+    item: &str,
+) -> NewArt {
+    let one = |(path, color): (BezPath, [f32; 4])| {
+        let mut new = new_path(&path, within, None, false);
+        let color = Value::Color(color.map(f64::from));
+        new.set
+            .insert("fill:kind".into(), Value::Enum("color".into()));
+        new.set.insert("fill:color".into(), color);
+        new
+    };
+    let of = |what: &str| view.value(&look::attr(item, what)).cloned();
+    let mut set = BTreeMap::new();
+    for (what, attr) in [("opacity", WHOLE[0]), ("blend_mode", WHOLE[1])] {
+        set.extend(of(what).map(|v| (attr.to_owned(), v)));
+    }
+    NewArt {
+        kind: NewKind::Group {
+            objects: all.into_iter().rev().map(one).collect(),
+        },
+        name: None,
+        set,
+        mask: None,
+        effects: Vec::new(),
+    }
 }
 
 /// `path` of the drawing, painted with nothing but `item` of `look`.

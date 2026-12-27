@@ -371,9 +371,15 @@ pub(super) const PATTERN: PrimSchema = PrimSchema {
     attrs: &[string("name"), vec2("tile_size", [100.0, 100.0]).fixed()],
 };
 
+/// What a brush goes by that is not always the same.
+const BY: &[&str] = &[
+    "fixed", "random", "pressure", "wheel", "tilt", "bearing", "rotation",
+];
+
 pub(super) const BRUSH: PrimSchema = PrimSchema {
     prim_type: PrimType::BRUSH,
-    doc: "Brush of a drawing.",
+    doc: "Brush of a drawing: what a stroke with `stroke:brush` is drawn with. Of an art brush the \
+          artwork, topmost first, its box at the origin; it goes along the path to the right.",
     attrs: &[
         string("name"),
         choice(
@@ -381,6 +387,37 @@ pub(super) const BRUSH: PrimSchema = PrimSchema {
             "calligraphic",
             &["calligraphic", "scatter", "art", "bristle", "pattern"],
         ),
+        // Calligraphic: an ellipse, at a stroke width of 1.
+        float("diameter", 5.0).at_least(0.0).doc("Points."),
+        float("roundness", 100.0)
+            .within(0.0, 100.0)
+            .doc("How high it is, in percent of how wide."),
+        float("angle", 0.0).doc("Degrees, against the clock."),
+        // How much more or less than that it can be. (Kept: it is drawn without.)
+        float("diameter_vary", 0.0).at_least(0.0),
+        float("roundness_vary", 0.0).at_least(0.0),
+        float("angle_vary", 0.0).at_least(0.0),
+        choice("diameter_by", "fixed", BY),
+        choice("roundness_by", "fixed", BY),
+        choice("angle_by", "fixed", BY),
+        // Art: its artwork.
+        vec2("size", [100.0, 10.0])
+            .fixed()
+            .doc("Of its box, points at a stroke width of 1."),
+        float("scale", 100.0)
+            .at_least(0.0)
+            .doc("How thick it is, in percent."),
+        boolean("proportional", false)
+            .doc("It is thicker the longer the path is, so that it keeps its proportions."),
+        boolean("flip_along", false).doc("It begins where the path ends."),
+        boolean("flip_across", false),
+        choice(
+            "tint",
+            "none",
+            &["none", "tints", "tints_shades", "hue_shift"],
+        )
+        .doc("What the color of the stroke does with those of the artwork."),
+        color("key_color", BLACK).doc("The one that becomes the stroke's with `hue_shift`."),
     ],
 };
 

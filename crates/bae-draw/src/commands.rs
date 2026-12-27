@@ -4,6 +4,7 @@
 mod align;
 mod art;
 mod artboard;
+mod brush;
 mod builder;
 mod by_hand;
 mod colors;
@@ -27,6 +28,7 @@ mod symbol;
 mod text;
 mod tidy;
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
@@ -43,6 +45,7 @@ use bae_model::making::{child, create, ensure_folder, fail, outermost, set};
 pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
+pub use brush::{BrushOutput, BrushesOutput, Heading};
 pub use builder::faces;
 pub use by_hand::{knifed, loose};
 pub use drawing::{ColorMode, DrawingOutput};
@@ -133,6 +136,11 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(symbol::BreakSymbol)?;
     to.register(symbol::ReplaceSymbol)?;
     to.register(symbol::ResetSymbol)?;
+    to.register(brush::CreateBrush)?;
+    to.register(brush::UpdateBrush)?;
+    to.register(brush::DuplicateBrushes)?;
+    to.register(brush::MoveBrushes)?;
+    to.register(brush::DeleteBrushes)?;
     to.register(swatch::CreateSwatches)?;
     to.register(swatch::UpdateSwatch)?;
     to.register(swatch::DeleteSwatches)?;
@@ -206,6 +214,20 @@ pub mod build {
         create(tx, &path, PrimType::PATTERN, None)?;
         set(tx, &path, "name", Value::String(name))?;
         set(tx, &path, "tile_size", Value::Vec2(size))?;
+        artwork(tx, &path, objects)?;
+        Ok(path)
+    }
+
+    /// `set`: attributes of a `Brush`; `objects`: the artwork of an art brush, from the top left
+    /// corner of its box on.
+    pub fn brush(
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        name: String,
+        attrs: BTreeMap<String, Value>,
+        objects: Vec<NewArt>,
+    ) -> Result<PrimPath, CommandError> {
+        let path = super::brush::add(tx, drawing, None, name, attrs)?;
         artwork(tx, &path, objects)?;
         Ok(path)
     }

@@ -2833,3 +2833,130 @@ fn texts_get_other_letters_fonts_and_marks() {
     let locked = json!({"objects": [paths[1]], "from": "Courier", "to": "ArialMT"});
     assert!(me.tries("art.replace_font", locked).is_err());
 }
+
+/// What `art` covers where it is seen, in hundredths, and the red of each color in it.
+fn covers(who: &Person, drawing: &Json, art: &PrimPath) -> ([i64; 4], Vec<i64>) {
+    use bae_vector::scene::DrawItem;
+    let painter =
+        bae_draw::scene::Painter::new(&who.stage, &p(drawing), &bae_draw::scene::NoSources);
+    let within = place::in_drawing(&who.stage, &art.parent().unwrap());
+    let items = painter.art(art, within);
+    let is = bae_draw::scene::bounds(&items).unwrap();
+    let reds = items.iter().filter_map(|item| match item {
+        DrawItem::Fill(fill) => match fill.brush {
+            bae_vector::Brush::Solid([r, ..]) => Some((r * 100.0).round() as i64),
+            bae_vector::Brush::Gradient(_) => None,
+        },
+        _ => None,
+    });
+    let all = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 100.0).round() as i64);
+    (all, reds.collect())
+}
+
+/// A brush is made of artwork, a line is drawn with it, and both change.
+#[test]
+fn strokes_are_drawn_with_brushes() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let (drawing, layer) = (made["path"].clone(), made["layer"].clone());
+    let mut line = open_path("line", &[&[0.0, 0.0], &[200.0, 0.0]]);
+    line["set"] = json!({"stroke:kind": kind("color"), "stroke:color": color(1.0),
+        "stroke:width": number(2.0)});
+    let grey = json!({"fill:kind": kind("color"), "fill:color": color(0.0)});
+    let mut sheet = rectangle("sheet", [500.0, 500.0], [40.0, 10.0]);
+    sheet["set"] = grey;
+    let objects = json!([line, sheet]);
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let [line, sheet] = [0, 1].map(|i| new["paths"][i].clone());
+    let line_at = p(&line);
+
+    // An ellipse 6 wide and 3 high at a width of 1.
+    let round = json!({"diameter": number(6.0), "roundness": number(50.0)});
+    let nib = me.run("brush.create", json!({"drawing": drawing, "set": round}))["brush"].clone();
+    let with = |brush: &Json| json!({"type": "prim_ref", "value": brush});
+    let set = |brush: &Json| json!({"objects": [line], "set": {"stroke:brush": with(brush)}});
+    me.run("art.set_look", set(&nib));
+    let near = |a: [i64; 4], b: [i64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 4);
+    let is = covers(&me, &drawing, &line_at);
+    assert!(near(is.0, [-600, -300, 20600, 300]), "{is:?}");
+
+    // Artwork, along the line from end to end; its height is that of a line a point wide.
+    let art = json!({"brush_kind": kind("art"), "tint": kind("tints")});
+    let new = json!({"drawing": drawing, "name": "Sheet", "set": art, "objects": [sheet]});
+    let art = me.run("brush.create", new.clone())["brush"].clone();
+    assert!(me.stage.has_prim(&p(&sheet)), "it stays");
+    assert_eq!(me.value(&art, "size"), Some(Value::Vec2([40.0, 10.0])));
+    let other = me.run("brush.create", new)["brush"].clone();
+    assert_eq!(
+        me.value(&other, "name"),
+        Some(Value::String("Sheet 1".into()))
+    );
+    me.run("art.set_look", set(&art));
+    let is = covers(&me, &drawing, &line_at);
+    assert!(near(is.0, [0, -1000, 20000, 1000]), "{is:?}");
+    // (Black is the color of the line.)
+    assert_eq!(is.1, [100]);
+    me.run(
+        "brush.update",
+        json!({"brush": art, "set": {"scale": number(50.0), "tint": kind("none")}}),
+    );
+    let is = covers(&me, &drawing, &line_at);
+    assert!(near(is.0, [0, -500, 20000, 500]) && is.1 == [0], "{is:?}");
+
+    // Expanded it is a path that covers the same.
+    let out = me.run("art.expand_appearance", json!({"objects": [line]}));
+    let group = p(&out["paths"][0]);
+    let now = covers(&me, &drawing, &group);
+    assert!(
+        near(now.0, [0, -500, 20000, 500]) && now.1 == [0],
+        "{now:?}"
+    );
+    me.undo();
+    // Without the brush the line is plain again, in one step.
+    me.run("brush.delete", json!({"brushes": [art]}));
+    assert_eq!(me.value(&line, "stroke:brush"), None);
+    let plain = covers(&me, &drawing, &line_at);
+    assert!(near(plain.0, [0, -100, 20000, 100]), "{plain:?}");
+    me.undo();
+    assert!(covers(&me, &drawing, &line_at).1 == [0]);
+    let paths = me.run("brush.duplicate", json!({"brushes": [art]}))["brushes"].clone();
+    me.run("brush.move", json!({"brushes": paths, "before": nib}));
+    let all = bae_draw::brush::all(&me.stage, &p(&drawing));
+    assert_eq!(all, [&paths[0], &nib, &art, &other].map(p));
+    let wrong = json!({"drawing": drawing, "set": {"brush_kind": kind("art")}});
+    assert!(me.tries("brush.create", wrong).is_err(), "without artwork");
+}
+
+/// One makes a brush thicker while another gives it to a second line.
+#[test]
+fn two_people_and_a_brush() {
+    let mut a = Person::new("a");
+    let (drawing, _, [one, two, _]) = abc(&mut a);
+    let width = json!({"diameter": number(4.0)});
+    let brush = a.run("brush.create", json!({"drawing": drawing, "set": width}))["brush"].clone();
+    let with = |art: &Json| {
+        let brush = json!({"type": "prim_ref", "value": brush});
+        let set = json!({"stroke:kind": kind("color"), "stroke:color": color(1.0),
+            "stroke:width": number(1.0), "stroke:brush": brush});
+        json!({"objects": [art], "set": set})
+    };
+    a.run("art.set_look", with(&one));
+    let mut b = Person::new("b");
+    b.takes(&a);
+    let thick = json!({"brush": brush, "set": {"diameter": number(10.0)}});
+    a.run("brush.update", thick);
+    b.run("art.set_look", with(&two));
+    exchange(&mut a, &mut b);
+    // (a is 20 × 20 about 100, 100; b 40 × 20 about 200, 100.)
+    let seen = |who: &Person, art: &Json| covers(who, &drawing, &p(art)).0;
+    for who in [&a, &b] {
+        assert_eq!(seen(who, &one), [8500, 8500, 11500, 11500]);
+        assert_eq!(seen(who, &two), [17500, 8500, 22500, 11500]);
+    }
+    a.undo();
+    assert_eq!(
+        seen(&a, &two),
+        [17800, 8800, 22200, 11200],
+        "only their own"
+    );
+}
