@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use bae_app::Resources;
 use bae_edit::query::{TrackInfo, TrackKind};
@@ -28,6 +28,19 @@ impl SharedEdit {
 
     pub fn lock(&self) -> MutexGuard<'_, EditSession> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn downgrade(&self) -> WeakEdit {
+        WeakEdit(Arc::downgrade(&self.0))
+    }
+}
+
+/// A session that is kept elsewhere.
+pub(crate) struct WeakEdit(Weak<Mutex<EditSession>>);
+
+impl WeakEdit {
+    pub fn upgrade(&self) -> Option<SharedEdit> {
+        self.0.upgrade().map(SharedEdit)
     }
 }
 
@@ -392,6 +405,38 @@ impl EditSession {
     pub fn playhead(&self) -> Time {
         let view = self.active.as_ref().and_then(|p| self.views.get(p));
         view.map_or(Time::ZERO, |v| v.playhead)
+    }
+
+    pub(crate) fn playhead_of(&self, sequence: &PrimPath) -> Time {
+        self.views.get(sequence).map_or(Time::ZERO, |v| v.playhead)
+    }
+
+    /// Nothing plays any more, in the source monitor neither.
+    pub(crate) fn rest(&mut self) {
+        self.stop();
+        if let Some(source) = &self.source {
+            source.lock().stop();
+        }
+    }
+
+    /// Another project is open: what was of the old one is gone. The tool and the switches
+    /// stay.
+    pub(crate) fn forget(&mut self) {
+        self.stop();
+        self.open.clear();
+        self.active = None;
+        self.selected.clear();
+        self.items.clear();
+        self.marked.clear();
+        self.markers = Markers::default();
+        self.points = None;
+        self.own_marks.clear();
+        self.views.clear();
+        self.timelines.clear();
+        self.synced = None;
+        if let Some(source) = &self.source {
+            source.lock().forget();
+        }
     }
 
     /// How fast it plays, backwards below nothing. `None`: it does not.

@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+mod craft;
 mod face;
 pub mod habits;
 mod markers;
@@ -24,6 +25,8 @@ mod tools;
 mod zh;
 
 pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
+
+use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::PanelKind;
@@ -47,6 +50,8 @@ impl AppModule for EditUiModule {
         let habits = session.lock().habits;
         bae_ui::i18n::register(habits.zh);
         bae_ui::i18n::register(zh::ZH);
+        let craft: Arc<dyn bae_ui::Craft> = Arc::new(craft::EditCraft::new(&session));
+        let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         app.insert_resource(session.clone());
         actions::register(app, habits);
         let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));

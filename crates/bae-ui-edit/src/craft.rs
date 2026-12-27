@@ -1,0 +1,304 @@
+//! What the shell asks of the edit workspace ([`bae_ui::Craft`]): what is selected, which
+//! sequences are open and where they stand, and that it plays.
+
+use bae_edit::query::{self, TrackKind};
+use bae_model::{PrimPath, PrimType, Stage, Time, Value as Attr};
+use bae_ui::craft::{ClipEnd, Craft, Opened, Part, Playback, Selection};
+use bae_ui::tr;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::WORKSPACE;
+use crate::session::{EditSession, SharedEdit, WeakEdit};
+
+/// Under this key of a project's view: the sequences that were open, in their order.
+const KEY: &str = "edit";
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    open: Vec<Open>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    active: Option<PrimPath>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Open {
+    path: PrimPath,
+    #[serde(default)]
+    time: Time,
+}
+
+/// Weak: the registry is not what keeps the session, which has the sound device.
+pub(crate) struct EditCraft(WeakEdit);
+
+impl EditCraft {
+    pub fn new(program: &SharedEdit) -> Self {
+        EditCraft(program.downgrade())
+    }
+
+    fn ask<R: Default>(&self, f: impl FnOnce(&mut EditSession) -> R) -> R {
+        let session = self.0.upgrade();
+        session.map(|s| f(&mut s.lock())).unwrap_or_default()
+    }
+}
+
+impl Craft for EditCraft {
+    fn workspace(&self) -> &str {
+        WORKSPACE
+    }
+
+    fn selection(&self) -> Selection {
+        self.ask(|s| {
+            let clips = s.chosen().into_iter().map(Part::Clip);
+            let ends = s.points.iter().flat_map(|p| &p.ends);
+            let ends = ends.map(|(clip, edge)| Part::Edit {
+                clip: clip.clone(),
+                end: match edge {
+                    bae_edit::Edge::In => ClipEnd::In,
+                    bae_edit::Edge::Out => ClipEnd::Out,
+                },
+            });
+            let mut markers: Vec<_> = s.marked.iter().cloned().collect();
+            markers.sort_unstable();
+            let markers = markers.into_iter().map(Part::Marker);
+            let items = s.items.iter().cloned().map(Part::Item);
+            Selection {
+                open: s.active.clone(),
+                time: s.active.is_some().then(|| s.playhead()),
+                parts: clips.chain(ends).chain(markers).chain(items).collect(),
+            }
+        })
+    }
+
+    fn open(&self) -> Vec<PrimPath> {
+        self.ask(|s| s.open.clone())
+    }
+
+    fn playback(&self) -> Playback {
+        self.ask(|s| Playback {
+            playing: s.plays().is_some(),
+            ..Playback::default()
+        })
+    }
+
+    fn show(&self, stage: &Stage, what: &PrimPath, time: Option<Time>) -> bool {
+        let (Some(sequence), Some(session)) = (query::sequence_of(stage, what), self.0.upgrade())
+        else {
+            return false;
+        };
+        let mut s = session.lock();
+        s.show(&sequence);
+        s.sync(stage);
+        if let Some(time) = time {
+            s.go_to(time);
+        }
+        let is = |t: PrimType| stage.prim(what).is_some_and(|v| v.is_a(&t));
+        if is(PrimType::CLIP) {
+            s.select(what, false, false);
+        } else if is(PrimType::MARKER) {
+            s.marked = [what.clone()].into();
+        }
+        true
+    }
+
+    fn in_front(&self, front: bool) {
+        if !front {
+            self.ask(EditSession::rest);
+        }
+    }
+
+    fn project_opened(&self, project: &Opened<'_>) {
+        let saved = project.view.get(KEY).cloned().map(serde_json::from_value);
+        let saved: Saved = saved.and_then(Result::ok).unwrap_or_default();
+        self.ask(|s| {
+            s.forget();
+            for one in saved.open {
+                if query::is_sequence(project.stage, &one.path) {
+                    s.show(&one.path);
+                    s.sync(project.stage);
+                    s.go_to(one.time);
+                }
+            }
+            if let Some(active) = saved.active.filter(|p| s.open.contains(p)) {
+                s.show(&active);
+            }
+            // (One that says nothing of it shows its first sequence.)
+            s.sync(project.stage);
+        });
+    }
+
+    fn save_view(&self, view: &mut Map<String, Value>) {
+        let own = self.ask(|s| {
+            let open = s.open.clone().into_iter();
+            let open = open.map(|path| Open {
+                time: s.playhead_of(&path),
+                path,
+            });
+            Saved {
+                open: open.collect(),
+                active: s.active.clone(),
+            }
+        });
+        // (Nothing is open: what another program wrote stays as it is.)
+        if !own.open.is_empty()
+            && let Ok(own) = serde_json::to_value(own)
+        {
+            view.insert(KEY.to_owned(), own);
+        }
+    }
+
+    fn name_of(&self, stage: &Stage, prim: &PrimPath, attr: &str) -> Option<(String, String)> {
+        query::sequence_of(stage, prim)?;
+        Some((owner_name(stage, prim), attr_name(attr)))
+    }
+}
+
+/// What a prim of a sequence is called: a clip as its source if it has no name of its own.
+fn owner_name(stage: &Stage, prim: &PrimPath) -> String {
+    let text = |p: &PrimPath, attr: &str| {
+        let view = stage.prim(p)?;
+        let own = view.value(attr).and_then(Attr::as_str)?;
+        (!own.is_empty()).then(|| own.to_owned())
+    };
+    let of = |t: PrimType| {
+        let mut up = std::iter::once(prim.clone()).chain(prim.ancestors());
+        up.find(|p| stage.prim(p).is_some_and(|v| v.is_a(&t)))
+    };
+    if let Some(clip) = of(PrimType::CLIP) {
+        let source = stage.prim(&clip);
+        let source = source.and_then(|v| v.value("source")?.as_prim_ref().cloned());
+        let named = text(&clip, "name").or_else(|| text(&source?, "name"));
+        return named.unwrap_or_else(|| tr("Clip").to_owned());
+    }
+    if let Some(track) = of(PrimType::TRACK) {
+        let all = query::sequence_of(stage, &track).map(|s| query::tracks(stage, &s));
+        let own = all.into_iter().flatten().find(|t| t.path == track);
+        if let Some(own) = own {
+            let letter = match own.kind {
+                TrackKind::Audio => "A",
+                TrackKind::Caption => "C",
+                TrackKind::Submix => "S",
+                _ => "V",
+            };
+            return format!("{letter}{}", own.number);
+        }
+    }
+    text(prim, "name").unwrap_or_else(|| prim.name().to_owned())
+}
+
+/// What is said of an attribute; those of what a clip does in time are one thing to the user.
+fn attr_name(attr: &str) -> String {
+    let known = match attr {
+        "anchor" | "head" | "tail" | "anchor_source" => "Position in the sequence",
+        "speed" | "reverse" => "Speed/Duration",
+        "enabled" => "Enable",
+        "name" => "Name",
+        "link" => "Link",
+        "locked" => "Toggle Track Lock",
+        "muted" => "Mute Track",
+        "solo" => "Solo Track",
+        "sync_lock" => "Toggle Sync Lock",
+        "mark_in" => "Mark In",
+        "mark_out" => "Mark Out",
+        "transform:position" => "Position",
+        "transform:scale" => "Scale",
+        "transform:rotation" => "Rotation",
+        "transform:anchor_point" => "Anchor Point",
+        "transform:opacity" => "Opacity",
+        "audio:volume" => "Volume",
+        _ => return attr.to_owned(),
+    };
+    tr(known).to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use bae_model::{AuthorId, CommandRegistry};
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_project_opens_where_it_was_left() {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        let author = AuthorId::new("user:test").unwrap();
+        let mut stage = Stage::new();
+        let mut run = |stage: &mut Stage, id: &str, params: Value| {
+            let done = commands.execute(stage, &author, id, params);
+            done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+        };
+        run(
+            &mut stage,
+            "prim.create",
+            json!({"path": "/film", "prim_type": "Asset"}),
+        );
+        for (attr, value) in [
+            (
+                "duration",
+                json!({"type": "time", "value": Time::from_seconds(20.0)}),
+            ),
+            ("has_video", json!({"type": "bool", "value": true})),
+            ("name", json!({"type": "string", "value": "Beach"})),
+        ] {
+            let params = json!({"path": "/film", "attr": attr, "value": value});
+            run(&mut stage, "attr.set", params);
+        }
+        let mut made = Vec::new();
+        for name in ["One", "Two"] {
+            let out = run(&mut stage, "sequence.create", json!({"name": name}));
+            run(
+                &mut stage,
+                "clip.place",
+                json!({"source": "/film", "at": Time::ZERO, "video": out["video_tracks"][0]}),
+            );
+            made.push(PrimPath::new(out["sequence"].as_str().unwrap()).unwrap());
+        }
+        let (program, _source) = SharedEdit::both();
+        let craft = EditCraft::new(&program);
+        let opened = |craft: &EditCraft, view: &Map<String, Value>| {
+            craft.project_opened(&Opened {
+                stage: &stage,
+                view,
+                from: None,
+            });
+        };
+        // One that says nothing shows its first sequence.
+        opened(&craft, &Map::new());
+        assert_eq!(craft.open(), [made[0].clone()]);
+        assert!(craft.show(&stage, &made[1], Some(Time::from_seconds(2.0))));
+        assert!(!craft.show(&stage, &PrimPath::new("/film").unwrap(), None));
+        let mut view = Map::from_iter([("comps".to_owned(), json!([]))]);
+        craft.save_view(&mut view);
+        assert!(view.contains_key("comps") && view.contains_key("edit"));
+
+        let (again, _source) = SharedEdit::both();
+        let craft = EditCraft::new(&again);
+        opened(&craft, &view);
+        assert_eq!(craft.open(), made);
+        let now = craft.selection();
+        assert_eq!(now.open.as_ref(), Some(&made[1]));
+        assert_eq!(now.time, Some(Time::from_seconds(2.0)));
+        // A clip opens the sequence it is in and is selected.
+        let clip = {
+            let mut s = again.lock();
+            s.show(&made[0]);
+            s.sync(&stage);
+            let t = s.timeline().unwrap().clone();
+            t.clips().next().unwrap().1.path.clone()
+        };
+        assert!(craft.show(&stage, &clip, None));
+        assert_eq!(craft.selection().parts, [Part::Clip(clip.clone())]);
+        let name = craft.name_of(&stage, &clip, "transform:position").unwrap();
+        assert_eq!(name.0, "Beach");
+        assert!(
+            craft
+                .name_of(&stage, &PrimPath::new("/film").unwrap(), "name")
+                .is_none()
+        );
+        // Nothing is kept that keeps the session.
+        drop((again, _source));
+        assert!(craft.open().is_empty());
+    }
+}
