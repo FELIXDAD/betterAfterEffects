@@ -5,11 +5,13 @@
 //! The picture stays on the graphics card. A stroke changes a few squares of 256 pixels: these
 //! alone are put together again, on a copy, as a frame that is kept may still show the last one.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use bae_blocks::{Blocks, OpenBlocks};
 use bae_color::ColorTransform;
 use bae_gpu::{GpuContext, wgpu};
+use bae_media::memory::{self, GivesWay};
 use bae_model::document::{Take, photo};
 use bae_model::psd::PixelMask;
 use bae_model::{BlockName, PrimPath, Time};
@@ -34,8 +36,13 @@ const PIXEL_BYTES: u64 = 8;
 const WHOLE: u64 = 4096 * 4096;
 /// A pixel stands for 256 at most, either way.
 const MOST_LEVEL: u32 = 8;
-/// Bytes on the graphics card of all pictures that are kept, beside the one in use.
+/// Bytes on the graphics card of all pictures that are kept, beside the one in use, where there is
+/// room for so many ([`share`]).
 const KEPT: u64 = 512 << 20;
+/// How long an answer of [`share`] counts.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
+/// What was drawn so long ago is not being looked at.
+const RESTS: Duration = Duration::from_secs(2);
 /// States of documents that are kept worked out.
 const STATES: usize = 32;
 /// Blocks that are looked for at a time.
@@ -67,6 +74,27 @@ struct Shared {
 struct Kept {
     of: FxHashMap<Key, Drawn>,
     clock: u64,
+    /// When one was drawn last.
+    drawn: Option<Instant>,
+    /// What [`share`] said, and when.
+    share: Option<(u64, Instant)>,
+}
+
+/// What the pictures may take now, of which there are `held` bytes: what the rest of BAE and the
+/// other programs leave on the card, by the limit that all of BAE goes by ([`memory`]).
+fn share(held: u64) -> u64 {
+    let most = memory::scaled(KEPT);
+    memory::room_for_pictures(held, 0).map_or(most, |room| room.min(most))
+}
+
+impl GivesWay for Shared {
+    fn give_way(&self) {
+        let mut kept = self.drawn.lock();
+        // (A frame that is kept may still have one: that is not the only one who has it.)
+        if kept.drawn.is_none_or(|at| at.elapsed() >= RESTS) {
+            kept.of.clear();
+        }
+    }
 }
 
 /// What a picture is of, whatever is painted there.
@@ -98,11 +126,25 @@ struct Drawn {
 impl PhotoProvider {
     /// `blocks`: of the open project.
     pub fn new(blocks: OpenBlocks) -> Self {
+        let shared: Arc<Shared> = Arc::default();
+        let holder: Weak<Shared> = Arc::downgrade(&shared);
+        memory::holds(holder);
         PhotoProvider {
             blocks,
             states: Mutex::default(),
-            shared: Arc::default(),
+            shared,
         }
+    }
+
+    /// Bytes of its pictures on the graphics card.
+    pub fn held(&self) -> u64 {
+        self.shared.drawn.lock().of.values().map(Drawn::bytes).sum()
+    }
+}
+
+impl GivesWay for PhotoProvider {
+    fn give_way(&self) {
+        self.shared.give_way();
     }
 }
 
@@ -546,9 +588,15 @@ impl Drawn {
 impl Kept {
     /// Keeps it; what was not used for longest goes.
     fn keep(&mut self, key: Key, drawn: Drawn) {
+        let now = Instant::now();
+        self.drawn = Some(now);
         self.of.insert(key.clone(), drawn);
         let mut all: u64 = self.of.values().map(Drawn::bytes).sum();
-        while all > KEPT {
+        let (share, _) = match self.share {
+            Some(known) if now - known.1 < LOOK_AGAIN => known,
+            _ => *self.share.insert((share(all), now)),
+        };
+        while all > share {
             let others = self.of.iter().filter(|(k, _)| **k != key);
             let Some(oldest) = others.min_by_key(|(_, d)| d.used).map(|(k, _)| k.clone()) else {
                 return;

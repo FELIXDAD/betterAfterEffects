@@ -1001,6 +1001,7 @@ dependencies = [
  "bae-blocks",
  "bae-color",
  "bae-gpu",
+ "bae-media",
  "bae-interop-photo",
  "bae-model",
  "bae-photo",

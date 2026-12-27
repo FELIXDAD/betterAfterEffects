@@ -12,7 +12,7 @@ publish.workspace = true
 [features]
 default = []
 # Photo documents drawn for bae-render (`render::PhotoProvider`).
-render = ["dep:bae-color", "dep:bae-gpu", "dep:bae-render", "dep:bytemuck", "dep:half", "dep:parking_lot", "dep:rustc-hash"]
+render = ["dep:bae-color", "dep:bae-gpu", "dep:bae-media", "dep:bae-render", "dep:bytemuck", "dep:half", "dep:parking_lot", "dep:rustc-hash"]
 
 [dependencies]
 bae-app.workspace = true
@@ -27,6 +27,7 @@ tracing.workspace = true
 
 bae-color = { workspace = true, optional = true }
 bae-gpu = { workspace = true, optional = true }
+bae-media = { workspace = true, optional = true }
 bae-render = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 half = { workspace = true, optional = true }

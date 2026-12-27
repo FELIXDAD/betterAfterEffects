@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use bae_blocks::{Blocks, OpenBlocks};
 use bae_gpu::GpuContext;
 use bae_interop_photo::render::PhotoProvider;
+use bae_media::memory::GivesWay as _;
 use bae_model::document::TAKE;
 use bae_model::{AuthorId, BlockName, CommandRegistry, Op, PrimPath, PrimType, Stage, Time, Value};
 use bae_photo::compose::Plan;
@@ -276,6 +277,28 @@ fn its_pixels_are_those_of_the_document() {
     assert_ne!(after, before);
     same(&after, &desk.wanted(&desk.whole(), all, 1));
     assert_eq!(read_pixels(&gpu, &first).unwrap(), before);
+}
+
+/// Where the graphics card is needed for something else and nobody has looked for a while.
+#[test]
+fn what_rests_is_given_back_and_comes_again() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut desk = Desk::new([300, 200]);
+    desk.layer([1.0, 0.5, 0.0], [20.0, 20.0], [280.0, 150.0]);
+    let first = desk.draw(&gpu, 1.0).unwrap();
+    let before = read_pixels(&gpu, &first).unwrap();
+    // (It was looked at just now.)
+    desk.provider.give_way();
+    assert_eq!(desk.provider.held(), 300 * 200 * 8);
+    std::thread::sleep(Duration::from_millis(2100));
+    desk.provider.give_way();
+    assert_eq!(desk.provider.held(), 0);
+    assert_eq!(read_pixels(&gpu, &first).unwrap(), before);
+    let again = desk.draw(&gpu, 1.0).unwrap();
+    assert_ne!(again.texture, first.texture);
+    assert_eq!(read_pixels(&gpu, &again).unwrap(), before);
 }
 
 /// A layer by itself: as it is seen, or its pixels alone, also those that are off the canvas.
