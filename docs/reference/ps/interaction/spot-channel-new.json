@@ -39,7 +39,7 @@
       ],
       "start": "密度值已启用，原值 0",
       "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
-      "result": "提示范围 0 至 100 %。按 Enter后显示 100。重新输入原值后读回 0。",
+      "result": "提示范围 0 至 100 %。按 Enter 后显示 100。重新输入原值后读回 0。",
       "screenshot": "limit-spot-channel-new-6.png",
       "post": {
         "screenshot": "limit-spot-channel-new-6-post.png"
@@ -246,6 +246,101 @@
         }
       ],
       "case": "PS-NEWSPOT-001"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#454545",
+        "#000000",
+        "#9D9D9D",
+        "#B6B6B6"
+      ],
+      "case": "PS-NEWSPOT-003",
+      "screenshot": "limit-spot-channel-new-6.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            42.0,
+            246.67,
+            26.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ]
+        }
+      ]
     }
   ]
 }
