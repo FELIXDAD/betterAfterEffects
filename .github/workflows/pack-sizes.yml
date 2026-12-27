@@ -15,7 +15,7 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 200
+    timeout-minutes: 350
     defaults:
       run:
         shell: bash
