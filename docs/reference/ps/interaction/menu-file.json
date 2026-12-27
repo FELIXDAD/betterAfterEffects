@@ -1,0 +1,3080 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "“最近打开文件”带箭头但灰显。未打开最近文件列表。“生成器插件”也有箭头，动作管理器没有返回下级清单。\n\n菜单栏单击点 (52.67, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUFILE-001",
+      "covers": [
+        "ps:menu/file"
+      ],
+      "start": "无文档",
+      "action": "单击“文件”",
+      "result": "238.67 × 634 px。28 项，7 条分隔线，5 个箭头，16 项灰显，0 项打勾。",
+      "screenshot": "menu-file-empty.png"
+    },
+    {
+      "id": "PS-MENUFILE-002",
+      "covers": [
+        "ps:menu/file"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文件”",
+      "result": "238.67 × 634 px。28 项，7 条分隔线，5 个箭头，4 项灰显，0 项打勾。",
+      "screenshot": "menu-file.png"
+    },
+    {
+      "id": "PS-MENUFILE-003",
+      "covers": [
+        "ps:menu/file",
+        "ps:menu/file-group-1600"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文件”，逐级悬停到“导出”",
+      "result": "273.33 × 302 px。13 项，4 条分隔线，0 个箭头，5 项灰显，0 项打勾。",
+      "screenshot": "menu-file-1600.png"
+    },
+    {
+      "id": "PS-MENUFILE-004",
+      "covers": [
+        "ps:menu/file",
+        "ps:menu/file-group-1650"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文件”，逐级悬停到“自动”",
+      "result": "144.67 × 253.33 px。11 项，3 条分隔线，1 个箭头，1 项灰显，0 项打勾。",
+      "screenshot": "menu-file-1650.png"
+    },
+    {
+      "id": "PS-MENUFILE-005",
+      "covers": [
+        "ps:menu/file",
+        "ps:menu/file-group-1675"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文件”，逐级悬停到“脚本”",
+      "result": "167.33 × 226.67 px。9 项，5 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-file-1675.png"
+    },
+    {
+      "id": "PS-MENUFILE-006",
+      "covers": [
+        "ps:menu/file",
+        "ps:menu/file-group-1500"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文件”，逐级悬停到“导入”",
+      "result": "130.67 × 86.67 px。4 项，0 条分隔线，0 个箭头，1 项灰显，0 项打勾。",
+      "screenshot": "menu-file-1500.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        358,
+        951
+      ],
+      "size": [
+        238.67,
+        634.0
+      ],
+      "origin": [
+        29.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-10",
+          "label": "新建...",
+          "en": "New",
+          "submenu": false,
+          "keys": [
+            "Ctrl+N"
+          ],
+          "accessKey": "N"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-20",
+          "label": "打开...",
+          "en": "Open",
+          "submenu": false,
+          "keys": [
+            "Ctrl+O"
+          ],
+          "accessKey": "O"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1520",
+          "label": "在 Bridge 中浏览...",
+          "en": "Browse in Bridge",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+O"
+          ],
+          "accessKey": "B"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-21",
+          "label": "打开为...",
+          "en": "Open As",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+O"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-22",
+          "label": "打开为智能对象...",
+          "en": "Open as Smart Object",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-group-2100",
+          "label": "最近打开文件",
+          "en": "Open Recent",
+          "submenu": true,
+          "accessKey": "T"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            126.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-31",
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "keys": [
+            "Ctrl+W"
+          ],
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            154.0,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-37",
+          "label": "关闭全部",
+          "en": "Close All",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+W"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            174.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-46",
+          "label": "关闭其它",
+          "en": "Close Others",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+P"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            195.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-1530",
+          "label": "关闭并转到 Bridge...",
+          "en": "Close and Go to Bridge",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+W"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            216.0,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-30",
+          "label": "存储",
+          "en": "Save",
+          "submenu": false,
+          "keys": [
+            "Ctrl+S"
+          ],
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            236.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-32",
+          "label": "存储为...",
+          "en": "Save As",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+S"
+          ],
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            257.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-33",
+          "label": "存储副本...",
+          "en": "Save a Copy",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+S"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            278.0,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-34",
+          "label": "恢复",
+          "en": "Revert",
+          "submenu": false,
+          "keys": [
+            "F12"
+          ],
+          "accessKey": "V"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            298.67,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            306.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1600",
+          "label": "导出",
+          "en": "Export",
+          "submenu": true,
+          "accessKey": "E"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            326.67,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            334.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-15201",
+          "label": "搜索 Adobe Stock...",
+          "en": "Search Adobe Stock",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            354.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-15202",
+          "label": "搜索 Adobe Express 模板...",
+          "en": "Search Adobe Express Templates",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            375.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-1032",
+          "label": "置入嵌入对象...",
+          "en": "Place Embedded",
+          "submenu": false,
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            396.0,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-3090",
+          "label": "置入链接的智能对象...",
+          "en": "Place Linked",
+          "submenu": false,
+          "accessKey": "K"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            416.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-30900",
+          "label": "置入免费的 Adobe Stock 图像…",
+          "en": "Place Free Adobe Stock Images",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            437.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-3092",
+          "label": "打包…",
+          "en": "Package",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            458.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            465.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1650",
+          "label": "自动",
+          "en": "Automate",
+          "submenu": true,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            486.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1675",
+          "label": "脚本",
+          "en": "Scripts",
+          "submenu": true,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            506.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1500",
+          "label": "导入",
+          "en": "Import",
+          "submenu": true,
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            527.33,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            534.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-1137",
+          "label": "文件简介...",
+          "en": "File Info",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+I"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            555.33,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            562.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-2101",
+          "label": "打印...",
+          "en": "Print",
+          "submenu": false,
+          "keys": [
+            "Ctrl+P"
+          ],
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            583.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-177",
+          "label": "打印一份",
+          "en": "Print One Copy",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+P"
+          ],
+          "accessKey": "Y"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            604.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            611.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-36",
+          "label": "退出",
+          "en": "Exit",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Q"
+          ],
+          "accessKey": "X"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            200.67,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            200.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            90.67,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            109.33,
+            212.67,
+            14.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            129.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            158.0,
+            200.67,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            178.67,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            200.0,
+            200.67,
+            12.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            220.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            241.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            262.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            282.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            2.0,
+            302.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            310.67,
+            212.0,
+            13.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            330.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            337.33,
+            102.67,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            358.67,
+            140.67,
+            13.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            380.0,
+            92.67,
+            12.0
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            399.33,
+            129.33,
+            12.67
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            421.33,
+            168.0,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            442.0,
+            49.33,
+            12.0
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            461.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            20.0,
+            469.33,
+            211.33,
+            14.67
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            19.33,
+            490.67,
+            212.0,
+            13.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            510.67,
+            212.0,
+            14.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            2.0,
+            530.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            538.67,
+            200.0,
+            12.67
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            2.0,
+            558.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            19.33,
+            567.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            588.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 33,
+          "rect": [
+            2.0,
+            607.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 34,
+          "rect": [
+            19.33,
+            616.0,
+            201.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-file-empty.png",
+      "menu": "ps:menu/file",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        358,
+        951
+      ],
+      "size": [
+        238.67,
+        634.0
+      ],
+      "origin": [
+        29.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-10",
+          "label": "新建...",
+          "en": "New",
+          "submenu": false,
+          "keys": [
+            "Ctrl+N"
+          ],
+          "accessKey": "N"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-20",
+          "label": "打开...",
+          "en": "Open",
+          "submenu": false,
+          "keys": [
+            "Ctrl+O"
+          ],
+          "accessKey": "O"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1520",
+          "label": "在 Bridge 中浏览...",
+          "en": "Browse in Bridge",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+O"
+          ],
+          "accessKey": "B"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-21",
+          "label": "打开为...",
+          "en": "Open As",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+O"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-22",
+          "label": "打开为智能对象...",
+          "en": "Open as Smart Object",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-group-2100",
+          "label": "最近打开文件",
+          "en": "Open Recent",
+          "submenu": true,
+          "accessKey": "T"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            126.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-31",
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "keys": [
+            "Ctrl+W"
+          ],
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            154.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-37",
+          "label": "关闭全部",
+          "en": "Close All",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+W"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            174.67,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-46",
+          "label": "关闭其它",
+          "en": "Close Others",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+P"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            195.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1530",
+          "label": "关闭并转到 Bridge...",
+          "en": "Close and Go to Bridge",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+W"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            216.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-30",
+          "label": "存储",
+          "en": "Save",
+          "submenu": false,
+          "keys": [
+            "Ctrl+S"
+          ],
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            236.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-32",
+          "label": "存储为...",
+          "en": "Save As",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+S"
+          ],
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            257.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-33",
+          "label": "存储副本...",
+          "en": "Save a Copy",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+S"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            278.0,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-34",
+          "label": "恢复",
+          "en": "Revert",
+          "submenu": false,
+          "keys": [
+            "F12"
+          ],
+          "accessKey": "V"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            298.67,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            306.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1600",
+          "label": "导出",
+          "en": "Export",
+          "submenu": true,
+          "accessKey": "E"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            326.67,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            334.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-15201",
+          "label": "搜索 Adobe Stock...",
+          "en": "Search Adobe Stock",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            354.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-15202",
+          "label": "搜索 Adobe Express 模板...",
+          "en": "Search Adobe Express Templates",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            375.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1032",
+          "label": "置入嵌入对象...",
+          "en": "Place Embedded",
+          "submenu": false,
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            396.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-3090",
+          "label": "置入链接的智能对象...",
+          "en": "Place Linked",
+          "submenu": false,
+          "accessKey": "K"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            416.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-30900",
+          "label": "置入免费的 Adobe Stock 图像…",
+          "en": "Place Free Adobe Stock Images",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            437.33,
+            234.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-3092",
+          "label": "打包…",
+          "en": "Package",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            458.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            465.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1650",
+          "label": "自动",
+          "en": "Automate",
+          "submenu": true,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            486.0,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1675",
+          "label": "脚本",
+          "en": "Scripts",
+          "submenu": true,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            506.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-group-1500",
+          "label": "导入",
+          "en": "Import",
+          "submenu": true,
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            527.33,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            534.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1137",
+          "label": "文件简介...",
+          "en": "File Info",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+I"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            555.33,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            562.67,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-2101",
+          "label": "打印...",
+          "en": "Print",
+          "submenu": false,
+          "keys": [
+            "Ctrl+P"
+          ],
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            583.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-177",
+          "label": "打印一份",
+          "en": "Print One Copy",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+P"
+          ],
+          "accessKey": "Y"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            604.0,
+            234.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            611.33,
+            234.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-36",
+          "label": "退出",
+          "en": "Exit",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Q"
+          ],
+          "accessKey": "X"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            200.67,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            200.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            90.67,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            109.33,
+            212.67,
+            14.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            129.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            158.0,
+            200.67,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            178.67,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            200.0,
+            200.67,
+            12.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            220.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            241.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            262.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            282.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            2.0,
+            302.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            310.67,
+            212.0,
+            13.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            330.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            337.33,
+            102.67,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            358.67,
+            140.67,
+            13.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            380.0,
+            92.67,
+            12.0
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            399.33,
+            129.33,
+            12.67
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            421.33,
+            168.0,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            442.0,
+            49.33,
+            12.0
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            461.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            20.0,
+            469.33,
+            211.33,
+            14.67
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            19.33,
+            490.67,
+            212.0,
+            13.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            510.67,
+            212.0,
+            14.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            2.0,
+            530.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            538.67,
+            200.0,
+            12.67
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            2.0,
+            558.0,
+            234.0,
+            1.33
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            19.33,
+            567.33,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            588.0,
+            200.67,
+            12.0
+          ]
+        },
+        {
+          "index": 33,
+          "rect": [
+            2.0,
+            607.33,
+            234.0,
+            0.67
+          ]
+        },
+        {
+          "index": 34,
+          "rect": [
+            19.33,
+            616.0,
+            201.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-file.png",
+      "menu": "ps:menu/file",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        410,
+        453
+      ],
+      "size": [
+        273.33,
+        302.0
+      ],
+      "origin": [
+        264.0,
+        326.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-3444",
+          "label": "快速导出为 PNG",
+          "en": "Quick Export as PNG",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-3443",
+          "label": "导出为...",
+          "en": "Export As",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+W"
+          ]
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            269.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-2332",
+          "label": "导出首选项...",
+          "en": "Export Preferences",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            71.33,
+            269.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1695",
+          "label": "存储为 Web 所用格式...",
+          "en": "Save for Web",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+S"
+          ]
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            99.33,
+            269.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            269.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-d745",
+          "label": "画板至文件...",
+          "en": "Artboards to Files",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            127.33,
+            269.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-d746",
+          "label": "将画板导出到 PDF...",
+          "en": "Artboards to PDF",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d747",
+          "label": "将图层导出到文件...",
+          "en": "Layers to Files",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            269.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-d748",
+          "label": "将图层复合导出到 PDF...",
+          "en": "Layer Comps to PDF",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            269.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-d749",
+          "label": "图层复合导出到文件...",
+          "en": "Layer Comps to Files",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d750",
+          "label": "颜色查找表...",
+          "en": "Color Lookup Tables",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            230.67,
+            269.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            238.0,
+            269.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-7806",
+          "label": "数据组作为文件...",
+          "en": "Data Sets as Files",
+          "submenu": false,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d641",
+          "label": "路径到 Illustrator...",
+          "en": "Paths to Illustrator",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            269.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d642",
+          "label": "渲染视频...",
+          "en": "Render Video",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            88.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            236.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            269.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            66.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            74.0,
+            269.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            83.33,
+            236.0,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            102.0,
+            269.33,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            110.67,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            132.0,
+            103.33,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            151.33,
+            102.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            127.33,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            193.33,
+            114.67,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            234.0,
+            269.33,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            241.33,
+            107.33,
+            12.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            263.33,
+            95.33,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            284.0,
+            54.67,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-file-1600.png",
+      "menu": "ps:menu/file-group-1600",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        217,
+        380
+      ],
+      "size": [
+        144.67,
+        253.33
+      ],
+      "origin": [
+        264.0,
+        486.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1180",
+          "label": "批处理...",
+          "en": "Batch",
+          "submenu": false,
+          "accessKey": "B"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1696",
+          "label": "PDF 演示文稿...",
+          "en": "PDF Presentation",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1169",
+          "label": "创建快捷批处理...",
+          "en": "Create Droplet",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            140.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-3098",
+          "label": "生成器插件",
+          "en": "Generator Plugins",
+          "submenu": true,
+          "accessKey": "G"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            84.67,
+            140.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d728",
+          "label": "裁剪并拉直照片",
+          "en": "Crop and Straighten Photos",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            112.67,
+            140.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d729",
+          "label": "联系表 II...",
+          "en": "Contact Sheet II",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            140.67,
+            140.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d730",
+          "label": "Photomerge...",
+          "en": "Photomerge",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d731",
+          "label": "合并到 HDR Pro...",
+          "en": "Merge to HDR Pro",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d732",
+          "label": "镜头校正...",
+          "en": "Lens Correction",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d733",
+          "label": "条件模式更改...",
+          "en": "Conditional Mode Change",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            140.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d734",
+          "label": "限制图像...",
+          "en": "Fit Image",
+          "submenu": false,
+          "enSource": "译名"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            57.33,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            20.0,
+            26.67,
+            94.0,
+            12.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            106.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.67,
+            118.0,
+            13.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            88.0,
+            140.0,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            96.0,
+            84.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            116.0,
+            140.0,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            51.33,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            140.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            20.0,
+            152.67,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            92.67,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            18.67,
+            194.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            235.33,
+            54.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-file-1650.png",
+      "menu": "ps:menu/file-group-1650",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        251,
+        340
+      ],
+      "size": [
+        167.33,
+        226.67
+      ],
+      "origin": [
+        264.0,
+        506.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d737",
+          "label": "图像处理器...",
+          "en": "Image Processor",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            163.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d738",
+          "label": "删除所有空图层",
+          "en": "Delete All Empty Layers",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            163.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d739",
+          "label": "拼合所有蒙版",
+          "en": "Flatten All Masks",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d740",
+          "label": "拼合所有图层效果",
+          "en": "Flatten All Layer Effects",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            99.33,
+            163.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d741",
+          "label": "脚本事件管理器...",
+          "en": "Script Events Manager",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            127.33,
+            163.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            134.67,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d742",
+          "label": "将文件载入堆栈...",
+          "en": "Load Files into Stack",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            155.33,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d743",
+          "label": "统计...",
+          "en": "Statistics",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            176.0,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d744",
+          "label": "载入多个 DICOM 文件...",
+          "en": "Load Multiple DICOM Files",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            196.67,
+            163.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            204.0,
+            163.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-1676",
+          "label": "浏览...",
+          "en": "Browse",
+          "submenu": false,
+          "accessKey": "B"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            163.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            34.0,
+            85.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            163.33,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            62.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            82.67,
+            96.0,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            102.0,
+            163.33,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            110.67,
+            90.67,
+            12.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            130.0,
+            163.33,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            138.67,
+            90.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            18.67,
+            159.33,
+            31.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            179.33,
+            126.67,
+            12.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            2.0,
+            200.0,
+            163.33,
+            1.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            208.0,
+            45.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-file-1675.png",
+      "menu": "ps:menu/file-group-1675",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        196,
+        130
+      ],
+      "size": [
+        130.67,
+        86.67
+      ],
+      "origin": [
+        264.0,
+        527.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            126.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/file-7805",
+          "label": "变量数据组...",
+          "en": "Variable Data Sets",
+          "submenu": false,
+          "accessKey": "V"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            126.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-6362",
+          "label": "视频帧到图层...",
+          "en": "Video Frames to Layers",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            126.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d467",
+          "label": "注释...",
+          "en": "Notes",
+          "submenu": false,
+          "accessKey": "N"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            126.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/file-d766",
+          "label": "WIA 支持...",
+          "en": "WIA Support",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            82.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            92.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            48.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            67.33,
+            56.67,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-file-1500.png",
+      "menu": "ps:menu/file-group-1500",
+      "fixture": "pixel"
+    }
+  ]
+}

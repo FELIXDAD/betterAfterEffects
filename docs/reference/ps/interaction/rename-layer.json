@@ -1,0 +1,351 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "两层 RGB 8 位测试副本，右侧停靠栏收起为图标，点出图层。宽度和字体为本次状态。未测改名提交、重名、超长名称。",
+  "cases": [
+    {
+      "id": "PS-RENAME-001",
+      "covers": [
+        "ps:menu/layer-2983",
+        "ps:panel/static.layers"
+      ],
+      "start": "图层抽屉展开。普通像素层已选中，下方是锁定的背景",
+      "action": "图层 → 重命名图层",
+      "result": "命令带省略号，名称位置出现输入框。原名全选。字段距抽屉左上 (73.33, 130.67)，宽 80，高 12.67 px。没有独立对话框。",
+      "screenshot": "rename-layer.png"
+    },
+    {
+      "id": "PS-RENAME-002",
+      "covers": [
+        "ps:menu/layer-2983",
+        "ps:panel/static.layers"
+      ],
+      "start": "焦点在名称框，未改文字",
+      "action": "按 Esc，读取当前层名",
+      "result": "名称保持原值。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        368,
+        376
+      ],
+      "size": [
+        245.33,
+        250.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": "尺寸柄",
+          "rect": [
+            229.33,
+            234.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "图层滚动条",
+          "rect": [
+            228.0,
+            122.0,
+            16.0,
+            102.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "填充",
+          "rect": [
+            187.33,
+            98.0,
+            32.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填充标签",
+          "rect": [
+            148.67,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "锁定",
+          "rect": [
+            5.33,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度",
+          "rect": [
+            187.33,
+            69.33,
+            32.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度标签",
+          "rect": [
+            124.0,
+            69.33,
+            58.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "混合模式",
+          "rect": [
+            3.33,
+            66.67,
+            118.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "筛选类型",
+          "rect": [
+            3.33,
+            37.33,
+            86.67,
+            21.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#FFFFFF",
+        "#212121"
+      ],
+      "screenshot": "layers-active.png",
+      "originPx": [
+        3359,
+        448
+      ]
+    },
+    {
+      "sizePx": [
+        368,
+        376
+      ],
+      "size": [
+        245.33,
+        250.67
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": "尺寸柄",
+          "rect": [
+            229.33,
+            234.67,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "图层滚动条",
+          "rect": [
+            228.0,
+            122.0,
+            16.0,
+            102.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "填充",
+          "rect": [
+            187.33,
+            98.0,
+            32.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填充标签",
+          "rect": [
+            148.67,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "锁定",
+          "rect": [
+            5.33,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度",
+          "rect": [
+            187.33,
+            69.33,
+            32.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度标签",
+          "rect": [
+            124.0,
+            69.33,
+            58.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "混合模式",
+          "rect": [
+            3.33,
+            66.67,
+            118.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "筛选类型",
+          "rect": [
+            3.33,
+            37.33,
+            86.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "行内名称",
+          "rect": [
+            73.33,
+            130.67,
+            80.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#FFFFFF",
+        "#212121"
+      ],
+      "screenshot": "rename-layer.png",
+      "originPx": [
+        3359,
+        448
+      ]
+    }
+  ]
+}

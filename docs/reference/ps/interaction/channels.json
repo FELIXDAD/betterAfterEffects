@@ -1,0 +1,402 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-CHANNELS-001",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开通道",
+      "result": "485 × 1175 物理像素。折算 323.33 × 783.33 px。RGB、红、绿、蓝四行依次对应 Ctrl+2 至 Ctrl+5，四只眼睛都打开。底部从左到右为载入选区、保存选区、新建通道和删除。",
+      "screenshot": "channels.png"
+    },
+    {
+      "id": "PS-CHANNELS-002",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 1175 物理像素。折算 263.33 × 783.33 px。",
+      "screenshot": "channels-min.png"
+    },
+    {
+      "id": "PS-CHANNELS-003",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 1175 物理像素。折算 565.33 × 783.33 px。",
+      "screenshot": "channels-wide.png"
+    },
+    {
+      "id": "PS-CHANNELS-004",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "前述文档，通道在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 11 项。弹层折算 124.67 × 268.0 px。按 Esc 收起。",
+      "screenshot": "channels-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        1175
+      ],
+      "size": [
+        323.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#4A4A4A",
+        "#292929",
+        "#323232",
+        "#262626",
+        "#FFFFFF",
+        "#212121"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "channels.png",
+      "originPx": [
+        3355,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "载入选区",
+          "rect": [
+            193.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "保存选区",
+          "rect": [
+            221.33,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            254.0,
+            764.0,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            283.33,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        1175
+      ],
+      "size": [
+        263.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#4A4A4A",
+        "#292929",
+        "#323232",
+        "#262626",
+        "#FFFFFF",
+        "#212121"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "channels-min.png",
+      "originPx": [
+        3445,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "载入选区",
+          "rect": [
+            133.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "保存选区",
+          "rect": [
+            161.33,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            193.33,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            223.33,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        1175
+      ],
+      "size": [
+        565.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            548.0,
+            34.0,
+            16.0,
+            723.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#4A4A4A",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#FFFFFF",
+        "#212121"
+      ],
+      "rules": [
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "channels-wide.png",
+      "originPx": [
+        2992,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "载入选区",
+          "rect": [
+            435.33,
+            764.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "保存选区",
+          "rect": [
+            463.33,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            496.0,
+            764.0,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            525.33,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建通道",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制通道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除通道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "新建专色通道",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "合并专色通道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "通道选项",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "分离通道",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "合并通道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "面板选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

@@ -1,0 +1,258 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-LOADSELECTION-001",
+      "covers": [
+        "ps:menu/select-1200"
+      ],
+      "start": "1280 × 900 px，RGB 8 位。白底图层复制成普通像素层，矩形选区左上 (120, 120)、右下 (700, 460)",
+      "action": "选择 → 载入选区",
+      "result": "窗口 619 × 454 物理像素，折算 412.67 × 302.67 px。来源为当前文档，通道显示当前像素层的透明度。反相未勾。选择新建选区，添加、减去、交叉三项可用。",
+      "screenshot": "load-selection.png"
+    },
+    {
+      "id": "PS-LOADSELECTION-002",
+      "covers": [
+        "ps:menu/select-1200"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        619,
+        454
+      ],
+      "size": [
+        412.67,
+        302.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "文档",
+          "rect": [
+            27.33,
+            64.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "文档",
+          "rect": [
+            92.67,
+            62.0,
+            224.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "通道",
+          "rect": [
+            28.0,
+            93.33,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "通道",
+          "rect": [
+            92.67,
+            90.0,
+            224.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            96.67,
+            118.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "新建选区",
+          "rect": [
+            27.33,
+            177.33,
+            290.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "添加到选区",
+          "rect": [
+            27.33,
+            203.33,
+            290.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "从选区中减去",
+          "rect": [
+            27.33,
+            230.0,
+            290.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "与选区交叉",
+          "rect": [
+            27.33,
+            256.67,
+            290.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            342.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            342.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "load-selection.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 198396
+        },
+        {
+          "color": "#292929",
+          "pixels": 16946
+        },
+        {
+          "color": "#262626",
+          "pixels": 2407
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1462
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 809
+        },
+        {
+          "color": "#313131",
+          "pixels": 744
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 713
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 713
+        }
+      ]
+    }
+  ]
+}

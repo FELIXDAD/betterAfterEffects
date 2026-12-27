@@ -12,7 +12,7 @@
     "method": "自制 960 × 540、25 fps 编号视频。实机 Win32 键鼠、原生菜单和屏幕像素。未改界面语言。"
   },
   "panel": "pr:panel/tools",
-  "completion": "外观实测。操作细节、键盘焦点、撤销、错误与其他内容状态另测。",
+  "completion": "已测外观、13 个工具键的三种焦点和无标签上沿。各工具的拖动与修饰键待测。",
   "layout": "无标题文字和面板菜单按钮。选择底板 #066CE7，选中图案白色，其余图案 #B0B0B0，面板 #1D1D1D，外沿 #000000。工具中心距 32。有分组的格子右下角带三角。没有常驻字号可量。",
   "narrowControls": [
     {
@@ -69,26 +69,14 @@
         "pr:menu/window.tools",
         "pr:tool/selection",
         "pr:tool/track-select-forward",
-        "pr:tool/track-select-backward",
         "pr:tool/ripple-edit",
-        "pr:tool/rolling-edit",
-        "pr:tool/rate-stretch",
-        "pr:tool/remix",
         "pr:tool/razor",
         "pr:tool/slip",
-        "pr:tool/slide",
         "pr:tool/pen",
         "pr:tool/rectangle",
-        "pr:tool/ellipse",
-        "pr:tool/polygon",
         "pr:tool/object-mask",
-        "pr:tool/ellipse-mask",
-        "pr:tool/rectangle-mask",
-        "pr:tool/pen-mask",
         "pr:tool/hand",
-        "pr:tool/zoom",
         "pr:tool/type",
-        "pr:tool/vertical-type",
         "pr:tool/generative-extend"
       ],
       "start": "选择工具处于活动状态。工具列停靠在项目与时间轴之间。",
@@ -105,17 +93,17 @@
           938
         ],
         "ink100": [
-          [13.33, 18.67, 24.67, 24.67],
-          [16.67, 56.67, 17.33, 11.33],
-          [16, 88, 19.33, 14],
-          [18, 120, 15.33, 15.33],
-          [15.33, 152, 20.67, 17.33],
-          [17.33, 183.33, 16, 16],
-          [17.33, 216, 18.67, 17.33],
-          [19.33, 248, 16.67, 17.33],
-          [18, 278.67, 18, 18.67],
-          [18.67, 312, 17.33, 17.33],
-          [14, 339.33, 23.33, 23.33]
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
         ],
         "horizontal100": [],
         "vertical100": [],
@@ -198,17 +186,17 @@
           938
         ],
         "ink100": [
-          [24, 8, 24.67, 24.67],
-          [344.67, 8.67, 23.33, 23.33],
-          [188, 12.67, 16, 16],
-          [284.67, 12, 18, 18.67],
-          [59.33, 14, 17.33, 11.33],
-          [90.67, 13.33, 19.33, 14],
-          [124.67, 13.33, 15.33, 15.33],
-          [154, 13.33, 20.67, 17.33],
-          [220, 13.33, 18.67, 17.33],
-          [254, 13.33, 16.67, 17.33],
-          [317.33, 13.33, 17.33, 17.33]
+          [24, 7.33, 24.67, 24.67],
+          [344.67, 8, 23.33, 23.33],
+          [188, 12, 16, 16],
+          [284.67, 11.33, 18, 18.67],
+          [59.33, 13.33, 17.33, 11.33],
+          [90.67, 12.67, 19.33, 14],
+          [124.67, 12.67, 15.33, 15.33],
+          [154, 12.67, 20.67, 17.33],
+          [220, 12.67, 18.67, 17.33],
+          [254, 12.67, 16.67, 17.33],
+          [317.33, 12.67, 17.33, 17.33]
         ],
         "horizontal100": [],
         "vertical100": [],
@@ -244,17 +232,17 @@
           938
         ],
         "ink100": [
-          [13.33, 18.67, 24.67, 24.67],
-          [274, 22.67, 18, 18.67],
-          [48.67, 24.67, 17.33, 11.33],
-          [80, 24, 19.33, 14],
-          [114, 24, 15.33, 15.33],
-          [143.33, 24, 20.67, 17.33],
-          [177.33, 23.33, 16, 16],
-          [209.33, 24, 18.67, 17.33],
-          [243.33, 24, 16.67, 17.33],
-          [46, 51.33, 23.33, 23.33],
-          [18.67, 56, 17.33, 17.33]
+          [13.33, 18, 24.67, 24.67],
+          [274, 22, 18, 18.67],
+          [48.67, 24, 17.33, 11.33],
+          [80, 23.33, 19.33, 14],
+          [114, 23.33, 15.33, 15.33],
+          [143.33, 23.33, 20.67, 17.33],
+          [177.33, 22.67, 16, 16],
+          [209.33, 23.33, 18.67, 17.33],
+          [243.33, 23.33, 16.67, 17.33],
+          [46, 50.67, 23.33, 23.33],
+          [18.67, 55.33, 17.33, 17.33]
         ],
         "horizontal100": [],
         "vertical100": [],
@@ -290,17 +278,17 @@
           938
         ],
         "ink100": [
-          [13.33, 18.67, 24.67, 24.67],
-          [16.67, 56.67, 17.33, 11.33],
-          [16, 88, 19.33, 14],
-          [18, 120, 15.33, 15.33],
-          [15.33, 152, 20.67, 17.33],
-          [17.33, 183.33, 16, 16],
-          [17.33, 216, 18.67, 17.33],
-          [19.33, 248, 16.67, 17.33],
-          [18, 278.67, 18, 18.67],
-          [18.67, 312, 17.33, 17.33],
-          [14, 339.33, 23.33, 23.33]
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
         ],
         "horizontal100": [],
         "vertical100": [],
@@ -315,6 +303,1051 @@
           "#124582"
         ]
       }
+    },
+    {
+      "id": "PR-TOOLS-106",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/selection",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为选择工具。",
+      "action": "按 V。",
+      "result": "两轮都仍为选择工具，第 1 行蓝底。项目搜索框内追加 v，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-selection.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "V",
+      "activeRow": 1,
+      "searchValue": "v",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 28, 35, 35],
+          "rect100": [14, 18.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-selection.png",
+        "tools-focus-program.png",
+        "tools-search-selection.png",
+        "project-key-selection.png",
+        "tools-search-project.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-107",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/track-select-forward",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为选择工具。",
+      "action": "按 A。",
+      "result": "两轮都改为向前选择轨道工具，第 2 行蓝底。项目搜索框内追加 a，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-track-select-forward.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [13.33, 50, 24.67, 24.67],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#124582",
+          "#FFFFFF"
+        ]
+      },
+      "shortcut": "A",
+      "activeRow": 2,
+      "searchValue": "va",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 76, 35, 35],
+          "rect100": [14, 50.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-track-select-forward.png",
+        "tools-search-track-select-forward.png",
+        "project-key-track-select-forward.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-108",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/track-select-backward",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为向前选择轨道工具。",
+      "action": "按 Shift+A。",
+      "result": "两轮都改为向后选择轨道工具，第 2 行蓝底。项目搜索框内追加 A，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-track-select-backward.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [13.33, 50, 24.67, 24.67],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#124582",
+          "#FFFFFF"
+        ]
+      },
+      "shortcut": "Shift+A",
+      "activeRow": 2,
+      "searchValue": "vaA",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 76, 35, 35],
+          "rect100": [14, 50.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-track-select-backward.png",
+        "tools-search-track-select-backward.png",
+        "project-key-track-select-backward.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-109",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/ripple-edit",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为向后选择轨道工具。",
+      "action": "按 B。",
+      "result": "两轮都改为波纹编辑工具，第 3 行蓝底。项目搜索框内追加 b，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-ripple-edit.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [13.33, 82, 24.67, 24.67],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "B",
+      "activeRow": 3,
+      "searchValue": "vaAb",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 124, 35, 35],
+          "rect100": [14, 82.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-ripple-edit.png",
+        "tools-search-ripple-edit.png",
+        "project-key-ripple-edit.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-110",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/rolling-edit",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为波纹编辑工具。",
+      "action": "按 N。",
+      "result": "两轮都改为滚动编辑工具，第 3 行蓝底。项目搜索框内追加 n，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-rolling-edit.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [13.33, 82, 24.67, 24.67],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "N",
+      "activeRow": 3,
+      "searchValue": "vaAbn",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 124, 35, 35],
+          "rect100": [14, 82.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-rolling-edit.png",
+        "tools-search-rolling-edit.png",
+        "project-key-rolling-edit.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-111",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/rate-stretch",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为滚动编辑工具。",
+      "action": "按 R。",
+      "result": "两轮都改为比率拉伸工具，第 3 行蓝底。项目搜索框内追加 r，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-rate-stretch.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [13.33, 82, 24.67, 24.67],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#124582",
+          "#676767"
+        ]
+      },
+      "shortcut": "R",
+      "activeRow": 3,
+      "searchValue": "vaAbnr",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 124, 35, 35],
+          "rect100": [14, 82.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-rate-stretch.png",
+        "tools-search-rate-stretch.png",
+        "project-key-rate-stretch.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-112",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/razor",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为比率拉伸工具。",
+      "action": "按 C。",
+      "result": "两轮都改为剃刀工具，第 4 行蓝底。项目搜索框内追加 c，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-razor.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [13.33, 114, 24.67, 24.67],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "C",
+      "activeRow": 4,
+      "searchValue": "vaAbnrc",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 172, 35, 35],
+          "rect100": [14, 114.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-razor.png",
+        "tools-search-razor.png",
+        "project-key-razor.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-113",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/slip",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为剃刀工具。",
+      "action": "按 Y。",
+      "result": "两轮都改为外滑工具，第 5 行蓝底。项目搜索框内追加 y，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-slip.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [13.33, 146, 24.67, 24.67],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "Y",
+      "activeRow": 5,
+      "searchValue": "vaAbnrcy",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 220, 35, 35],
+          "rect100": [14, 146.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-slip.png",
+        "tools-search-slip.png",
+        "project-key-slip.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-114",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/slide",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为外滑工具。",
+      "action": "按 U。",
+      "result": "两轮都改为内滑工具，第 5 行蓝底。项目搜索框内追加 u，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-slide.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [13.33, 146, 24.67, 24.67],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "U",
+      "activeRow": 5,
+      "searchValue": "vaAbnrcyu",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 220, 35, 35],
+          "rect100": [14, 146.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-slide.png",
+        "tools-search-slide.png",
+        "project-key-slide.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-115",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/pen",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为内滑工具。",
+      "action": "按 P。",
+      "result": "两轮都改为钢笔工具，第 6 行蓝底。项目搜索框内追加 p，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-pen.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [16, 152, 19.33, 11.33],
+          [13.33, 178, 24.67, 24.67],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "P",
+      "activeRow": 6,
+      "searchValue": "vaAbnrcyup",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 268, 35, 35],
+          "rect100": [14, 178.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-pen.png",
+        "tools-search-pen.png",
+        "project-key-pen.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-116",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/hand",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为钢笔工具。",
+      "action": "按 H。",
+      "result": "两轮都改为手形工具，第 9 行蓝底。项目搜索框内追加 h，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-hand.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [16, 152, 19.33, 11.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [13.33, 274, 24.67, 24.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#FFFFFF",
+          "#666666",
+          "#124582"
+        ]
+      },
+      "shortcut": "H",
+      "activeRow": 9,
+      "searchValue": "vaAbnrcyuph",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 412, 35, 35],
+          "rect100": [14, 274.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-hand.png",
+        "tools-search-hand.png",
+        "project-key-hand.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-117",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/zoom",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为手形工具。",
+      "action": "按 Z。",
+      "result": "两轮都改为缩放工具，第 9 行蓝底。项目搜索框内追加 z，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-zoom.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [16, 152, 19.33, 11.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [13.33, 274, 24.67, 24.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#124582",
+          "#676767"
+        ]
+      },
+      "shortcut": "Z",
+      "activeRow": 9,
+      "searchValue": "vaAbnrcyuphz",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 412, 35, 35],
+          "rect100": [14, 274.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-zoom.png",
+        "tools-search-zoom.png",
+        "project-key-zoom.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-118",
+      "covers": [
+        "pr:panel/tools",
+        "pr:tool/type",
+        "pr:panel/timeline",
+        "pr:panel/program-monitor",
+        "pr:panel/project"
+      ],
+      "start": "前两轮当前工具为缩放工具。",
+      "action": "按 T。",
+      "result": "两轮都改为文字工具，第 10 行蓝底。项目搜索框内追加 t，工具栏保持选择工具。",
+      "sample": {
+        "file": "tools-key-type.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [17.33, 56, 18.67, 16.67],
+          [16.67, 87.33, 19.33, 17.33],
+          [18, 119.33, 15.33, 15.33],
+          [16, 152, 19.33, 11.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278.67, 18, 18],
+          [13.33, 306, 24.67, 24.67],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#FFFFFF",
+          "#124582"
+        ]
+      },
+      "shortcut": "T",
+      "activeRow": 10,
+      "searchValue": "vaAbnrcyuphzt",
+      "activeRowWhenTyping": 1,
+      "controls": [
+        {
+          "label": "蓝底",
+          "physical": [21, 460, 35, 35],
+          "rect100": [14, 306.67, 23.33, 23.33]
+        }
+      ],
+      "files": [
+        "tools-program-type.png",
+        "tools-search-type.png",
+        "project-key-type.png",
+        "tools-search-project-after.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-119",
+      "covers": [
+        "pr:panel/tools",
+        "pr:panel/text",
+        "pr:tool/selection",
+        "pr:tool/track-select-forward"
+      ],
+      "start": "时间轴已撤销最后一条字幕轨。文本面板仍在字幕页，搜索区灰显。",
+      "action": "单击面板内 (141,118)〔94,78.67〕。先按 V，再按 A。",
+      "result": "没有看见输入光标或搜索框的蓝色焦点环，未输入字母。V 后仍是选择工具，A 后切到向前选择轨道工具。只点搜索区不保证已进入文字输入。",
+      "sample": {
+        "file": "tools-input-track-select-forward.png",
+        "size100": [
+          60.67,
+          370.67
+        ],
+        "physical": [
+          91,
+          556
+        ],
+        "ink100": [
+          [20.67, 22.67, 12, 16.67],
+          [13.33, 50, 24.67, 24.67],
+          [16, 87.33, 19.33, 14],
+          [18, 119.33, 15.33, 15.33],
+          [15.33, 151.33, 20.67, 17.33],
+          [17.33, 182.67, 16, 16],
+          [17.33, 215.33, 18.67, 17.33],
+          [19.33, 247.33, 16.67, 17.33],
+          [18, 278, 18, 18.67],
+          [18.67, 311.33, 17.33, 17.33],
+          [14, 338.67, 23.33, 23.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#B0B0B0",
+          "#066CE7",
+          "#3A3A3A",
+          "#666666",
+          "#124582",
+          "#FFFFFF"
+        ]
+      },
+      "files": [
+        "text-search-tools-start.png",
+        "tools-input-selection.png",
+        "text-key-selection.png",
+        "text-key-track-select-forward.png",
+        "text-search-tools-after.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-120",
+      "covers": [
+        "pr:panel/tools"
+      ],
+      "start": "宽 81〔54〕。焦点在别处。",
+      "action": "先移走指针。沿中线 x 40〔26.67〕从 y 2〔1.33〕往下移。在 7、15、22〔4.67、10、14.67〕各停约 0.8 秒。",
+      "result": "顶端有 3〔2〕厚黑边 #000000。内部先是 24〔16〕高的整块 #1D1D1D，直到第一枚工具蓝底。没有看到单独的横条、圆点或凸起把手。三张悬停图和初始图逐像素一致。y 2〔1.33〕为上下调尺寸指针，y 4〔2.67〕已恢复普通箭头。",
+      "sample": {
+        "file": "tools-b-top-idle.png",
+        "size100": [
+          54,
+          73.33
+        ],
+        "physical": [
+          81,
+          110
+        ],
+        "ink100": [
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#066CE7",
+          "#000000",
+          "#FFFFFF",
+          "#124582",
+          "#B0B0B0",
+          "#666666",
+          "#92BEF4"
+        ]
+      },
+      "controls": [
+        {
+          "label": "黑色上沿",
+          "physical": [0, 0, 81, 3],
+          "rect100": [0, 0, 54, 2]
+        },
+        {
+          "label": "顶部空白",
+          "physical": [3, 3, 75, 24],
+          "rect100": [2, 2, 50, 16]
+        }
+      ],
+      "files": [
+        "tools-b-top-y7.png",
+        "tools-b-top-y15.png",
+        "tools-b-top-y22.png",
+        "tools-b-top-y32.png",
+        "tools-b-hover-strip.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-121",
+      "covers": [
+        "pr:panel/tools"
+      ],
+      "start": "独立停靠，无标签。",
+      "action": "点顶部空白 (40,15)〔26.67,10〕 后移走指针，再停回原处约半秒。",
+      "result": "焦点框顶部是 #4096F3，厚 1〔0.67〕。该蓝线沿两边继续向下，没有额外的把手。悬停前后截图一致。",
+      "sample": {
+        "file": "tools-b-focus.png",
+        "size100": [
+          54,
+          89.33
+        ],
+        "physical": [
+          81,
+          134
+        ],
+        "ink100": [
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#066CE7",
+          "#4096F3",
+          "#FFFFFF",
+          "#B0B0B0",
+          "#124582",
+          "#666666"
+        ]
+      },
+      "controls": [
+        {
+          "label": "焦点蓝线",
+          "physical": [3, 3, 75, 1],
+          "rect100": [2, 2, 50, 0.67]
+        }
+      ],
+      "files": [
+        "tools-b-focusover.png"
+      ]
+    },
+    {
+      "id": "PR-TOOLS-122",
+      "covers": [
+        "pr:panel/tools"
+      ],
+      "start": "面板已经有焦点。",
+      "action": "在 (40,15)〔26.67,10〕 按住左键约 0.37 秒，下拖至 (40,50)〔26.67,33.33〕。先按 Esc 再松鼠标。",
+      "result": "按住时截图与仅有焦点时一致。拖动途中没有看到独立把手、浮窗或者停靠预览。松手后面板仍在原位。此处未试拖出面板。",
+      "sample": {
+        "file": "tools-b-topdown.png",
+        "size100": [
+          54,
+          89.33
+        ],
+        "physical": [
+          81,
+          134
+        ],
+        "ink100": [
+          [13.33, 18, 24.67, 24.67],
+          [16.67, 56, 17.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#000000",
+          "#066CE7",
+          "#4096F3",
+          "#FFFFFF",
+          "#B0B0B0",
+          "#124582",
+          "#666666"
+        ]
+      },
+      "files": [
+        "tools-b-grab.png",
+        "tools-b-release.png"
+      ]
     }
-  ]
+  ],
+  "specComparison": "旧规格中的范围选择和对象选择在本机工具栏及默认命令表中都没见到。键位表也没有 Ctrl+Alt+G、Ctrl+Alt+O 两个默认绑定。对象蒙版工具在第 8 行，快捷键窗口把它列在未绑定项内。没有测其他系统和其他版本。"
 }

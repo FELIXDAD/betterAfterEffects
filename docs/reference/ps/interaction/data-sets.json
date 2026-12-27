@@ -1,0 +1,1124 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DATASETS-001",
+      "covers": [
+        "ps:menu/image-7803"
+      ],
+      "start": "两层 RGB 8 位图像副本，普通像素层定义一个可见性变量，尚无数据组",
+      "action": "图像 → 变量 → 数据组",
+      "result": "窗口 955 × 783 物理像素，折算 636.67 × 522.0 px。仍在变量窗口，左上页切到数据组。数据组名、变量名称、应用灰显，预览未勾。下方列表无行，名称列旁有向上三角。右列增加导入、应用和预览。拉宽时数据组名框和变量名框均增加 253.33 px，滚动条高增加 146.67 px。",
+      "screenshot": "data-sets.png"
+    },
+    {
+      "id": "PS-DATASETS-002",
+      "covers": [
+        "ps:menu/image-7803"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 1335 × 1003 物理像素，折算 890.0 × 668.67 px。本机 data-sets-wide.png。",
+      "screenshot": "data-sets-wide.png"
+    },
+    {
+      "id": "PS-DATASETS-003",
+      "covers": [
+        "ps:menu/image-7803"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 955 × 783 物理像素，折算 636.67 × 522.0 px。本机 data-sets-min.png。",
+      "screenshot": "data-sets-min.png"
+    },
+    {
+      "id": "PS-DATASETS-004",
+      "covers": [
+        "ps:menu/image-7803"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        955,
+        783
+      ],
+      "size": [
+        636.67,
+        522.0
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "页面",
+          "rect": [
+            37.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "数据组",
+          "rect": [
+            37.33,
+            102.67,
+            68.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "数据组名",
+          "rect": [
+            112.0,
+            102.67,
+            252.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "数据组",
+          "rect": [
+            371.33,
+            100.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            37.33,
+            166.67,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "变量名称",
+          "rect": [
+            101.33,
+            164.0,
+            258.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "值",
+          "rect": [
+            74.0,
+            194.0,
+            22.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            481.33,
+            291.33,
+            16.0,
+            181.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            526.0,
+            50.0,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            526.0,
+            84.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            526.0,
+            118.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            526.0,
+            153.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "导入...",
+          "rect": [
+            526.0,
+            194.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "应用",
+          "rect": [
+            526.0,
+            229.33,
+            92.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            526.0,
+            264.0,
+            92.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#313131",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "上一数据组",
+          "rect": [
+            400.0,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一数据组",
+          "rect": [
+            424.67,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建数据组",
+          "rect": [
+            454.0,
+            102.67,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除数据组",
+          "rect": [
+            480.67,
+            104.0,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "上一变量",
+          "rect": [
+            376.0,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一变量",
+          "rect": [
+            400.67,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "列标题",
+          "rect": [
+            66.67,
+            271.33,
+            302.67,
+            11.33
+          ]
+        },
+        {
+          "label": "变量列表",
+          "rect": [
+            38.0,
+            289.33,
+            459.33,
+            184.0
+          ]
+        }
+      ],
+      "screenshot": "data-sets.png",
+      "fields": [
+        {
+          "label": "数据组名",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 428635
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 181005
+        },
+        {
+          "color": "#292929",
+          "pixels": 34077
+        },
+        {
+          "color": "#262626",
+          "pixels": 5107
+        },
+        {
+          "color": "#313131",
+          "pixels": 2655
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 1279
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1055
+        },
+        {
+          "color": "#616161",
+          "pixels": 837
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1335,
+        1003
+      ],
+      "size": [
+        890.0,
+        668.67
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "页面",
+          "rect": [
+            37.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "数据组",
+          "rect": [
+            37.33,
+            102.67,
+            68.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "数据组名",
+          "rect": [
+            112.0,
+            102.67,
+            505.33,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "数据组",
+          "rect": [
+            624.67,
+            100.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            37.33,
+            166.67,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "变量名称",
+          "rect": [
+            101.33,
+            164.0,
+            512.0,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "值",
+          "rect": [
+            74.0,
+            194.0,
+            22.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            734.67,
+            291.33,
+            16.0,
+            327.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            779.33,
+            50.0,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            779.33,
+            84.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            779.33,
+            118.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            779.33,
+            153.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "导入...",
+          "rect": [
+            779.33,
+            194.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "应用",
+          "rect": [
+            779.33,
+            229.33,
+            92.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            779.33,
+            264.0,
+            92.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#151515",
+        "#313131"
+      ],
+      "ink": [
+        {
+          "label": "上一数据组",
+          "rect": [
+            653.33,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一数据组",
+          "rect": [
+            678.0,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建数据组",
+          "rect": [
+            707.33,
+            102.67,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除数据组",
+          "rect": [
+            734.0,
+            104.0,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "上一变量",
+          "rect": [
+            629.33,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一变量",
+          "rect": [
+            654.0,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "列标题",
+          "rect": [
+            66.67,
+            271.33,
+            464.67,
+            11.33
+          ]
+        },
+        {
+          "label": "变量列表",
+          "rect": [
+            38.0,
+            289.33,
+            712.67,
+            330.0
+          ]
+        }
+      ],
+      "screenshot": "data-sets-wide.png",
+      "fields": [
+        {
+          "label": "数据组名",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 623787
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 513162
+        },
+        {
+          "color": "#292929",
+          "pixels": 61753
+        },
+        {
+          "color": "#262626",
+          "pixels": 7664
+        },
+        {
+          "color": "#313131",
+          "pixels": 3853
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 2419
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1815
+        },
+        {
+          "color": "#616161",
+          "pixels": 837
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        955,
+        783
+      ],
+      "size": [
+        636.67,
+        522.0
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "页面",
+          "rect": [
+            37.33,
+            40.0,
+            120.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "数据组",
+          "rect": [
+            37.33,
+            102.67,
+            68.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "数据组名",
+          "rect": [
+            112.0,
+            102.67,
+            252.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "数据组",
+          "rect": [
+            371.33,
+            100.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            37.33,
+            166.67,
+            60.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "变量名称",
+          "rect": [
+            101.33,
+            164.0,
+            258.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "值",
+          "rect": [
+            74.0,
+            194.0,
+            22.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            481.33,
+            291.33,
+            16.0,
+            180.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            526.0,
+            50.0,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            526.0,
+            84.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            526.0,
+            118.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            526.0,
+            153.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "导入...",
+          "rect": [
+            526.0,
+            194.67,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "应用",
+          "rect": [
+            526.0,
+            229.33,
+            92.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            526.0,
+            264.0,
+            92.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#313131",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "上一数据组",
+          "rect": [
+            400.0,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一数据组",
+          "rect": [
+            424.67,
+            106.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "新建数据组",
+          "rect": [
+            454.0,
+            102.67,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "删除数据组",
+          "rect": [
+            480.67,
+            104.0,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "上一变量",
+          "rect": [
+            376.0,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "下一变量",
+          "rect": [
+            400.67,
+            170.0,
+            8.67,
+            9.33
+          ]
+        },
+        {
+          "label": "列标题",
+          "rect": [
+            66.67,
+            271.33,
+            300.67,
+            11.33
+          ]
+        },
+        {
+          "label": "变量列表",
+          "rect": [
+            38.0,
+            289.33,
+            459.33,
+            183.33
+          ]
+        }
+      ],
+      "screenshot": "data-sets-min.png",
+      "fields": [
+        {
+          "label": "数据组名",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 429327
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 180342
+        },
+        {
+          "color": "#292929",
+          "pixels": 34053
+        },
+        {
+          "color": "#262626",
+          "pixels": 5104
+        },
+        {
+          "color": "#313131",
+          "pixels": 2653
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 1279
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1055
+        },
+        {
+          "color": "#616161",
+          "pixels": 837
+        }
+      ]
+    }
+  ]
+}

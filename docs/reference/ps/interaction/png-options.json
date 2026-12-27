@@ -1,0 +1,188 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PNGOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 PNG，填入未占用的临时名称，点保存",
+      "result": "窗口 551 × 270 物理像素，折算 367.33 × 180.0 px。文件大小有三档。第一档大文件、最快写入选中，其下方缩进交错复选框，未勾选。另两档依次为中等和最小。",
+      "screenshot": "png-options.png"
+    },
+    {
+      "id": "PS-PNGOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        551,
+        270
+      ],
+      "size": [
+        367.33,
+        180.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "大型文件",
+          "rect": [
+            32.0,
+            62.67,
+            192.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "交错",
+          "rect": [
+            47.33,
+            84.67,
+            178.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "中等文件",
+          "rect": [
+            32.0,
+            106.67,
+            192.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "最小文件",
+          "rect": [
+            32.0,
+            128.67,
+            192.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            245.33,
+            44.67,
+            100.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            245.33,
+            80.0,
+            100.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#262626",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [],
+      "screenshot": "png-options.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 99286
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1054
+        },
+        {
+          "color": "#262626",
+          "pixels": 842
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 598
+        },
+        {
+          "color": "#573232",
+          "pixels": 353
+        },
+        {
+          "color": "#325795",
+          "pixels": 297
+        },
+        {
+          "color": "#323278",
+          "pixels": 275
+        },
+        {
+          "color": "#3278AF",
+          "pixels": 262
+        }
+      ]
+    }
+  ]
+}

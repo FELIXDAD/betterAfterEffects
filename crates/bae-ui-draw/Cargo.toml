@@ -24,6 +24,7 @@ bae-vector = { workspace = true, features = ["render"] }
 egui.workspace = true
 parking_lot.workspace = true
 png.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 vello.workspace = true

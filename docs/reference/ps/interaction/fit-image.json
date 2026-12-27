@@ -1,0 +1,186 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FITIMAGE-001",
+      "covers": [
+        "ps:menu/file-d734"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 自动 → 限制图像",
+      "result": "窗口 503 × 268 物理像素，折算 335.33 × 178.67 px。限制尺寸预填当前图像宽 1280 像素、高 900 像素。不放大未勾。",
+      "screenshot": "fit-image.png"
+    },
+    {
+      "id": "PS-FITIMAGE-002",
+      "covers": [
+        "ps:menu/file-d734"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        503,
+        268
+      ],
+      "size": [
+        335.33,
+        178.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "宽度 1280",
+          "rect": [
+            103.33,
+            65.33,
+            66.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900",
+          "rect": [
+            103.33,
+            97.33,
+            66.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "不放大",
+          "rect": [
+            39.33,
+            127.33,
+            63.33,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#B7B7B7",
+        "#474747",
+        "#B8B8B8"
+      ],
+      "ink": [
+        {
+          "label": "宽度标签",
+          "rect": [
+            40.67,
+            68.67,
+            46.67,
+            12.67
+          ]
+        },
+        {
+          "label": "高度标签",
+          "rect": [
+            43.33,
+            100.67,
+            44.0,
+            12.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            254.0,
+            46.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            254.0,
+            80.67,
+            55.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "fit-image.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1280"
+        },
+        {
+          "label": "高度",
+          "display": "900"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 85951
+        },
+        {
+          "color": "#292929",
+          "pixels": 5552
+        },
+        {
+          "color": "#262626",
+          "pixels": 853
+        },
+        {
+          "color": "#474747",
+          "pixels": 583
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 199
+        },
+        {
+          "color": "#5E5E5E",
+          "pixels": 167
+        },
+        {
+          "color": "#727272",
+          "pixels": 148
+        },
+        {
+          "color": "#483232",
+          "pixels": 130
+        }
+      ]
+    }
+  ]
+}

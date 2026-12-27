@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "导入 SVG 滤镜",
+  "english": "Import SVG Filter",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测打开和取消。未选文件，未导入内容。缩放上下限、导入警告和撤销待测。",
+  "states": {
+    "normal": {
+      "label": "选择 SVG 文件",
+      "screenshot": "import-svg-filter.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "Microsoft YaHei UI"
+      ],
+      "size": [1200.0, 720.0],
+      "colors": [
+        "#191919",
+        "#202020",
+        "#383838",
+        "#333333",
+        "#171717",
+        "#FFFFFF"
+      ],
+      "edges": [],
+      "textHeights": [
+        12.0
+      ],
+      "editBoxes": [
+        [208.0, 644.67, 747.33, 16.0]
+      ],
+      "visibleGroups": []
+    }
+  },
+  "controls": [
+    {
+      "label": "前进和后退",
+      "state": "导航区",
+      "rect": [11.33, 38.0, 97.33, 32.0]
+    },
+    {
+      "label": "向上",
+      "state": "导航区",
+      "rect": [108.67, 34.67, 36.67, 36.67]
+    },
+    {
+      "label": "地址栏",
+      "state": "内容略",
+      "rect": [145.33, 30.0, 829.33, 46.67]
+    },
+    {
+      "label": "搜索",
+      "state": "内容略",
+      "rect": [981.33, 36.0, 204.0, 36.0]
+    },
+    {
+      "label": "目录树",
+      "state": "内容略",
+      "rect": [9.33, 110.67, 154.0, 515.33]
+    },
+    {
+      "label": "文件列表",
+      "state": "未选文件",
+      "rect": [167.33, 110.67, 912.0, 515.33]
+    },
+    {
+      "label": "文件名",
+      "state": "空",
+      "rect": [205.33, 642.0, 769.33, 22.0]
+    },
+    {
+      "label": "文件类型",
+      "state": "所有文件 (*.*)",
+      "rect": [986.67, 642.0, 188.0, 21.33]
+    },
+    {
+      "label": "打开",
+      "state": "未点",
+      "rect": [986.67, 669.33, 88.0, 26.0]
+    },
+    {
+      "label": "取消",
+      "state": "用 Esc 返回",
+      "rect": [1086.67, 669.33, 88.0, 26.0]
+    },
+    {
+      "label": "调整大小",
+      "state": "右下角",
+      "rect": [1175.33, 695.33, 17.33, 17.33]
+    }
+  ],
+  "cases": [
+    {
+      "id": "AI-IMPORTSVG-001",
+      "covers": [
+        "ai:effect/SVG Filter Import",
+        "ai:menu/SVG Filter Import"
+      ],
+      "before": "RGB，1200 × 720 pt，画布 47.06%，选中矩形",
+      "action": "点效果 ▸ SVG 滤镜 ▸ 导入 SVG 滤镜",
+      "result": "出现系统窗口「选择 SVG 文件」。焦点在空文件名框，类型为所有文件 (*.*)。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-IMPORTSVG-002",
+      "covers": [
+        "ai:effect/SVG Filter Import",
+        "ai:menu/SVG Filter Import"
+      ],
+      "before": "未选文件",
+      "action": "按 Esc",
+      "result": "返回原文档。矩形仍选中，路径数仍为 9。",
+      "status": "实测"
+    }
+  ]
+}

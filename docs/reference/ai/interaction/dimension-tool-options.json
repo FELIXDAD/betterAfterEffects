@@ -1,0 +1,2394 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "尺寸工具选项（Dimension Tool Options）",
+  "coverage": {
+    "total": 29,
+    "observed": 29,
+    "remaining": "另有 6 条箭头列表滚动。已测七个数值字段的失焦结果、八个下拉及 40 个箭头样式。未打开字体系列列表或外部反馈，未测切换标注方向和保存。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-062",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "维度",
+      "slot": "20",
+      "before": "未选对象",
+      "action": "在高级工具栏双击维度工具 (25.33, 318.67)",
+      "result": "尺寸工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        318.67
+      ],
+      "statusBar": "tool-dimension-before.png",
+      "dialogTitle": "尺寸工具选项",
+      "evidence": [
+        "tool-dimension.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DIMENSION-001",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "尺寸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "尺寸线粗细 为 1 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "1 pt"
+    },
+    {
+      "id": "AI-DIMENSION-002",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "尺寸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "尺寸线粗细 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.001 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "1 pt"
+    },
+    {
+      "id": "AI-DIMENSION-003",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "箭头缩放",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "箭头缩放 为 100%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-DIMENSION-004",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "箭头缩放",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "箭头缩放 为 1000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-DIMENSION-005",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线粗细 为 0.5 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0.5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-006",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线粗细",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线粗细 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.001 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0.5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-007",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线位移 为 5 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-008",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸线位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸线位移 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "5 pt"
+    },
+    {
+      "id": "AI-DIMENSION-009",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸长度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸长度 为 9 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-010",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "延伸长度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "延伸长度 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.01 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-011",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "字体大小",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "字体大小 为 14 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "14 pt"
+    },
+    {
+      "id": "AI-DIMENSION-012",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "字体大小",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "字体大小 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "14 pt"
+    },
+    {
+      "id": "AI-DIMENSION-013",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "文本位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "文本位移 为 9 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMENSION-014",
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "field": "文本位移",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool"
+      ],
+      "before": "文本位移 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "9 pt"
+    },
+    {
+      "id": "AI-DIMMENU-001",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点单位下拉 (201.33, 86)",
+      "result": "12 项。文档单位 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-unit.png"
+    },
+    {
+      "id": "AI-DIMMENU-002",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点精度下拉 (372, 84)",
+      "result": "7 项。0.00 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-precision.png"
+    },
+    {
+      "id": "AI-DIMMENU-003",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点缩放下拉 (372, 114.67)",
+      "result": "18 项。1:1 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-scale.png"
+    },
+    {
+      "id": "AI-DIMMENU-004",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点尺寸线粗细下拉 (206.67, 183.33)",
+      "result": "22 项。1 pt 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-dim-weight.png"
+    },
+    {
+      "id": "AI-DIMMENU-005",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点箭头样式下拉 (173.33, 216.67)",
+      "result": "先见箭头 7 至 15。箭头 7 有黑色选框。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrow.png"
+    },
+    {
+      "id": "AI-DIMMENU-006",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点延伸线粗细下拉 (192.67, 281.33)",
+      "result": "22 项。0.5 pt 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-ext-weight.png"
+    },
+    {
+      "id": "AI-DIMMENU-007",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点字体样式下拉 (264.67, 438.67)",
+      "result": "1 项。Regular 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-font-style.png"
+    },
+    {
+      "id": "AI-DIMMENU-008",
+      "tool": "维度",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开尺寸工具选项",
+      "action": "点字体大小下拉 (238, 468)",
+      "result": "15 项。14 pt 打勾。",
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-font-size.png"
+    },
+    {
+      "id": "AI-DIMARROW-001",
+      "tool": "维度",
+      "before": "打开样式，箭头 7 在首行",
+      "action": "从 (158.67, 92) 竖拖 -66.67",
+      "result": "[无] 至 箭头 8。滚动块顶边 y=19.33。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows0.png"
+    },
+    {
+      "id": "AI-DIMARROW-002",
+      "tool": "维度",
+      "before": "接上一行",
+      "action": "从 (158.67, 47.33) 竖拖 41.33",
+      "result": "箭头 7 至 箭头 14。滚动块顶边 y=60.0。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows1.png"
+    },
+    {
+      "id": "AI-DIMARROW-003",
+      "tool": "维度",
+      "before": "接上一行",
+      "action": "从 (158.67, 88) 竖拖 41.33",
+      "result": "箭头 13 至 箭头 21。滚动块顶边 y=102.0。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows2.png"
+    },
+    {
+      "id": "AI-DIMARROW-004",
+      "tool": "维度",
+      "before": "接上一行",
+      "action": "从 (158.67, 130) 竖拖 41.33",
+      "result": "箭头 20 至 箭头 27。滚动块顶边 y=143.33。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows3.png"
+    },
+    {
+      "id": "AI-DIMARROW-005",
+      "tool": "维度",
+      "before": "接上一行",
+      "action": "从 (158.67, 171.33) 竖拖 41.33",
+      "result": "箭头 26 至 箭头 34。滚动块顶边 y=184.0。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows4.png"
+    },
+    {
+      "id": "AI-DIMARROW-006",
+      "tool": "维度",
+      "before": "接上一行",
+      "action": "从 (158.67, 212) 竖拖 42.0",
+      "result": "箭头 31 至 箭头 39。滚动块顶边 y=217.33。",
+      "covers": [
+        "ai:tool/Adobe Dimension Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "status": "实测",
+      "screenshot": "tool-dimension-menus-arrows5.png"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "维度",
+      "dialog": "尺寸工具选项",
+      "size": [
+        460.0,
+        609.33
+      ],
+      "screenshot": "tool-dimension.png",
+      "nativeEditBoxes": [
+        [
+          148.67,
+          174.0,
+          46.67,
+          16.0
+        ],
+        [
+          337.33,
+          208.0,
+          46.67,
+          16.0
+        ],
+        [
+          135.33,
+          274.0,
+          46.67,
+          16.0
+        ],
+        [
+          135.33,
+          308.0,
+          46.67,
+          16.0
+        ],
+        [
+          324.67,
+          308.0,
+          46.67,
+          16.0
+        ],
+        [
+          148.67,
+          461.33,
+          78.67,
+          15.33
+        ],
+        [
+          356.67,
+          492.0,
+          46.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#262626",
+        "#2E2E2E",
+        "#3E3E3E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "单位与缩放",
+      "body": [
+        "中文状态栏显示维度工具，双击后标题是尺寸工具选项。标题条高约 30、底色 #F3F3F3，主体 #323232。四组框的左边约 27.33，宽约 405.33。",
+        "第一组从 y≈57.33 至 142。单位、精度、缩放三下拉框左上分别 (102.67,75.33)、(274.67,75.33)、(274.67,106.67)，大小约 107.33 × 20.67。依次为文档单位、0.00、1:1。隐藏单位 (103.33,107.33,12,12) 未勾。"
+      ]
+    },
+    {
+      "heading": "尺寸线与延伸线",
+      "body": [
+        "尺寸线组 y≈154.67–241.33。左上线条粗细 1 pt（失焦 0.001–1000 pt）。右侧线条类型 (317.33,172,73.33,24)，实、虚、点三项，实线选中。颜色格 (401.33,172,21.33,21.33)，中心 #231815。",
+        "箭头样式框约 (128.67,206.67,54,20)，预览为实心三角带线。右侧箭头缩放 100%（1–1000%）。",
+        "延伸线组 y≈254.67–366.67。线粗细 0.5 pt（0.001–1000 pt）。线条类型约 (304.67,272,73.33,24)，同样选实线。右侧色块 (388,272,21.33,21.33)。下一排位移 5 pt（0–1000 pt）、延伸 9 pt（0.01–1000 pt）。隐藏延伸线 (178.67,338,12,12) 未勾。"
+      ]
+    },
+    {
+      "heading": "尺寸文本与底部",
+      "body": [
+        "文本组 y≈379.33–528.67。字体系列和字体样式下拉框左 128.67，顶约 397.33、428.67，宽 146.67、高 20.67，本次 Myriad Pro、Regular。字体大小 14 pt（0.1–1000 pt），右侧独立色块 (258,458.67,21.33,21.33)。",
+        "位置栏两组按钮，约 (128.67,490.67,48.67,23.33)、(187.33,490.67,73.33,23.33)。左组两项中第一项选中，右组三项中间一项选中。位移 9 pt（0.1–1000 pt）。",
+        "左下有反馈链接，未点击。重置、保存、取消顶约 556，左约 27.33、244、341.33，大小约 92 × 26。保存为蓝底按钮。"
+      ]
+    }
+  ],
+  "popupMeasurements": {
+    "tool-dimension-menus": {
+      "tool": "维度",
+      "toolId": "ai:tool/Adobe Dimension Tool",
+      "button": [24.0, 592.0],
+      "dialog": {
+        "screenshot": "tool-dimension-menus.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [460.0, 609.33],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#2A2A2A",
+          "#262626",
+          "#2E2E2E",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [56.67, "#2E2E2E"],
+          [57.33, "#2A2A2A"],
+          [140.67, "#2E2E2E"],
+          [141.33, "#2A2A2A"],
+          [154.0, "#2A2A2A"],
+          [154.67, "#2E2E2E"],
+          [240.67, "#2E2E2E"],
+          [241.33, "#2A2A2A"],
+          [254.0, "#2A2A2A"],
+          [254.67, "#2E2E2E"],
+          [366.0, "#2A2A2A"],
+          [366.67, "#2E2E2E"],
+          [378.67, "#2E2E2E"],
+          [379.33, "#2A2A2A"],
+          [528.0, "#2A2A2A"],
+          [528.67, "#2E2E2E"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [148.67, 174.0, 46.67, 16.0],
+          [337.33, 208.0, 46.67, 16.0],
+          [135.33, 274.0, 46.67, 16.0],
+          [135.33, 308.0, 46.67, 16.0],
+          [324.67, 308.0, 46.67, 16.0],
+          [148.67, 461.33, 78.67, 15.33],
+          [356.67, 492.0, 46.67, 16.0]
+        ],
+        "visibleGroups": [
+          [37.33, 52.0, 65.33, 12.0],
+          [38.0, 80.0, 26.0, 12.0],
+          [69.33, 80.0, 21.33, 12.0],
+          [109.33, 80.0, 52.67, 12.0],
+          [196.67, 83.33, 8.0, 4.67],
+          [232.67, 80.0, 30.0, 12.0],
+          [281.33, 81.33, 9.33, 9.33],
+          [294.67, 81.33, 12.67, 9.33],
+          [368.67, 83.33, 8.0, 4.67],
+          [103.33, 106.67, 12.0, 12.67],
+          [121.33, 107.33, 51.33, 12.0],
+          [178.0, 107.33, 15.33, 12.0],
+          [236.0, 111.33, 26.0, 12.0],
+          [266.67, 115.33, 2.67, 6.67],
+          [282.0, 112.67, 18.67, 9.33],
+          [368.67, 114.67, 8.0, 4.0],
+          [37.33, 149.33, 38.67, 12.0],
+          [38.0, 176.67, 51.33, 12.67],
+          [95.33, 177.33, 21.33, 12.0],
+          [134.0, 175.33, 8.0, 14.67],
+          [150.67, 176.0, 5.33, 9.33],
+          [163.33, 177.33, 12.67, 10.0],
+          [202.0, 180.67, 8.0, 4.0],
+          [226.67, 176.67, 52.0, 12.67],
+          [284.0, 177.33, 21.33, 12.0],
+          [321.33, 183.33, 16.67, 2.0],
+          [346.0, 183.33, 16.67, 2.0],
+          [372.67, 183.33, 14.0, 2.0],
+          [401.33, 172.0, 21.33, 21.33],
+          [60.67, 211.33, 56.0, 12.0],
+          [129.33, 206.67, 35.33, 19.33],
+          [170.0, 214.67, 8.0, 4.0],
+          [226.67, 211.33, 52.0, 12.0],
+          [284.0, 211.33, 21.33, 12.0],
+          [322.67, 209.33, 8.0, 14.67],
+          [339.33, 210.0, 26.0, 9.33],
+          [37.33, 249.33, 38.67, 12.0],
+          [38.0, 277.33, 38.67, 12.0],
+          [82.0, 277.33, 21.33, 12.0],
+          [120.67, 275.33, 8.0, 14.67],
+          [136.67, 276.0, 9.33, 9.33],
+          [150.0, 276.0, 6.0, 9.33],
+          [163.33, 277.33, 12.67, 10.0],
+          [188.67, 280.67, 8.0, 4.0],
+          [214.0, 276.67, 51.33, 12.67],
+          [271.33, 277.33, 21.33, 12.0],
+          [308.0, 283.33, 16.67, 2.0],
+          [333.33, 283.33, 16.67, 2.0],
+          [359.33, 283.33, 14.0, 2.0],
+          [388.0, 272.0, 21.33, 21.33],
+          [57.33, 311.33, 25.33, 12.0],
+          [88.67, 311.33, 15.33, 12.0],
+          [108.0, 315.33, 2.0, 6.67],
+          [120.67, 309.33, 8.0, 14.67],
+          [136.67, 310.0, 6.0, 9.33],
+          [150.0, 311.33, 12.67, 10.0],
+          [239.33, 311.33, 26.0, 12.0],
+          [271.33, 311.33, 21.33, 12.0],
+          [310.0, 309.33, 8.0, 14.67],
+          [326.0, 310.0, 6.67, 9.33],
+          [339.33, 311.33, 12.67, 10.0],
+          [178.0, 338.0, 12.67, 12.0],
+          [196.0, 338.67, 64.0, 12.0],
+          [266.0, 338.67, 15.33, 12.0],
+          [37.33, 374.67, 52.0, 12.0],
+          [38.0, 402.0, 51.33, 12.0],
+          [95.33, 402.0, 21.33, 12.0],
+          [135.33, 403.33, 39.33, 11.33],
+          [180.67, 404.0, 20.0, 8.67],
+          [262.0, 405.33, 8.0, 4.67],
+          [38.0, 433.33, 52.0, 12.0],
+          [95.33, 433.33, 21.33, 12.0],
+          [135.33, 434.67, 46.0, 11.33],
+          [262.0, 436.67, 8.0, 4.0],
+          [44.0, 464.0, 52.0, 12.0],
+          [101.33, 464.0, 15.33, 12.0],
+          [120.67, 468.0, 2.67, 6.67],
+          [134.0, 462.0, 8.0, 14.67],
+          [150.67, 463.33, 12.67, 9.33],
+          [170.0, 464.67, 12.67, 10.0],
+          [234.0, 467.33, 8.0, 4.67],
+          [258.0, 458.67, 21.33, 21.33],
+          [64.0, 495.33, 25.33, 12.0],
+          [95.33, 495.33, 21.33, 12.0],
+          [131.33, 495.33, 18.0, 14.0],
+          [156.67, 497.33, 18.0, 12.0],
+          [190.67, 495.33, 18.0, 14.0],
+          [215.33, 495.33, 18.0, 14.0],
+          [240.67, 495.33, 18.0, 14.0],
+          [272.0, 495.33, 25.33, 12.0],
+          [303.33, 495.33, 21.33, 12.0],
+          [342.0, 493.33, 8.0, 14.67],
+          [358.0, 494.0, 6.67, 9.33],
+          [371.33, 495.33, 12.67, 10.0],
+          [29.33, 537.33, 52.67, 14.0],
+          [27.33, 556.0, 92.0, 26.0],
+          [244.0, 556.0, 92.67, 26.0],
+          [341.33, 556.0, 92.0, 26.0]
+        ]
+      },
+      "menus": {
+        "unit": {
+          "screenshot": "tool-dimension-menus-unit.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [108.67, 270.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E",
+            "#2A2A2A",
+            "#2D2D2D"
+          ],
+          "edges": [
+            [24.0, "#2A2A2A"],
+            [24.67, "#2D2D2D"]
+          ],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 47.33, 11.33],
+            [22.0, 32.67, 24.0, 11.33],
+            [22.67, 55.33, 10.67, 10.67],
+            [22.0, 77.33, 24.0, 11.33],
+            [22.0, 98.67, 24.0, 11.33],
+            [22.0, 120.67, 24.0, 11.33],
+            [22.0, 142.67, 60.0, 11.33],
+            [22.0, 165.33, 12.0, 10.0],
+            [22.0, 186.67, 24.0, 11.33],
+            [22.0, 208.67, 24.0, 11.33],
+            [22.0, 230.67, 12.0, 11.33],
+            [21.33, 254.67, 13.33, 8.0]
+          ],
+          "click": [201.33, 86.0],
+          "offset": [102.67, 96.0],
+          "label": "单位 / Units",
+          "options": [
+            {
+              "label": "文档单位",
+              "english": "Document Units",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 48.0, 11.33]
+            },
+            {
+              "label": "像素",
+              "english": "Pixels",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 32.67, 24.0, 11.33]
+            },
+            {
+              "label": "点",
+              "english": "Points",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 55.33, 10.67, 10.67]
+            },
+            {
+              "label": "派卡",
+              "english": "Picas",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 77.33, 24.0, 11.33]
+            },
+            {
+              "label": "英寸",
+              "english": "Inches",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 98.67, 24.0, 11.33]
+            },
+            {
+              "label": "英尺",
+              "english": "Feet",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 120.67, 24.0, 11.33]
+            },
+            {
+              "label": "英尺和英寸",
+              "english": "Feet and Inches",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 142.67, 60.0, 11.33]
+            },
+            {
+              "label": "码",
+              "english": "Yards",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 165.33, 12.0, 10.0]
+            },
+            {
+              "label": "毫米",
+              "english": "Millimeters",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 186.67, 24.0, 11.33]
+            },
+            {
+              "label": "厘米",
+              "english": "Centimeters",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 208.67, 24.0, 11.33]
+            },
+            {
+              "label": "米",
+              "english": "Meters",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 230.67, 12.0, 11.33]
+            },
+            {
+              "label": "Ha",
+              "english": "Ha",
+              "checked": false,
+              "dimmed": false,
+              "text": [21.33, 254.67, 12.67, 8.0]
+            }
+          ],
+          "separatorY": [
+            24.0
+          ]
+        },
+        "precision": {
+          "screenshot": "tool-dimension-menus-precision.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [108.67, 160.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#2A2A2A",
+            "#2D2D2D",
+            "#CDCDCD"
+          ],
+          "edges": [
+            [90.0, "#2A2A2A"],
+            [90.67, "#2D2D2D"]
+          ],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [22.0, 8.0, 6.0, 8.0],
+            [22.0, 30.0, 18.0, 8.0],
+            [5.33, 52.0, 10.67, 8.0],
+            [22.0, 52.0, 24.0, 8.0],
+            [22.0, 74.0, 30.0, 8.0],
+            [22.0, 99.33, 30.67, 9.33],
+            [22.0, 121.33, 24.0, 9.33],
+            [52.67, 121.33, 24.0, 10.0],
+            [22.0, 143.33, 24.0, 9.33],
+            [52.67, 143.33, 24.0, 10.0]
+          ],
+          "click": [372.0, 84.0],
+          "offset": [274.67, 96.0],
+          "label": "精度 / Precision",
+          "options": [
+            {
+              "label": "0",
+              "english": "0",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 8.0, 6.0, 8.0]
+            },
+            {
+              "label": "0.0",
+              "english": "0.0",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 30.0, 18.0, 8.0]
+            },
+            {
+              "label": "0.00",
+              "english": "0.00",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 52.0, 24.0, 8.0]
+            },
+            {
+              "label": "0.000",
+              "english": "0.000",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 74.0, 30.0, 8.0]
+            },
+            {
+              "label": "0’–0”",
+              "english": "0’–0”",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 99.33, 30.67, 9.33]
+            },
+            {
+              "label": "0’–0 1/2”",
+              "english": "0’–0 1/2”",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 121.33, 54.67, 10.0]
+            },
+            {
+              "label": "0’–0 1/4”",
+              "english": "0’–0 1/4”",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 143.33, 54.67, 10.0]
+            }
+          ],
+          "separatorY": [
+            90.0
+          ]
+        },
+        "scale": {
+          "screenshot": "tool-dimension-menus-scale.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [108.67, 401.33],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#A47446",
+            "#32578E",
+            "#BACDC3",
+            "#CDCDCD"
+          ],
+          "edges": [
+            [376.0, "#2A2A2A"],
+            [376.67, "#2D2D2D"]
+          ],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 8.0, 16.67, 8.0],
+            [22.67, 30.0, 17.33, 8.0],
+            [22.67, 51.33, 17.33, 8.67],
+            [22.67, 74.0, 17.33, 8.0],
+            [22.67, 96.0, 17.33, 8.0],
+            [22.67, 118.0, 23.33, 8.0],
+            [22.67, 140.0, 23.33, 8.0],
+            [22.67, 162.0, 23.33, 8.0],
+            [22.67, 184.0, 23.33, 8.0],
+            [22.67, 205.33, 23.33, 8.67],
+            [22.67, 228.0, 23.33, 8.0],
+            [22.67, 250.0, 29.33, 8.0],
+            [22.0, 272.0, 17.33, 8.0],
+            [22.0, 293.33, 17.33, 8.67],
+            [22.0, 316.0, 17.33, 8.0],
+            [22.67, 338.0, 22.67, 8.0],
+            [22.67, 360.0, 29.33, 8.0],
+            [24.0, 385.33, 22.0, 11.33]
+          ],
+          "click": [372.0, 114.67],
+          "offset": [274.67, 127.33],
+          "label": "缩放 / Scale",
+          "options": [
+            {
+              "label": "1:1",
+              "english": "1:1",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 8.0, 16.67, 8.0]
+            },
+            {
+              "label": "1:2",
+              "english": "1:2",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 30.0, 17.33, 8.0]
+            },
+            {
+              "label": "1:4",
+              "english": "1:4",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 51.33, 17.33, 8.67]
+            },
+            {
+              "label": "1:5",
+              "english": "1:5",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 74.0, 17.33, 8.0]
+            },
+            {
+              "label": "1:8",
+              "english": "1:8",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 96.0, 17.33, 8.0]
+            },
+            {
+              "label": "1:10",
+              "english": "1:10",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 118.0, 23.33, 8.0]
+            },
+            {
+              "label": "1:16",
+              "english": "1:16",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 140.0, 23.33, 8.0]
+            },
+            {
+              "label": "1:20",
+              "english": "1:20",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 162.0, 23.33, 8.0]
+            },
+            {
+              "label": "1:30",
+              "english": "1:30",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 184.0, 23.33, 8.0]
+            },
+            {
+              "label": "1:40",
+              "english": "1:40",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 205.33, 23.33, 8.67]
+            },
+            {
+              "label": "1:50",
+              "english": "1:50",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 228.0, 23.33, 8.0]
+            },
+            {
+              "label": "1:100",
+              "english": "1:100",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 250.0, 29.33, 8.0]
+            },
+            {
+              "label": "2:1",
+              "english": "2:1",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 272.0, 17.33, 8.0]
+            },
+            {
+              "label": "4:1",
+              "english": "4:1",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 293.33, 17.33, 8.67]
+            },
+            {
+              "label": "8:1",
+              "english": "8:1",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 316.0, 17.33, 8.0]
+            },
+            {
+              "label": "10:1",
+              "english": "10:1",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 338.0, 22.67, 8.0]
+            },
+            {
+              "label": "100:2",
+              "english": "100:2",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 360.0, 29.33, 8.0]
+            },
+            {
+              "label": "自定",
+              "english": "Custom",
+              "checked": false,
+              "dimmed": false,
+              "text": [24.0, 385.33, 22.0, 11.33]
+            }
+          ],
+          "separatorY": [
+            376.0
+          ]
+        },
+        "dim-weight": {
+          "screenshot": "tool-dimension-menus-dim-weight.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [82.0, 484.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#A47446",
+            "#CDCDCD",
+            "#323246",
+            "#74A4C3"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [22.0, 8.0, 24.0, 8.0],
+            [51.33, 8.67, 12.67, 8.67],
+            [22.0, 30.0, 18.0, 8.0],
+            [45.33, 30.67, 12.67, 8.67],
+            [22.0, 52.0, 24.0, 8.0],
+            [51.33, 52.67, 12.67, 8.67],
+            [5.33, 74.0, 10.67, 8.0],
+            [22.67, 74.0, 4.67, 8.0],
+            [33.33, 74.67, 12.0, 8.67],
+            [22.0, 96.0, 6.0, 8.0],
+            [33.33, 96.67, 12.67, 8.67],
+            [22.0, 118.0, 6.0, 8.0],
+            [33.33, 118.67, 12.67, 8.67],
+            [22.0, 139.33, 6.0, 8.67],
+            [33.33, 140.67, 12.67, 8.67],
+            [22.0, 162.0, 6.0, 8.0],
+            [33.33, 162.67, 12.67, 8.67],
+            [22.0, 184.0, 6.0, 8.0],
+            [33.33, 184.67, 12.67, 8.67],
+            [22.0, 206.0, 6.0, 8.0],
+            [33.33, 206.67, 12.67, 8.67],
+            [22.0, 228.0, 6.0, 8.0],
+            [33.33, 228.67, 12.67, 8.67],
+            [22.0, 250.0, 6.0, 8.0],
+            [33.33, 250.67, 12.67, 8.67],
+            [22.67, 272.0, 11.33, 8.0],
+            [39.33, 272.67, 12.67, 8.67],
+            [22.67, 294.0, 11.33, 8.0],
+            [39.33, 294.67, 12.67, 8.67],
+            [22.67, 315.33, 11.33, 8.67],
+            [39.33, 316.67, 12.67, 8.67],
+            [22.67, 338.0, 11.33, 8.0],
+            [39.33, 338.67, 12.67, 8.67],
+            [22.67, 360.0, 11.33, 8.0],
+            [39.33, 360.67, 12.67, 8.67],
+            [22.0, 382.0, 12.0, 8.0],
+            [39.33, 382.67, 12.67, 8.67],
+            [22.0, 403.33, 12.0, 8.67],
+            [39.33, 404.67, 12.67, 8.67],
+            [22.0, 426.0, 12.0, 8.0],
+            [39.33, 426.67, 12.67, 8.67],
+            [22.0, 448.0, 12.0, 8.0],
+            [39.33, 448.67, 12.67, 8.67],
+            [22.67, 470.0, 17.33, 8.0],
+            [45.33, 470.67, 12.67, 8.67]
+          ],
+          "click": [206.67, 183.33],
+          "offset": [197.33, 192.0],
+          "label": "尺寸线粗细 / Dimension Line Weight",
+          "options": [
+            {
+              "label": "0.25 pt",
+              "english": "0.25 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 8.0, 41.33, 9.33]
+            },
+            {
+              "label": "0.5 pt",
+              "english": "0.5 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 30.0, 35.33, 9.33]
+            },
+            {
+              "label": "0.75 pt",
+              "english": "0.75 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 52.0, 41.33, 9.33]
+            },
+            {
+              "label": "1 pt",
+              "english": "1 pt",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 74.0, 22.67, 9.33]
+            },
+            {
+              "label": "2 pt",
+              "english": "2 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 96.0, 23.33, 9.33]
+            },
+            {
+              "label": "3 pt",
+              "english": "3 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 118.0, 23.33, 9.33]
+            },
+            {
+              "label": "4 pt",
+              "english": "4 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 139.33, 23.33, 10.0]
+            },
+            {
+              "label": "5 pt",
+              "english": "5 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 162.0, 23.33, 9.33]
+            },
+            {
+              "label": "6 pt",
+              "english": "6 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 184.0, 23.33, 9.33]
+            },
+            {
+              "label": "7 pt",
+              "english": "7 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 206.0, 23.33, 9.33]
+            },
+            {
+              "label": "8 pt",
+              "english": "8 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 228.0, 23.33, 9.33]
+            },
+            {
+              "label": "9 pt",
+              "english": "9 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 250.0, 23.33, 9.33]
+            },
+            {
+              "label": "10 pt",
+              "english": "10 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 272.0, 28.67, 9.33]
+            },
+            {
+              "label": "12 pt",
+              "english": "12 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 294.0, 28.67, 9.33]
+            },
+            {
+              "label": "14 pt",
+              "english": "14 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 315.33, 28.67, 10.0]
+            },
+            {
+              "label": "16 pt",
+              "english": "16 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 338.0, 28.67, 9.33]
+            },
+            {
+              "label": "18 pt",
+              "english": "18 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 360.0, 28.67, 9.33]
+            },
+            {
+              "label": "20 pt",
+              "english": "20 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 382.0, 29.33, 9.33]
+            },
+            {
+              "label": "40 pt",
+              "english": "40 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 403.33, 29.33, 10.0]
+            },
+            {
+              "label": "60 pt",
+              "english": "60 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 426.0, 29.33, 9.33]
+            },
+            {
+              "label": "80 pt",
+              "english": "80 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 448.0, 29.33, 9.33]
+            },
+            {
+              "label": "100 pt",
+              "english": "100 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 470.0, 34.67, 9.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "arrow": {
+          "screenshot": "tool-dimension-menus-arrow.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [172.0, 292.0],
+          "colors": [
+            "#E3E3E3",
+            "#323232",
+            "#2A2A2A",
+            "#3E3E3E",
+            "#000000",
+            "#646464"
+          ],
+          "edges": [
+            [6.0, "#3E3E3E"],
+            [6.67, "#656565"],
+            [8.67, "#7E7E7E"],
+            [9.33, "#1A1A1A"],
+            [34.0, "#1A1A1A"],
+            [34.67, "#7E7E7E"],
+            [36.67, "#656565"],
+            [37.33, "#3E3E3E"],
+            [68.0, "#3E3E3E"],
+            [68.67, "#646464"],
+            [98.67, "#646464"],
+            [99.33, "#3E3E3E"],
+            [130.0, "#3E3E3E"],
+            [130.67, "#646464"],
+            [160.67, "#646464"],
+            [161.33, "#3E3E3E"],
+            [192.0, "#3E3E3E"],
+            [192.67, "#646464"],
+            [222.67, "#646464"],
+            [223.33, "#3E3E3E"],
+            [254.0, "#3E3E3E"],
+            [254.67, "#646464"],
+            [284.67, "#515151"],
+            [285.33, "#3E3E3E"]
+          ],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [6.67, 6.67, 155.33, 278.67]
+          ],
+          "click": [173.33, 216.67],
+          "offset": [11.33, 227.33],
+          "label": "箭头样式 / Arrowhead",
+          "appearance": "左侧图案，右侧名称。灰白底 #E3E3E3，黑字。见下方滚动记录。"
+        },
+        "ext-weight": {
+          "screenshot": "tool-dimension-menus-ext-weight.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [82.67, 484.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#A47446",
+            "#CDCDCD",
+            "#323246",
+            "#74A4C3"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [22.0, 8.0, 24.0, 8.0],
+            [51.33, 8.67, 12.67, 8.67],
+            [5.33, 30.0, 10.67, 8.0],
+            [22.0, 30.0, 17.33, 8.0],
+            [45.33, 30.67, 12.0, 8.67],
+            [22.0, 52.0, 24.0, 8.0],
+            [51.33, 52.67, 12.67, 8.67],
+            [22.67, 74.0, 4.67, 8.0],
+            [33.33, 74.67, 12.67, 8.67],
+            [22.0, 96.0, 6.0, 8.0],
+            [33.33, 96.67, 12.67, 8.67],
+            [22.0, 118.0, 6.0, 8.0],
+            [33.33, 118.67, 12.67, 8.67],
+            [22.0, 139.33, 6.0, 8.67],
+            [33.33, 140.67, 12.67, 8.67],
+            [22.0, 162.0, 6.0, 8.0],
+            [33.33, 162.67, 12.67, 8.67],
+            [22.0, 184.0, 6.0, 8.0],
+            [33.33, 184.67, 12.67, 8.67],
+            [22.0, 206.0, 6.0, 8.0],
+            [33.33, 206.67, 12.67, 8.67],
+            [22.0, 228.0, 6.0, 8.0],
+            [33.33, 228.67, 12.67, 8.67],
+            [22.0, 250.0, 6.0, 8.0],
+            [33.33, 250.67, 12.67, 8.67],
+            [22.67, 272.0, 11.33, 8.0],
+            [39.33, 272.67, 12.67, 8.67],
+            [22.67, 294.0, 11.33, 8.0],
+            [39.33, 294.67, 12.67, 8.67],
+            [22.67, 315.33, 11.33, 8.67],
+            [39.33, 316.67, 12.67, 8.67],
+            [22.67, 338.0, 11.33, 8.0],
+            [39.33, 338.67, 12.67, 8.67],
+            [22.67, 360.0, 11.33, 8.0],
+            [39.33, 360.67, 12.67, 8.67],
+            [22.0, 382.0, 12.0, 8.0],
+            [39.33, 382.67, 12.67, 8.67],
+            [22.0, 403.33, 12.0, 8.67],
+            [39.33, 404.67, 12.67, 8.67],
+            [22.0, 426.0, 12.0, 8.0],
+            [39.33, 426.67, 12.67, 8.67],
+            [22.0, 448.0, 12.0, 8.0],
+            [39.33, 448.67, 12.67, 8.67],
+            [22.67, 470.0, 17.33, 8.0],
+            [45.33, 470.67, 12.67, 8.67]
+          ],
+          "click": [192.67, 281.33],
+          "offset": [184.67, 292.0],
+          "label": "延伸线粗细 / Extension Line Weight",
+          "options": [
+            {
+              "label": "0.25 pt",
+              "english": "0.25 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 8.0, 41.33, 9.33]
+            },
+            {
+              "label": "0.5 pt",
+              "english": "0.5 pt",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 30.0, 35.33, 9.33]
+            },
+            {
+              "label": "0.75 pt",
+              "english": "0.75 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 52.0, 41.33, 9.33]
+            },
+            {
+              "label": "1 pt",
+              "english": "1 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 74.0, 22.67, 9.33]
+            },
+            {
+              "label": "2 pt",
+              "english": "2 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 96.0, 23.33, 9.33]
+            },
+            {
+              "label": "3 pt",
+              "english": "3 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 118.0, 23.33, 9.33]
+            },
+            {
+              "label": "4 pt",
+              "english": "4 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 139.33, 23.33, 10.0]
+            },
+            {
+              "label": "5 pt",
+              "english": "5 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 162.0, 23.33, 9.33]
+            },
+            {
+              "label": "6 pt",
+              "english": "6 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 184.0, 23.33, 9.33]
+            },
+            {
+              "label": "7 pt",
+              "english": "7 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 206.0, 23.33, 9.33]
+            },
+            {
+              "label": "8 pt",
+              "english": "8 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 228.0, 23.33, 9.33]
+            },
+            {
+              "label": "9 pt",
+              "english": "9 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 250.0, 23.33, 9.33]
+            },
+            {
+              "label": "10 pt",
+              "english": "10 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 272.0, 28.67, 9.33]
+            },
+            {
+              "label": "12 pt",
+              "english": "12 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 294.0, 28.67, 9.33]
+            },
+            {
+              "label": "14 pt",
+              "english": "14 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 315.33, 28.67, 10.0]
+            },
+            {
+              "label": "16 pt",
+              "english": "16 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 338.0, 28.67, 9.33]
+            },
+            {
+              "label": "18 pt",
+              "english": "18 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 360.0, 28.67, 9.33]
+            },
+            {
+              "label": "20 pt",
+              "english": "20 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 382.0, 29.33, 9.33]
+            },
+            {
+              "label": "40 pt",
+              "english": "40 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 403.33, 29.33, 10.0]
+            },
+            {
+              "label": "60 pt",
+              "english": "60 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 426.0, 29.33, 9.33]
+            },
+            {
+              "label": "80 pt",
+              "english": "80 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 448.0, 29.33, 9.33]
+            },
+            {
+              "label": "100 pt",
+              "english": "100 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 470.0, 34.67, 9.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "font-style": {
+          "screenshot": "tool-dimension-menus-font-style.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [148.0, 22.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [21.33, 7.33, 42.67, 10.0]
+          ],
+          "click": [264.67, 438.67],
+          "offset": [128.67, 449.33],
+          "label": "字体样式 / Font Style",
+          "options": [
+            {
+              "label": "Regular",
+              "english": "Regular",
+              "checked": true,
+              "dimmed": false,
+              "text": [21.33, 7.33, 42.67, 10.0]
+            }
+          ],
+          "separatorY": []
+        },
+        "font-size": {
+          "screenshot": "tool-dimension-menus-font-size.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [70.0, 330.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#A47446",
+            "#CDCDCD",
+            "#323246",
+            "#74A4C3"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [22.0, 8.0, 6.0, 8.0],
+            [33.33, 8.67, 12.67, 8.67],
+            [22.0, 30.0, 6.0, 8.0],
+            [33.33, 30.67, 12.67, 8.67],
+            [22.0, 52.0, 6.0, 8.0],
+            [33.33, 52.67, 12.67, 8.67],
+            [22.0, 74.0, 6.0, 8.0],
+            [33.33, 74.67, 12.67, 8.67],
+            [22.67, 96.0, 11.33, 8.0],
+            [39.33, 96.67, 12.67, 8.67],
+            [22.67, 118.0, 10.67, 8.0],
+            [39.33, 118.67, 12.67, 8.67],
+            [22.67, 140.0, 11.33, 8.0],
+            [39.33, 140.67, 12.67, 8.67],
+            [5.33, 162.0, 10.67, 8.0],
+            [22.67, 161.33, 11.33, 8.67],
+            [39.33, 162.67, 12.0, 8.67],
+            [22.67, 184.0, 11.33, 8.0],
+            [39.33, 184.67, 12.67, 8.67],
+            [22.0, 206.0, 11.33, 8.0],
+            [39.33, 206.67, 12.67, 8.67],
+            [22.0, 227.33, 12.0, 8.67],
+            [39.33, 228.67, 12.67, 8.67],
+            [22.0, 250.0, 12.0, 8.0],
+            [39.33, 250.67, 12.67, 8.67],
+            [22.0, 271.33, 12.0, 8.67],
+            [39.33, 272.67, 12.67, 8.67],
+            [22.0, 294.0, 12.0, 8.0],
+            [39.33, 294.67, 12.67, 8.67],
+            [22.0, 316.0, 12.0, 8.0],
+            [39.33, 316.67, 12.67, 8.67]
+          ],
+          "click": [238.0, 468.0],
+          "offset": [229.33, 479.33],
+          "label": "字体大小 / Font Size",
+          "options": [
+            {
+              "label": "6 pt",
+              "english": "6 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 8.0, 23.33, 9.33]
+            },
+            {
+              "label": "7 pt",
+              "english": "7 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 30.0, 23.33, 9.33]
+            },
+            {
+              "label": "8 pt",
+              "english": "8 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 52.0, 23.33, 9.33]
+            },
+            {
+              "label": "9 pt",
+              "english": "9 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 74.0, 23.33, 9.33]
+            },
+            {
+              "label": "10 pt",
+              "english": "10 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 96.0, 28.67, 9.33]
+            },
+            {
+              "label": "11 pt",
+              "english": "11 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 118.0, 28.67, 9.33]
+            },
+            {
+              "label": "12 pt",
+              "english": "12 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 140.0, 28.67, 9.33]
+            },
+            {
+              "label": "14 pt",
+              "english": "14 pt",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 161.33, 28.67, 10.0]
+            },
+            {
+              "label": "18 pt",
+              "english": "18 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 184.0, 28.67, 9.33]
+            },
+            {
+              "label": "21 pt",
+              "english": "21 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 206.0, 29.33, 9.33]
+            },
+            {
+              "label": "24 pt",
+              "english": "24 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 227.33, 29.33, 10.0]
+            },
+            {
+              "label": "36 pt",
+              "english": "36 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 250.0, 29.33, 9.33]
+            },
+            {
+              "label": "48 pt",
+              "english": "48 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 271.33, 29.33, 10.0]
+            },
+            {
+              "label": "60 pt",
+              "english": "60 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 294.0, 29.33, 9.33]
+            },
+            {
+              "label": "72 pt",
+              "english": "72 pt",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 316.0, 29.33, 9.33]
+            }
+          ],
+          "separatorY": []
+        }
+      }
+    }
+  },
+  "arrowPages": {
+    "arrows0": {
+      "screenshot": "tool-dimension-menus-arrows0.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#000000",
+        "#646464"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#383838"],
+        [38.0, "#3E3E3E"],
+        [38.67, "#646464"],
+        [68.67, "#646464"],
+        [69.33, "#3E3E3E"],
+        [100.0, "#3E3E3E"],
+        [100.67, "#646464"],
+        [130.67, "#646464"],
+        [131.33, "#3E3E3E"],
+        [162.0, "#3E3E3E"],
+        [162.67, "#646464"],
+        [192.67, "#646464"],
+        [193.33, "#3E3E3E"],
+        [224.0, "#3E3E3E"],
+        [224.67, "#656565"],
+        [226.67, "#7E7E7E"],
+        [227.33, "#1A1A1A"],
+        [252.0, "#1A1A1A"],
+        [252.67, "#7E7E7E"],
+        [254.67, "#656565"],
+        [255.33, "#3E3E3E"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 8.0, 155.33, 278.0]
+      ],
+      "labels": [
+        {
+          "label": "[无]",
+          "english": "[None]",
+          "text": [77.33, 20.0, 25.33, 10.67],
+          "selected": false
+        },
+        {
+          "label": "箭头 1",
+          "english": "Arrow 1",
+          "text": [76.0, 50.0, 34.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 2",
+          "english": "Arrow 2",
+          "text": [76.0, 80.67, 34.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 3",
+          "english": "Arrow 3",
+          "text": [76.0, 112.0, 34.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 4",
+          "english": "Arrow 4",
+          "text": [76.0, 143.33, 34.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 5",
+          "english": "Arrow 5",
+          "text": [76.0, 174.0, 34.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 6",
+          "english": "Arrow 6",
+          "text": [76.0, 205.33, 34.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 7",
+          "english": "Arrow 7",
+          "text": [76.0, 236.0, 34.0, 11.33],
+          "selected": true
+        },
+        {
+          "label": "箭头 8",
+          "english": "Arrow 8",
+          "text": [76.0, 267.33, 34.0, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 92.0, 0.0, -66.67],
+      "thumb": [19.33, 56.67]
+    },
+    "arrows1": {
+      "screenshot": "tool-dimension-menus-arrows1.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#000000",
+        "#515151"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#909090"],
+        [23.33, "#3E3E3E"],
+        [24.0, "#515151"],
+        [26.0, "#7E7E7E"],
+        [26.67, "#1A1A1A"],
+        [27.33, "#B1B1B1"],
+        [51.33, "#1A1A1A"],
+        [52.0, "#4C4C4C"],
+        [54.0, "#7B7B7B"],
+        [54.67, "#3E3E3E"],
+        [55.33, "#BABABA"],
+        [85.33, "#3E3E3E"],
+        [86.0, "#515151"],
+        [116.0, "#7A7A7A"],
+        [116.67, "#3E3E3E"],
+        [117.33, "#BABABA"],
+        [147.33, "#3E3E3E"],
+        [148.0, "#515151"],
+        [178.0, "#7A7A7A"],
+        [178.67, "#3E3E3E"],
+        [179.33, "#BABABA"],
+        [209.33, "#3E3E3E"],
+        [210.0, "#515151"],
+        [240.0, "#7A7A7A"],
+        [240.67, "#3E3E3E"],
+        [241.33, "#BABABA"],
+        [271.33, "#3E3E3E"],
+        [272.0, "#515151"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 6.67, 155.33, 279.33]
+      ],
+      "labels": [
+        {
+          "label": "箭头 7",
+          "english": "Arrow 7",
+          "text": [76.0, 35.33, 34.0, 11.33],
+          "selected": true
+        },
+        {
+          "label": "箭头 8",
+          "english": "Arrow 8",
+          "text": [76.0, 66.67, 34.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 9",
+          "english": "Arrow 9",
+          "text": [76.0, 97.33, 34.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 10",
+          "english": "Arrow 10",
+          "text": [76.0, 128.67, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 11",
+          "english": "Arrow 11",
+          "text": [76.0, 159.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 12",
+          "english": "Arrow 12",
+          "text": [76.0, 190.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 13",
+          "english": "Arrow 13",
+          "text": [76.0, 221.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 14",
+          "english": "Arrow 14",
+          "text": [76.0, 252.67, 40.67, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 47.33, 0.0, 41.33],
+      "thumb": [60.0, 56.67]
+    },
+    "arrows2": {
+      "screenshot": "tool-dimension-menus-arrows2.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#000000",
+        "#515151"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#909090"],
+        [8.67, "#3E3E3E"],
+        [9.33, "#515151"],
+        [39.33, "#7A7A7A"],
+        [40.0, "#3E3E3E"],
+        [40.67, "#BABABA"],
+        [70.67, "#3E3E3E"],
+        [71.33, "#515151"],
+        [101.33, "#7A7A7A"],
+        [102.0, "#3E3E3E"],
+        [102.67, "#BABABA"],
+        [132.67, "#3E3E3E"],
+        [133.33, "#515151"],
+        [163.33, "#7A7A7A"],
+        [164.0, "#3E3E3E"],
+        [164.67, "#BABABA"],
+        [194.67, "#3E3E3E"],
+        [195.33, "#515151"],
+        [225.33, "#7A7A7A"],
+        [226.0, "#3E3E3E"],
+        [226.67, "#BABABA"],
+        [256.67, "#3E3E3E"],
+        [257.33, "#515151"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 6.67, 155.33, 279.33]
+      ],
+      "labels": [
+        {
+          "label": "箭头 13",
+          "english": "Arrow 13",
+          "text": [76.0, 20.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 14",
+          "english": "Arrow 14",
+          "text": [76.0, 52.0, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 15",
+          "english": "Arrow 15",
+          "text": [76.0, 82.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 16",
+          "english": "Arrow 16",
+          "text": [76.0, 114.0, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 17",
+          "english": "Arrow 17",
+          "text": [76.0, 144.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 18",
+          "english": "Arrow 18",
+          "text": [76.0, 176.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 19",
+          "english": "Arrow 19",
+          "text": [76.0, 206.67, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 20",
+          "english": "Arrow 20",
+          "text": [76.0, 238.0, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 21",
+          "english": "Arrow 21",
+          "text": [76.0, 268.67, 40.0, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 88.0, 0.0, 41.33],
+      "thumb": [102.0, 56.67]
+    },
+    "arrows3": {
+      "screenshot": "tool-dimension-menus-arrows3.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#000000",
+        "#7A7A7A"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#909090"],
+        [24.67, "#7A7A7A"],
+        [25.33, "#3E3E3E"],
+        [26.0, "#BABABA"],
+        [56.0, "#3E3E3E"],
+        [56.67, "#515151"],
+        [86.67, "#7A7A7A"],
+        [87.33, "#3E3E3E"],
+        [88.0, "#BABABA"],
+        [118.0, "#3E3E3E"],
+        [118.67, "#515151"],
+        [148.67, "#7A7A7A"],
+        [149.33, "#3E3E3E"],
+        [150.0, "#BABABA"],
+        [180.0, "#3E3E3E"],
+        [180.67, "#515151"],
+        [210.67, "#7A7A7A"],
+        [211.33, "#3E3E3E"],
+        [212.0, "#BABABA"],
+        [242.0, "#3E3E3E"],
+        [242.67, "#515151"],
+        [272.67, "#7A7A7A"],
+        [273.33, "#3E3E3E"],
+        [274.0, "#BABABA"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 6.67, 155.33, 279.33]
+      ],
+      "labels": [
+        {
+          "label": "箭头 20",
+          "english": "Arrow 20",
+          "text": [76.0, 37.33, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 21",
+          "english": "Arrow 21",
+          "text": [76.0, 68.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 22",
+          "english": "Arrow 22",
+          "text": [76.0, 99.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 23",
+          "english": "Arrow 23",
+          "text": [76.0, 130.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 24",
+          "english": "Arrow 24",
+          "text": [76.0, 161.33, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 25",
+          "english": "Arrow 25",
+          "text": [76.0, 192.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 26",
+          "english": "Arrow 26",
+          "text": [76.0, 223.33, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 27",
+          "english": "Arrow 27",
+          "text": [76.0, 254.0, 40.0, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 130.0, 0.0, 41.33],
+      "thumb": [143.33, 56.67]
+    },
+    "arrows4": {
+      "screenshot": "tool-dimension-menus-arrows4.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#000000",
+        "#BABABA"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#909090"],
+        [10.0, "#BABABA"],
+        [10.67, "#3E3E3E"],
+        [11.33, "#7A7A7A"],
+        [41.33, "#515151"],
+        [42.0, "#3E3E3E"],
+        [72.0, "#BABABA"],
+        [72.67, "#3E3E3E"],
+        [73.33, "#7A7A7A"],
+        [103.33, "#515151"],
+        [104.0, "#3E3E3E"],
+        [134.0, "#BABABA"],
+        [134.67, "#3E3E3E"],
+        [135.33, "#7A7A7A"],
+        [165.33, "#515151"],
+        [166.0, "#3E3E3E"],
+        [196.0, "#BABABA"],
+        [196.67, "#3E3E3E"],
+        [197.33, "#7A7A7A"],
+        [227.33, "#515151"],
+        [228.0, "#3E3E3E"],
+        [258.0, "#BABABA"],
+        [258.67, "#3E3E3E"],
+        [259.33, "#7A7A7A"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 6.67, 155.33, 279.33]
+      ],
+      "labels": [
+        {
+          "label": "箭头 26",
+          "english": "Arrow 26",
+          "text": [76.0, 22.67, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 27",
+          "english": "Arrow 27",
+          "text": [76.0, 53.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 28",
+          "english": "Arrow 28",
+          "text": [76.0, 84.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 29",
+          "english": "Arrow 29",
+          "text": [76.0, 115.33, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 30",
+          "english": "Arrow 30",
+          "text": [76.0, 146.67, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 31",
+          "english": "Arrow 31",
+          "text": [76.0, 177.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 32",
+          "english": "Arrow 32",
+          "text": [76.0, 208.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 33",
+          "english": "Arrow 33",
+          "text": [76.0, 239.33, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 34",
+          "english": "Arrow 34",
+          "text": [76.0, 270.67, 40.67, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 171.33, 0.0, 41.33],
+      "thumb": [184.0, 56.67]
+    },
+    "arrows5": {
+      "screenshot": "tool-dimension-menus-arrows5.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.0, 292.0],
+      "colors": [
+        "#E3E3E3",
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#000000",
+        "#FFFFFF"
+      ],
+      "edges": [
+        [6.0, "#3E3E3E"],
+        [6.67, "#3D3D3D"],
+        [7.33, "#3E3E3E"],
+        [37.33, "#BABABA"],
+        [38.0, "#3E3E3E"],
+        [38.67, "#7A7A7A"],
+        [68.67, "#515151"],
+        [69.33, "#3E3E3E"],
+        [99.33, "#BABABA"],
+        [100.0, "#3E3E3E"],
+        [100.67, "#7A7A7A"],
+        [130.67, "#515151"],
+        [131.33, "#3E3E3E"],
+        [161.33, "#BABABA"],
+        [162.0, "#3E3E3E"],
+        [162.67, "#7A7A7A"],
+        [192.67, "#515151"],
+        [193.33, "#3E3E3E"],
+        [223.33, "#BABABA"],
+        [224.0, "#3E3E3E"],
+        [224.67, "#7A7A7A"],
+        [254.67, "#515151"],
+        [255.33, "#3E3E3E"],
+        [284.67, "#909090"],
+        [285.33, "#3E3E3E"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [6.67, 8.0, 155.33, 278.0]
+      ],
+      "labels": [
+        {
+          "label": "箭头 31",
+          "english": "Arrow 31",
+          "text": [76.0, 18.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 32",
+          "english": "Arrow 32",
+          "text": [76.0, 50.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 33",
+          "english": "Arrow 33",
+          "text": [76.0, 80.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 34",
+          "english": "Arrow 34",
+          "text": [76.0, 112.0, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 35",
+          "english": "Arrow 35",
+          "text": [76.0, 142.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 36",
+          "english": "Arrow 36",
+          "text": [76.0, 174.0, 40.67, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 37",
+          "english": "Arrow 37",
+          "text": [76.0, 204.67, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 38",
+          "english": "Arrow 38",
+          "text": [76.0, 236.0, 40.0, 11.33],
+          "selected": false
+        },
+        {
+          "label": "箭头 39",
+          "english": "Arrow 39",
+          "text": [76.0, 266.67, 40.67, 11.33],
+          "selected": false
+        }
+      ],
+      "drag": [158.67, 212.0, 0.0, 42.0],
+      "thumb": [217.33, 56.67]
+    }
+  }
+}

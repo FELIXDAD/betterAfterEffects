@@ -1,0 +1,210 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "只测菜单外框和行。第三方扩展名以占位项代替。未打开扩展及服务。\n\n菜单栏单击点 (451.33, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUPLUGINS-001",
+      "covers": [
+        "ps:menu/plugins"
+      ],
+      "start": "无文档",
+      "action": "单击“增效工具”",
+      "result": "114.67 × 52.67 px。2 项，1 条分隔线，1 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-plugins-empty.png"
+    },
+    {
+      "id": "PS-MENUPLUGINS-002",
+      "covers": [
+        "ps:menu/plugins"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“增效工具”",
+      "result": "114.67 × 52.67 px。2 项，1 条分隔线，1 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-plugins.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        172,
+        79
+      ],
+      "size": [
+        114.67,
+        52.67
+      ],
+      "origin": [
+        423.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            110.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/plugins-1429",
+          "label": "增效工具面板",
+          "en": "Plugins Panel",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            110.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            110.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "label": "第三方扩展（略）",
+          "en": "Third-party extension",
+          "scope": "excluded",
+          "submenu": true
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            110.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.67,
+            88.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-plugins-empty.png",
+      "menu": "ps:menu/plugins",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        172,
+        79
+      ],
+      "size": [
+        114.67,
+        52.67
+      ],
+      "origin": [
+        423.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            110.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/plugins-1429",
+          "label": "增效工具面板",
+          "en": "Plugins Panel",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            110.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            110.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "label": "第三方扩展（略）",
+          "en": "Third-party extension",
+          "scope": "excluded",
+          "submenu": true
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            110.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.67,
+            88.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-plugins.png",
+      "menu": "ps:menu/plugins",
+      "fixture": "pixel"
+    }
+  ]
+}

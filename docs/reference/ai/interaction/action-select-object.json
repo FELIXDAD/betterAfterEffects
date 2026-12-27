@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "设置选择对象",
+  "english": "Set Selection",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测首次显示和取消。没有提交修改，输入上限、确认后的结果和撤销均未测。",
+  "states": {
+    "normal": {
+      "screenshot": "action-select-object.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [254.0, 274.67],
+      "colors": [
+        "#323232",
+        "#FCFCFC",
+        "#F3F3F3",
+        "#F0F0F0",
+        "#CDCDCD",
+        "#282828"
+      ],
+      "edges": [
+        [78.0, "#464646"],
+        [78.67, "#6E6E6E"],
+        [162.67, "#6E6E6E"],
+        [163.33, "#464646"]
+      ],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [26.67, 79.33, 201.33, 83.33]
+      ],
+      "visibleGroups": [
+        [22.67, 54.0, 142.67, 12.0],
+        [170.67, 54.0, 15.33, 12.0],
+        [190.0, 58.0, 2.67, 6.67],
+        [22.0, 78.0, 210.0, 86.0],
+        [23.33, 174.67, 12.0, 12.67],
+        [40.67, 175.33, 52.0, 12.0],
+        [98.0, 175.33, 15.33, 12.0],
+        [126.0, 174.67, 12.67, 12.67],
+        [144.67, 175.33, 63.33, 12.0],
+        [214.0, 175.33, 15.33, 12.0],
+        [43.33, 210.67, 92.0, 26.67],
+        [140.0, 210.67, 92.67, 26.67]
+      ],
+      "label": "首次打开",
+      "controls": [
+        {
+          "name": "对象注释标签 / Object note",
+          "rect": [22.67, 54.0, 170.0, 12.0],
+          "value": "助记键 S"
+        },
+        {
+          "name": "注释 / Note",
+          "rect": [22.0, 78.0, 210.0, 86.0],
+          "value": "空，多行，左上角有插入点"
+        },
+        {
+          "name": "垂直滚动条 / Scrollbar",
+          "rect": [211.33, 79.33, 16.67, 83.33],
+          "value": "灰色箭头"
+        },
+        {
+          "name": "全字匹配 / Whole Word",
+          "rect": [23.33, 174.67, 12.0, 12.67],
+          "value": "未勾选，W"
+        },
+        {
+          "name": "区分大小写 / Case Sensitive",
+          "rect": [126.0, 174.67, 12.67, 12.67],
+          "value": "已勾选，C"
+        },
+        {
+          "name": "确定 / OK",
+          "rect": [43.33, 210.67, 92.0, 26.67],
+          "value": "粗边"
+        },
+        {
+          "name": "取消 / Cancel",
+          "rect": [140.0, 210.67, 92.67, 26.67],
+          "value": "细边"
+        }
+      ]
+    }
+  },
+  "parent": "actions.md",
+  "menuItem": "选择对象",
+  "cases": [
+    {
+      "id": "AI-ACTIONSELECT-001",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "RGB 单画板 1200 × 720 pt，47.06%，未选图稿，选中第一条内置动作",
+      "action": "单击动作面板菜单 ▸ 选择对象...",
+      "result": "窗口标题为设置选择对象。按对象注释查找，区分大小写已经勾选。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ACTIONSELECT-002",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "对话框打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，仍在原文档。",
+      "status": "实测"
+    }
+  ]
+}

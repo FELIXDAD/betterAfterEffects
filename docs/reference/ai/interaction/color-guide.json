@@ -293,6 +293,233 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-COLORGUIDE-007",
+      "covers": [
+        "ai:panel/Adobe Harmony Palette",
+        "ai:menu/Adobe Harmony Palette"
+      ],
+      "before": "颜色参考，未选图稿",
+      "action": "单击菜单按钮 (230, 17.33)",
+      "result": "185.33 × 182，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "color-guide-panel-menu"
+    },
+    {
+      "id": "AI-COLORGUIDE-008",
+      "covers": [
+        "ai:panel/Adobe Harmony Palette",
+        "ai:menu/Adobe Harmony Palette"
+      ],
+      "before": "颜色参考为活动标签，已收起菜单",
+      "action": "右击当前标签 (79.33, 17.33)",
+      "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "color-guide-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。侧边展开面板外框 242 × 191.33。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对侧边展开面板左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "color-guide-panel-menu": {
+        "screenshot": "color-guide-panel-menu.png",
+        "offset": [36.0, 10.67],
+        "size": [185.33, 182.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "隐藏选项",
+            "english": "Hide Options",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [38.0, 8.0, 47.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 25.33, 181.33, 7.33],
+            "visible": [
+              [8.67, 28.67, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "编辑颜色...",
+            "english": "Edit Colors...",
+            "rect": [2.0, 32.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 38.0, 56.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "将颜色存储为色板",
+            "english": "Save Colors as Swatches",
+            "rect": [2.0, 56.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 61.33, 96.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "颜色参考选项...",
+            "english": "Color Guide Options...",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 84.67, 80.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 102.67, 181.33, 7.33],
+            "visible": [
+              [8.67, 106.0, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "显示淡色/暗色",
+            "english": "Show Tints and Shades",
+            "rect": [2.0, 110.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 118.67, 9.33, 6.0],
+              [37.33, 115.33, 77.33, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "显示冷色/暖色",
+            "english": "Show Warm and Cool",
+            "rect": [2.0, 133.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 138.67, 77.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "显示亮光/暗光",
+            "english": "Show Vivid and Muted",
+            "rect": [2.0, 156.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 162.0, 77.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 17.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "color-guide-tab-menu": {
+        "screenshot": "color-guide-tab-menu.png",
+        "offset": [79.33, 17.33],
+        "size": [185.33, 128.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 48.67, 181.33, 7.33],
+            "visible": [
+              [8.67, 52.0, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 56.0, 181.33, 23.33],
+            "visible": [
+              [38.67, 62.0, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [12.67, 88.0, 9.33, 6.0],
+              [38.67, 85.33, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [79.33, 17.33],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

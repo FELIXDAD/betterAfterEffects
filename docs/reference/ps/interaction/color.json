@@ -1,0 +1,310 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-COLOR-001",
+      "covers": [
+        "ps:panel/static.picker",
+        "ps:menu/window-1046"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开颜色",
+      "result": "485 × 248 物理像素。折算 323.33 × 165.33 px。前景黑、背景白。左侧是两枚重叠色块，中间为颜色方块，右侧为色相条。菜单选中色相立方体。切换到色板时同组会增高。",
+      "screenshot": "color.png"
+    },
+    {
+      "id": "PS-COLOR-002",
+      "covers": [
+        "ps:panel/static.picker",
+        "ps:menu/window-1046"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 407 物理像素。折算 263.33 × 271.33 px。",
+      "screenshot": "color-min.png"
+    },
+    {
+      "id": "PS-COLOR-003",
+      "covers": [
+        "ps:panel/static.picker",
+        "ps:menu/window-1046"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 248 物理像素。折算 565.33 × 165.33 px。",
+      "screenshot": "color-wide.png"
+    },
+    {
+      "id": "PS-COLOR-004",
+      "covers": [
+        "ps:panel/static.picker",
+        "ps:menu/window-1046"
+      ],
+      "start": "前述文档，颜色在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 18 项。弹层折算 167.33 × 405.33 px。按 Esc 收起。",
+      "screenshot": "color-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        248
+      ],
+      "size": [
+        323.33,
+        165.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            149.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#000000",
+        "#FFFFFF",
+        "#272727",
+        "#878787"
+      ],
+      "rules": [],
+      "screenshot": "color.png",
+      "originPx": [
+        3355,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        134.67
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        407
+      ],
+      "size": [
+        263.33,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#FFFFFF",
+        "#000000",
+        "#272727",
+        "#878787"
+      ],
+      "rules": [],
+      "screenshot": "color-min.png",
+      "originPx": [
+        3445,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        240.67
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        248
+      ],
+      "size": [
+        565.33,
+        165.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            549.33,
+            149.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#000000",
+        "#272727",
+        "#FFFFFF",
+        "#232323"
+      ],
+      "rules": [],
+      "screenshot": "color-wide.png",
+      "originPx": [
+        2992,
+        112
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        134.67
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "色相立方体",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "亮度立方体",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "色轮",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "灰度滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "RGB滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "HSB滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "CMYK滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "Lab滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "Web颜色滑块",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "将颜色拷贝为HTML",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "拷贝颜色的十六进制代码",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "RGB色谱",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "CMYK色谱",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "灰度色谱",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "当前颜色",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "建立Web安全曲线",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

@@ -1,0 +1,140 @@
+{
+  "source": {
+    "application": "Premiere 26.0.2.2",
+    "platform": "Windows 11 x64",
+    "locale": "zh_CN",
+    "date": "2026-12-27",
+    "resolution": [
+      3840,
+      2160
+    ],
+    "scale": 1.5,
+    "method": "本地自制项目。实机菜单和键鼠。测量窗口可见外框和屏幕像素。英文为对照名。"
+  },
+  "completion": "按 Esc 关闭列表，再按 Esc 取消。未写出字幕文件。其他轨道格式待测。",
+  "layout": "窗口标题包含当前序列名。文件格式显示 SubRip 字幕格式（.srt）。帧速率框灰显，值为毫秒。包括 SRT 样式未勾，下面留空。确定有蓝色焦点圈。\n\n标题栏高约 30，正文汉字墨高约 11.33。标题底 #F3F3F3，正文底 #1D1D1D，焦点线 #4096F3。",
+  "measurements": "图左上角为原点。physical 是 150% 物理像素，其余以 100% 记。rect100 和 ink100 为 x、y、宽、高。ink100 合并水平相距 8 个物理像素内的亮字和图形，可能包含相邻文字。分隔线为起点、粗细、RGB。只列横跨 56% 以上的深色细线。",
+  "controls": [
+    {
+      "label": "文件格式",
+      "physical": [125, 75, 375, 36],
+      "rect100": [83.33, 50, 250, 24]
+    },
+    {
+      "label": "帧速率",
+      "physical": [125, 129, 375, 36],
+      "rect100": [83.33, 86, 250, 24]
+    },
+    {
+      "label": "包括 SRT 样式",
+      "physical": [32, 192, 18, 18],
+      "rect100": [21.33, 128, 12, 12]
+    },
+    {
+      "label": "确定",
+      "physical": [329, 309, 80, 36],
+      "rect100": [219.33, 206, 53.33, 24]
+    },
+    {
+      "label": "取消",
+      "physical": [420, 309, 80, 36],
+      "rect100": [280, 206, 53.33, 24]
+    }
+  ],
+  "cases": [
+    {
+      "id": "PR-EXPORT-CAPTIONS-101",
+      "covers": [
+        "pr:menu/file.export.captions",
+        "pr:panel/timeline",
+        "pr:menu/sequence.captions.add-new-caption-track",
+        "pr:menu/sequence.captions.add-caption-at-playhead"
+      ],
+      "start": "自制 25 fps 序列。C1 为字幕格式，仅有一段位于第 50 至 124 帧的手动字幕。",
+      "action": "从文件 › 导出 › 字幕打开。",
+      "result": "无可调边框。右下角向内 2、5、9、13 物理像素（1.33、3.33、6、8.67）均未命中缩放边。只有一种实测尺寸。",
+      "sample": {
+        "file": "export-captions.png",
+        "size100": [
+          354.67,
+          251.33
+        ],
+        "physical": [
+          532,
+          377
+        ],
+        "ink100": [
+          [2.67, 2.67, 349.33, 27.33],
+          [22, 54, 51.33, 11.33],
+          [92.67, 55.33, 35.33, 10],
+          [135.33, 54, 46.67, 11.33],
+          [190.67, 54.67, 31.33, 10.67],
+          [314.67, 59.33, 9.33, 5.33],
+          [34, 90, 38.67, 11.33],
+          [93.33, 90, 22.67, 11.33],
+          [314.67, 95.33, 9.33, 5.33],
+          [21.33, 128, 12, 12],
+          [42.67, 128, 23.33, 11.33],
+          [96.67, 128, 23.33, 11.33],
+          [72.67, 130, 17.33, 8],
+          [215.33, 202, 61.33, 32],
+          [294.67, 212, 23.33, 11.33]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#F3F3F3",
+          "#303030",
+          "#000000",
+          "#005CC8",
+          "#181818",
+          "#3D3D3D",
+          "#3B3B3B"
+        ]
+      }
+    },
+    {
+      "id": "PR-EXPORT-CAPTIONS-102",
+      "covers": [
+        "pr:menu/file.export.captions",
+        "pr:panel/timeline",
+        "pr:menu/sequence.captions.add-new-caption-track",
+        "pr:menu/sequence.captions.add-caption-at-playhead"
+      ],
+      "start": "当前轨道格式为字幕。",
+      "action": "展开文件格式。",
+      "result": "仅一行，SubRip 字幕格式（.srt）左侧有蓝色勾。",
+      "sample": {
+        "file": "export-captions-formats.png",
+        "size100": [
+          250,
+          32
+        ],
+        "physical": [
+          375,
+          48
+        ],
+        "ink100": [
+          [9.33, 11.33, 9.33, 9.33],
+          [26.67, 11.33, 34.67, 10],
+          [68.67, 10, 46.67, 11.33],
+          [124.67, 10.67, 30.67, 10.67]
+        ],
+        "horizontal100": [],
+        "vertical100": [],
+        "palette": [
+          "#1D1D1D",
+          "#4B4B4B",
+          "#A6A6A6",
+          "#C8C8C8",
+          "#EBEBEB",
+          "#727272",
+          "#363636",
+          "#B8B8B8"
+        ]
+      }
+    }
+  ],
+  "dialog": "export-captions"
+}

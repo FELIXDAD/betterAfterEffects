@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "图表设计 · 重命名",
+  "english": "Rename Graph Design",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、布局和退出。未改名。 取可见边界，精度约 1 px。未测确认、非法输入和键盘焦点。",
+  "states": {
+    "normal": {
+      "label": "重命名子窗口",
+      "screenshot": "graph-rename-design.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [278.67, 179.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#0078D4",
+        "#2B2B2B"
+      ],
+      "edges": [
+        [52.0, "#464646"],
+        [52.67, "#6E6E6E"],
+        [72.0, "#464646"],
+        [72.67, "#3C3C3C"]
+      ],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [65.33, 54.0, 188.0, 16.0]
+      ],
+      "visibleGroups": [
+        [22.67, 57.33, 26.0, 12.0],
+        [54.0, 61.33, 2.0, 6.67],
+        [61.33, 52.0, 195.33, 21.33],
+        [67.33, 116.0, 92.0, 26.0],
+        [164.0, 116.0, 92.67, 26.0]
+      ],
+      "controls": [
+        {
+          "label": "名称",
+          "rect": [61.33, 52.0, 195.33, 21.33],
+          "value": "新建设计，全选"
+        },
+        {
+          "label": "确定",
+          "rect": [67.33, 116.0, 92.67, 26.0],
+          "value": "粗框"
+        },
+        {
+          "label": "取消",
+          "rect": [164.0, 116.0, 92.67, 26.0],
+          "value": "可用"
+        }
+      ]
+    }
+  },
+  "layout": [
+    "从[图表设计](graph-design.md)进入。入口坐标按上层窗口的左上角计。子窗口没有调整大小样式，标题栏高 30。"
+  ],
+  "cases": [
+    {
+      "id": "AI-GRAPHRENAME-001",
+      "covers": [
+        "ai:menu/graphDesigns"
+      ],
+      "before": "在图表设计中选中新建设计这一项",
+      "action": "点右列重命名 (299.33,124)",
+      "result": "标题仍写图表设计。名称为新建设计，文字全选。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-GRAPHRENAME-002",
+      "covers": [
+        "ai:menu/graphDesigns"
+      ],
+      "before": "名称框有焦点",
+      "action": "按 Esc",
+      "result": "关闭改名窗口，上层图表设计列表仍在，名称没有变化。",
+      "status": "实测"
+    }
+  ]
+}

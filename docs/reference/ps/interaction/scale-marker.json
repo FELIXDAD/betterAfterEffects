@@ -1,0 +1,284 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SCALEMARKER-001",
+      "covers": [
+        "ps:menu/image-2830"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 分析 → 置入比例标记",
+      "result": "窗口 629 × 345 物理像素，折算 419.33 × 230.0 px。长度为 1，右侧标注倍率为 1 像素。宋体、4 点。显示文本已勾。文本位置选底部，颜色选黑色。",
+      "screenshot": "scale-marker.png"
+    },
+    {
+      "id": "PS-SCALEMARKER-002",
+      "covers": [
+        "ps:menu/image-2830"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        629,
+        345
+      ],
+      "size": [
+        419.33,
+        230.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "长度 1",
+          "rect": [
+            70.67,
+            47.33,
+            76.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示文本",
+          "rect": [
+            22.67,
+            109.33,
+            90.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "底部",
+          "rect": [
+            39.33,
+            154.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "顶部",
+          "rect": [
+            39.33,
+            180.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "黑色",
+          "rect": [
+            149.33,
+            154.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "白色",
+          "rect": [
+            149.33,
+            180.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#282828",
+        "#B7B7B7",
+        "#262626",
+        "#B8B8B8"
+      ],
+      "ink": [
+        {
+          "label": "长度",
+          "rect": [
+            22.67,
+            50.67,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "长度倍率",
+          "rect": [
+            158.67,
+            50.67,
+            44.0,
+            11.33
+          ]
+        },
+        {
+          "label": "字体标签",
+          "rect": [
+            22.67,
+            82.67,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "字体",
+          "rect": [
+            69.33,
+            78.0,
+            87.33,
+            21.33
+          ]
+        },
+        {
+          "label": "字号标签",
+          "rect": [
+            166.67,
+            82.67,
+            51.33,
+            11.33
+          ]
+        },
+        {
+          "label": "字号",
+          "rect": [
+            237.33,
+            78.0,
+            80.0,
+            21.33
+          ]
+        },
+        {
+          "label": "文本位置分组",
+          "rect": [
+            22.67,
+            137.33,
+            100.0,
+            70.67
+          ]
+        },
+        {
+          "label": "颜色分组",
+          "rect": [
+            132.67,
+            137.33,
+            84.67,
+            70.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            338.0,
+            46.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            338.0,
+            80.67,
+            55.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "scale-marker.png",
+      "fields": [
+        {
+          "label": "长度",
+          "display": "1"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 150732
+        },
+        {
+          "color": "#292929",
+          "pixels": 8422
+        },
+        {
+          "color": "#282828",
+          "pixels": 1204
+        },
+        {
+          "color": "#262626",
+          "pixels": 764
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 597
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 576
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 558
+        },
+        {
+          "color": "#727272",
+          "pixels": 361
+        }
+      ]
+    }
+  ]
+}

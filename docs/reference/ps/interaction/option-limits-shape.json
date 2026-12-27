@@ -1,0 +1,3114 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "8 种工具，31 个数值框，31 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。\n\nW、H 是新形状的尺寸框。两者原值均为 0 像素，改框时未画形状。图框测试保持矩形。多边形和星形的个数上限不同。量取的是界面允许输入的数值，未验证超大新形状最终会保留多少。",
+  "cases": [
+    {
+      "id": "PS-LIMITSHAPE-001",
+      "covers": [
+        "ps:tool/framedGroupTool",
+        "ps:panel/static.options"
+      ],
+      "start": "图框工具，粗细为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Frame",
+      "fieldEn": "Stroke Width",
+      "label": "粗细",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-framedGroupTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/framedGroupTool",
+        "label": "粗细",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-framedGroupTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-002",
+      "covers": [
+        "ps:tool/framedGroupTool",
+        "ps:panel/static.options"
+      ],
+      "start": "图框工具，圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Frame",
+      "fieldEn": "Corner Radius",
+      "label": "圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-framedGroupTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/framedGroupTool",
+        "label": "圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-framedGroupTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-003",
+      "covers": [
+        "ps:tool/rectangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "矩形工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Rectangle",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-rectangleTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/rectangleTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-rectangleTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-004",
+      "covers": [
+        "ps:tool/rectangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "矩形工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Rectangle",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-rectangleTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/rectangleTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-rectangleTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-005",
+      "covers": [
+        "ps:tool/rectangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "矩形工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Rectangle",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-rectangleTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/rectangleTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-rectangleTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-006",
+      "covers": [
+        "ps:tool/rectangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "矩形工具，圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Rectangle",
+      "fieldEn": "Corner Radius",
+      "label": "圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-rectangleTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/rectangleTool",
+        "label": "圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-rectangleTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-007",
+      "covers": [
+        "ps:tool/ellipseTool",
+        "ps:panel/static.options"
+      ],
+      "start": "椭圆工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Ellipse",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-ellipseTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/ellipseTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-ellipseTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-008",
+      "covers": [
+        "ps:tool/ellipseTool",
+        "ps:panel/static.options"
+      ],
+      "start": "椭圆工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Ellipse",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-ellipseTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/ellipseTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-ellipseTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-009",
+      "covers": [
+        "ps:tool/ellipseTool",
+        "ps:panel/static.options"
+      ],
+      "start": "椭圆工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Ellipse",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-ellipseTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/ellipseTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-ellipseTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-010",
+      "covers": [
+        "ps:tool/triangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "三角形工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Triangle",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-triangleTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/triangleTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-triangleTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-011",
+      "covers": [
+        "ps:tool/triangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "三角形工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Triangle",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-triangleTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/triangleTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-triangleTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-012",
+      "covers": [
+        "ps:tool/triangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "三角形工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Triangle",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-triangleTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/triangleTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-triangleTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-013",
+      "covers": [
+        "ps:tool/triangleTool",
+        "ps:panel/static.options"
+      ],
+      "start": "三角形工具，圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Triangle",
+      "fieldEn": "Corner Radius",
+      "label": "圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-triangleTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/triangleTool",
+        "label": "圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-triangleTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-014",
+      "covers": [
+        "ps:tool/polygonTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Polygon",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-polygonTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polygonTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-polygonTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-015",
+      "covers": [
+        "ps:tool/polygonTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Polygon",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-polygonTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polygonTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-polygonTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-016",
+      "covers": [
+        "ps:tool/polygonTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Polygon",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-polygonTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polygonTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-polygonTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-017",
+      "covers": [
+        "ps:tool/polygonTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形工具，边数为 5",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 3–100，整数。按 Enter 确认后显示 100。",
+      "submit": "Enter",
+      "toolEn": "Polygon",
+      "fieldEn": "Sides",
+      "label": "边数",
+      "before": "5",
+      "typed": "9999999",
+      "after": "100",
+      "restored": "5",
+      "afterView": {
+        "screenshot": "limit-polygonTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polygonTool",
+        "label": "边数",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 100,
+        "display": [
+          "3",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-polygonTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-018",
+      "covers": [
+        "ps:tool/polygonTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形工具，圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Polygon",
+      "fieldEn": "Corner Radius",
+      "label": "圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-polygonTool-5-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polygonTool",
+        "label": "圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-polygonTool-5.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-019",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-StarTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-StarTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-020",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-StarTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-StarTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-021",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-StarTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-StarTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-022",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，角数为 5",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 3–20，整数。按 Enter 确认后显示 20。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Points",
+      "label": "角数",
+      "before": "5",
+      "typed": "9999999",
+      "after": "20",
+      "restored": "5",
+      "afterView": {
+        "screenshot": "limit-StarTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "角数",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 20,
+        "display": [
+          "3",
+          "20"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-StarTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-023",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，外圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Outer Radius",
+      "label": "外圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-StarTool-5-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "外圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-StarTool-5.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-024",
+      "covers": [
+        "ps:tool/StarTool",
+        "ps:panel/static.options"
+      ],
+      "start": "星形工具，内圆角为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–150000.000 px。按 Enter 确认后显示 150000 像素。",
+      "submit": "Enter",
+      "toolEn": "Star",
+      "fieldEn": "Inner Radius",
+      "label": "内圆角",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "150000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-StarTool-6-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/StarTool",
+        "label": "内圆角",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 150000.0,
+        "display": [
+          "0.000",
+          "150000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-StarTool-6.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-025",
+      "covers": [
+        "ps:tool/lineTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直线工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Line",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-lineTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/lineTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-lineTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-026",
+      "covers": [
+        "ps:tool/lineTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直线工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Line",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-lineTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/lineTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-lineTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-027",
+      "covers": [
+        "ps:tool/lineTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直线工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Line",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-lineTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/lineTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-lineTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-028",
+      "covers": [
+        "ps:tool/lineTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直线工具，粗细值为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.000–1000.000 px。按 Enter 确认后显示 1000 像素。",
+      "submit": "Enter",
+      "toolEn": "Line",
+      "fieldEn": "Weight",
+      "label": "粗细值",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-lineTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/lineTool",
+        "label": "粗细值",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.000",
+          "1000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-lineTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-029",
+      "covers": [
+        "ps:tool/customShapeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "自定形状工具，描边宽为 1 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–288.00 px。按 Enter 确认后显示 288 像素。",
+      "submit": "Enter",
+      "toolEn": "Custom Shape",
+      "fieldEn": "Stroke Width",
+      "label": "描边宽",
+      "before": "1 像素",
+      "typed": "9999999",
+      "after": "288 像素",
+      "restored": "1 像素",
+      "afterView": {
+        "screenshot": "limit-customShapeTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/customShapeTool",
+        "label": "描边宽",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 288.0,
+        "display": [
+          "0.00",
+          "288.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-customShapeTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-030",
+      "covers": [
+        "ps:tool/customShapeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "自定形状工具，W为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Custom Shape",
+      "fieldEn": "Width",
+      "label": "W",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-customShapeTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/customShapeTool",
+        "label": "W",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-customShapeTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSHAPE-031",
+      "covers": [
+        "ps:tool/customShapeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "自定形状工具，H为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.00–300000.00 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Enter",
+      "toolEn": "Custom Shape",
+      "fieldEn": "Height",
+      "label": "H",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-customShapeTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/customShapeTool",
+        "label": "H",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 300000.0,
+        "display": [
+          "0.00",
+          "300000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-customShapeTool-3.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#7B7B7B",
+        "#232323",
+        "#BBBBBB"
+      ],
+      "screenshot": "limit-framedGroupTool-1.png",
+      "case": "PS-LIMITSHAPE-001"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#ABABAB",
+        "#2D2D2D",
+        "#B9B9B9",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-framedGroupTool-2.png",
+      "case": "PS-LIMITSHAPE-002"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#ECECEC",
+        "#F4F4F4",
+        "#3B3B3B",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-rectangleTool-1.png",
+      "case": "PS-LIMITSHAPE-003"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-rectangleTool-2.png",
+      "case": "PS-LIMITSHAPE-004"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E2E2E2",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#E5E5E5"
+      ],
+      "screenshot": "limit-rectangleTool-3.png",
+      "case": "PS-LIMITSHAPE-005"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D7D7D7",
+        "#373737",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-rectangleTool-4.png",
+      "case": "PS-LIMITSHAPE-006"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#A8A8A8",
+        "#2C2C2C",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-ellipseTool-1.png",
+      "case": "PS-LIMITSHAPE-007"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#323232",
+        "#C4C4C4",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-ellipseTool-2.png",
+      "case": "PS-LIMITSHAPE-008"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-ellipseTool-3.png",
+      "case": "PS-LIMITSHAPE-009"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#C0C0C0"
+      ],
+      "screenshot": "limit-triangleTool-1.png",
+      "case": "PS-LIMITSHAPE-010"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#EFEFEF",
+        "#B7B7B7",
+        "#F9F9F9"
+      ],
+      "screenshot": "limit-triangleTool-2.png",
+      "case": "PS-LIMITSHAPE-011"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#BCBCBC",
+        "#BABABA",
+        "#BBBBBB"
+      ],
+      "screenshot": "limit-triangleTool-3.png",
+      "case": "PS-LIMITSHAPE-012"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#AAAAAA",
+        "#FEFEFE",
+        "#BDBDBD",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-triangleTool-4.png",
+      "case": "PS-LIMITSHAPE-013"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#000000"
+      ],
+      "screenshot": "limit-polygonTool-1.png",
+      "case": "PS-LIMITSHAPE-014"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#BCBCBC",
+        "#BBBBBB",
+        "#BABABA"
+      ],
+      "screenshot": "limit-polygonTool-2.png",
+      "case": "PS-LIMITSHAPE-015"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#9F9F9F",
+        "#2A2A2A",
+        "#DDDDDD",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-polygonTool-3.png",
+      "case": "PS-LIMITSHAPE-016"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-polygonTool-4.png",
+      "case": "PS-LIMITSHAPE-017"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-polygonTool-5.png",
+      "case": "PS-LIMITSHAPE-018"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#000000"
+      ],
+      "screenshot": "limit-StarTool-1.png",
+      "case": "PS-LIMITSHAPE-019"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#8F8F8F",
+        "#B9B9B9",
+        "#B5B5B5",
+        "#272727"
+      ],
+      "screenshot": "limit-StarTool-2.png",
+      "case": "PS-LIMITSHAPE-020"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#B9B9B9",
+        "#C0C0C0",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-StarTool-3.png",
+      "case": "PS-LIMITSHAPE-021"
+    },
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#B9B9B9",
+        "#C0C0C0",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-StarTool-4.png",
+      "case": "PS-LIMITSHAPE-022"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-StarTool-5.png",
+      "case": "PS-LIMITSHAPE-023"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-StarTool-6.png",
+      "case": "PS-LIMITSHAPE-024"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#000000"
+      ],
+      "screenshot": "limit-lineTool-1.png",
+      "case": "PS-LIMITSHAPE-025"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#EFEFEF",
+        "#B7B7B7",
+        "#F9F9F9"
+      ],
+      "screenshot": "limit-lineTool-2.png",
+      "case": "PS-LIMITSHAPE-026"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#FCFCFC",
+        "#F1F1F1",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-lineTool-3.png",
+      "case": "PS-LIMITSHAPE-027"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-lineTool-4.png",
+      "case": "PS-LIMITSHAPE-028"
+    },
+    {
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#686868",
+        "#B9B9B9",
+        "#BBBBBB",
+        "#EBEBEB"
+      ],
+      "screenshot": "limit-customShapeTool-1.png",
+      "case": "PS-LIMITSHAPE-029"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-customShapeTool-2.png",
+      "case": "PS-LIMITSHAPE-030"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-customShapeTool-3.png",
+      "case": "PS-LIMITSHAPE-031"
+    }
+  ]
+}

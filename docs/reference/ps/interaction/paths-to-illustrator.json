@@ -1,0 +1,145 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PATHSTOILLUSTRATOR-001",
+      "covers": [
+        "ps:menu/file-d641"
+      ],
+      "start": "RGB 8 位，脚本创建并选中一条命名三角形闭合路径",
+      "action": "文件 → 导出 → 路径到 Illustrator",
+      "result": "窗口 607 × 182 物理像素，折算 404.67 × 121.33 px。窗口标题为导出路径到文件，路径框直接选中当前三角形路径。确定与取消上下排列。未选择保存位置，未打开其他软件。",
+      "screenshot": "paths-to-illustrator.png"
+    },
+    {
+      "id": "PS-PATHSTOILLUSTRATOR-002",
+      "covers": [
+        "ps:menu/file-d641"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        607,
+        182
+      ],
+      "size": [
+        404.67,
+        121.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "路径",
+          "rect": [
+            65.33,
+            61.33,
+            200.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            285.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            285.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#3E3E3E",
+        "#3A3A3A",
+        "#B9B9B9"
+      ],
+      "ink": [
+        {
+          "label": "路径标签",
+          "rect": [
+            24.0,
+            65.33,
+            28.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "paths-to-illustrator.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 58788
+        },
+        {
+          "color": "#292929",
+          "pixels": 6984
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 641
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 632
+        },
+        {
+          "color": "#616161",
+          "pixels": 398
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 394
+        },
+        {
+          "color": "#727272",
+          "pixels": 74
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 49
+        }
+      ]
+    }
+  ]
+}

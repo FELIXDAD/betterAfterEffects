@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "脚本置入警告",
+  "english": "Placement Warnings",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "记录两次警告及离开状态。没有专用警告窗口 ID。未测其他格式或刷新结果。",
+  "states": {
+    "normal": {
+      "label": "格式警告",
+      "screenshot": "place-unsupported.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [378.0, 137.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#46A0F5",
+        "#F53C3C",
+        "#B7B7B7",
+        "#B8B8B8"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [23.33, 45.33, 30.67, 30.0],
+        [74.67, 50.0, 26.0, 12.0],
+        [106.0, 50.67, 75.33, 10.0],
+        [185.33, 50.67, 26.67, 12.0],
+        [217.33, 50.0, 109.33, 12.0],
+        [275.33, 94.0, 80.67, 21.33]
+      ],
+      "controls": [
+        {
+          "label": "警告",
+          "value": "红三角",
+          "rect": [23.33, 45.33, 30.67, 30.0]
+        },
+        {
+          "label": "正文",
+          "value": "含文件名，指出该格式无法置入",
+          "rect": [74.67, 50.67, 253.33, 12.0]
+        },
+        {
+          "label": "确定",
+          "value": "蓝底",
+          "rect": [275.33, 94.0, 80.67, 21.33]
+        }
+      ]
+    },
+    "link": {
+      "label": "链接警告",
+      "screenshot": "place-followup.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [508.67, 140.67],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#46A0F5",
+        "#F4C500",
+        "#B7B7B7",
+        "#ABABAB"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [23.33, 45.33, 30.67, 30.0],
+        [74.67, 50.0, 46.0, 27.33],
+        [126.67, 50.0, 265.33, 12.0],
+        [399.33, 50.0, 88.0, 12.0],
+        [316.0, 97.33, 80.67, 21.33],
+        [406.0, 97.33, 80.67, 21.33]
+      ],
+      "alsoSeen": "place-followup-reactivate.png",
+      "controls": [
+        {
+          "label": "警告",
+          "value": "黄三角",
+          "rect": [23.33, 45.33, 30.67, 30.0]
+        },
+        {
+          "label": "正文",
+          "value": "链接缺失或已修改，询问是否刷新，折为两行",
+          "rect": [74.67, 49.33, 414.67, 28.67]
+        },
+        {
+          "label": "是",
+          "value": "蓝底",
+          "rect": [316.0, 97.33, 80.67, 21.33]
+        },
+        {
+          "label": "否",
+          "value": "细边",
+          "rect": [406.0, 97.33, 80.67, 21.33]
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-PLACEWARNING-001",
+      "covers": [
+        "ai:property/Document.placedItems"
+      ],
+      "before": "本地图稿，RGB，1200 × 720 pt，画布 47.06%，无置入对象",
+      "action": "脚本向文档的 placedItems 集合添加对象，把 file 指向本地生成的 120 × 96 SVG，图中只有一个矩形",
+      "result": "出现格式警告，脚本在赋值处等待，只有确定可用。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-PLACEWARNING-002",
+      "covers": [
+        "ai:property/Document.placedItems"
+      ],
+      "before": "格式警告",
+      "action": "点确定 (319.33, 104.67)",
+      "result": "关闭第一窗。随后脚本读取集合长度为 1，出现另一窗询问如何处理本地链接。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-PLACEWARNING-003",
+      "covers": [
+        "ai:property/Document.placedItems"
+      ],
+      "before": "链接警告",
+      "action": "按 Esc",
+      "result": "1.47 秒后该窗仍可见。下一次检查时已关闭，第一次关闭过程没看清。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-PLACEWARNING-004",
+      "covers": [
+        "ai:property/Document.placedItems"
+      ],
+      "before": "未移除置入对象，再次激活 Illustrator",
+      "action": "查看窗口，再按 Esc",
+      "result": "相同文字的链接警告再次出现，本机图 place-followup-reactivate.png。第二次按 Esc 后窗口关闭。置入对象仍有 1 个。脚本移除测试对象后集合长度为 0。",
+      "status": "实测"
+    }
+  ]
+}

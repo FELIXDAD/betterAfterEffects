@@ -11,9 +11,9 @@
   },
   "title": "符号工具选项（Symbolism Tools Options）",
   "coverage": {
-    "total": 8,
-    "observed": 8,
-    "remaining": "已测喷枪页三个数值框的越界处理。其他页未试越界。各页初值和灰显状态均在未选对象时读取。"
+    "total": 73,
+    "observed": 73,
+    "remaining": "另测 13 条页内切换和方法菜单。已逐页测三项输入边界和六个可用的方法菜单。未测压感和切换文档后的保留行为。"
   },
   "setup": [
     "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
@@ -124,6 +124,1148 @@
       "action": "展开第 23 槽，点第 8 项。在高级工具栏双击符号样式器工具 (55.33, 342.67)",
       "result": "符号工具选项，第 8 页。方法可选。中央显示样式提示。",
       "status": "实测"
+    },
+    {
+      "id": "AI-SYMINPUT-001",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-002",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-003",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-004",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-005",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "5",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "符号组密度 5",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-006",
+      "tool": "符号移位器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "5",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-007",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-008",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-009",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-010",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-011",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-012",
+      "tool": "符号紧缩器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-013",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-014",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-015",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-016",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-017",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-018",
+      "tool": "符号缩放器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-019",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-020",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-021",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-022",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-023",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-024",
+      "tool": "符号旋转器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-025",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-026",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-027",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-028",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-029",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-030",
+      "tool": "符号着色器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-031",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-032",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-033",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-034",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-035",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-036",
+      "tool": "符号滤色器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-037",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "直径 200 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "999 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-038",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "直径 / Diameter",
+      "initial": "200 pt",
+      "editorCenter": [
+        155.33,
+        62.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "直径 999 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-039",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "强度 8",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-040",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "强度 / Intensity",
+      "initial": "8",
+      "editorCenter": [
+        155.33,
+        124.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "强度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMINPUT-041",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "符号组密度 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-SYMINPUT-042",
+      "tool": "符号样式器",
+      "dialog": "符号工具选项",
+      "field": "符号组密度 / Symbol Set Density",
+      "initial": "1",
+      "editorCenter": [
+        155.33,
+        154.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "符号组密度 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-SYMCANCEL-001",
+      "covers": [
+        "ai:tool/Adobe Symbol Shifter Tool",
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "before": "移位器打开时直径 200 pt、强度 8、密度 5。三项都已用 Tab 移到下限 1",
+      "action": "按 Esc，切到紧缩器，双击 (24, 664)",
+      "result": "直径回到 200 pt，强度回到 8。密度仍为 1。",
+      "status": "实测",
+      "evidence": [
+        "tool-symbol-shifter-input-after.png",
+        "tool-symbol-scruncher-input.png"
+      ]
+    },
+    {
+      "id": "AI-SYMCANCEL-002",
+      "covers": [
+        "ai:tool/Adobe Symbol Styler Tool",
+        "ai:tool/Adobe Symbol Sprayer Tool"
+      ],
+      "before": "样式器三个数值都已移到下限后按 Esc，暂时切回选择工具",
+      "action": "切到喷枪，双击 (24, 664)",
+      "result": "直径 200 pt、强度 8，密度仍为 1。",
+      "status": "实测",
+      "evidence": [
+        "tool-symbol-sprayer-recheck.png"
+      ]
+    },
+    {
+      "id": "AI-SYMCANCEL-003",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool"
+      ],
+      "before": "喷枪的密度框为 1",
+      "action": "点框心 (155.33, 154.67)，Ctrl+A 后键入 5，按 Tab",
+      "result": "密度显示 5。",
+      "status": "实测",
+      "evidence": [
+        "tool-symbol-sprayer-recheck-five.png"
+      ]
+    },
+    {
+      "id": "AI-SYMCANCEL-004",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Shifter Tool"
+      ],
+      "before": "喷枪密度框为 5",
+      "action": "按 Esc，切到移位器，双击 (24, 664)",
+      "result": "密度恢复为 5，直径 200 pt，强度 8。最后按 Esc 退出。",
+      "status": "实测",
+      "evidence": [
+        "tool-symbol-shifter-recheck.png"
+      ]
+    },
+    {
+      "id": "AI-SPRAYERMENU-001",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点紧缩下拉 (172, 221.33)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-scrunch.png"
+    },
+    {
+      "id": "AI-SPRAYERMENU-002",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点大小下拉 (172, 252)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-size.png"
+    },
+    {
+      "id": "AI-SPRAYERMENU-003",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点旋转下拉 (172, 282.67)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-spin.png"
+    },
+    {
+      "id": "AI-SPRAYERMENU-004",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点滤色下拉 (410, 221.33)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-screen.png"
+    },
+    {
+      "id": "AI-SPRAYERMENU-005",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点染色下拉 (410, 252)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-stain.png"
+    },
+    {
+      "id": "AI-SPRAYERMENU-006",
+      "tool": "符号喷枪",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开符号喷枪工具选项",
+      "action": "点样式下拉 (410, 282.67)",
+      "result": "2 项。平均 打勾。",
+      "status": "实测",
+      "screenshot": "tool-symbol-sprayer-menus-style.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-001",
+      "tool": "符号紧缩器",
+      "before": "喷枪页",
+      "action": "点第 3 格 (183.33, 187.33)",
+      "result": "符号紧缩器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol3.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-002",
+      "tool": "符号紧缩器",
+      "before": "符号紧缩器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Scruncher Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol3-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-003",
+      "tool": "符号缩放器",
+      "before": "符号紧缩器页",
+      "action": "点第 4 格 (212, 187.33)",
+      "result": "符号缩放器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol4.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-004",
+      "tool": "符号缩放器",
+      "before": "符号缩放器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Sizer Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol4-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-005",
+      "tool": "符号旋转器",
+      "before": "符号缩放器页",
+      "action": "点第 5 格 (241.33, 187.33)",
+      "result": "符号旋转器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol5.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-006",
+      "tool": "符号旋转器",
+      "before": "符号旋转器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Spinner Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol5-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-007",
+      "tool": "符号着色器",
+      "before": "符号旋转器页",
+      "action": "点第 6 格 (270.67, 187.33)",
+      "result": "符号着色器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol6.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-008",
+      "tool": "符号着色器",
+      "before": "符号着色器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Stainer Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol6-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-009",
+      "tool": "符号滤色器",
+      "before": "符号着色器页",
+      "action": "点第 7 格 (299.33, 187.33)",
+      "result": "符号滤色器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol7.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-010",
+      "tool": "符号滤色器",
+      "before": "符号滤色器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Screener Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol7-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-011",
+      "tool": "符号样式器",
+      "before": "符号滤色器页",
+      "action": "点第 8 格 (328, 187.33)",
+      "result": "符号样式器高亮。方法可用，显示用户定义。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol8.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-012",
+      "tool": "符号样式器",
+      "before": "符号样式器页",
+      "action": "点方法 (200.67, 92.67)",
+      "result": "平均、用户定义、随机。中间项蓝字，左侧打勾。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-symbol8-method.png"
+    },
+    {
+      "id": "AI-SYMMETHOD-013",
+      "tool": "符号喷枪",
+      "before": "符号样式器页",
+      "action": "点第一格 (125.33, 187.33)",
+      "result": "喷枪页重新高亮。方法灰显，下半部六项恢复显示。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Symbol Sprayer Tool"
+      ],
+      "screenshot": "tool-symbol-sprayer-menus-returned.png"
     }
   ],
   "layouts": [
@@ -434,5 +1576,1225 @@
     "density": 5,
     "method": "用户定义",
     "displayBrush": true
+  },
+  "inputChecks": {
+    "method": "本组另用单列高级工具栏。画布 47.06%，未选图稿。切到目标工具后双击同一按钮。下表双击点相对主窗，字段点击点相对选项窗左上角。两者均为系统 100% 的 px，由 150% 实测值除以 1.5。英文为对照译名。",
+    "steps": "依次点入各框，核对文本框焦点，按 Ctrl+A 后输入，不带单位。失焦前读回键入的全部字符，再按 Tab 读回显示值。各框先试正数，再试负数。未弹出提示。最后按 Esc 取消整个窗口。结果适用于本次失焦，不推断提交后精度。",
+    "findings": "其余七个入口的三项失焦范围与喷枪相同。直径 1 至 999 pt，强度和符号组密度均为 1 至 10。移位器本次从密度 5 开始。紧缩器至样式器依次再开时密度为 1，跨窗口对照见末节。",
+    "screens": [
+      {
+        "tool": "符号移位器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-shifter-input.png",
+        "last": "tool-symbol-shifter-input-after.png"
+      },
+      {
+        "tool": "符号紧缩器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-scruncher-input.png",
+        "last": "tool-symbol-scruncher-input-after.png"
+      },
+      {
+        "tool": "符号缩放器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-sizer-input.png",
+        "last": "tool-symbol-sizer-input-after.png"
+      },
+      {
+        "tool": "符号旋转器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-spinner-input.png",
+        "last": "tool-symbol-spinner-input-after.png"
+      },
+      {
+        "tool": "符号着色器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-stainer-input.png",
+        "last": "tool-symbol-stainer-input-after.png"
+      },
+      {
+        "tool": "符号滤色器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-screener-input.png",
+        "last": "tool-symbol-screener-input-after.png"
+      },
+      {
+        "tool": "符号样式器",
+        "button": [
+          24.0,
+          664.0
+        ],
+        "opening": "tool-symbol-styler-input.png",
+        "last": "tool-symbol-styler-input-after.png"
+      }
+    ]
+  },
+  "popupMeasurements": {
+    "tool-symbol-sprayer-menus": {
+      "tool": "符号喷枪",
+      "toolId": "ai:tool/Adobe Symbol Sprayer Tool",
+      "button": [24.0, 664.0],
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#2A2A2A",
+          "#393939",
+          "#262626",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [120.0, 52.0, 72.0, 21.33],
+          [64.67, 88.67, 23.33, 11.33],
+          [94.0, 88.0, 14.67, 12.0],
+          [128.67, 88.0, 36.67, 12.0],
+          [170.0, 88.67, 8.67, 10.67],
+          [197.33, 92.0, 7.33, 3.33],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 216.67, 26.0, 12.0],
+          [64.67, 216.67, 15.33, 12.0],
+          [84.0, 220.67, 2.0, 6.67],
+          [98.67, 216.67, 26.0, 12.0],
+          [168.0, 219.33, 8.0, 4.67],
+          [272.0, 216.0, 26.0, 12.67],
+          [303.33, 216.67, 15.33, 12.0],
+          [322.67, 220.67, 2.67, 6.67],
+          [337.33, 216.67, 26.0, 12.0],
+          [406.67, 219.33, 8.0, 4.67],
+          [33.33, 247.33, 25.33, 12.0],
+          [64.67, 247.33, 15.33, 12.0],
+          [84.0, 251.33, 2.0, 6.67],
+          [98.67, 247.33, 26.0, 12.0],
+          [168.0, 250.67, 8.0, 4.0],
+          [272.67, 246.67, 25.33, 12.67],
+          [303.33, 247.33, 15.33, 12.0],
+          [322.67, 251.33, 2.67, 6.67],
+          [337.33, 247.33, 26.0, 12.0],
+          [406.67, 250.67, 8.0, 4.0],
+          [33.33, 278.67, 26.0, 12.0],
+          [64.67, 278.67, 15.33, 12.0],
+          [84.0, 282.67, 2.0, 6.67],
+          [98.67, 278.67, 26.0, 12.0],
+          [168.0, 281.33, 8.0, 4.67],
+          [272.0, 278.67, 26.0, 12.0],
+          [303.33, 278.67, 15.33, 12.0],
+          [322.67, 282.67, 2.67, 6.67],
+          [337.33, 278.67, 26.0, 12.0],
+          [406.67, 281.33, 8.0, 4.67],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menus": {
+        "scrunch": {
+          "screenshot": "tool-symbol-sprayer-menus-scrunch.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.0, 44.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [172.0, 221.33],
+          "offset": [91.33, 232.0],
+          "label": "紧缩 / Scrunch",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "size": {
+          "screenshot": "tool-symbol-sprayer-menus-size.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.0, 44.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [172.0, 252.0],
+          "offset": [91.33, 263.33],
+          "label": "大小 / Size",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "spin": {
+          "screenshot": "tool-symbol-sprayer-menus-spin.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.0, 44.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [172.0, 282.67],
+          "offset": [91.33, 294.0],
+          "label": "旋转 / Spin",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "screen": {
+          "screenshot": "tool-symbol-sprayer-menus-screen.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.67, 44.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [410.0, 221.33],
+          "offset": [330.67, 232.0],
+          "label": "滤色 / Screen",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "stain": {
+          "screenshot": "tool-symbol-sprayer-menus-stain.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.67, 44.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [410.0, 252.0],
+          "offset": [330.67, 263.33],
+          "label": "染色 / Stain",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "style": {
+          "screenshot": "tool-symbol-sprayer-menus-style.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [90.67, 44.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#8E8E8E"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.0, 6.0, 23.33, 11.33],
+            [22.0, 28.0, 48.0, 11.33]
+          ],
+          "click": [410.0, 282.67],
+          "offset": [330.67, 294.0],
+          "label": "样式 / Style",
+          "options": [
+            {
+              "label": "平均",
+              "english": "Average",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.0, 6.0, 23.33, 11.33]
+            },
+            {
+              "label": "用户定义",
+              "english": "User Defined",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.0, 28.0, 48.0, 11.33]
+            }
+          ],
+          "separatorY": []
+        }
+      }
+    }
+  },
+  "methodPages": {
+    "symbol3": {
+      "page": 3,
+      "button": [183.33, 187.33],
+      "tool": "符号紧缩器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol3.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 260.67, 14.67, 14.67],
+          [58.67, 264.67, 23.33, 11.33],
+          [88.0, 266.0, 18.0, 8.67],
+          [112.67, 264.67, 136.67, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol3-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    },
+    "symbol4": {
+      "page": 4,
+      "button": [212.0, 187.33],
+      "tool": "符号缩放器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol4.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 210.67, 12.0, 12.67],
+          [50.67, 211.33, 52.0, 12.0],
+          [108.0, 211.33, 15.33, 12.0],
+          [33.33, 236.0, 12.0, 12.0],
+          [50.67, 236.67, 104.0, 12.0],
+          [160.0, 236.67, 15.33, 12.0],
+          [33.33, 260.67, 14.67, 14.67],
+          [58.67, 264.67, 23.33, 11.33],
+          [88.0, 266.0, 18.0, 8.67],
+          [112.67, 264.67, 124.67, 11.33],
+          [58.67, 278.67, 23.33, 11.33],
+          [88.67, 280.0, 29.33, 8.67],
+          [124.67, 278.67, 124.67, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol4-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    },
+    "symbol5": {
+      "page": 5,
+      "button": [241.33, 187.33],
+      "tool": "符号旋转器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol5.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 260.67, 14.67, 14.67],
+          [60.67, 264.67, 62.0, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol5-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    },
+    "symbol6": {
+      "page": 6,
+      "button": [270.67, 187.33],
+      "tool": "符号着色器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol6.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 260.67, 14.67, 14.67],
+          [58.67, 264.67, 23.33, 11.33],
+          [88.0, 266.0, 18.0, 8.67],
+          [112.67, 264.67, 112.67, 11.33],
+          [58.67, 278.67, 23.33, 11.33],
+          [88.67, 280.0, 29.33, 8.67],
+          [124.67, 278.67, 196.67, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol6-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    },
+    "symbol7": {
+      "page": 7,
+      "button": [299.33, 187.33],
+      "tool": "符号滤色器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol7.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 19.33, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 260.67, 14.67, 14.67],
+          [58.67, 264.67, 23.33, 11.33],
+          [88.0, 266.0, 18.0, 8.67],
+          [112.67, 264.67, 88.67, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol7-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    },
+    "symbol8": {
+      "page": 8,
+      "button": [328.0, 187.33],
+      "tool": "符号样式器",
+      "dialog": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol8.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [452.0, 420.67],
+        "colors": [
+          "#323232",
+          "#F3F3F3",
+          "#262626",
+          "#2A2A2A",
+          "#393939",
+          "#3E3E3E"
+        ],
+        "edges": [
+          [308.67, "#2E2E2E"],
+          [309.33, "#2A2A2A"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [123.33, 54.0, 64.67, 16.0],
+          [123.33, 116.0, 64.67, 16.0],
+          [123.33, 147.33, 64.67, 15.33]
+        ],
+        "visibleGroups": [
+          [62.0, 57.33, 26.0, 12.0],
+          [93.33, 57.33, 15.33, 12.0],
+          [112.67, 61.33, 2.67, 6.67],
+          [124.67, 56.0, 20.0, 9.33],
+          [151.33, 57.33, 12.67, 10.0],
+          [62.0, 88.0, 26.67, 12.0],
+          [93.33, 88.0, 15.33, 12.0],
+          [112.67, 92.0, 2.67, 6.67],
+          [127.33, 88.0, 52.0, 12.0],
+          [196.67, 91.33, 8.0, 4.67],
+          [62.67, 119.33, 25.33, 12.0],
+          [93.33, 119.33, 15.33, 12.0],
+          [112.67, 123.33, 2.67, 6.67],
+          [124.67, 118.0, 6.67, 9.33],
+          [210.0, 119.33, 23.33, 12.0],
+          [265.33, 122.67, 6.67, 4.0],
+          [23.33, 150.67, 64.67, 12.0],
+          [93.33, 150.67, 15.33, 12.0],
+          [112.67, 154.67, 2.67, 6.67],
+          [124.67, 149.33, 6.0, 9.33],
+          [116.67, 180.0, 18.0, 16.67],
+          [147.33, 181.33, 14.67, 14.67],
+          [173.33, 181.33, 20.67, 14.0],
+          [203.33, 181.33, 18.67, 14.0],
+          [233.33, 180.67, 16.67, 15.33],
+          [260.67, 180.67, 20.0, 14.67],
+          [290.67, 180.0, 18.67, 16.67],
+          [321.33, 180.0, 15.33, 15.33],
+          [33.33, 260.67, 14.67, 14.67],
+          [58.67, 264.67, 23.33, 11.33],
+          [88.0, 266.0, 18.0, 8.67],
+          [112.67, 264.67, 100.67, 11.33],
+          [58.67, 278.67, 23.33, 11.33],
+          [88.67, 280.0, 29.33, 8.67],
+          [124.67, 278.67, 220.67, 11.33],
+          [23.33, 320.67, 12.0, 12.67],
+          [40.67, 321.33, 116.67, 12.0],
+          [162.67, 321.33, 15.33, 12.0],
+          [241.33, 356.67, 92.0, 26.67],
+          [338.0, 356.67, 92.67, 26.67]
+        ]
+      },
+      "menu": {
+        "screenshot": "tool-symbol-sprayer-menus-symbol8-method.png",
+        "contentAreas": [],
+        "editorFaces": [],
+        "size": [90.67, 66.67],
+        "colors": [
+          "#323232",
+          "#3E3E3E"
+        ],
+        "edges": [],
+        "textHeights": [],
+        "editBoxes": [],
+        "visibleGroups": [
+          [22.0, 6.0, 24.0, 11.33],
+          [5.33, 30.0, 10.67, 8.0],
+          [22.0, 28.0, 47.33, 11.33],
+          [22.67, 50.0, 23.33, 11.33]
+        ],
+        "offset": [120.67, 104.0],
+        "click": [200.67, 92.67],
+        "options": [
+          {
+            "label": "平均",
+            "english": "Average",
+            "checked": false,
+            "text": [22.0, 6.0, 24.0, 11.33]
+          },
+          {
+            "label": "用户定义",
+            "english": "User Defined",
+            "checked": true,
+            "text": [22.0, 28.0, 48.0, 11.33]
+          },
+          {
+            "label": "随机",
+            "english": "Random",
+            "checked": false,
+            "text": [22.67, 50.0, 23.33, 11.33]
+          }
+        ]
+      },
+      "values": [
+        "200 pt",
+        "8",
+        "5"
+      ]
+    }
+  },
+  "returnedToSprayer": {
+    "screenshot": "tool-symbol-sprayer-menus-returned.png",
+    "contentAreas": [],
+    "editorFaces": [
+      "宋体"
+    ],
+    "size": [452.0, 420.67],
+    "colors": [
+      "#323232",
+      "#F3F3F3",
+      "#2A2A2A",
+      "#262626",
+      "#393939",
+      "#3E3E3E"
+    ],
+    "edges": [
+      [308.67, "#2E2E2E"],
+      [309.33, "#2A2A2A"]
+    ],
+    "textHeights": [
+      13.33
+    ],
+    "editBoxes": [
+      [123.33, 54.0, 64.67, 16.0],
+      [123.33, 116.0, 64.67, 16.0],
+      [123.33, 147.33, 64.67, 15.33]
+    ],
+    "visibleGroups": [
+      [62.0, 57.33, 26.0, 12.0],
+      [93.33, 57.33, 15.33, 12.0],
+      [112.67, 61.33, 2.67, 6.67],
+      [124.67, 56.0, 20.0, 9.33],
+      [151.33, 57.33, 12.67, 10.0],
+      [64.67, 88.67, 23.33, 11.33],
+      [94.0, 88.0, 14.67, 12.0],
+      [128.67, 88.0, 36.67, 12.0],
+      [170.0, 88.67, 8.67, 10.67],
+      [197.33, 92.0, 7.33, 3.33],
+      [62.67, 119.33, 25.33, 12.0],
+      [93.33, 119.33, 15.33, 12.0],
+      [112.67, 123.33, 2.67, 6.67],
+      [124.67, 118.0, 6.67, 9.33],
+      [210.0, 119.33, 23.33, 12.0],
+      [265.33, 122.67, 6.67, 4.0],
+      [23.33, 150.67, 64.67, 12.0],
+      [93.33, 150.67, 15.33, 12.0],
+      [112.67, 154.67, 2.67, 6.67],
+      [124.67, 149.33, 6.0, 9.33],
+      [116.67, 180.0, 18.0, 16.67],
+      [147.33, 181.33, 14.67, 14.67],
+      [173.33, 181.33, 20.67, 14.0],
+      [203.33, 181.33, 18.67, 14.0],
+      [233.33, 180.67, 16.67, 15.33],
+      [260.67, 180.67, 20.0, 14.67],
+      [290.67, 180.0, 18.67, 16.67],
+      [321.33, 180.0, 15.33, 15.33],
+      [33.33, 216.67, 26.0, 12.0],
+      [64.67, 216.67, 15.33, 12.0],
+      [84.0, 220.67, 2.0, 6.67],
+      [98.67, 198.67, 83.33, 30.0],
+      [272.0, 216.0, 26.0, 12.67],
+      [303.33, 216.67, 15.33, 12.0],
+      [322.67, 220.67, 2.67, 6.67],
+      [337.33, 216.67, 26.0, 12.0],
+      [406.67, 219.33, 8.0, 4.67],
+      [33.33, 247.33, 25.33, 12.0],
+      [64.67, 247.33, 15.33, 12.0],
+      [84.0, 251.33, 2.0, 6.67],
+      [98.67, 247.33, 26.0, 12.0],
+      [168.0, 250.67, 8.0, 4.0],
+      [272.67, 246.67, 25.33, 12.67],
+      [303.33, 247.33, 15.33, 12.0],
+      [322.67, 251.33, 2.67, 6.67],
+      [337.33, 247.33, 26.0, 12.0],
+      [406.67, 250.67, 8.0, 4.0],
+      [33.33, 278.67, 26.0, 12.0],
+      [64.67, 278.67, 15.33, 12.0],
+      [84.0, 282.67, 2.0, 6.67],
+      [98.67, 278.67, 26.0, 12.0],
+      [168.0, 281.33, 8.0, 4.67],
+      [272.0, 278.67, 26.0, 12.0],
+      [303.33, 278.67, 15.33, 12.0],
+      [322.67, 282.67, 2.67, 6.67],
+      [337.33, 278.67, 26.0, 12.0],
+      [406.67, 281.33, 8.0, 4.67],
+      [23.33, 320.67, 12.0, 12.67],
+      [40.67, 321.33, 116.67, 12.0],
+      [162.67, 321.33, 15.33, 12.0],
+      [241.33, 356.67, 92.0, 26.67],
+      [338.0, 356.67, 92.67, 26.67]
+    ]
   }
 }

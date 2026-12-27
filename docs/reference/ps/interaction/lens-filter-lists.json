@@ -1,0 +1,788 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "RGB 8 位，1280 × 900，普通像素层，无选区。实测 4 个大窗口的 5 个下拉列表、24 项。英文为对照译名。每次只展开一个，按 Esc 收起。展开前后和收起后选中行一致。关闭大窗口后历史不变。未测试设备配置文件列表。\n\n以屏幕左上角记录点击点、框与弹层位置。控件、文字边界和选中色块相对弹层。按 144 DPI 折算为 100% 像素。边框 #0078D7，底色 #FFFFFF，选中底 #0F64D2。行高 16 px，系统字体 NSimSun-18030，高 12 px。所有列表均与原框左右对齐，顶部紧贴原框下沿。",
+  "cases": [
+    {
+      "id": "PS-LENSFILTERLIST-001",
+      "covers": [
+        "ps:menu/filter-d519",
+        "ps:filter/filter-d519"
+      ],
+      "start": "镜头模糊 · Lens Blur，源 · Source",
+      "action": "单击屏幕 (2518.0, 193.33)，按 Esc 收起",
+      "result": "3 项，选中原始第 1 行“无”。收起后索引不变。",
+      "screenshot": "choices-lens-blur-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d519",
+        "label": "源",
+        "en": "Source"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-LENSFILTERLIST-002",
+      "covers": [
+        "ps:menu/filter-d519",
+        "ps:filter/filter-d519"
+      ],
+      "start": "镜头模糊 · Lens Blur，形状 · Shape",
+      "action": "单击屏幕 (2518.0, 350.0)，按 Esc 收起",
+      "result": "6 项，选中原始第 4 行“六边形（6）”。收起后索引不变。",
+      "screenshot": "choices-lens-blur-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d519",
+        "label": "形状",
+        "en": "Shape"
+      },
+      "index": 3
+    },
+    {
+      "id": "PS-LENSFILTERLIST-003",
+      "covers": [
+        "ps:menu/filter-d487",
+        "ps:filter/filter-d487"
+      ],
+      "start": "自适应广角 · Adaptive Wide Angle，校正 · Correction",
+      "action": "单击屏幕 (2423.33, 130.0)，按 Esc 收起",
+      "result": "4 项，选中原始第 1 行“鱼眼”。收起后索引不变。",
+      "screenshot": "choices-adaptive-wide-angle-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d487",
+        "label": "校正",
+        "en": "Correction"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-LENSFILTERLIST-004",
+      "covers": [
+        "ps:menu/filter-d489",
+        "ps:filter/filter-d489"
+      ],
+      "start": "镜头校正 · Lens Correction，边缘 · Edge",
+      "action": "单击屏幕 (2512.0, 284.0)，按 Esc 收起",
+      "result": "4 项，选中原始第 2 行“透明度”。收起后索引不变。",
+      "screenshot": "choices-lens-correction-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d489",
+        "label": "边缘",
+        "en": "Edge"
+      },
+      "index": 1
+    },
+    {
+      "id": "PS-LENSFILTERLIST-005",
+      "covers": [
+        "ps:menu/filter-d490",
+        "ps:filter/filter-d490"
+      ],
+      "start": "液化 · Liquify，蒙版颜色 · Mask Color",
+      "action": "单击屏幕 (2515.33, 428.0)，按 Esc 收起",
+      "result": "7 项，选中原始第 1 行“红色”。收起后索引不变。",
+      "screenshot": "choices-liquify-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d490",
+        "label": "蒙版颜色",
+        "en": "Mask Color"
+      },
+      "index": 0
+    }
+  ],
+  "layout": [
+    {
+      "case": "PS-LENSFILTERLIST-001",
+      "screenshot": "choices-lens-blur-1.png",
+      "sizePx": [
+        180,
+        74
+      ],
+      "size": [
+        120.0,
+        49.33
+      ],
+      "origin": [
+        2405.33,
+        203.33
+      ],
+      "box": [
+        2405.33,
+        183.33,
+        120.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "无",
+          "en": "None",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "透明度",
+          "en": "Transparency",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "图层蒙版",
+          "en": "Layer Mask",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.67,
+            34.0,
+            46.67,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        118.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-LENSFILTERLIST-002",
+      "screenshot": "choices-lens-blur-2.png",
+      "sizePx": [
+        180,
+        146
+      ],
+      "size": [
+        120.0,
+        97.33
+      ],
+      "origin": [
+        2405.33,
+        360.0
+      ],
+      "box": [
+        2405.33,
+        340.0,
+        120.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "三角形（3）",
+          "en": "Triangle (3)",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "方形（4）",
+          "en": "Square (4)",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "五边形（5）",
+          "en": "Pentagon (5)",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "六边形（6）",
+          "en": "Hexagon (6)",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "七边形（7）",
+          "en": "Heptagon (7)",
+          "rect": [
+            0.67,
+            64.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "八边形（8）",
+          "en": "Octagon (8)",
+          "rect": [
+            0.67,
+            80.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            58.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.67,
+            46.0,
+            10.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            57.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            50.0,
+            57.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            57.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            57.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        48.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-LENSFILTERLIST-003",
+      "screenshot": "choices-adaptive-wide-angle-1.png",
+      "sizePx": [
+        150,
+        98
+      ],
+      "size": [
+        100.0,
+        65.33
+      ],
+      "origin": [
+        2330.67,
+        140.0
+      ],
+      "box": [
+        2330.67,
+        120.0,
+        100.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "鱼眼",
+          "en": "Fisheye",
+          "rect": [
+            0.67,
+            0.67,
+            98.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "透视",
+          "en": "Perspective",
+          "rect": [
+            0.67,
+            16.67,
+            98.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "自动",
+          "en": "Auto",
+          "rect": [
+            0.67,
+            32.67,
+            98.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "完整球面",
+          "en": "Full Spherical",
+          "rect": [
+            0.67,
+            48.67,
+            98.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.67,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            3.33,
+            34.0,
+            21.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            48.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        98.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-LENSFILTERLIST-004",
+      "screenshot": "choices-lens-correction-1.png",
+      "sizePx": [
+        262,
+        98
+      ],
+      "size": [
+        174.67,
+        65.33
+      ],
+      "origin": [
+        2344.67,
+        294.0
+      ],
+      "box": [
+        2344.67,
+        274.0,
+        174.67,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "边缘扩展",
+          "en": "Edge Extension",
+          "rect": [
+            0.67,
+            0.67,
+            173.33,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "透明度",
+          "en": "Transparency",
+          "rect": [
+            0.67,
+            16.67,
+            173.33,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "黑色",
+          "en": "Black",
+          "rect": [
+            0.67,
+            32.67,
+            173.33,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "白色",
+          "en": "White",
+          "rect": [
+            0.67,
+            48.67,
+            173.33,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            3.33,
+            50.0,
+            22.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        16.0,
+        172.67,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-LENSFILTERLIST-005",
+      "screenshot": "choices-liquify-1.png",
+      "sizePx": [
+        366,
+        170
+      ],
+      "size": [
+        244.0,
+        113.33
+      ],
+      "origin": [
+        2278.67,
+        438.0
+      ],
+      "box": [
+        2278.67,
+        418.0,
+        244.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "红色",
+          "en": "Red",
+          "rect": [
+            0.67,
+            0.67,
+            242.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "黄色",
+          "en": "Yellow",
+          "rect": [
+            0.67,
+            16.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "绿色",
+          "en": "Green",
+          "rect": [
+            0.67,
+            32.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "青色",
+          "en": "Cyan",
+          "rect": [
+            0.67,
+            48.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "蓝色",
+          "en": "Blue",
+          "rect": [
+            0.67,
+            64.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "洋红",
+          "en": "Magenta",
+          "rect": [
+            0.67,
+            80.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "灰色",
+          "en": "Gray",
+          "rect": [
+            0.67,
+            96.67,
+            242.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            1.33,
+            66.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.0,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        242.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    }
+  ]
+}

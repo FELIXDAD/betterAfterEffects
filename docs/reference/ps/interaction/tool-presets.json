@@ -1,0 +1,509 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-TOOLPRESETS-001",
+      "covers": [
+        "ps:panel/static.toolpresets",
+        "ps:menu/window-4210"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开工具预设",
+      "result": "318 × 233 物理像素。折算 212.0 × 155.33 px。移动工具下列表为空。底部勾选仅限当前工具，右侧可新建，删除灰显。",
+      "screenshot": "tool-presets.png"
+    },
+    {
+      "id": "PS-TOOLPRESETS-002",
+      "covers": [
+        "ps:panel/static.toolpresets",
+        "ps:menu/window-4210"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 318 物理像素",
+      "result": "318 × 233 物理像素。折算 212.0 × 155.33 px。",
+      "screenshot": "tool-presets-min.png"
+    },
+    {
+      "id": "PS-TOOLPRESETS-003",
+      "covers": [
+        "ps:panel/static.toolpresets",
+        "ps:menu/window-4210"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 233 物理像素。折算 522.0 × 155.33 px。",
+      "screenshot": "tool-presets-wide.png"
+    },
+    {
+      "id": "PS-TOOLPRESETS-004",
+      "covers": [
+        "ps:panel/static.toolpresets",
+        "ps:menu/window-4210"
+      ],
+      "start": "前述文档，工具预设在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 22 项。弹层折算 152.67 × 524.67 px。按 Esc 收起。",
+      "screenshot": "tool-presets-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        318,
+        233
+      ],
+      "size": [
+        212.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            196.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            194.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#E1E1E1",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "tool-presets.png",
+      "originPx": [
+        2977,
+        859
+      ],
+      "body": [
+        0.67,
+        30.0,
+        210.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "勾选框",
+          "rect": [
+            6.67,
+            138.0,
+            10.0,
+            10.0
+          ]
+        },
+        {
+          "label": "仅限当前工具",
+          "rect": [
+            22.67,
+            136.67,
+            64.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            141.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            170.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        318,
+        233
+      ],
+      "size": [
+        212.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            196.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            194.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#E1E1E1",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "tool-presets-min.png",
+      "originPx": [
+        2977,
+        1085
+      ],
+      "body": [
+        0.67,
+        30.0,
+        210.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "勾选框",
+          "rect": [
+            6.67,
+            138.0,
+            10.0,
+            10.0
+          ]
+        },
+        {
+          "label": "仅限当前工具",
+          "rect": [
+            22.67,
+            136.67,
+            64.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            141.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            170.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        233
+      ],
+      "size": [
+        522.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#E1E1E1",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "tool-presets-wide.png",
+      "originPx": [
+        2512,
+        1085
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "勾选框",
+          "rect": [
+            6.67,
+            138.0,
+            10.0,
+            10.0
+          ]
+        },
+        {
+          "label": "仅限当前工具",
+          "rect": [
+            22.67,
+            136.67,
+            64.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            451.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            480.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "重命名工具预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除工具预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "按工具排序",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "显示所有工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "显示当前工具预设",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "仅文本",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "小列表",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "大列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "复位工具",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复位所有工具",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "预设管理器",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "复位工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "载入工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "存储工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "替换工具预设",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "转换为画笔预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "全部转换为画笔预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "裁切和选框",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "文字",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

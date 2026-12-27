@@ -339,6 +339,293 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-APPEARANCE-007",
+      "covers": [
+        "ai:panel/Style Palette",
+        "ai:menu/Style Palette"
+      ],
+      "before": "外观，未选图稿",
+      "action": "单击菜单按钮 (230, 17.33)",
+      "result": "227.33 × 274，10 项。5 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "appearance-panel-menu"
+    },
+    {
+      "id": "AI-APPEARANCE-008",
+      "covers": [
+        "ai:panel/Style Palette",
+        "ai:menu/Style Palette"
+      ],
+      "before": "外观为活动标签，已收起菜单",
+      "action": "右击当前标签 (22, 17.33)",
+      "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "appearance-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。侧边展开面板外框 242 × 182。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对侧边展开面板左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "appearance-panel-menu": {
+        "screenshot": "appearance-panel-menu.png",
+        "offset": [-6.0, 10.67],
+        "size": [227.33, 274.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "添加新填色",
+            "english": "Add New Fill",
+            "rect": [2.0, 2.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 7.33, 74.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "F",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "添加新描边",
+            "english": "Add New Stroke",
+            "rect": [2.0, 25.33, 223.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制项目",
+            "english": "Duplicate Item",
+            "rect": [2.0, 48.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 64.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "移去项目",
+            "english": "Remove Item",
+            "rect": [2.0, 72.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 95.33, 223.33, 7.33],
+            "visible": [
+              [8.67, 98.67, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "清除外观",
+            "english": "Clear Appearance",
+            "rect": [2.0, 102.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "简化至基本外观",
+            "english": "Reduce to Basic Appearance",
+            "rect": [2.0, 126.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 132.0, 98.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 149.33, 223.33, 7.33],
+            "visible": [
+              [8.67, 152.67, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "新建图稿具有基本外观",
+            "english": "New Art Has Basic Appearance",
+            "rect": [2.0, 156.67, 223.33, 23.33],
+            "visible": [
+              [12.67, 165.33, 9.33, 6.0],
+              [37.33, 162.0, 137.33, 12.67]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 180.0, 223.33, 7.33],
+            "visible": [
+              [8.67, 183.33, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "隐藏缩览图",
+            "english": "Hide Thumbnail",
+            "rect": [2.0, 187.33, 223.33, 23.33],
+            "visible": [
+              [38.0, 192.67, 73.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 210.67, 223.33, 7.33],
+            "visible": [
+              [8.67, 214.0, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重新定义图形样式",
+            "english": "Redefine Graphic Style",
+            "rect": [2.0, 218.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 224.0, 109.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 241.33, 223.33, 7.33],
+            "visible": [
+              [8.67, 244.67, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "显示所有隐藏的属性",
+            "english": "Show All Hidden Attributes",
+            "rect": [2.0, 248.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 254.67, 124.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "A",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 17.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "appearance-tab-menu": {
+        "screenshot": "appearance-tab-menu.png",
+        "offset": [22.0, 17.33],
+        "size": [185.33, 128.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 48.67, 181.33, 7.33],
+            "visible": [
+              [8.67, 52.0, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 56.0, 181.33, 23.33],
+            "visible": [
+              [38.67, 62.0, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [12.67, 88.0, 9.33, 6.0],
+              [38.67, 85.33, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [22.0, 17.33],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }
