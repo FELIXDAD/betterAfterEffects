@@ -94,6 +94,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.target", "Track Targeting"),
         ("edit.patch", "Source Patching"),
         ("edit.track_height", "Track Height"),
+        ("edit.new_bin", "New Bin"),
         ("edit.zoom_in", "Zoom In"),
         ("edit.zoom_out", "Zoom Out"),
         ("edit.zoom_fit", "Zoom to Sequence"),
@@ -180,6 +181,11 @@ pub static PREMIERE: Habits = Habits {
         (
             "file_adobe_dynamic_link_replace_with_after_effects_composition",
             ("edit.to_comp", ""),
+        ),
+        ("file_new_bin", ("edit.new_bin", "")),
+        (
+            "file_new_bin_from_selection",
+            ("edit.new_bin", r#"{"with":"selection"}"#),
         ),
         ("edit_select_all_matching", ("edit.select_matching", "")),
         ("edit_deselect_all", ("edit.deselect_all", "")),
@@ -460,6 +466,10 @@ pub static PREMIERE: Habits = Habits {
     ],
     variants: &[
         (
+            ("edit.new_bin", r#"{"with":"selection"}"#),
+            "New Bin From Selection",
+        ),
+        (
             ("edit.hold_frame", r#"{"insert":true}"#),
             "Insert Frame Hold Segment",
         ),
@@ -640,6 +650,9 @@ pub static PREMIERE: Habits = Habits {
             ("edit.tool", r#"{"tool":"track_select_backward"}"#),
         ),
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
+        ("Cmd+B", ("edit.new_bin", "")),
+        ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
+        ("Cmd+/", ("edit.new_bin", "")),
         ("N", ("edit.tool", r#"{"tool":"roll"}"#)),
         ("R", ("edit.tool", r#"{"tool":"stretch"}"#)),
         ("C", ("edit.tool", r#"{"tool":"razor"}"#)),
@@ -1424,6 +1437,10 @@ const ZH: &[(&str, &str)] = &[
     ("Replace With Clip From Bin", "使用剪辑替换：从素材箱"),
     ("Make Subsequence", "制作子序列"),
     ("No picture is selected.", "没有选中画面。"),
+    (
+        "Nothing is selected in the project panel.",
+        "项目面板里什么都没选。",
+    ),
     (
         "No clip is selected in the project panel.",
         "项目面板里没有选中剪辑。",

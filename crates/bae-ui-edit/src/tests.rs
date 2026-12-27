@@ -199,6 +199,7 @@ impl Bench {
                 "effect.",
                 "transition.",
                 "comp.",
+                "folder.",
             ];
             if !self.refuses && own.iter().any(|of| id.starts_with(of)) {
                 self.run(&id, params);

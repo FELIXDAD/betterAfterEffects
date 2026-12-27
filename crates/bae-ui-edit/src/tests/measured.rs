@@ -1522,3 +1522,27 @@ fn clips_become_a_comp() {
     b.action("edit.open_original", Value::Null);
     assert!(b.said.is_empty());
 }
+
+/// PR-PROJECT-181 to 184: what is selected in the project goes into a new bin; the clips still
+/// show it. One step to undo, on purpose: Premiere has two.
+#[test]
+fn a_bin_of_what_is_selected() {
+    let mut b = four();
+    let film: PrimPath = "/film".parse().unwrap();
+    b.session.lock().items = vec![film.clone()];
+    b.action("edit.new_bin", json!({"with": "selection"}));
+    let shown = b.timeline().tracks[0].clips()[0].source.clone().unwrap();
+    assert_eq!(shown.name(), "film");
+    let bin = shown.parent().unwrap();
+    assert!(!bin.is_root() && !b.stage.has_prim(&film));
+    b.undo();
+    assert!(b.stage.has_prim(&film) && !b.stage.has_prim(&bin));
+    let keys = b.session.lock().habits.keymap();
+    let own = |chord: &str| {
+        let chord = bae_ui::Chord::parse(chord).unwrap();
+        let all = keys.bindings.iter().filter(|k| k.chord == chord);
+        all.map(|k| (k.action.clone(), k.when.is_some()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(own("Shift+B"), [("edit.new_bin".to_owned(), true)]);
+}
