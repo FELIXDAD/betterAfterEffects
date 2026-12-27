@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 18 项。弹层折算 143.33 × 420.0 px。按 Esc 收起。",
       "screenshot": "swatches-menu.png"
+    },
+    {
+      "id": "PS-SWATCHES-005",
+      "covers": [
+        "ps:panel/static.swatches",
+        "ps:menu/window-1119"
+      ],
+      "start": "普通像素层 A，无选区，色板在前",
+      "action": "单击面板菜单按钮 (3822, 134)",
+      "result": "共 18 项，灰显 4 项，另有 6 条分隔线。",
+      "screenshot": "popup-swatches.png"
     }
   ],
   "layout": [
@@ -385,6 +396,604 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        215,
+        630
+      ],
+      "size": [
+        143.33,
+        420.0
+      ],
+      "origin": [
+        2416.67,
+        90.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3267,
+          "label": "新建色板预设",
+          "en": "New Swatch Preset",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-169"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1541,
+          "label": "新建色板组",
+          "en": "New Swatch Group",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-170"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3268,
+          "label": "重命名色板",
+          "en": "Rename Swatch",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-171"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3269,
+          "label": "删除色板",
+          "en": "Delete Swatch",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-172"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9238,
+          "label": "小型缩览图",
+          "en": "Tiny Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-173"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1056,
+          "label": "小缩览图",
+          "en": "Small Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-174"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 1351,
+          "label": "大缩览图",
+          "en": "Large Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-175"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1057,
+          "label": "小列表",
+          "en": "Small List",
+          "submenu": false,
+          "shortcutRef": "panels-176"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1352,
+          "label": "大列表",
+          "en": "Large List",
+          "submenu": false,
+          "shortcutRef": "panels-177"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            202.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7777,
+          "label": "显示搜索栏",
+          "en": "Show Search Bar",
+          "submenu": false,
+          "shortcutRef": "panels-178"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7762,
+          "label": "显示最近使用的项目",
+          "en": "Show Recent Items",
+          "submenu": false,
+          "shortcutRef": "panels-179"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            251.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2454,
+          "label": "追加默认色板",
+          "en": "Append Default Swatches",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-180"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2455,
+          "label": "导入色板",
+          "en": "Import Swatches",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-181"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            300.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 2457,
+          "label": "导出所选色板",
+          "en": "Export Selected Swatches",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-182"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            320.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 7760,
+          "label": "导出色板以供交换",
+          "en": "Export Swatches for Exchange",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-183"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            341.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            348.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7759,
+          "label": "旧版色板",
+          "en": "Legacy Swatches",
+          "submenu": false,
+          "shortcutRef": "panels-184"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            369.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            376.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7974,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-185"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            397.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7975,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-186"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            5.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            26.67,
+            67.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            75.33,
+            55.33,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            103.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            123.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            7.33,
+            144.67,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            206.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            213.33,
+            72.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            7.33,
+            235.33,
+            118.67,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            254.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            262.67,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            283.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            303.33,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            324.67,
+            102.67,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            2.0,
+            344.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            20.0,
+            352.67,
+            47.33,
+            12.0
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            2.0,
+            372.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            381.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            402.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-SWATCHES-005",
+      "screenshot": "popup-swatches.png",
+      "originPx": [
+        3625,
+        135
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#6D6D6D",
+        "#0060AB"
       ]
     }
   ],
