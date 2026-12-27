@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 329 对记录、2082 条用例。320 对包含 layout 数组，共 1341 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 330 对记录、2085 条用例。321 对包含 layout 数组，共 1344 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -34,7 +34,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | Transmute Sandbox | `static.transmutesandbox` | 未对应 | 未测 |
 | 历史记录 | `static.history` | 可用 | [history](interaction/history.md) |
 | 导航器 | `static.navigator` | 可用 | [navigator](interaction/navigator.md) |
-| 预览 | `static.patchmatchfillpreview` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md) |
+| 预览 | `static.patchmatchfillpreview` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md)、[content-aware-fill-limits](interaction/content-aware-fill-limits.md) |
 | 字符 | `static.textcharacter` | 可用 | [character](interaction/character.md) |
 | 段落 | `static.textparagraph` | 可用 | [paragraph](interaction/paragraph.md) |
 | 字符样式 | `static.textcharstyle` | 可用 | [character-styles](interaction/character-styles.md) |
@@ -57,7 +57,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 画笔 | `static.brushpresets` | 可用 | [brushes](interaction/brushes.md) |
 | OpenColorIO | `static.ocio` | 隐藏 | 未测 |
 | 属性 | `static.smartbrush` | 未对应 | [select-and-mask](interaction/select-and-mask.md)、[select-and-mask-limits](interaction/select-and-mask-limits.md) |
-| 内容识别填充 | `static.patchmatch` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md) |
+| 内容识别填充 | `static.patchmatch` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md)、[content-aware-fill-limits](interaction/content-aware-fill-limits.md) |
 | 库 | `dynamic.swf.csxs.com.adobe.DesignLibraries.angular` | 可用 | 仅记入口 |
 | 上下文任务栏 | `contextual-task-bar` | 可用 | [contextual-task-bar](interaction/contextual-task-bar.md)、[transform-options](interaction/transform-options.md) |
 | 画布 HUD | `canvas-hud` | 灰显 | 未测 |
@@ -117,6 +117,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [将图层复合导出到 PDF](interaction/comps-to-pdf.md) | 2 | 1 | 0 | 0 | — |
 | [条件模式更改](interaction/conditional-mode-change.md) | 2 | 1 | 0 | 0 | — |
 | [联系表 II](interaction/contact-sheet.md) | 2 | 1 | 0 | 0 | — |
+| [内容识别填充](interaction/content-aware-fill-limits.md) | 3 | 3 | 0 | 0 | — |
 | [内容识别填充](interaction/content-aware-fill.md) | 3 | 2 | 0 | 0 | — |
 | [上下文任务栏](interaction/contextual-task-bar.md) | 3 | 3 | 0 | 0 | — |
 | [收缩选区](interaction/contract.md) | 2 | 1 | 0 | 0 | — |

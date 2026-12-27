@@ -673,7 +673,8 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
-        "content-aware-fill"
+        "content-aware-fill",
+        "content-aware-fill-limits"
       ],
       "en": "Preview",
       "enSource": "translation"
@@ -998,7 +999,8 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
-        "content-aware-fill"
+        "content-aware-fill",
+        "content-aware-fill-limits"
       ],
       "en": "Content-Aware Fill",
       "enSource": "translation"

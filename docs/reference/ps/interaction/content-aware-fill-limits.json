@@ -1,0 +1,300 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "RGB 8 位，1280 × 900，普通像素层 A，有蓝色矩形，矩形选区 (120, 120) 至 (700, 460)。打开专用工作区，点可用数值框。原值逐个读回，最后点取消，不把结果应用到图层。下限、上限来自越界提示。JSON 的截图名分别对应提示和回车后的界面。英文为对照译名。",
+  "cases": [
+    {
+      "id": "PS-CONTENTAWAREFILLLIMIT-001",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview",
+        "ps:tool/patchMatchSamplingBrushTool"
+      ],
+      "start": "展开叠加选项，笔尖大小为 108",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 1 至 5000，Enter 后为 5000。",
+      "field": "笔尖大小",
+      "en": "Brush Size",
+      "before": "108",
+      "echo": "99999",
+      "after": "5000",
+      "screenshot": "range-content-aware-fill-overlay-1-post.png",
+      "prompt": {
+        "screenshot": "range-content-aware-fill-overlay-1.png",
+        "rangeText": [
+          "1",
+          "5000"
+        ]
+      },
+      "range": {
+        "minimum": 1.0,
+        "maximum": 5000.0,
+        "unit": null
+      }
+    },
+    {
+      "id": "PS-CONTENTAWAREFILLLIMIT-002",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview"
+      ],
+      "start": "展开叠加选项，叠加不透明度为 50%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0 至 100，Enter 后为 100%。",
+      "field": "叠加不透明度",
+      "en": "Overlay Opacity",
+      "before": "50%",
+      "echo": "99999",
+      "after": "100%",
+      "screenshot": "range-content-aware-fill-overlay-2-post.png",
+      "prompt": {
+        "screenshot": "range-content-aware-fill-overlay-2.png",
+        "rangeText": [
+          "0",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "PS-CONTENTAWAREFILLLIMIT-003",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview"
+      ],
+      "start": "展开叠加选项，预览缩放为 98%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 9 至 3200，Enter 后为 3200%。",
+      "field": "预览缩放",
+      "en": "Preview Zoom",
+      "before": "98%",
+      "echo": "99999",
+      "after": "3200%",
+      "screenshot": "range-content-aware-fill-overlay-3-post.png",
+      "prompt": {
+        "screenshot": "range-content-aware-fill-overlay-3.png",
+        "rangeText": [
+          "9",
+          "3200"
+        ]
+      },
+      "range": {
+        "minimum": 9.0,
+        "maximum": 3200.0,
+        "unit": "%"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#151515",
+        "#131313",
+        "#121212"
+      ],
+      "case": "PS-CONTENTAWAREFILLLIMIT-001",
+      "screenshot": "range-content-aware-fill-overlay-1.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#121212",
+        "#151515",
+        "#131313"
+      ],
+      "case": "PS-CONTENTAWAREFILLLIMIT-002",
+      "screenshot": "range-content-aware-fill-overlay-2.png"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#151515",
+        "#131313",
+        "#121212"
+      ],
+      "case": "PS-CONTENTAWAREFILLLIMIT-003",
+      "screenshot": "range-content-aware-fill-overlay-3.png"
+    }
+  ]
+}

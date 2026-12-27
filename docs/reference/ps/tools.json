@@ -6050,7 +6050,8 @@
       "group": null,
       "options": null,
       "observations": [
-        "content-aware-fill"
+        "content-aware-fill",
+        "content-aware-fill-limits"
       ],
       "en": "Sampling Brush Tool",
       "enSource": "translation"
