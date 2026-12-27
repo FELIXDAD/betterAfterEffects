@@ -70,8 +70,9 @@ fn popup_field(
     text: &str,
     options: &[String],
     current: i64,
+    most: f32,
 ) -> Option<i64> {
-    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+    let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, most);
     popup_well(ui, id, label, text, options, current, width)
 }
 
@@ -269,7 +270,7 @@ pub(super) fn value_control(
             } else {
                 &shown
             };
-            let chosen = popup_field(ui, id, label, text, &options, current);
+            let chosen = popup_field(ui, id, label, text, &options, current, side.look().well);
             if let Some(slot) = lut {
                 let needs_file = current > 4 || current == 2 && filename.is_none();
                 if needs_file {
@@ -307,7 +308,8 @@ pub(super) fn value_control(
             values::value_editor(ui, id, "param", &v, dims, label, expression, None)
         }
         ParamKind::Layer => {
-            let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, 200.0);
+            let most = side.look().well;
+            let width = (value_right(ui) - ui.cursor().left()).clamp(60.0, most);
             layer_picker(ui, cx, side, effect, id, value, width)
         }
         ParamKind::Path => mask_picker(ui, cx, effect, id, value),

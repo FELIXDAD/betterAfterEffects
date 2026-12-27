@@ -348,6 +348,9 @@ impl ControlsSide for Side<'_> {
             key_buttons: true,
             reset_buttons: true,
             starts_closed: true,
+            // (The scroll bar is beyond the little timeline.)
+            right: 6.0,
+            well: 140.0,
         }
     }
 
@@ -524,19 +527,21 @@ impl ControlsSide for Side<'_> {
         self.lanes.row(ui, rect, &self.span, keys);
     }
 
-    fn above(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, of: &Controls) {
+    fn header(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, of: &Controls, beside: Rect) {
         if of.match_name != "motion" {
             return;
         }
-        // The masks: three ways to draw one.
-        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 21.0), Sense::hover());
+        // The masks: three ways to draw one. Below the header there is no row for them
+        // (PR-EFFECT-CONTROLS-101); where they are was not measured.
+        let left = ui.max_rect().left() + (self.look().value_x)(ui.max_rect().width());
+        let row = beside.with_min_x(left);
         let all = [
             (bae_ui::Icon::Ellipse, "Create ellipse mask"),
             (bae_ui::Icon::Rectangle, "Create 4-point polygon mask"),
             (bae_ui::Icon::Pen, "Free draw bezier"),
         ];
         for (i, (icon, title)) in all.into_iter().enumerate() {
-            let at = pos2(row.left() + 62.0 + 14.0 * i as f32, row.center().y);
+            let at = pos2(row.left() + 7.0 + 14.0 * i as f32, row.center().y);
             let cell = Rect::from_center_size(at, vec2(13.0, 13.0));
             bae_ui::icons::paint(ui.painter(), cell, icon, colors::ICON_DIM);
             let r = ui.interact(cell, ui.id().with(("mask", i)), Sense::hover());

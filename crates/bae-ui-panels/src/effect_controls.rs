@@ -223,6 +223,10 @@ pub struct Look {
     pub reset_buttons: bool,
     /// Sliders and dials are closed until they are opened, whatever the effect says.
     pub starts_closed: bool,
+    /// What stays free right of the rows: the scroll bar, where it is there.
+    pub right: f32,
+    /// How wide a drop-down is where there is room.
+    pub well: f32,
 }
 
 impl Default for Look {
@@ -235,6 +239,8 @@ impl Default for Look {
             key_buttons: false,
             reset_buttons: false,
             starts_closed: false,
+            right: GUTTER,
+            well: 200.0,
         }
     }
 }
@@ -333,11 +339,6 @@ pub trait ControlsSide {
     /// [`ControlsSide::row`].
     fn header(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, of: &Controls, beside: Rect) {
         let _ = (ui, cx, of, beside);
-    }
-
-    /// Above the parameters of an open one.
-    fn above(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, of: &Controls) {
-        let _ = (ui, cx, of);
     }
 
     /// Draws the whole row of `param` another way. `false`: as usual.
