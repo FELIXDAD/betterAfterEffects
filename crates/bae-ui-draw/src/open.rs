@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::canvas::placing::Loaded;
 use crate::i18n::tr;
+use crate::state;
 use bae_app::Resources;
 use bae_blocks::OpenBlocks;
 use bae_interop_ai::{AiImage, KeptKind, OpenedDrawing};
@@ -13,6 +15,53 @@ use bae_ui::{Actions, Invocation};
 use serde_json::json;
 
 pub const OPEN: &str = "draw.open";
+// Covers in part: `ai:menu/AI Place`: pictures, always linked; no .ai, PDF and SVG, no options, nothing is replaced
+pub const PLACE: &str = "draw.place";
+
+/// The pictures that can be placed.
+const PICTURES: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "webp"];
+
+/// Asks for pictures: the pointer has them then, until they are put somewhere.
+pub fn place(resources: &Resources) {
+    let request = OpenRequest {
+        title: tr("Place").to_owned(),
+        filters: vec![(
+            tr("Pictures").into(),
+            PICTURES.iter().map(|kind| (*kind).to_owned()).collect(),
+        )],
+        multiple: true,
+        folders: false,
+    };
+    let files = SharedFilePicker::open(resources, &request);
+    let files: Vec<_> = files
+        .into_iter()
+        .filter_map(|f| loaded(resources, f))
+        .collect();
+    if !files.is_empty() {
+        state::of(resources).lock().placing = files;
+    }
+}
+
+/// `None`: it cannot be read, and that is said.
+fn loaded(resources: &Resources, file: PathBuf) -> Option<Loaded> {
+    match bae_interop_ai::place::look(&file) {
+        Some(found) => Some(Loaded { file, found }),
+        None => {
+            say_no(resources, &file);
+            None
+        }
+    }
+}
+
+fn say_no(resources: &Resources, file: &Path) {
+    let Some(actions) = resources.get::<Actions>() else {
+        return;
+    };
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let text = tr("{file} cannot be opened or placed yet.").replace("{file}", &name);
+    let notice = bae_ui::action::ids::NOTICE;
+    actions.send(Invocation::with_params(notice, json!({ "text": text })));
+}
 
 /// Asks for files and opens them.
 fn ask(resources: &Resources) {
@@ -60,24 +109,25 @@ fn is(file: &Path, kinds: &[&str]) -> bool {
     kinds.iter().any(|k| kind.eq_ignore_ascii_case(k))
 }
 
-/// Files that were let go of over the window are opened; of those that cannot be it is said.
-pub fn dropped(ui: &egui::Ui, resources: &Resources) {
+/// Files that were let go of over the window are opened; of those that cannot be it is said. Those
+/// it gives are pictures: they are placed where the pointer is.
+pub fn dropped(ui: &egui::Ui, resources: &Resources) -> Vec<Loaded> {
     let files = ui.input(|i| {
         let files = i.raw.dropped_files.iter();
         files.map(|f| f.path().to_path_buf()).collect::<Vec<_>>()
     });
     if files.is_empty() {
-        return;
+        return Vec::new();
     }
     let known = |f: &PathBuf| is(f, &["ai", "bai", "bae", "baez"]);
     let (known, others): (Vec<_>, Vec<_>) = files.into_iter().partition(known);
-    if let (Some(other), Some(actions)) = (others.first(), resources.get::<Actions>()) {
-        let name = other.file_name().unwrap_or_default().to_string_lossy();
-        let text = tr("{file} cannot be opened or placed yet.").replace("{file}", &name);
-        let notice = bae_ui::action::ids::NOTICE;
-        actions.send(Invocation::with_params(notice, json!({ "text": text })));
-    }
     all(resources, known);
+    let (pictures, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|f| is(f, PICTURES));
+    if let Some(other) = others.first() {
+        say_no(resources, other);
+    }
+    let pictures = pictures.into_iter();
+    pictures.filter_map(|f| loaded(resources, f)).collect()
 }
 
 pub fn open(resources: &Resources, file: PathBuf) {
@@ -220,6 +270,13 @@ fn title(kind: KeptKind) -> &'static str {
 
 pub const ZH: &[(&str, &str)] = &[
     ("Open", "打开"),
+    ("Place", "置入"),
+    ("Place Pictures", "置入图片"),
+    ("Pictures", "图片"),
+    (
+        "Make a document first, then put the picture on it.",
+        "请先新建一份文档，再放图片。",
+    ),
     ("Documents", "文档"),
     (
         "{file} could not be opened: {error}",

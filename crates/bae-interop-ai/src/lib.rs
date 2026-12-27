@@ -45,6 +45,7 @@ mod letters;
 mod native;
 mod paste;
 mod pdf;
+pub mod place;
 #[cfg(feature = "render")]
 pub mod render;
 mod svg;

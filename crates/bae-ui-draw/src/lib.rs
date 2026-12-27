@@ -135,7 +135,7 @@ impl AppModule for DrawUiModule {
     }
 }
 
-/// The command that makes a document of an .ai file ([`open`]).
+/// The commands that make a document of an .ai file ([`open`]) and place pictures.
 fn register_opening(app: &mut AppBuilder) {
     let blocks = match app.resource::<OpenBlocks>() {
         Some(there) => there.clone(),
@@ -151,6 +151,9 @@ fn register_opening(app: &mut AppBuilder) {
         .register(bae_interop_ai::OpenDrawing(Some(Arc::new(keep))))
         .is_err()
     {
+        return;
+    }
+    if own.register(bae_interop_ai::place::PlaceArt).is_err() {
         return;
     }
     let owner = app.current_owner();
@@ -189,7 +192,7 @@ const VIEWS: &[&str] = &[
 
 /// Whether this module does it.
 fn handled(action: &str) -> bool {
-    let files = [open::OPEN, save::SAVE];
+    let files = [open::OPEN, open::PLACE, save::SAVE];
     VIEWS.contains(&action)
         || files.contains(&action)
         || export::ACTIONS.contains(&action)
@@ -211,6 +214,7 @@ impl ActionHandler for Views {
             .chain([
                 canvas::REOPEN,
                 open::OPEN,
+                open::PLACE,
                 save::SAVE,
                 tools::CHOOSE,
                 paint::PAINT,
@@ -225,6 +229,8 @@ impl ActionHandler for Views {
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == open::OPEN {
             open::act(cx.resources, &action.params);
+        } else if action.id == open::PLACE {
+            open::place(cx.resources);
         } else if action.id == canvas::REOPEN {
             state::of(cx.resources).lock().reopen(cx.stage);
         } else if action.id == save::SAVE {

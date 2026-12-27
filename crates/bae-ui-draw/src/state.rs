@@ -91,6 +91,8 @@ pub struct DrawState {
     pub transformed: Option<serde_json::Value>,
     /// What is put where the caret is in the text that is typed.
     pub inserted: Vec<char>,
+    /// Pictures the pointer has, until they are put somewhere: the first one next.
+    pub placing: Vec<crate::canvas::placing::Loaded>,
     /// Of the two squares: what colors and swatches go to.
     pub stroke_in_front: bool,
     /// What was chosen last, the newest first.
@@ -169,6 +171,7 @@ impl Default for DrawState {
             last_choice: None,
             transformed: None,
             inserted: Vec::new(),
+            placing: Vec::new(),
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
