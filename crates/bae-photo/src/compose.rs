@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use bae_blocks::Record;
 use bae_model::document::Take;
+use bae_model::psd::PixelMask;
 use bae_model::tiles::Content;
 use bae_model::{BlockName, PrimPath, Stage, TileFormat, Tiles, Value};
 
@@ -103,6 +104,8 @@ struct Mask {
     /// Where it has no pixels, 0–1.
     outside: f32,
     density: f32,
+    /// It hides what it shows. (No document says that: who shows a layer does.)
+    inverted: bool,
 }
 
 /// Gives blocks that are there now; those that are not are looked for by whoever has them.
@@ -162,14 +165,22 @@ impl Plan {
     /// Of `photo` only `layer`, on nothing, also if it is hidden; without what is clipped to it.
     /// ([`Take::Content`]: its opacity is left out, too.) What cannot be drawn is said, and nothing
     /// is there.
-    pub fn of_layer(stage: &Stage, photo: &PrimPath, layer: &PrimPath, take: Take) -> Option<Self> {
+    /// `mask`: instead of what the document says of it.
+    pub fn of_layer(
+        stage: &Stage,
+        photo: &PrimPath,
+        layer: &PrimPath,
+        take: Take,
+        mask: PixelMask,
+    ) -> Option<Self> {
         let info = query::photo_info(stage, photo)?;
         let mut lacks = Vec::new();
         let layer = Layer {
             visible: true,
             ..query::layer(stage, layer)?
         };
-        let node = node(stage, &info, layer, &mut lacks).map(|node| match take {
+        let own_mask = layer.mask.clone();
+        let mut node = node(stage, &info, layer, &mut lacks).map(|node| match take {
             Take::Look => Node {
                 mode: Mode::Normal,
                 ..node
@@ -181,6 +192,24 @@ impl Plan {
                 ..node
             },
         });
+        if let Some(node) = &mut node {
+            match mask {
+                PixelMask::AsSaved => {}
+                PixelMask::Disabled => node.mask = None,
+                PixelMask::Channel { inverted, density }
+                | PixelMask::Group {
+                    inverted, density, ..
+                } => {
+                    node.mask = own_mask.and_then(|path| {
+                        Some(Mask {
+                            density: f32::from(density) / 65535.0,
+                            inverted,
+                            ..pixels_of_mask(stage, &path, info.depth)?
+                        })
+                    });
+                }
+            }
+        }
         Some(Plan {
             info,
             layers: node.into_iter().collect(),
@@ -285,16 +314,23 @@ fn placed(stage: &Stage, path: &PrimPath, format: TileFormat) -> Option<Placed> 
 }
 
 fn mask(stage: &Stage, path: &PrimPath, depth: u8) -> Option<Mask> {
+    let off = stage.prim(path)?.value("enabled") == Some(&Value::Bool(false));
+    (!off).then(|| pixels_of_mask(stage, path, depth)).flatten()
+}
+
+/// Also of one that is off.
+fn pixels_of_mask(stage: &Stage, path: &PrimPath, depth: u8) -> Option<Mask> {
     let view = stage.prim(path)?;
     let is = |attr: &str| view.value(attr) != Some(&Value::Bool(false));
     let density = match view.value("density") {
         Some(Value::Float(v)) => (*v as f32 / 100.0).clamp(0.0, 1.0),
         _ => 1.0,
     };
-    is("enabled").then(|| Mask {
+    Some(Mask {
         pixels: placed(stage, path, tiles::mask_format(depth)),
         outside: if is("outside") { 1.0 } else { 0.0 },
         density,
+        inverted: false,
     })
 }
 
@@ -545,6 +581,7 @@ impl Node {
         0xffu8.hash(to);
         if let Some(mask) = &self.mask {
             (mask.outside.to_bits(), mask.density.to_bits()).hash(to);
+            mask.inverted.hash(to);
             if let Some(pixels) = &mask.pixels {
                 pixels.stamp(from, to);
             }
@@ -747,6 +784,9 @@ impl Draw<'_> {
                     }
                 });
             }
+        }
+        if mask.inverted {
+            out.iter_mut().for_each(|v| *v = 1.0 - *v);
         }
         if mask.density < 1.0 {
             for v in &mut out {

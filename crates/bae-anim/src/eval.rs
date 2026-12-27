@@ -1447,7 +1447,7 @@ fn compile_layer(
                 let info = match bae_model::document::shown(stage, &p, board.as_ref()) {
                     Some(shown) => drawing_info(shown),
                     None => match bae_model::document::photo(stage, &p) {
-                        Some(photo) => photo_info(photo),
+                        Some(photo) => photo_info(photo.seen_by(v)),
                         None => asset_info(&av),
                     },
                 };

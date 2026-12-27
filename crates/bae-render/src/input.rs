@@ -462,6 +462,11 @@ pub struct RenderTransition {
     pub comes: Option<Arc<RenderComp>>,
 }
 
+fn is_channel_mask(stage: &bae_model::Stage, mask: &RenderMask) -> bool {
+    let view = stage.prim(&mask.path);
+    view.is_some_and(|v| v.value("psd:channel_mask") == Some(&Value::Bool(true)))
+}
+
 impl RenderLayer {
     /// Its Quality switch is at Draft (or Wireframe).
     pub fn draft(&self) -> bool {
@@ -532,6 +537,24 @@ impl RenderLayer {
     /// A Photoshop pixel mask samples the source channel. Timeline mask controls
     /// edit that channel without tracing soft edges into a polygon.
     pub fn resolve_photoshop_mask(&mut self, stage: &bae_model::Stage) {
+        if let LayerContent::Custom(c) = &self.content
+            && let Some(photo) = c.data.downcast_ref::<PhotoRef>()
+            && let Some(mask) = self.channel_mask(stage)
+        {
+            let mut h = FxHasher::default();
+            (c.hash, mask).hash(&mut h);
+            let photo = PhotoRef {
+                mask,
+                ..photo.clone()
+            };
+            self.content = LayerContent::Custom(CustomContent {
+                hash: h.finish(),
+                data: Arc::new(photo),
+                ..c.clone()
+            });
+            self.masks.retain(|m| !is_channel_mask(stage, m));
+            return;
+        }
         let LayerContent::Footage(f) = &mut self.content else {
             return;
         };
@@ -568,30 +591,32 @@ impl RenderLayer {
                 });
             }
         }
-        if !stage
-            .prim(&self.path)
-            .is_some_and(|p| p.value("psd:separate_mask") == Some(&Value::Bool(true)))
-        {
+        let Some(mask) = self.channel_mask(stage) else {
             return;
+        };
+        if let LayerContent::Footage(f) = &mut self.content
+            && let Some(sel) = &mut f.psd_layer
+        {
+            sel.mask = mask;
         }
-        use bae_model::psd::PixelMask;
-        sel.mask = PixelMask::Disabled;
-        self.masks.retain(|m| {
-            if !stage
-                .prim(&m.path)
-                .is_some_and(|p| p.value("psd:channel_mask") == Some(&Value::Bool(true)))
-            {
-                return true;
-            }
-            if m.mode != MaskMode::None {
-                sel.mask = PixelMask::Channel {
-                    inverted: m.inverted ^ (m.mode == MaskMode::Subtract),
-                    density: (m.opacity.clamp(0., 1.) * 65535.).round() as u16,
-                };
-            }
-            false
-        });
+        self.masks.retain(|m| !is_channel_mask(stage, m));
     }
+
+    /// The mask of its source that is among its own masks. `None`: it is as the source says.
+    fn channel_mask(&self, stage: &bae_model::Stage) -> Option<bae_model::psd::PixelMask> {
+        use bae_model::psd::PixelMask;
+        let view = stage.prim(&self.path)?;
+        if view.value("psd:separate_mask") != Some(&Value::Bool(true)) {
+            return None;
+        }
+        let mut masks = self.masks.iter().rev();
+        let mask = masks.find(|m| is_channel_mask(stage, m) && m.mode != MaskMode::None);
+        Some(mask.map_or(PixelMask::Disabled, |m| PixelMask::Channel {
+            inverted: m.inverted ^ (m.mode == MaskMode::Subtract),
+            density: (m.opacity.clamp(0., 1.) * 65535.).round() as u16,
+        }))
+    }
+
     /// A visible, active, Normal layer with identity transform and full opacity.
     pub fn new(path: PrimPath, content: LayerContent) -> Self {
         Self {
@@ -909,6 +934,11 @@ pub struct PhotoRef {
     /// The document; its `source` is what of it is shown.
     pub of: crate::DrawingRef,
     pub take: bae_model::document::Take,
+    /// Where the corner of who shows it is in the document, and how large that is.
+    pub origin: [i32; 2],
+    pub size: [u32; 2],
+    /// Of a layer: its mask as who shows it has it.
+    pub mask: bae_model::psd::PixelMask,
     /// How its colors enter the buffers.
     pub color: Arc<FootageColor>,
 }

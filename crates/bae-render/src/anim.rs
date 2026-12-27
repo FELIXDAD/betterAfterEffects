@@ -1239,12 +1239,19 @@ impl AnimEvaluator {
                 }
                 // A photo document of the project, or a layer of one: its pixels.
                 "photo" if let Some(photo) = &info.drawing => {
-                    let take = stage.prim(&l.path);
-                    let take = take.map_or_else(Default::default, |v| Take::of(&v));
-                    let of = (self.drawings).get(stage, photo, asset, None, &self.assets);
-                    let color = crate::input::FootageColor::of(stage, asset);
+                    let who = stage.prim(&l.path);
+                    let shown = bae_model::document::photo(stage, asset);
+                    let shown = shown.zip(who.as_ref()).map(|(s, who)| s.seen_by(who));
+                    let of = crate::input::PhotoRef {
+                        of: (self.drawings).get(stage, photo, asset, None, &self.assets),
+                        take: who.map_or_else(Default::default, |v| Take::of(&v)),
+                        origin: shown.map_or([0; 2], |s| s.origin),
+                        size: [info.width, info.height],
+                        mask: Default::default(),
+                        color: crate::input::FootageColor::of(stage, asset),
+                    };
                     let mut h = FxHasher::default();
-                    (crate::input::PHOTO_PROVIDER, &of, take, &color).hash(&mut h);
+                    (crate::input::PHOTO_PROVIDER, &of).hash(&mut h);
                     // Pixels that came late: it was drawn without them.
                     crate::documents::pixels_came_at().hash(&mut h);
                     LayerContent::Custom(CustomContent {
@@ -1252,7 +1259,7 @@ impl AnimEvaluator {
                         prim: l.path.clone(),
                         size: Some([info.width, info.height]),
                         hash: h.finish(),
-                        data: Arc::new(crate::input::PhotoRef { of, take, color }),
+                        data: Arc::new(of),
                     })
                 }
                 // Illustrator / PDF footage: vectors drawn by its provider.
