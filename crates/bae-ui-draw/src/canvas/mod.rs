@@ -20,6 +20,7 @@ pub mod sources;
 mod tests;
 mod tiles;
 mod turn;
+pub mod wand;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -308,7 +309,7 @@ impl Canvas {
         if self.placing.pointer(ui, cx, response, screen, state, free) {
             return;
         }
-        let direct = tool == Tool::DirectSelection;
+        let direct = [Tool::DirectSelection, Tool::Lasso].contains(&tool);
         if !self.shapes.is_busy()
             && let Some(by) = nudge(ui, cx)
         {
@@ -354,7 +355,11 @@ impl Canvas {
             Tool::Type | Tool::VerticalType => {
                 (self.letters).frame(ui, cx, response, screen, units, state, free);
             }
+            Tool::MagicWand if free => {
+                wand::pointer(ui, cx, response, screen, units, state);
+            }
             Tool::DirectSelection
+            | Tool::Lasso
             | Tool::AddAnchor
             | Tool::DeleteAnchor
             | Tool::AnchorPoint
@@ -362,6 +367,7 @@ impl Canvas {
                 if free || self.direct.is_busy() =>
             {
                 self.direct.mode = match tool {
+                    Tool::Lasso => direct::Mode::Lasso,
                     Tool::AddAnchor => direct::Mode::Add,
                     Tool::DeleteAnchor => direct::Mode::Delete,
                     Tool::AnchorPoint => direct::Mode::Convert,
@@ -407,6 +413,7 @@ impl Canvas {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         match tool {
             Tool::DirectSelection
+            | Tool::Lasso
             | Tool::AddAnchor
             | Tool::DeleteAnchor
             | Tool::AnchorPoint

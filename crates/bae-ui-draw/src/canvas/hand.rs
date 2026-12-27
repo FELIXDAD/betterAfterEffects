@@ -1424,3 +1424,106 @@ fn a_picture_goes_where_it_is_put() {
     assert_eq!(objects(&hand), count + 3);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// AI-WAND-014 to 026.
+#[test]
+fn the_magic_wand_selects_what_looks_alike() {
+    let mut hand = hand(Tool::MagicWand);
+    // (A, C, the locked L and the hidden H are red here.)
+    for (name, rgb) in [
+        ("B", [25, 95, 210]),
+        ("F", [5, 85, 170]),
+        ("E", [40, 160, 80]),
+        ("G", [140, 60, 170]),
+    ] {
+        let color = rgb.map(|v| f64::from(v) / 255.0);
+        let color = [color[0], color[1], color[2], 1.0];
+        let set = json!({"fill:color": {"type": "color", "value": color}});
+        let path = hand.named(name);
+        hand.desk
+            .go(|cx| cx.invoke_with("art.set_look", json!({"objects": [path], "set": set})));
+    }
+    let alt = Modifiers::ALT;
+    for (at, keys, then) in [
+        ([249.0, 182.0], NONE, "A C"),
+        ([527.0, 212.0], SHIFT, "A B C F"),
+        ([768.0, 187.0], alt, "B F"),
+        ([97.0, 102.0], NONE, ""),
+        ([981.0, 194.0], NONE, ""),
+        ([960.0, 450.0], NONE, ""),
+        ([246.0, 428.0], NONE, ""),
+        ([180.0, 461.0], NONE, "D"),
+        ([656.0, 421.0], NONE, "B F"),
+        ([516.0, 219.0], NONE, "B F"),
+        ([531.0, 451.0], NONE, "E"),
+    ] {
+        hand.click(at, keys);
+        assert_eq!(hand.selected(), then, "{at:?}");
+    }
+    hand.drag([90.0, 98.0], [610.0, 310.0], NONE);
+    assert_eq!(hand.selected(), "");
+    // (By where it was pressed.)
+    hand.drag([236.0, 171.0], [541.0, 218.0], NONE);
+    assert_eq!(hand.selected(), "A C");
+    // Only what is asked for counts.
+    hand.desk.state.lock().wand.fill = Some(0.0);
+    hand.click([527.0, 212.0], NONE);
+    assert_eq!(hand.selected(), "B");
+}
+
+/// AI-LASSO-002 to 025.
+#[test]
+fn the_lasso_takes_what_it_is_around() {
+    let mut hand = hand(Tool::Lasso);
+    let alt = Modifiers::ALT;
+    let around = |hand: &mut Hand, way: &[[f64; 2]], keys: Modifiers| {
+        hand.time += 1.0;
+        hand.to(way[0]);
+        hand.button(true);
+        way[1..].iter().for_each(|at| hand.to(*at));
+        hand.keys = keys;
+        hand.button(false);
+        hand.keys = NONE;
+        hand.frame(Vec::new());
+        let (anchors, pieces) = hand.picked();
+        (hand.selected(), anchors.len(), pieces)
+    };
+    let ring = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0 + 1.0]]
+    };
+    let corner = ring(151.0, 111.0, 208.0, 169.0);
+    let is = |name: &str, anchors, pieces| (name.to_owned(), anchors, pieces);
+    assert_eq!(around(&mut hand, &corner, NONE), is("A", 1, 0));
+    // Clicks take it back; inside the fill, or where nothing is.
+    for at in [[240.0, 185.0], [180.0, 140.0], [140.0, 95.0]] {
+        around(&mut hand, &corner, NONE);
+        hand.click(at, NONE);
+        assert_eq!(hand.selected(), "", "{at:?}");
+    }
+    let inside = ring(221.0, 162.0, 300.0, 208.0);
+    assert_eq!(around(&mut hand, &inside, NONE), is("", 0, 0));
+    let edge = ring(231.0, 110.0, 296.0, 180.0);
+    assert_eq!(around(&mut hand, &edge, NONE), is("A", 0, 1));
+    let top = ring(150.0, 110.0, 363.0, 169.0);
+    assert_eq!(around(&mut hand, &top, NONE), is("A", 2, 0));
+    let whole = ring(151.0, 111.0, 365.0, 265.0);
+    assert_eq!(around(&mut hand, &whole, NONE), is("A", 4, 0));
+    // (Alt when it is let go of takes away, Shift adds: 012, 013.)
+    assert_eq!(around(&mut hand, &corner, alt), is("A", 3, 0));
+    assert_eq!(around(&mut hand, &corner, SHIFT), is("A", 4, 0));
+    // 010: open, it ends where it began.
+    let open = [[219.0, 110.0], [150.0, 111.0], [150.0, 189.0]];
+    assert_eq!(around(&mut hand, &open, NONE), is("A", 1, 0));
+    // 014, 015: beside another one.
+    let b = ring(450.0, 110.0, 600.0, 300.0);
+    assert_eq!(around(&mut hand, &b, NONE), is("B", 4, 0));
+    assert_eq!(around(&mut hand, &corner, alt), is("B", 4, 0));
+    assert_eq!(around(&mut hand, &corner, SHIFT), is("A B", 5, 0));
+    // 023 to 025: what is locked or hidden is not, what is in groups is.
+    let off = ring(920.0, 114.0, 1040.0, 514.0);
+    assert_eq!(around(&mut hand, &off, NONE), is("", 0, 0));
+    let e = ring(459.0, 363.0, 505.0, 417.0);
+    assert_eq!(around(&mut hand, &e, NONE), is("E", 1, 0));
+    let both = ring(455.0, 365.0, 707.0, 514.0);
+    assert_eq!(around(&mut hand, &both, NONE), is("E F", 8, 0));
+}

@@ -93,6 +93,9 @@ pub struct DrawState {
     pub inserted: Vec<char>,
     /// The effect that was applied last, with its numbers.
     pub last_effect: Option<bae_draw::effects::Set>,
+    /// What the magic wand looks for, and where it was pressed.
+    pub wand: crate::canvas::wand::Likeness,
+    pub wand_from: Option<egui::Pos2>,
     /// The style of the warp a line of the menu asked for.
     pub warp: Option<&'static str>,
     /// The effect a dialog is asked for, and whether it is open with it.
@@ -182,6 +185,8 @@ impl Default for DrawState {
             placing: Vec::new(),
             asked_about: Vec::new(),
             last_effect: None,
+            wand: Default::default(),
+            wand_from: None,
             edited: None,
             warp: None,
             stroke_in_front: false,

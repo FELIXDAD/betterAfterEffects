@@ -16,7 +16,8 @@ use bae_ui::PanelContext;
 use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui_panels::view::Screen;
 use bae_vector::kurbo::{
-    Affine, CubicBez, ParamCurve as _, ParamCurveNearest as _, Point, Rect, Vec2,
+    Affine, BezPath, CubicBez, ParamCurve as _, ParamCurveNearest as _, Point, Rect, Shape as _,
+    Vec2,
 };
 use egui::{Color32, Modifiers, Pos2, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value as Json, json};
@@ -39,6 +40,8 @@ pub enum Mode {
     Convert,
     // Covers in part: `ai:tool/Adobe Scissors Tool`: not compared with Illustrator in a window yet, which of the two parts is above is not known
     Cut,
+    /// What is drawn around is selected.
+    Lasso,
 }
 
 /// How near something is hit (3 and 4 pixels of a screen at 150 % are, 5 are not: AI-DIRECT-017).
@@ -122,6 +125,18 @@ enum Doing {
         from: Point,
         more: bool,
     },
+    /// Around what is to be selected.
+    Circling(Vec<Point>),
+}
+
+/// What becomes of what is selected.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Only,
+    /// What was is no longer, what was not is.
+    Turned,
+    Added,
+    Taken,
 }
 
 #[derive(Debug, Default)]
@@ -591,7 +606,11 @@ impl Direct {
         }
         let Some(at) = at else { return };
         let to = screen.point_at(at);
+        if self.mode == Mode::Lasso {
+            return self.circle(ui, cx.stage, response, screen, units, state);
+        }
         match self.doing.clone() {
+            Doing::Circling(_) => self.doing = Doing::Nothing,
             Doing::Nothing => {
                 if pressed && response.contains_pointer() {
                     let hit = self.hit(cx.stage, units, to, REACH / screen.zoom);
@@ -883,6 +902,78 @@ impl Direct {
         }
     }
 
+    /// One frame of the lasso: what is around it is selected once it is let go of, by the keys that
+    /// are down then.
+    fn circle(
+        &mut self,
+        ui: &Ui,
+        stage: &Stage,
+        response: &egui::Response,
+        screen: Screen,
+        units: &Units,
+        state: &mut DrawState,
+    ) {
+        let (pressed, down, at, keys, way) = ui.input(|i| {
+            let p = &i.pointer;
+            // (All places it was at since the last frame, not only the last one.)
+            let way = i.events.iter().filter_map(|e| match e {
+                egui::Event::PointerMoved(at) => Some(*at),
+                _ => None,
+            });
+            let way: Vec<Pos2> = way.collect();
+            (
+                p.primary_pressed(),
+                p.primary_down(),
+                p.interact_pos(),
+                i.modifiers,
+                way,
+            )
+        });
+        let Doing::Circling(line) = &mut self.doing else {
+            self.doing = Doing::Nothing;
+            if pressed && response.contains_pointer() {
+                self.doing =
+                    Doing::Circling(at.map(|at| screen.point_at(at)).into_iter().collect());
+            }
+            return;
+        };
+        for at in way.into_iter().chain(at).map(|at| screen.point_at(at)) {
+            if line
+                .last()
+                .is_none_or(|last| last.distance(at) * screen.zoom > 0.5)
+            {
+                line.push(at);
+            }
+        }
+        if down {
+            return;
+        }
+        let line = std::mem::take(line);
+        self.doing = Doing::Nothing;
+        let how = match (keys.shift, keys.alt) {
+            (_, true) => How::Taken,
+            (true, _) => How::Added,
+            _ => How::Only,
+        };
+        let mut around = BezPath::new();
+        for (i, at) in line.iter().enumerate() {
+            match i {
+                0 => around.move_to(*at),
+                _ => around.line_to(*at),
+            }
+        }
+        around.close_path();
+        let area = around.bounding_box();
+        if area.area() == 0.0 {
+            // (A click takes back what is selected.)
+            if how == How::Only {
+                self.select(state, Vec::new());
+            }
+            return;
+        }
+        self.enclosed(stage, units, state, area, &|at| around.contains(at), how);
+    }
+
     /// All anchors in `frame`; with `more` those that were selected are not any more.
     fn framed(
         &mut self,
@@ -892,19 +983,38 @@ impl Direct {
         frame: Rect,
         more: bool,
     ) {
+        let how = if more { How::Turned } else { How::Only };
+        self.enclosed(stage, units, state, frame, &|at| frame.contains(at), how);
+    }
+
+    /// The anchors that are `inside`, all of which is in `frame`.
+    fn enclosed(
+        &mut self,
+        stage: &Stage,
+        units: &Units,
+        state: &mut DrawState,
+        frame: Rect,
+        inside: &dyn Fn(Point) -> bool,
+        how: How,
+    ) {
         let mut new = Vec::new();
         for object in pick::within(units, stage, frame) {
             for path in leaves(stage, &object) {
                 let Some(lies) = Lies::of(stage, &path) else {
-                    new.push(Picked::whole(stage, &path));
+                    // (Of a frame enough is known: it touches it. A line has to be around it.)
+                    let unit = units.list().iter().find(|u| u.path.is_prefix_of(&path));
+                    let middle = unit.map(|u| u.bounds.center());
+                    if self.mode != Mode::Lasso || middle.is_some_and(inside) {
+                        new.push(Picked::whole(stage, &path));
+                    }
                     continue;
                 };
-                let inside = lies.all().filter(|(_, a)| frame.contains(lies.place(a)));
-                let anchors: BTreeSet<At> = inside.map(|(at, _)| at).collect();
+                let within = lies.all().filter(|(_, a)| inside(lies.place(a)));
+                let anchors: BTreeSet<At> = within.map(|(at, _)| at).collect();
                 // (Where no anchor is in it the piece that goes through is.)
                 let through = |at: &At| {
                     let piece = lies.piece(*at).map(|(piece, _)| piece);
-                    piece.is_some_and(|p| crosses(&p, frame))
+                    piece.is_some_and(|p| crosses(&p, inside))
                 };
                 let pieces: BTreeSet<At> = match anchors.is_empty() {
                     true => lies.all().map(|(at, _)| at).filter(through).collect(),
@@ -920,17 +1030,28 @@ impl Direct {
                 }
             }
         }
-        if !more {
+        if how == How::Only {
             return self.select(state, new);
         }
         let mut all = std::mem::take(&mut self.picked);
         for one in new {
             match all.iter_mut().find(|p| p.path == one.path) {
+                None if how == How::Taken => {}
                 None => all.push(one),
-                Some(was) => {
-                    toggle(&mut was.anchors, &one.anchors);
-                    toggle(&mut was.pieces, &one.pieces);
-                }
+                Some(was) => match how {
+                    How::Added => {
+                        was.anchors.extend(one.anchors);
+                        was.pieces.extend(one.pieces);
+                    }
+                    How::Taken => {
+                        was.anchors.retain(|at| !one.anchors.contains(at));
+                        was.pieces.retain(|at| !one.pieces.contains(at));
+                    }
+                    _ => {
+                        toggle(&mut was.anchors, &one.anchors);
+                        toggle(&mut was.pieces, &one.pieces);
+                    }
+                },
             }
         }
         all.retain(|p| !p.is_empty() || Lies::of(stage, &p.path).is_none());
@@ -1059,6 +1180,11 @@ impl Direct {
             let dim = Stroke::new(1.0, Color32::from_gray(0x60));
             p.rect_stroke(frame, 0.0, dim, StrokeKind::Middle);
         }
+        if let Doing::Circling(line) = &self.doing {
+            let line = line.iter().map(|at| screen.place_of(*at)).collect();
+            let dim = Stroke::new(1.0, Color32::from_gray(0x60));
+            p.line(line, dim);
+        }
     }
 }
 
@@ -1091,8 +1217,8 @@ fn leaves(stage: &Stage, art: &PrimPath) -> Vec<PrimPath> {
     }
 }
 
-fn crosses(piece: &CubicBez, frame: Rect) -> bool {
-    (0..=32).any(|i| frame.contains(piece.eval(f64::from(i) / 32.0)))
+fn crosses(piece: &CubicBez, inside: &dyn Fn(Point) -> bool) -> bool {
+    (0..=32).any(|i| inside(piece.eval(f64::from(i) / 32.0)))
 }
 
 /// The piece at `at` pulled by `by` where `t` is: only its handles change.

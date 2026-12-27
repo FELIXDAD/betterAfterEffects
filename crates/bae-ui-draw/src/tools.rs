@@ -21,6 +21,9 @@ pub enum Tool {
     Selection,
     DirectSelection,
     GroupSelection,
+    MagicWand,
+    // Covers in part: `ai:tool/Adobe Direct Lasso Tool`: a text or a picture goes by its middle, not compared with Illustrator in a window yet
+    Lasso,
     Pen,
     AddAnchor,
     DeleteAnchor,
@@ -80,6 +83,8 @@ impl Tool {
             "selection" => Tool::Selection,
             "direct_selection" => Tool::DirectSelection,
             "group_selection" => Tool::GroupSelection,
+            "magic_wand" => Tool::MagicWand,
+            "lasso" => Tool::Lasso,
             "pen" => Tool::Pen,
             "add_anchor" => Tool::AddAnchor,
             "delete_anchor" => Tool::DeleteAnchor,
