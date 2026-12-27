@@ -323,7 +323,11 @@ fn add_tracks(
         last.then(|| tracks.iter().find(|t| t.kind != kind))
             .flatten()
     });
-    let mut index = next.and_then(|t| tx.stage().child_place(&t.path));
+    let mut index = next.and_then(|t| {
+        let stage = tx.stage();
+        let slowly = || stage.children(sequence).iter().position(|c| *c == t.path);
+        stage.child_place(&t.path).or_else(slowly)
+    });
     let mut out = Vec::new();
     for _ in 0..count.min(200) {
         let track = child(sequence, &free_name(tx, sequence, kind.as_str()))?;

@@ -311,3 +311,36 @@ fn a_transition_each() {
         assert!(mix.comes && mix.other.is_some());
     }
 }
+
+/// What an agent or another person writes is in a sublayer of its own: transitions there show,
+/// and new tracks go where they would go in the first one.
+#[test]
+fn edits_in_a_sublayer_of_their_own() {
+    let mut stage = base();
+    let own = SublayerId::new("agent/one").unwrap();
+    stage.create_sublayer(own.clone(), 0).unwrap();
+    stage.set_edit_target(&own).unwrap();
+    let ends = json!([{"clip": clip("v1/b"), "edge": "in"}]);
+    let how = json!({"ends": ends, "match_name": "AE_Impact_Dissolve", "duration": s(1.0)});
+    run(&mut stage, "transition.add", how);
+    let t = read(&stage);
+    let cut = &t.clip(&p(&clip("v1/b"))).unwrap().1;
+    assert!(cut.transition_in.is_some());
+    let mix = |at: f64| t.tracks[0].at(s(at)).and_then(|i| i.mix).is_some();
+    assert_eq!([2.0, 3.8, 4.2, 6.0].map(mix), [false, true, true, false]);
+    let how = json!({"sequence": SEQUENCE, "kind": "video", "after": 1});
+    run(&mut stage, "track.add", how);
+    let kinds: Vec<_> = read(&stage)
+        .tracks
+        .iter()
+        .map(|t| (t.info.kind, t.info.number))
+        .collect();
+    let (v, a) = (
+        bae_edit::query::TrackKind::Video,
+        bae_edit::query::TrackKind::Audio,
+    );
+    assert_eq!(kinds, [(v, 1), (v, 2), (v, 3), (a, 1), (a, 2)]);
+    let order = stage.children(&p(SEQUENCE));
+    assert_eq!(order[0], p(&clip("v1")));
+    assert_eq!(order[2], p(&clip("v2")));
+}

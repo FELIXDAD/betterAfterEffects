@@ -306,7 +306,7 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
         })
     };
     // (Most clips have no children at all.)
-    let plain = stage.child_at(path, 0).is_none();
+    let plain = stage.children(path).is_empty();
     Some(Clip {
         name: text(&view, "name").unwrap_or_default(),
         source: view.value("source").and_then(Value::as_prim_ref).cloned(),
