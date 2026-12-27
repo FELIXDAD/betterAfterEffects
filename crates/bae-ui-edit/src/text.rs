@@ -386,11 +386,11 @@ impl Text {
                 ui.scroll_to_rect(row(to), None);
             }
             let first = ((seen.min.y - WRITES) / ROW).max(0.0) as usize;
-            for i in first..shown.len() {
+            for (i, one) in shown.iter().enumerate().skip(first) {
                 if top(i) > seen.max.y {
                     break;
                 }
-                self.row(ui, cx, session, t, shown[i], row(i));
+                self.row(ui, cx, session, t, *one, row(i));
             }
         });
     }
