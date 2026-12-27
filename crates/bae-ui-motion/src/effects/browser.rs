@@ -604,3 +604,11 @@ mod tests {
         assert_eq!(restored.save_state(), Some(state));
     }
 }
+#[cfg(test)]
+impl EffectsPanel {
+    pub(super) fn with(open: &[&str], search: &str, options: serde_json::Value) -> Self {
+        let mut panel = Self::restore(Some(&options));
+        panel.catalog.set(open, search);
+        panel
+    }
+}

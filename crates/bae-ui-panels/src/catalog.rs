@@ -686,3 +686,9 @@ fn icon(ui: &mut Ui, kind: Icon, marked: bool) {
 
 #[cfg(test)]
 mod tests;
+impl Catalog {
+    pub fn set(&mut self, open: &[&str], search: &str) {
+        self.open = open.iter().map(|s| (*s).to_owned()).collect();
+        self.search = search.to_owned();
+    }
+}

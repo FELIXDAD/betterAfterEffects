@@ -3139,3 +3139,97 @@ fn expressions_find_parameters_by_their_chinese_names() {
     }
     assert!(lost.is_empty(), "{lost:#?}");
 }
+
+/// Every text, line and box a panel draws, where it is.
+fn drawing(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
+    fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+        let r = |r: egui::Rect| format!("{:.1} {:.1} {:.1} {:.1}", r.min.x, r.min.y, r.max.x, r.max.y);
+        match shape {
+            egui::Shape::Text(t) => out.push(format!("{} {:?} at {:.1} {:.1}", t.galley.text(), t.galley.job.sections[0].format.color, t.pos.x, t.pos.y)),
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+            egui::Shape::LineSegment { points, stroke } => out.push(format!("line {:.1} {:.1} {:.1} {:.1} {:?}", points[0].x, points[0].y, points[1].x, points[1].y, stroke.color)),
+            egui::Shape::Rect(s) => out.push(format!("rect {}", r(s.rect))),
+            egui::Shape::Mesh(m) => out.push(format!("mesh {}", r(m.calc_bounds()))),
+            egui::Shape::Path(p) => out.push(format!("path {}", r(p.visual_bounding_rect()))),
+            egui::Shape::Noop => {}
+            other => out.push(format!("{:?}", std::mem::discriminant(other))),
+        }
+    }
+    fx.frame_with_input("effects", panel, Vec::new());
+    let (_, out) = fx.frame_with_input("effects", panel, Vec::new());
+    let screen = out.shapes.iter().map(|s| s.clip_rect).fold(egui::Rect::NOTHING, |a, b| a.union(b));
+    let mut texts = Vec::new();
+    for s in &out.shapes {
+        if s.clip_rect.intersect(s.shape.visual_bounding_rect()).is_positive() && screen.is_positive() {
+            collect(&s.shape, &mut texts);
+        }
+    }
+    texts.sort();
+    texts
+}
+
+#[test]
+fn same_picture_as_before() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    let dir = tempfile::tempdir().unwrap();
+    let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
+    for file in [ae.join("Text/Animate In/Blur In.ffx"), ae.join("Text/Loose.ffx"), ae.join("Top.ffx")] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, b"-").unwrap();
+    }
+    let find = move || Some(("After Effects 2026".to_owned(), ae.clone()));
+    let index = std::sync::Arc::new(crate::presets::PresetIndex::new(user, Box::new(find)));
+    index.scan();
+    fx.resources.insert(index);
+    let all = ["* Animation Presets", "presets/ae", "presets/ae/Text", "presets/ae/Text/Animate In", "presets/user", "presets/Adobe Express", "presets/Adobe Express/In", "Blur & Sharpen", "Channel"];
+    let categories = ["Blur & Sharpen", "Color Correction", "Audio"];
+    let mut bad = Vec::new();
+    for (name, open, search, options) in [
+        ("closed", &[][..], "", json!({})),
+        ("categories", &categories[..], "", json!({})),
+        ("presets", &all[..], "", json!({})),
+        ("search blur", &[][..], "blur", json!({})),
+        ("search text", &[][..], "text", json!({})),
+        ("search nothing", &[][..], "zzzz", json!({})),
+        ("folders", &["Built-in Effects"][..], "", json!({"grouping": "Folders"})),
+        ("alphabetical", &[][..], "", json!({"grouping": "Alphabetical", "show_presets": false})),
+        ("gpu", &categories[..], "", json!({"gpu_only": true})),
+    ] {
+        let was = drawing(&fx, &mut old_browser::EffectsPanel::with(open, search, options.clone()));
+        let is = drawing(&fx, &mut browser::EffectsPanel::with(open, search, options));
+        println!("{name}: {} shapes before, {} now", was.len(), is.len());
+        assert!(was.len() > 3, "{name}");
+        for line in was.iter().filter(|l| !is.contains(l)) { bad.push(format!("{name}: gone {line}")); }
+        for line in is.iter().filter(|l| !was.contains(l)) { bad.push(format!("{name}: new {line}")); }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Not a test: how long a frame takes, before and now, with 5000 presets.
+#[test]
+fn how_long_a_frame_takes() {
+    let mut fx = Fx::new();
+    fx.comp_with_layer();
+    let dir = tempfile::tempdir().unwrap();
+    let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
+    std::fs::create_dir_all(&ae).unwrap();
+    for n in 0..5000 { std::fs::write(ae.join(format!("Preset {n:04}.ffx")), b"-").unwrap(); }
+    let find = move || Some(("After Effects 2026".to_owned(), ae.clone()));
+    let index = std::sync::Arc::new(crate::presets::PresetIndex::new(user, Box::new(find)));
+    index.scan();
+    fx.resources.insert(index);
+    let mut time = |panel: &mut dyn Panel| {
+        for _ in 0..5 { fx.frame_with_input("effects", panel, Vec::new()); }
+        let mut all: Vec<_> = (0..60).map(|_| { let t = std::time::Instant::now(); fx.frame_with_input("effects", panel, Vec::new()); t.elapsed().as_secs_f64() * 1e3 }).collect();
+        all.sort_by(f64::total_cmp);
+        all[30]
+    };
+    for (name, open, search) in [("closed", &[][..], ""), ("open", &["* Animation Presets", "presets/ae"][..], ""), ("search", &[][..], "9")] {
+        for _ in 0..3 {
+            let was = time(&mut old_browser::EffectsPanel::with(open, search, json!({})));
+            let is = time(&mut browser::EffectsPanel::with(open, search, json!({})));
+            println!("FRAME {name}: {was:.2} ms before, {is:.2} ms now");
+        }
+    }
+}
