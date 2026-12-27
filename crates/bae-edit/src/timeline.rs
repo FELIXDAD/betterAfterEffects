@@ -254,6 +254,35 @@ impl Timeline {
         ends.max().unwrap_or_default().max(Time::ZERO)
     }
 
+    /// Where nothing is on any of the tracks that `on` takes, before the last of their clips.
+    pub fn gaps(&self, on: impl Fn(&Track) -> bool) -> Vec<TimeRange> {
+        let own = self.tracks.iter().filter(|t| on(t));
+        let mut all: Vec<_> = own
+            .flat_map(|t| &t.clips[..])
+            .map(|c| (c.place.start(), c.place.end()))
+            .collect();
+        all.sort_unstable();
+        let mut out = Vec::new();
+        let mut free = Time::ZERO;
+        for (start, end) in all {
+            if start > free {
+                out.push(TimeRange {
+                    start: free,
+                    end: start,
+                });
+            }
+            free = free.max(end);
+        }
+        out
+    }
+
+    /// The gap a track has at `t`.
+    pub fn gap_at(&self, track: usize, t: Time) -> Option<TimeRange> {
+        let own = self.tracks.get(track)?;
+        let all = self.gaps(|t| std::ptr::eq(t, own));
+        all.into_iter().find(|g| g.start <= t && t < g.end)
+    }
+
     /// Every clip, with its track's index.
     pub fn clips(&self) -> impl Iterator<Item = (usize, &Clip)> {
         let tracks = self.tracks.iter().enumerate();
