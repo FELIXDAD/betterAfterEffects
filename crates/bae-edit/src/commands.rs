@@ -53,7 +53,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
-    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: what becomes of the sound was not measured
+    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
     r.register(HoldFrame)?;
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;

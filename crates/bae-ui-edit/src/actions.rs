@@ -745,8 +745,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("clip.group", json!({"clips": chosen, "on": on}));
         }
         HOLD => {
-            // Of what is selected, else on the tracks that are targeted, as in Add Edit. Which it
-            // is in Premiere, and what becomes of the sound, was not measured.
+            // Of what is selected, else on the tracks that are targeted, as in Add Edit (that was
+            // not measured).
             let at = session.playhead();
             let Some(t) = session.timeline() else {
                 return true;
