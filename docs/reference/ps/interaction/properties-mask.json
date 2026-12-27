@@ -67,14 +67,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             307.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -90,7 +91,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Invert"
         },
         {
           "kind": "Button",
@@ -106,7 +108,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color Range…"
         },
         {
           "kind": "Button",
@@ -122,7 +125,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Select and Mask…"
         },
         {
           "kind": "Static",
@@ -138,7 +142,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Refine"
         },
         {
           "kind": "Edit",
@@ -154,7 +159,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather",
+          "display": "0.0 像素"
         },
         {
           "kind": "Static",
@@ -170,7 +177,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather"
         },
         {
           "kind": "Edit",
@@ -186,7 +194,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -202,7 +212,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density"
         },
         {
           "kind": "Static",
@@ -218,18 +229,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Layer Mask"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             306.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -245,7 +259,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Masks"
         }
       ],
       "frequentColors": [
@@ -265,7 +280,8 @@
             37.33,
             18.0,
             18.0
-          ]
+          ],
+          "en": "Back to Adjustments"
         },
         {
           "label": "蒙版标签",
@@ -274,7 +290,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Masks Tab"
         },
         {
           "label": "白色蒙版缩略图",
@@ -283,7 +300,8 @@
             74.67,
             31.33,
             24.0
-          ]
+          ],
+          "en": "White Mask Thumbnail"
         },
         {
           "label": "图层蒙版按钮",
@@ -292,7 +310,8 @@
             75.33,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Mask Button"
         },
         {
           "label": "矢量蒙版按钮",
@@ -301,7 +320,8 @@
             80.0,
             14.0,
             14.0
-          ]
+          ],
+          "en": "Vector Mask Button"
         },
         {
           "label": "密度滑轨和手柄",
@@ -310,7 +330,8 @@
             158.0,
             281.33,
             10.0
-          ]
+          ],
+          "en": "Density Slider and Thumb"
         },
         {
           "label": "羽化滑轨和手柄",
@@ -319,7 +340,8 @@
             214.0,
             282.0,
             10.0
-          ]
+          ],
+          "en": "Feather Slider and Thumb"
         },
         {
           "label": "载入选区",
@@ -328,7 +350,8 @@
             348.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "应用",
@@ -337,7 +360,8 @@
             348.0,
             14.67,
             11.33
-          ]
+          ],
+          "en": "Apply"
         },
         {
           "label": "可见性",
@@ -346,7 +370,8 @@
             342.67,
             28.67,
             16.67
-          ]
+          ],
+          "en": "Visibility"
         },
         {
           "label": "删除",
@@ -355,6 +380,38 @@
             346.67,
             12.0,
             12.67
+          ],
+          "en": "Delete"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            312.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            308.0,
+            80.67,
+            12.0,
+            240.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            312.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -362,11 +419,13 @@
       "fields": [
         {
           "label": "密度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Density"
         },
         {
           "label": "羽化",
-          "display": "0.0 像素"
+          "display": "0.0 像素",
+          "en": "Feather"
         }
       ],
       "colorCounts": [
@@ -416,14 +475,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             504.0,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -439,7 +499,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Invert"
         },
         {
           "kind": "Button",
@@ -455,7 +516,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color Range…"
         },
         {
           "kind": "Button",
@@ -471,7 +533,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Select and Mask…"
         },
         {
           "kind": "Static",
@@ -487,7 +550,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Refine"
         },
         {
           "kind": "Edit",
@@ -503,7 +567,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather",
+          "display": "0.0 像素"
         },
         {
           "kind": "Static",
@@ -519,7 +585,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather"
         },
         {
           "kind": "Edit",
@@ -535,7 +602,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -551,7 +620,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density"
         },
         {
           "kind": "Static",
@@ -567,18 +637,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Layer Mask"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             502.67,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -594,7 +667,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Masks"
         }
       ],
       "frequentColors": [
@@ -614,7 +688,8 @@
             37.33,
             18.0,
             18.0
-          ]
+          ],
+          "en": "Back to Adjustments"
         },
         {
           "label": "蒙版标签",
@@ -623,7 +698,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Masks Tab"
         },
         {
           "label": "白色蒙版缩略图",
@@ -632,7 +708,8 @@
             74.67,
             31.33,
             24.0
-          ]
+          ],
+          "en": "White Mask Thumbnail"
         },
         {
           "label": "图层蒙版按钮",
@@ -641,7 +718,8 @@
             75.33,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Mask Button"
         },
         {
           "label": "矢量蒙版按钮",
@@ -650,7 +728,8 @@
             80.0,
             14.0,
             14.0
-          ]
+          ],
+          "en": "Vector Mask Button"
         },
         {
           "label": "密度滑轨和手柄",
@@ -659,7 +738,8 @@
             158.0,
             478.67,
             10.0
-          ]
+          ],
+          "en": "Density Slider and Thumb"
         },
         {
           "label": "羽化滑轨和手柄",
@@ -668,7 +748,8 @@
             214.0,
             478.67,
             10.0
-          ]
+          ],
+          "en": "Feather Slider and Thumb"
         },
         {
           "label": "载入选区",
@@ -677,7 +758,8 @@
             348.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "应用",
@@ -686,7 +768,8 @@
             348.0,
             14.67,
             11.33
-          ]
+          ],
+          "en": "Apply"
         },
         {
           "label": "可见性",
@@ -695,7 +778,8 @@
             342.67,
             28.67,
             16.67
-          ]
+          ],
+          "en": "Visibility"
         },
         {
           "label": "删除",
@@ -704,6 +788,38 @@
             346.67,
             12.0,
             12.67
+          ],
+          "en": "Delete"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            508.67,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            504.67,
+            80.67,
+            12.0,
+            240.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            508.67,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -711,11 +827,13 @@
       "fields": [
         {
           "label": "密度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Density"
         },
         {
           "label": "羽化",
-          "display": "0.0 像素"
+          "display": "0.0 像素",
+          "en": "Feather"
         }
       ],
       "colorCounts": [
@@ -765,14 +883,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             247.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -788,7 +907,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Invert"
         },
         {
           "kind": "Button",
@@ -804,7 +924,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color Range…"
         },
         {
           "kind": "Button",
@@ -820,7 +941,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Select and Mask…"
         },
         {
           "kind": "Static",
@@ -836,7 +958,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Refine"
         },
         {
           "kind": "Edit",
@@ -852,7 +975,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather",
+          "display": "0.0 像素"
         },
         {
           "kind": "Static",
@@ -868,7 +993,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Feather"
         },
         {
           "kind": "Edit",
@@ -884,7 +1010,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -900,7 +1028,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Density"
         },
         {
           "kind": "Static",
@@ -916,18 +1045,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Layer Mask"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             246.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -943,7 +1075,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Masks"
         }
       ],
       "frequentColors": [
@@ -963,7 +1096,8 @@
             37.33,
             18.0,
             18.0
-          ]
+          ],
+          "en": "Back to Adjustments"
         },
         {
           "label": "蒙版标签",
@@ -972,7 +1106,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Masks Tab"
         },
         {
           "label": "白色蒙版缩略图",
@@ -981,7 +1116,8 @@
             74.67,
             31.33,
             24.0
-          ]
+          ],
+          "en": "White Mask Thumbnail"
         },
         {
           "label": "图层蒙版按钮",
@@ -990,7 +1126,8 @@
             75.33,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Mask Button"
         },
         {
           "label": "矢量蒙版按钮",
@@ -999,7 +1136,8 @@
             80.0,
             14.0,
             14.0
-          ]
+          ],
+          "en": "Vector Mask Button"
         },
         {
           "label": "密度滑轨和手柄",
@@ -1008,7 +1146,8 @@
             158.0,
             221.33,
             10.0
-          ]
+          ],
+          "en": "Density Slider and Thumb"
         },
         {
           "label": "羽化滑轨和手柄",
@@ -1017,7 +1156,8 @@
             214.0,
             222.0,
             10.0
-          ]
+          ],
+          "en": "Feather Slider and Thumb"
         },
         {
           "label": "载入选区",
@@ -1026,7 +1166,8 @@
             348.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "应用",
@@ -1035,7 +1176,8 @@
             348.0,
             14.67,
             11.33
-          ]
+          ],
+          "en": "Apply"
         },
         {
           "label": "可见性",
@@ -1044,7 +1186,8 @@
             342.67,
             28.67,
             16.67
-          ]
+          ],
+          "en": "Visibility"
         },
         {
           "label": "删除",
@@ -1053,6 +1196,38 @@
             346.67,
             12.0,
             12.67
+          ],
+          "en": "Delete"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            252.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            248.0,
+            80.67,
+            12.0,
+            240.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            252.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -1060,11 +1235,13 @@
       "fields": [
         {
           "label": "密度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Density"
         },
         {
           "label": "羽化",
-          "display": "0.0 像素"
+          "display": "0.0 像素",
+          "en": "Feather"
         }
       ],
       "colorCounts": [
@@ -1099,6 +1276,152 @@
         {
           "color": "#424242",
           "pixels": 775
+        }
+      ]
+    },
+    {
+      "screenshot": "properties-mask-menu.png",
+      "case": "PS-PROPMASK-002",
+      "sizePx": [
+        197,
+        214
+      ],
+      "size": [
+        131.33,
+        142.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            127.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.0,
+            84.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            96.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            84.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            127.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "蒙版选项",
+          "en": "Mask Options",
+          "enabled": true,
+          "checked": false,
+          "ellipsis": true
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "添加蒙版到选区",
+          "en": "Add Mask to Selection",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "从选区中减去蒙版",
+          "en": "Subtract Mask from Selection",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "蒙版与选区交叉",
+          "en": "Intersect Mask with Selection",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "en": "Close",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "enabled": true,
+          "checked": false
         }
       ]
     }
