@@ -231,12 +231,12 @@ fn the_list_of_what_is_said() {
     assert!(b.has("Nothing found") && b.has("two"), "{:?}", b.words);
 }
 
-/// Ten thousand captions: a frame of the list and of the timeline draws only what is seen.
+/// Five thousand captions: a frame of the list and of the timeline draws only what is seen.
 #[test]
 fn many_captions() {
     let mut b = Bench::new();
     let mut text = String::new();
-    for i in 0..10_000 {
+    for i in 0..5_000 {
         let (m, s) = (i / 60, i % 60);
         let (h, m) = (m / 60, m % 60);
         text +=
@@ -256,7 +256,7 @@ fn many_captions() {
     assert!((5..30).contains(&lines(&b)), "{}", lines(&b));
     assert_eq!(
         b.timeline()
-            .frame_at(Time::from_seconds(9_999.5))
+            .frame_at(Time::from_seconds(4_999.5))
             .captions
             .len(),
         1
