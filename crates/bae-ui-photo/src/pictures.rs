@@ -23,7 +23,7 @@ const UPLOADS: usize = 24;
 /// So many are being made at a time.
 const MAKING: usize = 24;
 /// Of the smallest pictures a tile has 256 >> 6 pixels a side.
-const FARTHEST: u32 = 6;
+pub const FARTHEST: u32 = 6;
 
 /// A tile of the screen: how far it is seen from, and where it is, counted in its own size.
 pub type Key = (u32, [i32; 2]);
@@ -297,6 +297,11 @@ impl Pictures {
     /// What of the document is not drawn, or not as it will be.
     pub fn lacks(&self) -> &[Lack] {
         self.plan.as_ref().map_or(&[], |plan| plan.lacks())
+    }
+
+    /// Somebody else draws: what was made for that is not needed.
+    pub fn rest(&mut self) {
+        self.tiles.clear();
     }
 
     /// Some of what is seen is not on this computer, or cannot be read.

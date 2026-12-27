@@ -108,6 +108,177 @@
         [85.33, 410.0, 70.0, 11.33],
         [66.67, 429.33, 12.0, 11.33],
         [85.33, 430.0, 69.33, 11.33]
+      ],
+      "controls": [
+        {
+          "label": "拼贴工具",
+          "english": "Pattern Tile Tool",
+          "rect": [6.0, 47.33, 29.33, 26.0],
+          "value": "灰显",
+          "measurement": "外框"
+        },
+        {
+          "label": "生成图案",
+          "english": "Generate Patterns",
+          "rect": [208.67, 47.33, 88.0, 28.0],
+          "value": "可见，未点",
+          "measurement": "外框"
+        },
+        {
+          "label": "名称",
+          "english": "Name",
+          "rect": [65.33, 86.67, 231.33, 21.33],
+          "value": "灰显，空",
+          "measurement": "外框",
+          "editorRect": [70.0, 90.0, 223.33, 14.67]
+        },
+        {
+          "label": "拼贴类型",
+          "english": "Tile Type",
+          "rect": [65.33, 112.67, 174.67, 21.33],
+          "value": "灰显，网格",
+          "measurement": "外框"
+        },
+        {
+          "label": "砖形位移",
+          "english": "Brick Offset",
+          "rect": [65.33, 138.67, 92.67, 21.33],
+          "value": "灰显，1/2",
+          "measurement": "外框"
+        },
+        {
+          "label": "预览",
+          "english": "Preview",
+          "rect": [244.67, 112.67, 52.0, 52.0],
+          "value": "仅见边框",
+          "measurement": "外框"
+        },
+        {
+          "label": "宽度",
+          "english": "Width",
+          "rect": [65.33, 176.67, 91.33, 21.33],
+          "value": "灰显，100 pt",
+          "measurement": "外框",
+          "editorRect": [68.67, 180.0, 84.67, 14.67]
+        },
+        {
+          "label": "高度",
+          "english": "Height",
+          "rect": [65.33, 202.67, 91.33, 21.33],
+          "value": "灰显，100 pt",
+          "measurement": "外框",
+          "editorRect": [68.67, 206.0, 84.67, 14.67]
+        },
+        {
+          "label": "宽高联动",
+          "english": "Link dimensions",
+          "rect": [168.0, 192.67, 14.0, 16.0],
+          "value": "断开，暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "将拼贴调整为图稿大小",
+          "english": "Size Tile to Art",
+          "rect": [66.67, 230.0, 12.0, 12.0],
+          "value": "灰显，未勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "将拼贴与图稿一起移动",
+          "english": "Move Tile with Art",
+          "rect": [66.67, 250.0, 12.0, 12.0],
+          "value": "灰显，已勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "水平间距",
+          "english": "Horizontal Spacing",
+          "rect": [65.33, 268.67, 91.33, 21.33],
+          "value": "灰显，0 pt",
+          "measurement": "外框",
+          "editorRect": [68.67, 272.0, 84.67, 14.67]
+        },
+        {
+          "label": "垂直间距",
+          "english": "Vertical Spacing",
+          "rect": [65.33, 294.67, 91.33, 21.33],
+          "value": "灰显，0 pt",
+          "measurement": "外框",
+          "editorRect": [68.67, 298.0, 84.67, 14.67]
+        },
+        {
+          "label": "间距联动",
+          "english": "Link spacing",
+          "rect": [168.0, 284.67, 14.0, 16.0],
+          "value": "断开，暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "水平重叠 1",
+          "english": "Horizontal overlap 1",
+          "rect": [65.33, 322.0, 22.67, 22.0],
+          "value": "暗",
+          "measurement": "外框"
+        },
+        {
+          "label": "水平重叠 2",
+          "english": "Horizontal overlap 2",
+          "rect": [88.0, 322.0, 22.67, 22.0],
+          "value": "暗",
+          "measurement": "外框"
+        },
+        {
+          "label": "垂直重叠 1",
+          "english": "Vertical overlap 1",
+          "rect": [115.33, 320.67, 22.67, 22.0],
+          "value": "暗",
+          "measurement": "外框"
+        },
+        {
+          "label": "垂直重叠 2",
+          "english": "Vertical overlap 2",
+          "rect": [138.0, 320.67, 22.67, 22.0],
+          "value": "暗",
+          "measurement": "外框"
+        },
+        {
+          "label": "份数",
+          "english": "Copies",
+          "rect": [65.33, 356.0, 68.67, 21.33],
+          "value": "灰显，5 × 5",
+          "measurement": "外框"
+        },
+        {
+          "label": "副本变暗至",
+          "english": "Dim Copies to",
+          "rect": [66.67, 386.0, 12.0, 12.0],
+          "value": "灰显，已勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "变暗比例",
+          "english": "Dim percentage",
+          "rect": [155.33, 382.67, 63.33, 20.67],
+          "value": "70%，白字",
+          "measurement": "外框",
+          "editorRect": [158.0, 385.33, 39.33, 14.67]
+        },
+        {
+          "label": "显示拼贴边缘",
+          "english": "Show Tile Edge",
+          "rect": [66.67, 409.33, 12.0, 12.0],
+          "value": "灰显，已勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "显示色板边界",
+          "english": "Show Swatch Bounds",
+          "rect": [66.67, 429.33, 12.0, 12.0],
+          "value": "灰显，未勾",
+          "measurement": "外框"
+        }
       ]
     },
     "min": {
@@ -203,7 +374,8 @@
         [85.33, 410.0, 70.0, 11.33],
         [66.67, 429.33, 12.0, 11.33],
         [85.33, 430.0, 69.33, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "wide": {
       "screenshot": "pattern-options-wide.png",
@@ -298,7 +470,8 @@
         [85.33, 410.0, 70.0, 11.33],
         [66.67, 429.33, 12.0, 11.33],
         [85.33, 430.0, 69.33, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "fold": {
       "screenshot": "pattern-options-fold.png",
@@ -650,5 +823,10 @@
         "title": "标签右键菜单 / Tab Menu"
       }
     }
-  }
+  },
+  "controlNotes": [
+    "矩形从浮窗左上角起算，依次为左、上、宽、高。外框取边线，图案和文字取可见内容。系统 150% 换算至 100%，单位 px。英文为对照译名。仅凭图形不能确定功能的控件，按外观和次序区分。",
+    "未选对象，向内和向外拖动右下角后，三张面板截图的尺寸、逐像素颜色和原生文本区位置都相同。下表同时适用于平常、向内拖后和向外拖后。",
+    "四个重叠图案只测了两组的可见框，单项按中线等分。灰显区内唯一仍有白字的数值是 70%。未试输入。"
+  ]
 }

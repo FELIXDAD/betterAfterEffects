@@ -65,6 +65,7 @@
       "controls": [
         {
           "label": "粒度",
+          "english": "Graininess",
           "value": "6",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -74,6 +75,7 @@
         },
         {
           "label": "发光量",
+          "english": "Glow Amount",
           "value": "10",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -83,6 +85,7 @@
         },
         {
           "label": "清除数量",
+          "english": "Clear Amount",
           "value": "15",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -116,6 +119,7 @@
       "controls": [
         {
           "label": "波纹大小",
+          "english": "Ripple Size",
           "value": "9",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -125,6 +129,7 @@
         },
         {
           "label": "波纹幅度",
+          "english": "Ripple Magnitude",
           "value": "9",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -156,6 +161,7 @@
       "controls": [
         {
           "label": "扭曲度",
+          "english": "Distortion",
           "value": "5",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -165,6 +171,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "3",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -174,6 +181,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "磨砂",
           "rect": [2364.67, 234.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -181,6 +189,7 @@
         },
         {
           "label": "缩放",
+          "english": "Scaling",
           "value": "100%",
           "rect": [2440.67, 269.33, 50.0, 14.0],
           "kind": "Edit",
@@ -190,6 +199,7 @@
         },
         {
           "label": "反相",
+          "english": "Invert",
           "value": "关",
           "rect": [2309.33, 308.0, 69.33, 16.0],
           "kind": "Button",
@@ -223,6 +233,7 @@
       "controls": [
         {
           "label": "喷色半径",
+          "english": "Spray Radius",
           "value": "10",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -232,6 +243,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "5",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -263,6 +275,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "12",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -272,6 +285,7 @@
         },
         {
           "label": "喷色半径",
+          "english": "Spray Radius",
           "value": "7",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -281,6 +295,7 @@
         },
         {
           "label": "描边方向",
+          "english": "Stroke Direction",
           "value": "右对角线",
           "rect": [2383.33, 234.0, 131.33, 20.0],
           "kind": "ComboBox",
@@ -311,6 +326,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -320,6 +336,7 @@
         },
         {
           "label": "深色强度",
+          "english": "Dark Intensity",
           "value": "20",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -329,6 +346,7 @@
         },
         {
           "label": "光照强度",
+          "english": "Light Intensity",
           "value": "10",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -362,6 +380,7 @@
       "controls": [
         {
           "label": "边缘宽度",
+          "english": "Edge Width",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -371,6 +390,7 @@
         },
         {
           "label": "边缘亮度",
+          "english": "Edge Brightness",
           "value": "38",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -380,6 +400,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "5",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -413,6 +434,7 @@
       "controls": [
         {
           "label": "方向平衡",
+          "english": "Direction Balance",
           "value": "50",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -422,6 +444,7 @@
         },
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "15",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -431,6 +454,7 @@
         },
         {
           "label": "锐化程度",
+          "english": "Sharpness",
           "value": "3",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -464,6 +488,7 @@
       "controls": [
         {
           "label": "平衡",
+          "english": "Balance",
           "value": "5",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -473,6 +498,7 @@
         },
         {
           "label": "黑色强度",
+          "english": "Black Intensity",
           "value": "6",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -482,6 +508,7 @@
         },
         {
           "label": "白色强度",
+          "english": "White Intensity",
           "value": "2",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -515,6 +542,7 @@
       "controls": [
         {
           "label": "描边宽度",
+          "english": "Stroke Width",
           "value": "10",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -524,6 +552,7 @@
         },
         {
           "label": "描边压力",
+          "english": "Stroke Pressure",
           "value": "2",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -533,6 +562,7 @@
         },
         {
           "label": "对比度",
+          "english": "Contrast",
           "value": "16",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -566,6 +596,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "9",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -575,6 +606,7 @@
         },
         {
           "label": "锐化程度",
+          "english": "Sharpness",
           "value": "6",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -584,6 +616,7 @@
         },
         {
           "label": "强度",
+          "english": "Intensity",
           "value": "1",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -617,6 +650,7 @@
       "controls": [
         {
           "label": "图像平衡",
+          "english": "Image Balance",
           "value": "25",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -626,6 +660,7 @@
         },
         {
           "label": "粒度",
+          "english": "Graininess",
           "value": "10",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -635,6 +670,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "11",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -668,6 +704,7 @@
       "controls": [
         {
           "label": "大小",
+          "english": "Size",
           "value": "1",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -677,6 +714,7 @@
         },
         {
           "label": "对比度",
+          "english": "Contrast",
           "value": "5",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -686,6 +724,7 @@
         },
         {
           "label": "图案类型",
+          "english": "Pattern Type",
           "value": "网点",
           "rect": [2383.33, 234.0, 131.33, 20.0],
           "kind": "ComboBox",
@@ -716,6 +755,7 @@
       "controls": [
         {
           "label": "明/暗平衡",
+          "english": "Light / Dark Balance",
           "value": "25",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -725,6 +765,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "5",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -756,6 +797,7 @@
       "controls": [
         {
           "label": "细节",
+          "english": "Detail",
           "value": "13",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -765,6 +807,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "3",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -774,6 +817,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "下",
           "rect": [2359.33, 234.0, 155.33, 20.0],
           "kind": "ComboBox",
@@ -804,6 +848,7 @@
       "controls": [
         {
           "label": "细节",
+          "english": "Detail",
           "value": "7",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -813,6 +858,7 @@
         },
         {
           "label": "暗度",
+          "english": "Darkness",
           "value": "8",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -844,6 +890,7 @@
       "controls": [
         {
           "label": "图像平衡",
+          "english": "Image Balance",
           "value": "25",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -853,6 +900,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "11",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -862,6 +910,7 @@
         },
         {
           "label": "对比度",
+          "english": "Contrast",
           "value": "17",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -895,6 +944,7 @@
       "controls": [
         {
           "label": "纤维长度",
+          "english": "Fiber Length",
           "value": "15",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -904,6 +954,7 @@
         },
         {
           "label": "亮度",
+          "english": "Brightness",
           "value": "60",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -913,6 +964,7 @@
         },
         {
           "label": "对比度",
+          "english": "Contrast",
           "value": "80",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -946,6 +998,7 @@
       "controls": [
         {
           "label": "炭笔粗细",
+          "english": "Charcoal Thickness",
           "value": "1",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -955,6 +1008,7 @@
         },
         {
           "label": "细节",
+          "english": "Detail",
           "value": "5",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -964,6 +1018,7 @@
         },
         {
           "label": "明/暗平衡",
+          "english": "Light / Dark Balance",
           "value": "50",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -997,6 +1052,7 @@
       "controls": [
         {
           "label": "前景色阶",
+          "english": "Foreground Level",
           "value": "11",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1006,6 +1062,7 @@
         },
         {
           "label": "背景色阶",
+          "english": "Background Level",
           "value": "7",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1015,6 +1072,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "画布",
           "rect": [2364.67, 234.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1022,6 +1080,7 @@
         },
         {
           "label": "缩放",
+          "english": "Scaling",
           "value": "100%",
           "rect": [2440.67, 269.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1031,6 +1090,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "4",
           "rect": [2440.67, 311.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1040,6 +1100,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "上",
           "rect": [2377.33, 352.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1047,6 +1108,7 @@
         },
         {
           "label": "反相",
+          "english": "Invert",
           "value": "关",
           "rect": [2309.33, 384.0, 69.33, 16.0],
           "kind": "Button",
@@ -1083,6 +1145,7 @@
       "controls": [
         {
           "label": "图像平衡",
+          "english": "Image Balance",
           "value": "20",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1092,6 +1155,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "2",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1101,6 +1165,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "上",
           "rect": [2359.33, 234.0, 155.33, 20.0],
           "kind": "ComboBox",
@@ -1131,6 +1196,7 @@
       "controls": [
         {
           "label": "炭笔区",
+          "english": "Charcoal Area",
           "value": "6",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1140,6 +1206,7 @@
         },
         {
           "label": "粉笔区",
+          "english": "Chalk Area",
           "value": "6",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1149,6 +1216,7 @@
         },
         {
           "label": "描边压力",
+          "english": "Stroke Pressure",
           "value": "1",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1182,6 +1250,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "15",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1191,6 +1260,7 @@
         },
         {
           "label": "明/暗平衡",
+          "english": "Light / Dark Balance",
           "value": "50",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1200,6 +1270,7 @@
         },
         {
           "label": "描边方向",
+          "english": "Stroke Direction",
           "value": "右对角线",
           "rect": [2383.33, 234.0, 131.33, 20.0],
           "kind": "ComboBox",
@@ -1230,6 +1301,7 @@
       "controls": [
         {
           "label": "浓度",
+          "english": "Density",
           "value": "12",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1239,6 +1311,7 @@
         },
         {
           "label": "前景色阶",
+          "english": "Foreground Level",
           "value": "40",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1248,6 +1321,7 @@
         },
         {
           "label": "背景色阶",
+          "english": "Background Level",
           "value": "5",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1281,6 +1355,7 @@
       "controls": [
         {
           "label": "细节",
+          "english": "Detail",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1290,6 +1365,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "7",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1321,6 +1397,7 @@
       "controls": [
         {
           "label": "方形大小",
+          "english": "Square Size",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1330,6 +1407,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "8",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1361,6 +1439,7 @@
       "controls": [
         {
           "label": "单元格大小",
+          "english": "Cell Size",
           "value": "10",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1370,6 +1449,7 @@
         },
         {
           "label": "边框粗细",
+          "english": "Border Thickness",
           "value": "4",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1379,6 +1459,7 @@
         },
         {
           "label": "光照强度",
+          "english": "Light Intensity",
           "value": "3",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1412,6 +1493,7 @@
       "controls": [
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "画布",
           "rect": [2364.67, 150.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1419,6 +1501,7 @@
         },
         {
           "label": "缩放",
+          "english": "Scaling",
           "value": "100%",
           "rect": [2440.67, 185.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1428,6 +1511,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "4",
           "rect": [2440.67, 227.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1437,6 +1521,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "上",
           "rect": [2377.33, 268.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1444,6 +1529,7 @@
         },
         {
           "label": "反相",
+          "english": "Invert",
           "value": "关",
           "rect": [2309.33, 300.0, 69.33, 16.0],
           "kind": "Button",
@@ -1476,6 +1562,7 @@
       "controls": [
         {
           "label": "强度",
+          "english": "Intensity",
           "value": "20",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1485,6 +1572,7 @@
         },
         {
           "label": "对比度",
+          "english": "Contrast",
           "value": "53",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1494,6 +1582,7 @@
         },
         {
           "label": "颗粒类型",
+          "english": "Grain Type",
           "value": "常规",
           "rect": [2383.33, 234.0, 131.33, 20.0],
           "kind": "ComboBox",
@@ -1524,6 +1613,7 @@
       "controls": [
         {
           "label": "拼贴大小",
+          "english": "Tile Size",
           "value": "12",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1533,6 +1623,7 @@
         },
         {
           "label": "缝隙宽度",
+          "english": "Grout Width",
           "value": "3",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1542,6 +1633,7 @@
         },
         {
           "label": "加亮缝隙",
+          "english": "Lighten Grout",
           "value": "9",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1575,6 +1667,7 @@
       "controls": [
         {
           "label": "裂缝间距",
+          "english": "Crack Spacing",
           "value": "15",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1584,6 +1677,7 @@
         },
         {
           "label": "裂缝深度",
+          "english": "Crack Depth",
           "value": "6",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1593,6 +1687,7 @@
         },
         {
           "label": "裂缝亮度",
+          "english": "Crack Brightness",
           "value": "9",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1626,6 +1721,7 @@
       "controls": [
         {
           "label": "高光强度",
+          "english": "Highlight Intensity",
           "value": "15",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1635,6 +1731,7 @@
         },
         {
           "label": "细节",
+          "english": "Detail",
           "value": "9",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1644,6 +1741,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "7",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1677,6 +1775,7 @@
       "controls": [
         {
           "label": "画笔大小",
+          "english": "Brush Size",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1686,6 +1785,7 @@
         },
         {
           "label": "画笔细节",
+          "english": "Brush Detail",
           "value": "8",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1695,6 +1795,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "1",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1728,6 +1829,7 @@
       "controls": [
         {
           "label": "画笔大小",
+          "english": "Brush Size",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1737,6 +1839,7 @@
         },
         {
           "label": "画笔细节",
+          "english": "Brush Detail",
           "value": "8",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1746,6 +1849,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "1",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1779,6 +1883,7 @@
       "controls": [
         {
           "label": "画笔大小",
+          "english": "Brush Size",
           "value": "6",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1788,6 +1893,7 @@
         },
         {
           "label": "纹理覆盖",
+          "english": "Texture Coverage",
           "value": "16",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1797,6 +1903,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "画布",
           "rect": [2364.67, 234.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1804,6 +1911,7 @@
         },
         {
           "label": "缩放",
+          "english": "Scaling",
           "value": "100%",
           "rect": [2440.67, 269.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1813,6 +1921,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "4",
           "rect": [2440.67, 311.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1822,6 +1931,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "上",
           "rect": [2377.33, 352.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -1829,6 +1939,7 @@
         },
         {
           "label": "反相",
+          "english": "Invert",
           "value": "关",
           "rect": [2309.33, 384.0, 69.33, 16.0],
           "kind": "Button",
@@ -1865,6 +1976,7 @@
       "controls": [
         {
           "label": "铅笔宽度",
+          "english": "Pencil Width",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1874,6 +1986,7 @@
         },
         {
           "label": "描边压力",
+          "english": "Stroke Pressure",
           "value": "8",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1883,6 +1996,7 @@
         },
         {
           "label": "纸张亮度",
+          "english": "Paper Brightness",
           "value": "25",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1916,6 +2030,7 @@
       "controls": [
         {
           "label": "色阶数",
+          "english": "Number of Levels",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1925,6 +2040,7 @@
         },
         {
           "label": "边缘简化度",
+          "english": "Edge Simplicity",
           "value": "4",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1934,6 +2050,7 @@
         },
         {
           "label": "边缘逼真度",
+          "english": "Edge Fidelity",
           "value": "2",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1967,6 +2084,7 @@
       "controls": [
         {
           "label": "画笔细节",
+          "english": "Brush Detail",
           "value": "9",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1976,6 +2094,7 @@
         },
         {
           "label": "阴影强度",
+          "english": "Shadow Intensity",
           "value": "1",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -1985,6 +2104,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "1",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2018,6 +2138,7 @@
       "controls": [
         {
           "label": "边缘厚度",
+          "english": "Edge Thickness",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2027,6 +2148,7 @@
         },
         {
           "label": "边缘强度",
+          "english": "Edge Intensity",
           "value": "1",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2036,6 +2158,7 @@
         },
         {
           "label": "海报化",
+          "english": "Posterization",
           "value": "2",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2069,6 +2192,7 @@
       "controls": [
         {
           "label": "画笔大小",
+          "english": "Brush Size",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2078,6 +2202,7 @@
         },
         {
           "label": "清晰度",
+          "english": "Sharpness",
           "value": "12",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2087,6 +2212,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "5",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2120,6 +2246,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2129,6 +2256,7 @@
         },
         {
           "label": "高光区域",
+          "english": "Highlight Area",
           "value": "0",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2138,6 +2266,7 @@
         },
         {
           "label": "强度",
+          "english": "Intensity",
           "value": "10",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2171,6 +2300,7 @@
       "controls": [
         {
           "label": "描边长度",
+          "english": "Stroke Length",
           "value": "18",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2180,6 +2310,7 @@
         },
         {
           "label": "描边细节",
+          "english": "Stroke Detail",
           "value": "5",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2189,6 +2320,7 @@
         },
         {
           "label": "纹理",
+          "english": "Texture",
           "value": "画布",
           "rect": [2364.67, 234.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -2196,6 +2328,7 @@
         },
         {
           "label": "缩放",
+          "english": "Scaling",
           "value": "100%",
           "rect": [2440.67, 269.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2205,6 +2338,7 @@
         },
         {
           "label": "凸现",
+          "english": "Relief",
           "value": "20",
           "rect": [2440.67, 311.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2214,6 +2348,7 @@
         },
         {
           "label": "光照",
+          "english": "Light",
           "value": "下",
           "rect": [2377.33, 352.0, 120.0, 20.0],
           "kind": "ComboBox",
@@ -2221,6 +2356,7 @@
         },
         {
           "label": "反相",
+          "english": "Invert",
           "value": "关",
           "rect": [2309.33, 384.0, 69.33, 16.0],
           "kind": "Button",
@@ -2257,6 +2393,7 @@
       "controls": [
         {
           "label": "画笔大小",
+          "english": "Brush Size",
           "value": "8",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2266,6 +2403,7 @@
         },
         {
           "label": "锐化程度",
+          "english": "Sharpness",
           "value": "7",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2275,6 +2413,7 @@
         },
         {
           "label": "画笔类型",
+          "english": "Brush Type",
           "value": "简单",
           "rect": [2383.33, 234.0, 131.33, 20.0],
           "kind": "ComboBox",
@@ -2305,6 +2444,7 @@
       "controls": [
         {
           "label": "颗粒",
+          "english": "Grain",
           "value": "4",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2314,6 +2454,7 @@
         },
         {
           "label": "高光区域",
+          "english": "Highlight Area",
           "value": "12",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2323,6 +2464,7 @@
         },
         {
           "label": "强度",
+          "english": "Intensity",
           "value": "4",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2356,6 +2498,7 @@
       "controls": [
         {
           "label": "描边大小",
+          "english": "Stroke Size",
           "value": "25",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2365,6 +2508,7 @@
         },
         {
           "label": "描边细节",
+          "english": "Stroke Detail",
           "value": "3",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2374,6 +2518,7 @@
         },
         {
           "label": "软化度",
+          "english": "Softness",
           "value": "0",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2407,6 +2552,7 @@
       "controls": [
         {
           "label": "发光大小",
+          "english": "Glow Size",
           "value": "5",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2416,6 +2562,7 @@
         },
         {
           "label": "发光亮度",
+          "english": "Glow Brightness",
           "value": "15",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2425,6 +2572,7 @@
         },
         {
           "label": "发光颜色",
+          "english": "Glow Color",
           "value": "#0000FF",
           "rect": [2377.33, 234.0, 32.0, 32.0],
           "kind": "Swatch",
@@ -2455,6 +2603,7 @@
       "controls": [
         {
           "label": "边缘宽度",
+          "english": "Edge Width",
           "value": "2",
           "rect": [2456.67, 151.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2464,6 +2613,7 @@
         },
         {
           "label": "边缘亮度",
+          "english": "Edge Brightness",
           "value": "6",
           "rect": [2456.67, 193.33, 50.0, 14.0],
           "kind": "Edit",
@@ -2473,6 +2623,7 @@
         },
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "value": "5",
           "rect": [2456.67, 235.33, 50.0, 14.0],
           "kind": "Edit",
@@ -3201,5 +3352,6 @@
       "result": "回到原文档，选中项仍为 A。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

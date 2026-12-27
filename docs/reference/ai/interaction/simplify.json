@@ -44,31 +44,37 @@
       "controls": [
         {
           "label": "拖柄",
+          "english": "Drag handle",
           "rect": [6.0, 4.67, 4.0, 26.67],
           "value": "纵条"
         },
         {
           "label": "左端示意",
+          "english": "Left illustration",
           "rect": [20.67, 10.0, 16.67, 16.67],
           "value": "平滑曲线"
         },
         {
           "label": "滑杆",
+          "english": "Slider",
           "rect": [46.0, 12.0, 98.0, 12.0],
           "value": "中心距条左边 117.33 px"
         },
         {
           "label": "右端示意",
+          "english": "Right illustration",
           "rect": [148.67, 10.0, 16.67, 16.67],
           "value": "带多个点的曲线"
         },
         {
           "label": "自动简化图形",
+          "english": "Auto Simplify icon",
           "rect": [180.67, 9.33, 16.67, 18.0],
           "value": "含字母 A"
         },
         {
           "label": "选项",
+          "english": "Options",
           "rect": [212.67, 10.0, 16.67, 16.67],
           "value": "齿轮"
         }
@@ -171,5 +177,6 @@
       "result": "窗口关闭，浮动条仍在，滑块回到初始位置。此时路径对象仍有 21 点。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

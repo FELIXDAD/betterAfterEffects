@@ -42,21 +42,25 @@
       "controls": [
         {
           "label": "选取标记设计",
+          "english": "Select marker design",
           "rect": [22.67, 70.67, 200.0, 201.33],
           "value": "无"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [232.0, 70.67, 100.67, 100.67],
           "value": "空，深底"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [143.33, 294.0, 92.67, 26.0],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [240.0, 294.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -90,21 +94,25 @@
       "controls": [
         {
           "label": "选取标记设计",
+          "english": "Select marker design",
           "rect": [22.67, 70.67, 200.0, 201.33],
           "value": "新建设计，蓝框"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [232.0, 70.67, 100.67, 100.67],
           "value": "白底红矩形"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [143.33, 294.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [240.0, 294.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -146,5 +154,6 @@
       "result": "关闭窗口，图表仍选中。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

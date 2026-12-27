@@ -129,132 +129,158 @@
     {
       "label": "缩放",
       "rect": [22.67, 59.33, 387.33, 87.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Scale"
     },
     {
       "label": "水平滑轨",
       "rect": [92.0, 80.67, 148.67, 12.67],
-      "value": "圆钮在中点"
+      "value": "圆钮在中点",
+      "english": "Horizontal slider"
     },
     {
       "label": "水平缩放",
       "rect": [246.67, 77.33, 76.67, 20.0],
-      "value": "100%，全选"
+      "value": "100%，全选",
+      "english": "Horizontal scale"
     },
     {
       "label": "垂直滑轨",
       "rect": [92.0, 116.0, 148.67, 12.0],
-      "value": "圆钮在中点"
+      "value": "圆钮在中点",
+      "english": "Vertical slider"
     },
     {
       "label": "垂直缩放",
       "rect": [246.67, 112.0, 76.67, 20.0],
-      "value": "100%"
+      "value": "100%",
+      "english": "Vertical scale"
     },
     {
       "label": "缩放联动",
       "rect": [368.67, 96.67, 15.33, 16.0],
-      "value": "斜线断链"
+      "value": "斜线断链",
+      "english": "Link scale values"
     },
     {
       "label": "移动",
       "rect": [22.67, 169.33, 387.33, 87.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Move"
     },
     {
       "label": "水平滑轨",
       "rect": [92.0, 190.67, 168.67, 12.67],
-      "value": "圆钮在中点"
+      "value": "圆钮在中点",
+      "english": "Horizontal slider"
     },
     {
       "label": "水平移动",
       "rect": [266.67, 187.33, 76.67, 20.0],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Horizontal move"
     },
     {
       "label": "垂直滑轨",
       "rect": [92.0, 226.0, 168.67, 12.0],
-      "value": "圆钮在中点"
+      "value": "圆钮在中点",
+      "english": "Vertical slider"
     },
     {
       "label": "垂直移动",
       "rect": [266.67, 222.0, 76.67, 20.0],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Vertical move"
     },
     {
       "label": "旋转",
       "rect": [22.67, 279.33, 387.33, 68.67],
-      "value": "分组"
+      "value": "分组",
+      "english": "Rotate"
     },
     {
       "label": "方向盘",
       "rect": [92.0, 297.33, 34.0, 34.67],
-      "value": "指向右"
+      "value": "指向右",
+      "english": "Angle dial"
     },
     {
       "label": "角度",
       "rect": [132.67, 305.33, 57.33, 20.0],
-      "value": "0°"
+      "value": "0°",
+      "english": "Angle"
     },
     {
       "label": "选项",
       "rect": [22.67, 370.0, 387.33, 140.67],
-      "value": "分组"
+      "value": "分组",
+      "english": "Options"
     },
     {
       "label": "变换对象",
       "rect": [33.33, 389.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Transform Objects"
     },
     {
       "label": "变换图案",
       "rect": [33.33, 414.0, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Transform Patterns"
     },
     {
       "label": "缩放描边和效果",
       "rect": [33.33, 439.33, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Scale Strokes & Effects"
     },
     {
       "label": "镜像 X",
       "rect": [249.33, 389.33, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Reflect X"
     },
     {
       "label": "镜像 Y",
       "rect": [249.33, 414.0, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Reflect Y"
     },
     {
       "label": "随机",
       "rect": [249.33, 439.33, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Random"
     },
     {
       "label": "九点定位器",
       "rect": [32.0, 474.67, 19.33, 19.33],
-      "value": "中心亮"
+      "value": "中心亮",
+      "english": "Nine-point reference"
     },
     {
       "label": "副本",
       "rect": [228.0, 475.33, 57.33, 20.67],
-      "value": "0"
+      "value": "0",
+      "english": "Copies"
     },
     {
       "label": "预览",
       "rect": [23.33, 539.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [221.33, 533.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [318.0, 533.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -285,5 +311,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

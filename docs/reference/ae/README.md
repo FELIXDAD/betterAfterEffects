@@ -29,6 +29,7 @@
 | [`render-output.json`](render-output.json) | 渲染设置与输出模块模板列表、`STRING_SETTABLE` 可设置键与取值范围、当前默认值 | 渲染设置 6 模板 / 17 键；输出模块 18 模板 / 11 键 |
 | [`shortcuts.json`](shortcuts.json) / [`shortcuts.md`](shortcuts.md) | 默认键盘快捷键（不含用户自定义覆盖），按上下文分组 | 32 个上下文，669 条命令 |
 | [`working-spaces.md`](working-spaces.md) | 工程的工作空间：AE 有哪些，BAE 有哪些 | BAE 13 个，还没有的 96 个；PQ、HLG 的 100% 白是多少尼特，ACEScct 里素材怎么进来 |
+| [`aep-versions.md`](aep-versions.md) | 各版本 AE 的 `.aep` 差在哪，AE 2026 打开和转换旧工程时怎么做 | AE 11 到 26 |
 | [`menus.json`](menus.json) / [`menus.md`](menus.md) | 主窗口完整菜单树（含快捷键提示与 Win32 Command ID） | 9 个顶层菜单，94 个子菜单，867 个菜单项 |
 | [`panels-tools.md`](panels-tools.md) | 工具列表（来自 `CEggAppTool`）、面板列表（来自「窗口」菜单）与内置工作区 | 27 项工具/Gizmo、8 个核心面板、25 个功能面板、2 个内置 ScriptUI 面板、16 个工作区 |
 | [`preferences.json`](preferences.json) | 脱敏后的 AE 首选项分区、键名与默认值/占位类型 | 128 个分区，975 个键 |

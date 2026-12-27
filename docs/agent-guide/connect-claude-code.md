@@ -81,7 +81,7 @@ bae mcp 片头.aep                             # 不会自动保存；脚本 app
 bae mcp 片头.bae --create --from 片头.aep    # 从这个 .aep 开始，存成新的 .bae，之后自动保存
 ```
 
-脚本里 `app.open(new File(…))`、`app.newProject()`、`app.project.save(new File(…))`、`app.project.close(…)` 不开窗口也能用，`.aep`、`.bae`、`.baez` 都行；打开以后脚本接着在新打开的工程里跑。打开的工程有没存的改动时，要先存，或者用 `app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)` 丢掉。这几样不能放进 `command_batch`。
+脚本里 `app.open(new File(…))`、`app.newProject()`、`app.project.save(new File(…))`、`app.project.close(…)` 不开窗口也能用，`.aep`、`.bae`、`.baez` 都行；打开以后脚本接着在新打开的工程里跑。打开的是旧版 AE（25.x 和更早）存的 `.aep` 时，和 AE 2026 一样算“已转换”，`app.project.file` 是 `null`，第一次保存要写文件名，原文件不动。打开的工程有没存的改动时，要先存，或者用 `app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)` 丢掉。这几样不能放进 `command_batch`。
 
 `bae render`、`bae export-json`、`bae pack` 也直接收 `.aep`。`bae render` 不写 `--depth` 时用工程自己的位深。
 

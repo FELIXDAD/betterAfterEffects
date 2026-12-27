@@ -1268,10 +1268,10 @@ fn mac_extended_key(key: egui::Key) -> Option<Code> {
 #[cfg(target_os = "macos")]
 fn about_metadata() -> AboutMetadata {
     AboutMetadata {
-        name: Some(bae_platform::product().name.to_owned()),
+        name: Some(crate::ui::program_name()),
         version: Some(bae_platform::VERSION.to_owned()),
         license: Some("Apache-2.0".to_owned()),
-        comments: Some(tr("GPU-first motion graphics and compositing.").to_owned()),
+        comments: Some(crate::ui::about().to_owned()),
         ..Default::default()
     }
 }

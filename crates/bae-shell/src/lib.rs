@@ -22,6 +22,7 @@ mod autosave;
 mod cep;
 mod collab;
 mod document;
+mod elsewhere;
 mod emergency;
 mod expr_corpus;
 mod file_association;

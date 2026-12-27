@@ -1010,67 +1010,80 @@
     {
       "label": "样式",
       "rect": [91.33, 52.0, 144.0, 21.33],
-      "value": "图形加样式名"
+      "value": "图形加样式名",
+      "english": "Style"
     },
     {
       "label": "水平",
       "rect": [92.67, 84.67, 12.67, 12.67],
-      "value": "选中，鱼眼和膨胀时灰"
+      "value": "选中，鱼眼和膨胀时灰",
+      "english": "Horizontal"
     },
     {
       "label": "垂直",
       "rect": [169.33, 84.0, 13.33, 13.33],
-      "value": "未选，鱼眼和膨胀时灰"
+      "value": "未选，鱼眼和膨胀时灰",
+      "english": "Vertical"
     },
     {
       "label": "弯曲滑轨",
       "rect": [92.0, 112.0, 199.33, 12.0],
-      "value": "蓝色圆钮中心 x≈239.33"
+      "value": "蓝色圆钮中心 x≈239.33",
+      "english": "Bend slider"
     },
     {
       "label": "弯曲",
       "rect": [297.33, 108.0, 58.0, 20.0],
-      "value": "50%，文字全选"
+      "value": "50%，文字全选",
+      "english": "Bend"
     },
     {
       "label": "扭曲",
       "rect": [22.67, 145.33, 344.0, 83.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Distortion"
     },
     {
       "label": "水平滑轨",
       "rect": [92.0, 167.33, 199.33, 12.0],
-      "value": "空心钮居中"
+      "value": "空心钮居中",
+      "english": "Horizontal slider"
     },
     {
       "label": "水平扭曲",
       "rect": [297.33, 163.33, 58.0, 20.0],
-      "value": "0%"
+      "value": "0%",
+      "english": "Horizontal distortion"
     },
     {
       "label": "垂直滑轨",
       "rect": [92.0, 197.33, 199.33, 12.0],
-      "value": "空心钮居中"
+      "value": "空心钮居中",
+      "english": "Vertical slider"
     },
     {
       "label": "垂直扭曲",
       "rect": [297.33, 193.33, 58.0, 20.0],
-      "value": "0%"
+      "value": "0%",
+      "english": "Vertical distortion"
     },
     {
       "label": "预览",
       "rect": [23.33, 256.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [177.33, 250.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [274.0, 250.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -1243,5 +1256,6 @@
       "result": "样式为扭转。水平选中，垂直未选。弯曲 50%，水平与垂直扭曲均 0%。 关闭后 A 保持选中。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

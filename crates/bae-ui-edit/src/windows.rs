@@ -268,6 +268,39 @@ mod tests {
         }
     }
 
+    /// Every menu a right click opens has its lines. (For a morning all of them were empty.)
+    #[test]
+    fn the_menus_have_their_lines() {
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let id = bae_ui::PanelId::from("edit_timeline");
+        let stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let resources = bae_app::Resources::default();
+        let all = tables().all().iter();
+        let own = all.filter_map(|w| Some((w, w.id.strip_prefix(CONTEXT)?)));
+        let mut menus = 0;
+        for (window, name) in own {
+            menus += 1;
+            let drawn = bae_ui::testing::drawn_menu_lines(&ctx, |ui| {
+                let mut requests = bae_ui::panel::PanelRequests::default();
+                let mut cx =
+                    PanelContext::new(&id, "Timeline", &stage, &author, &resources, &mut requests);
+                let of = (&PREMIERE, name);
+                assert!(menu(ui, &mut cx, of, &|_, _| State::default()).is_none());
+            });
+            let drawn: Vec<_> = drawn.into_iter().map(|line| line.label).collect();
+            let lines = window.parts.iter().flat_map(|p| &p.parts);
+            let lines = lines.filter(|p| matches!(p.kind, table::Kind::Item | table::Kind::Menu));
+            let lines: Vec<_> = lines.map(|p| p.name.get().to_owned()).collect();
+            assert!(!lines.is_empty(), "{name}");
+            // (A menu in it has an arrow behind its name.)
+            let same = |(drawn, line): (&String, &String)| drawn.starts_with(line.as_str());
+            assert_eq!(drawn.len(), lines.len(), "{name}: {drawn:?}");
+            assert!(drawn.iter().zip(&lines).all(same), "{name}: {drawn:?}");
+        }
+        assert!(menus >= 20, "{menus}");
+    }
+
     /// Pictures of all of them, where somebody wants them (docs/spec/table-windows.md).
     #[test]
     fn pictures_of_the_windows() {

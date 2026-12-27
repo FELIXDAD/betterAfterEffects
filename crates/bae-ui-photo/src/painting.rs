@@ -10,7 +10,7 @@ use bae_blocks::{Blocks, Record};
 use bae_model::tiles::Content;
 use bae_model::{BlockName, PrimPath, Stage, Tiles};
 use bae_photo::brush::Point;
-use bae_photo::commands::{Painter, StrokeParams};
+use bae_photo::commands::{Painter, Prints};
 use bae_photo::compose::Plan;
 use bae_photo::tiles::SIDE;
 use rayon::prelude::*;
@@ -18,6 +18,7 @@ use rustc_hash::FxHashMap;
 use serde_json::json;
 
 use crate::pictures::{Key, Made, Pictures, picture, stamp};
+use crate::screen::Card;
 
 /// Pixels that are in no store yet.
 pub type Records = FxHashMap<BlockName, Arc<Record>>;
@@ -35,9 +36,9 @@ pub struct Painted {
 }
 
 enum Say {
-    /// Whether the stroke before is not in the project yet: this one goes on top. And what the
-    /// undo calls it.
-    Begin(Box<Painter>, Blocks, View, bool, &'static str),
+    /// What is seen, if this thread makes the pictures. Whether the stroke before is not in the
+    /// project yet: this one goes on top. And what the undo calls it.
+    Begin(Box<Painter>, Blocks, Option<View>, bool, &'static str),
     Go(Vec<Point>),
     /// The document is another one, or seen from elsewhere.
     See(View),
@@ -54,11 +55,19 @@ struct View {
 
 enum Did {
     Ink(Painted, Vec<Made>),
-    /// The pen is up and the pixels are in the store: what is to be put where, and what that is
-    /// called.
-    Over(PrimPath, Vec<([i32; 2], Content)>, &'static str),
+    /// The pen is up and the pixels are in the store.
+    Over(Over),
     /// Pixels of somebody else are on their way still.
     NotHere,
+}
+
+struct Over {
+    to: PrimPath,
+    /// What is to be put where, and what that is called.
+    new: Vec<([i32; 2], Content)>,
+    step: &'static str,
+    /// The layer with it.
+    after: Tiles,
 }
 
 /// Of a canvas.
@@ -73,6 +82,8 @@ pub struct Painting {
     asked: Vec<PrimPath>,
     /// Something was said that ink comes of.
     waits: bool,
+    /// The graphics card shows the strokes that are open: this is where the last one prints.
+    prints: Option<Prints>,
     /// The document it is in; its revision, and how far off it is seen.
     photo: Option<PrimPath>,
     seen: (u64, u32),
@@ -91,24 +102,23 @@ impl Painting {
         self.down
     }
 
-    /// The pen is down. `params` without points; `step`: what the undo calls it. `Err`: why
-    /// nothing can be painted there.
+    /// The pen is down. `step`: what the undo calls it. `Err`: why nothing can be painted.
     pub fn begin(
         &mut self,
         ctx: &egui::Context,
-        stage: &Stage,
+        painter: Painter,
         blocks: &Blocks,
         pictures: &Pictures,
-        params: &StrokeParams,
+        screen: Option<&mut Card>,
         step: &'static str,
     ) -> Result<(), String> {
-        let painter = Painter::begin(stage, blocks.clone(), params);
-        let painter = painter.map_err(|e| e.to_string())?;
         let view = view(pictures).ok_or("there is no document")?;
-        let goes_on = self.open.contains(&params.to);
-        self.open.push(params.to.clone());
+        let goes_on = self.open.contains(painter.to());
+        self.open.push(painter.to().clone());
         self.down = true;
         self.photo = Some(view.photo.clone());
+        self.prints = screen.map(|screen| screen.begin(&painter));
+        let view = self.prints.is_none().then_some(view);
         let blocks = blocks.clone();
         self.say(
             ctx,
@@ -138,11 +148,22 @@ impl Painting {
     }
 
     /// The pen went there, in pixels of the document.
-    pub fn go(&mut self, points: Vec<Point>) {
-        if self.down && !points.is_empty() {
-            self.tell(Say::Go(points));
-            self.waits = true;
+    pub fn go(&mut self, points: Vec<Point>, screen: Option<&mut Card>) {
+        if !self.down || points.is_empty() {
+            return;
         }
+        match (&mut self.prints, screen) {
+            (Some(prints), Some(screen)) => {
+                screen.print(points.iter().flat_map(|p| prints.go(*p)).collect());
+            }
+            _ => self.waits = true,
+        }
+        self.tell(Say::Go(points));
+    }
+
+    /// Strokes are open that the graphics card does not know of, or that only it does.
+    pub fn is_by_card(&self) -> Option<bool> {
+        (!self.open.is_empty()).then_some(self.prints.is_some())
     }
 
     /// The pen is up.
@@ -153,10 +174,13 @@ impl Painting {
     }
 
     /// What was asked for in the frame before is done, or it could not be: the project counts.
-    pub fn settle(&mut self, pictures: &mut Pictures) {
+    pub fn settle(&mut self, pictures: &mut Pictures, mut screen: Option<&mut Card>) {
         for to in std::mem::take(&mut self.asked) {
             if let Some(n) = self.open.iter().position(|p| *p == to) {
                 self.open.remove(n);
+            }
+            if let Some(screen) = &mut screen {
+                screen.landed(&to);
             }
             if !self.open.contains(&to) {
                 pictures.painted(&to, None);
@@ -165,7 +189,13 @@ impl Painting {
     }
 
     /// Takes in what was painted; after [`Painting::go`] it waits a moment for it.
-    pub fn take(&mut self, ui: &egui::Ui, blocks: &Blocks, pictures: &mut Pictures) -> Vec<Asks> {
+    pub fn take(
+        &mut self,
+        ui: &egui::Ui,
+        blocks: &Blocks,
+        pictures: &mut Pictures,
+        mut screen: Option<&mut Card>,
+    ) -> Vec<Asks> {
         let mut asks = Vec::new();
         let wait = std::mem::take(&mut self.waits);
         let Some((_, did)) = &self.thread else {
@@ -182,8 +212,19 @@ impl Painting {
                     pictures.painted(&to, Some(painted));
                     pictures.put(ui, blocks, made);
                 }
-                Did::Over(to, new, _) if new.is_empty() => self.asked.push(to),
-                Did::Over(to, new, step) => {
+                Did::Over(Over {
+                    to,
+                    new,
+                    step,
+                    after,
+                }) => {
+                    if let Some(screen) = &mut screen {
+                        screen.stored(&to, Arc::new(after));
+                    }
+                    if new.is_empty() {
+                        self.asked.push(to);
+                        continue;
+                    }
                     let tile = |(at, content): &([i32; 2], Content)| match content {
                         Content::Block(name) => json!({"at": at, "block": name.to_string()}),
                         _ => json!({ "at": at }),
@@ -195,6 +236,9 @@ impl Painting {
                 Did::NotHere => {
                     self.down = false;
                     asks.push(Asks::NotHere);
+                    if let Some(screen) = &mut screen {
+                        screen.forget();
+                    }
                     // (The strokes before it are in the project, or will be.)
                     self.asked.extend(self.open.last().cloned());
                 }
@@ -214,7 +258,7 @@ impl Painting {
             return self.end();
         }
         let now = (stage.revision(), view.level);
-        if self.down && now != self.seen {
+        if self.down && self.prints.is_none() && now != self.seen {
             self.tell(Say::See(view));
         }
         self.seen = now;
@@ -248,7 +292,7 @@ impl Worker {
                     {
                         painter.go_on(tiles);
                     }
-                    (self.painter, self.view) = (Some((*painter, blocks, step)), Some(view));
+                    (self.painter, self.view) = (Some((*painter, blocks, step)), view);
                 }
                 Say::Go(mut points) => {
                     // (All that came while the last ones were printed at once.)
@@ -266,9 +310,15 @@ impl Worker {
                 Say::See(view) => self.view = Some(view),
                 Say::End => {
                     if let Some((painter, _, step)) = self.painter.take() {
-                        let to = painter.to().clone();
-                        self.before = Some((to.clone(), painter.tiles()));
-                        let _ = tell.send(Did::Over(to, painter.end(), step));
+                        let (to, after) = (painter.to().clone(), painter.tiles());
+                        self.before = Some((to.clone(), after.clone()));
+                        let new = painter.end();
+                        let _ = tell.send(Did::Over(Over {
+                            to,
+                            new,
+                            step,
+                            after,
+                        }));
                     }
                 }
             }
@@ -280,7 +330,7 @@ impl Worker {
     }
 
     fn go(&mut self, points: &[Point], tell: &mpsc::Sender<Did>) {
-        let (Some((painter, blocks, _)), Some(view)) = (&mut self.painter, &self.view) else {
+        let Some((painter, blocks, _)) = &mut self.painter else {
             return;
         };
         let Ok(changed) = painter.go(points) else {
@@ -288,6 +338,7 @@ impl Worker {
             let _ = tell.send(Did::NotHere);
             return;
         };
+        let Some(view) = &self.view else { return };
         let painted = Painted {
             to: painter.to().clone(),
             tiles: Arc::new(painter.tiles()),

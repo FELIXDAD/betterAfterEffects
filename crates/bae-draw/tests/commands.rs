@@ -1642,3 +1642,172 @@ fn what_is_below_is_divided_and_strokes_become_outlines() {
     assert_eq!(area(&me, &inside[1]), 10_000.0);
     assert_eq!(wide(&me, &inside[0], "fill:color"), blue);
 }
+
+/// An anchor in a curve changes nothing of it; a cut leaves both ends where they are.
+#[test]
+fn a_path_is_split_and_cut() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let arc = json!({"kind": "path", "outline": [
+        {"closed": false, "anchors": [[0, 0, 0, 0, 0, 40], [100, 0, 0, 40, 0, 0], [200, 0]]},
+    ]});
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": [arc]}),
+    );
+    let path = p(&new["paths"][0]);
+    let of = |me: &Person, path: &PrimPath| {
+        let view = me.stage.prim(path).unwrap();
+        shape::outline(&view).unwrap().contours[0].clone()
+    };
+    let was = of(&me, &path);
+    let split = bae_draw::commands::split(&was, 0, 0.25).unwrap();
+    let before = place::bez_path(&Outline::new(vec![was.clone()]));
+    let after = place::bez_path(&Outline::new(vec![split.clone()]));
+    use bae_vector::kurbo::{ParamCurve as _, Shape as _};
+    let [first, second] = [&before, &after].map(|p| p.segments().next().unwrap());
+    assert!(first.eval(0.25).distance(second.eval(1.0)) < 1e-9);
+    assert!((before.bounding_box().y1 - after.bounding_box().y1).abs() < 1e-9);
+    assert_eq!(split.anchors.len(), 4);
+    assert!(split.anchors[1].smooth);
+    // In two: the new one is above.
+    let out = me.run("art.cut_path", json!({"path": path, "anchor": 1}));
+    let paths: Vec<PrimPath> = out["paths"].as_array().unwrap().iter().map(p).collect();
+    assert_eq!(paths.len(), 2);
+    assert_eq!(paths[1], path);
+    let ends = paths.iter().map(|path| {
+        let anchors = of(&me, path).anchors;
+        (anchors.len(), anchors[0].at, anchors[anchors.len() - 1].at)
+    });
+    let ends: Vec<_> = ends.collect();
+    let [a, b, c] = [0, 1, 2].map(|i| was.anchors[i].at);
+    assert_eq!(ends, [(2, b, c), (2, a, b)]);
+    assert_eq!(me.stage.children(&p(&made["layer"])), paths);
+    // An end has nothing on its other side.
+    assert!(
+        me.tries("art.cut_path", json!({"path": path, "anchor": 0}))
+            .is_err()
+    );
+    me.undo();
+    assert_eq!(of(&me, &path), was);
+}
+
+/// Two squares over each other: what they share is taken out, is one with the rest, goes away.
+#[test]
+fn shapes_are_built_of_pieces() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let with = |name: &str, at: [f64; 2], red: f64| {
+        let mut one = rectangle(name, at, [100.0, 100.0]);
+        one["set"] = json!({"fill:kind": kind("color"), "fill:color": color(red)});
+        one
+    };
+    let objects = json!([
+        with("top", [80.0, 80.0], 1.0),
+        with("low", [40.0, 40.0], 0.5)
+    ]);
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let both = new["paths"].clone();
+    let [top, low] = [0, 1].map(|i| both[i].clone());
+    let all: Vec<PrimPath> = both.as_array().unwrap().iter().map(p).collect();
+    assert_eq!(bae_draw::commands::faces(&me.stage, &all).len(), 3);
+    let size = |me: &Person, path: &Json| {
+        use bae_vector::kurbo::Shape as _;
+        let path = p(path);
+        let view = me.stage.prim(&path).unwrap();
+        let to = place::in_drawing(&me.stage, &path);
+        let path = to * place::bez_path(&shape::outline(&view).unwrap());
+        path.area().abs().round()
+    };
+    let before = me.text();
+    // The middle alone.
+    let middle = json!({"objects": both, "points": [[60.0, 60.0]]});
+    let out = me.run("art.build_shape", middle)["paths"].clone();
+    assert_eq!(out.as_array().unwrap().len(), 3);
+    assert_eq!(
+        [size(&me, &out[0]), size(&me, &top), size(&me, &low)],
+        [3600.0, 6400.0, 6400.0]
+    );
+    assert_eq!(
+        me.value(&out[0], "fill:color"),
+        Some(Value::Color([1.0, 0.0, 0.0, 1.0]))
+    );
+    let children = me.stage.children(&p(&made["layer"]));
+    assert_eq!(children[0], p(&out[0]));
+    me.undo();
+    assert_eq!(me.text(), before);
+    // The middle and the lower one: nothing of that is left.
+    let two = json!({"objects": both, "points": [[60.0, 60.0], [10.0, 10.0]],
+        "set": {"fill:color": color(0.2)}, "prim": "new"});
+    let out = me.run("art.build_shape", two)["paths"].clone();
+    assert_eq!(p(&out[0]).name(), "new");
+    assert_eq!([size(&me, &out[0]), size(&me, &top)], [10000.0, 6400.0]);
+    assert!(!me.stage.has_prim(&p(&low)));
+    assert_eq!(
+        me.value(&out[0], "fill:color"),
+        Some(Value::Color([0.2, 0.0, 0.0, 1.0]))
+    );
+    me.undo();
+    // Taken away.
+    let gone = json!({"objects": both, "points": [[60.0, 60.0]], "remove": true});
+    let out = me.run("art.build_shape", gone)["paths"].clone();
+    assert_eq!(out, both);
+    assert_eq!([size(&me, &top), size(&me, &low)], [6400.0, 6400.0]);
+    let none = json!({"objects": both, "points": [[500.0, 60.0]]});
+    assert!(me.tries("art.build_shape", none).is_err());
+}
+
+#[test]
+fn an_artboard_gets_another_place_among_the_others() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let drawing = p(&made["path"]);
+    for name in ["b", "c"] {
+        me.run(
+            "artboard.create",
+            json!({"drawing": made["path"], "name": name}),
+        );
+    }
+    let first = query::artboards(&me.stage, &drawing);
+    let before = me.text();
+    me.run("artboard.update", json!({"artboard": first[2], "index": 0}));
+    let now = query::artboards(&me.stage, &drawing);
+    assert_eq!(now, [2, 0, 1].map(|i| first[i].clone()));
+    me.undo();
+    assert_eq!(query::artboards(&me.stage, &drawing), first);
+    assert_eq!(me.text(), before);
+}
+
+#[test]
+fn live_shapes_get_other_numbers() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let star = json!({"kind": "shape", "shape": "star", "at": [0, 0], "size": [80, 80]});
+    let objects = json!([rectangle("card", [0.0; 2], [60.0, 40.0]), star]);
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let count = |me: &Person, i: usize| {
+        let view = me.stage.prim(&p(&new["paths"][i])).unwrap();
+        shape::outline(&view).unwrap().contours[0].anchors.len()
+    };
+    let before = me.text();
+    let six = json!({"type": "int", "value": 7});
+    let set = json!({"corner_1": number(5.0), "corner_3": number(5.0), "sides": six});
+    me.run(
+        "art.set_shape",
+        json!({"objects": [made["layer"]], "set": set}),
+    );
+    // (Two of four are round; seven points and as many between them.)
+    assert_eq!([count(&me, 0), count(&me, 1)], [6, 14]);
+    me.undo();
+    assert_eq!(me.text(), before);
+    let wrong = json!({"objects": new["paths"], "set": {"legs": six}});
+    assert!(me.tries("art.set_shape", wrong).is_err());
+    let none = json!({"objects": [new["paths"][0]], "set": {"sides": six}});
+    assert!(me.tries("art.set_shape", none).is_err());
+}

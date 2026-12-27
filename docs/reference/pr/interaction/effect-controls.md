@@ -1,8 +1,8 @@
 # 效果控件 / Effect Controls
 
-Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测。操作细节、键盘焦点、撤销、错误与其他内容状态另测。共 5 项。
+Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。已测三种尺寸、面板菜单、缩放行、运动、不透明度与高斯模糊的整组重置和一步撤消。其他操作、焦点、非法输入与更多素材状态待补。共 20 项。
 
-以下各项覆盖 「pr:panel/effect-controls」、「pr:menu/window.effect-controls」。详见 [effect-controls.json](effect-controls.json)。
+101 至 105 覆盖 「pr:panel/effect-controls」、「pr:menu/window.effect-controls」。详见 [effect-controls.json](effect-controls.json)。
 
 ## 面板布局
 
@@ -34,11 +34,40 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 | 等比缩放勾框 | 144 | 211.33 | 12 | 12 |
 | 旋转行 | 19.33 | 228 | 261.33 | 20.67 |
 | 不透明度标题行 | 19.33 | 374.67 | 261.33 | 20.67 |
-| 混合模式下拉 | 144 | 416.67 | 127.33 | 20 |
+| 混合模式下拉 | 144 | 419.33 | 89.33 | 17.33 |
 | 时间重映射行 | 19.33 | 438 | 261.33 | 20.67 |
 | 底部时间码 | 18 | 516 | 57.33 | 8 |
 | 过滤 | 218.67 | 512 | 12.67 | 14.67 |
 | 底部右侧按钮 | 284 | 513.33 | 12 | 10 |
+
+## 运动和不透明度的重置按钮
+
+量 101、103、104 三张原图。坐标相对于各面板左上角。每格按 x / y / 宽 / 高 排列，已折算为 100% 像素。箭头按 RGB 最大分量大于 55 的可见范围计，数值按大于 88 计。下拉框包含边缘混色。106 至 120 单独测了重置的实际结果。
+
+左侧参数区末端依次为 #0E0E0E 分隔线、混色列和 #4096F3 竖线。灰线到蓝线相差 2〔1.33〕像素。重置箭头中心在灰线左侧 21〔14〕，每两行共占 63〔42〕。亮箭头最亮处为 #B0B0B0。等比缩放已勾时，缩放宽度的箭头最亮处为 #6A6A6A。
+
+窄窗旧表给混合模式下拉的宽度为 191〔127.33〕，其中包含右侧空隙和重置。按下拉框可见外缘改为 134〔89.33〕，重置另列。
+
+| 控件 | 停靠 101 | 拉宽 103 | 窄窗 104 |
+|---|---|---|---|
+| 位置两值 | 361.33 / 136 / 79.33 / 8 | 570 / 151.33 / 79.33 / 8 | 144 / 151.33 / 79.33 / 8 |
+| 缩放数值 | 362 / 156.67 / 28.67 / 8 | 570.67 / 172 / 28.67 / 8 | 144.67 / 172 / 28.67 / 8 |
+| 混合模式框 | 360.67 / 404 / 140.67 / 17.33 | 570 / 419.33 / 140 / 17.33 | 144 / 419.33 / 89.33 / 17.33 |
+| 运动重置 | 691.33 / 111.33 / 17.33 / 12 | 1109.33 / 126.67 / 17.33 / 12 | 257.33 / 126.67 / 17.33 / 12 |
+| 位置重置 | 691.33 / 132.67 / 17.33 / 11.33 | 1109.33 / 148 / 17.33 / 11.33 | 257.33 / 148 / 17.33 / 11.33 |
+| 缩放重置 | 691.33 / 153.33 / 17.33 / 12 | 1109.33 / 168.67 / 17.33 / 12 | 257.33 / 168.67 / 17.33 / 12 |
+| 缩放宽度重置 | 692 / 174.67 / 16 / 11.33 | 1110 / 190 / 16 / 11.33 | 258 / 190 / 16 / 11.33 |
+| 等比缩放重置 | 691.33 / 195.33 / 17.33 / 12 | 1109.33 / 210.67 / 17.33 / 12 | 257.33 / 210.67 / 17.33 / 12 |
+| 旋转重置 | 691.33 / 216.67 / 17.33 / 11.33 | 1109.33 / 232 / 17.33 / 11.33 | 257.33 / 232 / 17.33 / 11.33 |
+| 锚点重置 | 691.33 / 237.33 / 17.33 / 12 | 1109.33 / 252.67 / 17.33 / 12 | 257.33 / 252.67 / 17.33 / 12 |
+| 防闪烁滤镜重置 | 691.33 / 258.67 / 17.33 / 11.33 | 1109.33 / 274 / 17.33 / 11.33 | 257.33 / 274 / 17.33 / 11.33 |
+| 裁剪左侧重置 | 691.33 / 279.33 / 17.33 / 12 | 1109.33 / 294.67 / 17.33 / 12 | 257.33 / 294.67 / 17.33 / 12 |
+| 裁剪顶部重置 | 691.33 / 300.67 / 17.33 / 11.33 | 1109.33 / 316 / 17.33 / 11.33 | 257.33 / 316 / 17.33 / 11.33 |
+| 裁剪右侧重置 | 691.33 / 321.33 / 17.33 / 12 | 1109.33 / 336.67 / 17.33 / 12 | 257.33 / 336.67 / 17.33 / 12 |
+| 裁剪底部重置 | 691.33 / 342.67 / 17.33 / 11.33 | 1109.33 / 358 / 17.33 / 11.33 | 257.33 / 358 / 17.33 / 11.33 |
+| 不透明度标题重置 | 691.33 / 363.33 / 17.33 / 12 | 1109.33 / 378.67 / 17.33 / 12 | 257.33 / 378.67 / 17.33 / 12 |
+| 不透明度数值重置 | 691.33 / 384.67 / 17.33 / 11.33 | 1109.33 / 400 / 17.33 / 11.33 | 257.33 / 400 / 17.33 / 11.33 |
+| 混合模式重置 | 691.33 / 405.33 / 17.33 / 12 | 1109.33 / 420.67 / 17.33 / 12 | 257.33 / 420.67 / 17.33 / 12 |
 
 ## 面板菜单
 
@@ -66,3 +95,187 @@ JSON 的 sample.ink100 按菜单顺序列出顶层各项的文字范围。左侧
 ## 量尺与颜色
 
 JSON 的 sample 按行列出文字和控件的可见范围。相邻笔画可能合在一起，不能从中推断点击区域。色值取自界面显示。停靠图包含标签栏，浮窗图从系统标题栏下缘起算，最小图含系统边框。
+
+## 属性行和整组的重置 / Reset
+
+实测 960 × 540，25 fps。时间轴选中 V1 第三段及链接的 A1，序列区间 [1600,2400)，源入点为 0。打开效果控件的序列页。下文都写序列帧。用面板截图核对行名、输入框和菱形，保存后读回关键帧时间与值。按 Ctrl+Z 前打开编辑菜单，均显示撤消，未附动作名。重置箭头在本面板内，清单没有单独的菜单编号。下文点位先给 150% 实测物理像素，〔〕内为 100% 像素。
+
+### PR-EFFECT-CONTROLS-106 给缩放打三个关键帧
+
+「pr:panel/effect-controls」、「pr:menu/window.effect-controls」、「pr:panel/timeline」
+
+运动展开，等比缩放勾选，缩放初值 100.0。到第 1700 帧。点缩放秒表 (91,240)〔60.67,160〕，点数值 (557,240)〔371.33,160〕，全选后输入 80 并按 Enter。到 1900、2100 帧分别输入 140、60，再移到 1800。
+
+右侧依次出现三个菱形。1800 帧读数 110.0，行内的添加或移除关键帧按钮为空心。秒表蓝色。
+
+本机图名为 effect-controls-c-ebetween.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-ereset0.png、effect-controls-c-escale80.png、effect-controls-c-escale140.png、effect-controls-c-escale60.png。
+
+### PR-EFFECT-CONTROLS-107 缩放行重置，播放头夹在两点之间
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」
+
+接 106，1800 帧，缩放 110.0。单击缩放行右端的重置箭头 (1050,240)〔700,160〕。
+
+直接变成 100.0。1800 帧多出一个值为 100 的点，三个原点都在。行内菱形变蓝，秒表保持蓝色。按一次 Ctrl+Z 回到三点，当前值恢复 110.0。
+
+本机图名为 effect-controls-c-erowmiddle.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-ebetween.png、effect-controls-c-erowmiddleundo.png。
+
+### PR-EFFECT-CONTROLS-108 缩放行重置，播放头正压在中间点
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」
+
+接 107 撤消后，移到 1900 帧，缩放 140.0。点同一行重置箭头 (1050,240)〔700,160〕。
+
+中间点由 140 改成 100。仍为三点，前后点 80 和 60 不变，秒表仍蓝。一次 Ctrl+Z 恢复 140。
+
+本机图名为 effect-controls-c-erowexact.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eexact.png、effect-controls-c-erowexactundo.png。
+
+### PR-EFFECT-CONTROLS-109 运动的两行动画和九行静态设置
+
+「pr:panel/effect-controls」
+
+接 108 撤消后。在 1700 帧点位置秒表 (91,208)〔60.67,138.67〕，在 1700、2100 帧分别设位置 (390,235)、(550,310)。到 1800 帧设旋转 18°、锚点 (400,222)、防闪烁滤镜 0.40，左、上、右、底裁剪依次 1%、2%、3%、4%。点 (550,303)〔366.67,202〕 取消等比缩放。输入宽度 72。
+
+位置读作 430.0、253.7，右侧两个点。缩放改名缩放高度，显示 110.0，三个点都在。缩放宽度从灰色 100.0 变成可编辑的 72.0。其余行都没有点。
+
+本机图名为 effect-controls-c-emotionc.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eposfirst.png、effect-controls-c-epossecond.png、effect-controls-c-emotiona.png、effect-controls-c-emotionb.png。
+
+### PR-EFFECT-CONTROLS-110 点运动标题行的重置
+
+「pr:panel/effect-controls」
+
+接 109，播放头 1800。点 (1050,176)〔700,117.33〕。
+
+位置和缩放各在 1800 增加一个默认值点，共有三点和四点。原来五个点的时间、值都保留，两个秒表仍蓝。位置 480.0、270.0，缩放 100.0。等比重新勾选，缩放宽度变灰为 100.0。旋转 0.0°，锚点 480.0、270.0，防闪烁滤镜 0.00，四项裁剪均为 0.0%。静态行仍无关键帧。
+
+本机图名为 effect-controls-c-emotionreset.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+### PR-EFFECT-CONTROLS-111 运动重置的一步撤消与重选
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」、「pr:panel/timeline」
+
+接 110。按一次 Ctrl+Z。再切到时间轴上的第四段，重新选第三段。
+
+一次撤消已恢复 109 的关键帧时间、值和静态设置。两个新增点消失。等比未勾选，但行名暂时仍为缩放，宽度显示灰色 72.0。重选后行名回到缩放高度，宽度 72.0 变蓝。保存的两个位置点还有两个插值字段与重置前略有不同，最大差约 0.0000022。对路径的影响没看清。
+
+本机图名为 effect-controls-c-emotionresetundo.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-emotionreselect.png。
+
+### PR-EFFECT-CONTROLS-112 不透明度关键帧和混合模式 / Blend Mode
+
+「pr:panel/effect-controls」
+
+接 111 重选后。不透明度默认 100.0%，混合模式正常。在 1700 帧点 (91,586)〔60.67,390.67〕 开启不透明度动画，点 (554,586)〔369.33,390.67〕 输入 55。2100 帧输入 85。回到 1800，打开 (730,618)〔486.67,412〕，选相乘 / Multiply。
+
+当前显示 62.5%，左右两点不变。混合模式从正常变成相乘，混合模式一行没有动画秒表。
+
+本机图名为 effect-controls-c-eopatm.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eopacitya.png、effect-controls-c-eopacityb.png、effect-controls-c-modes.png。
+
+### PR-EFFECT-CONTROLS-113 点不透明度标题行的重置
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」
+
+接 112，播放头在两点之间。点 (1050,555)〔700,370〕。
+
+不透明度在 1800 新增 100.0% 的点，原来的 55%、85% 保留，秒表仍蓝。混合模式回到正常 / Normal。运动未变。按一次 Ctrl+Z 同时恢复相乘、两点和当前 62.5%。
+
+本机图名为 effect-controls-c-eopareset.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eopatm.png、effect-controls-c-eoparesetundo.png。
+
+## 高斯模糊的两个效果
+
+简体中文界面的效果搜索框用英文 Gaussian 和中文高斯模糊分别搜索，返回的项目不同。以下点击效果面板的位置以效果面板为原点，其他点位仍以效果控件为原点。使用各效果标题行的回箭头。没有点插件内部的按钮。
+
+### PR-EFFECT-CONTROLS-114 添加 Gaussian Blur
+
+「pr:panel/effect-controls」、「pr:panel/effects」、「pr:menu/window.effects」
+
+接 113 撤消后，收起运动和不透明度。打开效果面板，在搜索框输入 gaussian。双击视频效果 › Blur & Sharpen › Gaussian Blur (190,339)〔126.67,226〕。
+
+时间重映射下方多出一组 Gaussian Blur，Controls 展开。Amount 20.0、Chromatic Aberration 0.0。Uniform Blur 已勾选，Angle 0.0°、Thickness 20.0 均灰。Edge Behavior 为 Repeat Edge。
+
+本机图名为 effect-controls-c-egaussian.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effects-c-gaussian.png、effect-controls-c-ecompact.png。
+
+### PR-EFFECT-CONTROLS-115 设置动画和静态参数
+
+「pr:panel/effect-controls」
+
+接 114。1700 帧点 Amount 行 (91,412)〔60.67,274.67〕 展开滑杆，输入 45，点 (82,412)〔54.67,274.67〕 收起。点秒表 (112,412)〔74.67,274.67〕，到 2100 帧输入 65。回到 1800，取消 Uniform Blur，设 Angle 为 22°、Thickness 为 35、Chromatic Aberration 为 9。在 Edge Behavior 点 (729,539)〔486,359.33〕，按 ↓、Enter。
+
+滑杆标示 0.0 到 100.0。1800 帧的 Amount 为 50.0。取消勾选后角度和厚度可编辑。边界菜单依次为 Mirrored、Repeat Edge、Transparent，选中 Transparent。
+
+本机图名为 effect-controls-c-egupdated.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-egamounta.png、effect-controls-c-egamountkey.png、effect-controls-c-egamountb.png、effect-controls-c-egfull.png。
+
+### PR-EFFECT-CONTROLS-116 Gaussian Blur 整组重置
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」
+
+接 115。点 (1050,271)〔700,180.67〕。
+
+效果保留。Amount 在 1800 新增 20.0，原来的 45.0 和 65.0 都在。Uniform Blur 重新勾选，Angle 0.0° 和 Thickness 20.0 变灰。Chromatic Aberration 回到 0.0，Edge Behavior 回到 Repeat Edge。运动和不透明度没变。一次 Ctrl+Z 恢复 115 的两点和全部值，Uniform Blur 取消勾选，Angle 22.0°、Thickness 35.0 暂时仍是灰色。
+
+本机图名为 effect-controls-c-egreset.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-egupdated.png、effect-controls-c-egresetundo.png。
+
+### PR-EFFECT-CONTROLS-117 重选后检查 Angle 和 Thickness
+
+「pr:panel/effect-controls」、「pr:panel/timeline」
+
+接 116 撤消后。单击时间轴第四对，再点回第三对。
+
+Angle 22.0° 和 Thickness 35.0 从灰字恢复为蓝字，Uniform Blur 仍未勾选。Amount 当前 50.0。保存值与撤消后相同。
+
+本机图名为 effect-controls-c-egreselect.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+### PR-EFFECT-CONTROLS-118 添加高斯模糊（旧版）
+
+「pr:panel/effect-controls」、「pr:panel/effects」、「pr:menu/window.effects」
+
+接 117，收起 Gaussian Blur。在效果面板搜索高斯模糊。双击旧版 › 视频效果 › 高斯模糊（旧版） (174,411)〔116,274〕。
+
+当前版下方多出一组。三行依次为模糊度 25.0、模糊尺寸水平和垂直、重复边缘像素已勾选。
+
+本机图名为 effect-controls-c-eold.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effects-c-oldgauss.png。
+
+### PR-EFFECT-CONTROLS-119 旧版模糊度打两个点
+
+「pr:panel/effect-controls」
+
+接 118。在 1700 帧点秒表 (91,334)〔60.67,222.67〕，设模糊度 40。到 2100 帧输入 60。回到 1800，点 (550,398)〔366.67,265.33〕 取消重复边缘像素。在模糊尺寸 (730,366)〔486.67,244〕 按 ↓、Enter。
+
+模糊度显示 45.0，模糊尺寸显示水平。重复边缘像素未勾选。
+
+本机图名为 effect-controls-c-eold3.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eold1.png、effect-controls-c-eold2.png。
+
+### PR-EFFECT-CONTROLS-120 高斯模糊（旧版）整组重置
+
+「pr:panel/effect-controls」、「pr:menu/edit.undo」
+
+接 119。点 (1050,302)〔700,201.33〕。
+
+模糊度在 1800 新增 25.0 的点，原有 40.0 和 60.0 仍在。模糊尺寸恢复水平和垂直，重复边缘像素重新勾选。另一个 Gaussian Blur 的各项没变。一次 Ctrl+Z 恢复两点、45.0、水平和未勾选。
+
+本机图名为 effect-controls-c-eoldreset.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 effect-controls-c-eold3.png、effect-controls-c-eoldresetundo.png。
