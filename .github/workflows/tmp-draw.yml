@@ -1,0 +1,29 @@
+name: tmp draw
+on: { push: { branches: ['tmp/draw-*'] } }
+permissions: { contents: write }
+env: { CARGO_TERM_COLOR: never, CARGO_PROFILE_DEV_DEBUG: 'false', CARGO_PROFILE_TEST_DEBUG: 'false' }
+jobs:
+  all:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: 'tmp-draw-all' }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libasound2-dev libudev-dev libfontconfig1-dev mesa-vulkan-drivers libgtk-3-dev fonts-noto-cjk imagemagick libxkbcommon-dev libwayland-dev >/dev/null
+      - run: |
+          git config user.name bot; git config user.email bot@users.noreply.github.com
+          last=; idle=0
+          while [ $idle -lt 60 ]; do
+            now=$(git ls-remote origin refs/heads/tmp/live-linux | cut -f1)
+            if [ -z "$now" ] || [ "$now" = "$last" ]; then idle=$((idle+1)); sleep 15; continue; fi
+            idle=0; last=$now
+            git fetch -q --depth 1 origin "$now"; git checkout -q -f --detach "$now"
+            rm -rf out live-out; mkdir -p out live-out
+            bash live.sh > live-out/said.txt 2>&1 || true
+            echo "$(head -1 live.sh)" > live-out/of.txt
+            cp -r out live-out/ 2>/dev/null || true
+            (cd live-out && rm -rf .git && git init -q -b out && git config user.name bot && git config user.email bot@users.noreply.github.com && git add -A && git commit -qm out && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" out:tmp/live-linux-out)
+          done
