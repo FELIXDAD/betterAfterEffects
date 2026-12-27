@@ -2,6 +2,8 @@
 import ctypes as c
 from ctypes import wintypes as wt
 
+from PIL import Image, ImageChops
+
 from measure import belongs, font_metric, ink_bounds, user
 
 
@@ -77,6 +79,82 @@ def read_popup(hwnd, pid):
 
 def scale(values):
     return [round(v * 96 / 144, 2) for v in values]
+
+
+def _highlight(image, box, color):
+    """Follow the painted background across the selected row's native bounds."""
+    x, y, end_x, end_y = box
+    target = tuple(bytes.fromhex(color[1:]))
+    band = image.crop((x, 0, end_x, image.height)).convert("RGB")
+
+    def painted(line):
+        strip = band.crop((0, line, band.width, line + 1))
+        return any(rgb == target and n > 1 for n, rgb in strip.getcolors(band.width))
+
+    start = (y + end_y) // 2
+    if not painted(start):
+        return None
+    stop = start + 1
+    while start > 1 and painted(start - 1):
+        start -= 1
+    while stop < band.height - 1 and painted(stop):
+        stop += 1
+    return scale([x, start, band.width, stop - start])
+
+
+def project_combo_popup(capture, image, reviewed):
+    """Measure every visible row, using None for a reviewed separator."""
+    left, top, right, bottom = capture["drop"]
+    if (right - left, bottom - top) != image.size:
+        raise ValueError("Capture and dropdown sizes differ")
+    count, selected = capture["count"], capture["index"]
+    if count != len(capture["items"]) or not -1 <= selected < count:
+        raise ValueError("Invalid dropdown row count or selection")
+    controls, ink = [], []
+    for index, (box, names) in enumerate(zip(capture["items"], reviewed, strict=True)):
+        x, y, end_x, end_y = box
+        if not (0 <= x < end_x <= image.width and 0 <= y < end_y <= image.height):
+            raise ValueError(f"Dropdown row {index} needs another screenshot")
+        row = image.crop(box).convert("RGB")
+        background = max(row.getcolors(row.width * row.height))[1]
+        delta = ImageChops.difference(row, Image.new("RGB", row.size, background))
+        # The painted selection may cross a native row boundary at 150% DPI.
+        # Exclude solid bands from the glyph bounds but retain separator lines.
+        if names is not None:
+            for line in range(row.height):
+                strip = (0, line, row.width, line + 1)
+                if row.crop(strip).getcolors(1):
+                    delta.paste((0, 0, 0), strip)
+        bounds = delta.point([255 if i >= 10 else 0 for i in range(256)] * 3).getbbox()
+        if bounds:
+            x0, y0, x1, y1 = bounds
+            ink.append(dict(index=index, rect=scale([x+x0, y+y0, x1-x0, y1-y0])))
+        item = dict(rect=scale([x, y, row.width, row.height]),
+                    background="#%02X%02X%02X" % background)
+        if names is None:
+            if index == selected:
+                raise ValueError("A separator cannot be selected")
+            item["kind"] = "Separator"
+        else:
+            zh, en = names
+            if not zh or not en:
+                raise ValueError("Missing dropdown label")
+            item.update(kind="ListItem", label=zh, en=en, selected=index == selected)
+        controls.append(item)
+    if selected >= 0:
+        selected_row = controls[selected]
+        color = selected_row["background"]
+        if all(i == selected or row["background"] != color
+               for i, row in enumerate(controls)):
+            rect = _highlight(image, capture["items"][selected], color)
+            if rect:
+                selected_row["highlightRect"] = rect
+    view = dict(sizePx=list(image.size), size=scale(image.size), originPx=[left, top],
+                controls=controls, ink=ink)
+    if capture.get("font"):
+        height, face = capture["font"]
+        view["font"] = dict(face=face, lfHeight=height, px=scale([abs(height)])[0])
+    return view
 
 
 def project_popup(capture, image, reviewed):
