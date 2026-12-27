@@ -1215,3 +1215,430 @@ fn a_compound_path_keeps_its_parts_and_whole_objects_go() {
             .is_err()
     );
 }
+
+/// Anchors of a path as Illustrator's scripts say them: the place, the handles from there.
+type Said = [f64; 6];
+
+fn said(me: &Person, path: &PrimPath) -> (bool, Vec<Said>) {
+    let view = me.stage.prim(path).unwrap();
+    let outline = shape::outline(&view).unwrap();
+    let [contour] = outline.contours.as_slice() else {
+        panic!("{outline:?}")
+    };
+    let to = place::in_drawing(&me.stage, path);
+    let round = |v: f64| (v * 1e4).round() / 1e4 + 0.0;
+    let one = |a: &bae_model::outline::Anchor| {
+        let at = to * bae_vector::kurbo::Point::new(a.at[0], a.at[1]);
+        [at.x, at.y, a.into[0], a.into[1], a.out[0], a.out[1]].map(round)
+    };
+    (contour.closed, contour.anchors.iter().map(one).collect())
+}
+
+/// `x, y`, and what of the handles there is, as `[x, y, in, in, out, out]`.
+fn open_path(name: &str, anchors: &[&[f64]]) -> Json {
+    json!({"kind": "path", "name": name, "outline": [{"closed": false, "anchors": anchors}]})
+}
+
+fn plain(at: &[[f64; 2]]) -> Vec<Said> {
+    at.iter()
+        .map(|[x, y]| [*x, *y, 0.0, 0.0, 0.0, 0.0])
+        .collect()
+}
+
+/// Measured in Illustrator 30.4: the nearest ends come together, the topmost path stays, turned
+/// round if it has to be.
+#[test]
+fn paths_are_joined_as_in_illustrator() {
+    // Topmost first; the ends that are chosen; the anchors that come of it, and whether it is closed.
+    type Case<'c> = (&'c str, Vec<Json>, Option<Json>, bool, Vec<Said>);
+    let cases: Vec<Case<'_>> = vec![
+        (
+            "one",
+            vec![open_path(
+                "a",
+                &[&[0.0, 0.0], &[100.0, 0.0], &[100.0, -100.0]],
+            )],
+            None,
+            true,
+            plain(&[[0.0, 0.0], [100.0, 0.0], [100.0, -100.0]]),
+        ),
+        (
+            "one that comes back",
+            vec![open_path(
+                "a",
+                &[&[0.0, 0.0], &[100.0, 0.0], &[100.0, -100.0], &[0.0, 0.0]],
+            )],
+            None,
+            true,
+            plain(&[[0.0, 0.0], [100.0, 0.0], [100.0, -100.0]]),
+        ),
+        (
+            "one, handles outside",
+            vec![open_path(
+                "a",
+                &[
+                    &[0.0, 0.0, -9.0, 3.0, 0.0, 20.0],
+                    &[50.0, 0.0, -10.0, 0.0, 10.0, 5.0],
+                ],
+            )],
+            None,
+            true,
+            vec![
+                [0.0, 0.0, 0.0, 0.0, 0.0, 20.0],
+                [50.0, 0.0, -10.0, 0.0, 0.0, 0.0],
+            ],
+        ),
+        (
+            "nearest ends",
+            vec![
+                open_path("b", &[&[60.0, 10.0], &[200.0, 10.0]]),
+                open_path("a", &[&[0.0, 0.0], &[50.0, 0.0]]),
+            ],
+            None,
+            false,
+            plain(&[[200.0, 10.0], [60.0, 10.0], [50.0, 0.0], [0.0, 0.0]]),
+        ),
+        (
+            "an end and a beginning",
+            vec![
+                open_path("b", &[&[0.0, 60.0], &[90.0, 10.0]]),
+                open_path("a", &[&[100.0, 0.0], &[50.0, 0.0]]),
+            ],
+            None,
+            false,
+            plain(&[[0.0, 60.0], [90.0, 10.0], [100.0, 0.0], [50.0, 0.0]]),
+        ),
+        (
+            "ends that meet",
+            vec![
+                open_path("b", &[&[50.0, 0.0, 0.0, 10.0, 0.0, -10.0], &[50.0, -50.0]]),
+                open_path("a", &[&[0.0, 0.0], &[50.0, 0.0, -10.0, 0.0, 10.0, 0.0]]),
+            ],
+            None,
+            false,
+            vec![
+                [50.0, -50.0, 0.0, 0.0, 0.0, 0.0],
+                [50.0, 0.0, 0.0, -10.0, -10.0, 0.0],
+                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ],
+        ),
+        (
+            "apart, handles outside",
+            vec![
+                open_path(
+                    "b",
+                    &[&[80.0, 0.0, -5.0, 10.0, 5.0, -10.0], &[100.0, -50.0]],
+                ),
+                open_path(
+                    "a",
+                    &[
+                        &[0.0, 0.0, 0.0, 0.0, 0.0, 20.0],
+                        &[50.0, 0.0, -10.0, 0.0, 10.0, 5.0],
+                    ],
+                ),
+            ],
+            None,
+            false,
+            vec![
+                [100.0, -50.0, 0.0, 0.0, 0.0, 0.0],
+                [80.0, 0.0, 5.0, -10.0, 0.0, 0.0],
+                [50.0, 0.0, 0.0, 0.0, -10.0, 0.0],
+                [0.0, 0.0, 0.0, 20.0, 0.0, 0.0],
+            ],
+        ),
+        (
+            "three",
+            vec![
+                open_path("c", &[&[0.0, 50.0], &[40.0, 50.0]]),
+                open_path("b", &[&[60.0, 0.0], &[100.0, 0.0]]),
+                open_path("a", &[&[0.0, 0.0], &[50.0, 0.0]]),
+            ],
+            None,
+            false,
+            plain(&[
+                [40.0, 50.0],
+                [0.0, 50.0],
+                [0.0, 0.0],
+                [50.0, 0.0],
+                [60.0, 0.0],
+                [100.0, 0.0],
+            ]),
+        ),
+        (
+            "two chosen ends",
+            vec![
+                open_path("b", &[&[60.0, 10.0], &[200.0, 10.0]]),
+                open_path("a", &[&[0.0, 0.0], &[50.0, 0.0]]),
+            ],
+            Some(json!([["b", true], ["a", false]])),
+            false,
+            plain(&[[60.0, 10.0], [200.0, 10.0], [0.0, 0.0], [50.0, 0.0]]),
+        ),
+    ];
+    for (what, objects, ends, closed, anchors) in cases {
+        let mut me = Person::new("me");
+        let made = me.run("drawing.create", json!({}));
+        let within = json!({"within": made["layer"], "objects": objects});
+        let new = me.run("art.create", within);
+        let named = |name: &str| {
+            let is = |o: &Json| o["name"].as_str() == Some(name);
+            new["paths"][objects.iter().position(is).unwrap()].clone()
+        };
+        let mut params = json!({"objects": new["paths"]});
+        if let Some(ends) = ends {
+            let ends = ends.as_array().unwrap().iter();
+            let ends = ends.map(|e| json!([named(e[0].as_str().unwrap()), e[1]]));
+            params["ends"] = ends.collect();
+        }
+        let out = me.run("art.join", params);
+        assert_eq!(out["paths"], json!([new["paths"][0]]), "{what}");
+        let path = p(&out["paths"][0]);
+        assert_eq!(said(&me, &path), (closed, anchors), "{what}");
+        assert_eq!(me.stage.children(&p(&made["layer"])), [path], "{what}");
+        me.stage.undo(&me.author.clone()).unwrap();
+        let left = me.stage.children(&p(&made["layer"]));
+        assert_eq!(left.len(), objects.len(), "{what}: one step");
+    }
+    // Of a group, too; and something closed cannot be joined.
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let inside = [
+        open_path("a", &[&[0.0, 0.0], &[50.0, 0.0]]),
+        open_path("b", &[&[60.0, 0.0], &[100.0, 0.0]]),
+    ];
+    let group = json!({"kind": "group", "name": "g", "objects": inside});
+    let objects = json!([group, rectangle("closed", [0.0; 2], [9.0; 2])]);
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let out = me.run("art.join", json!({"objects": [new["paths"][0]]}));
+    assert_eq!(
+        me.stage.children(&p(&new["paths"][0])),
+        [p(&out["paths"][0])]
+    );
+    assert!(
+        me.tries("art.join", json!({"objects": [new["paths"][1]]}))
+            .is_err()
+    );
+}
+
+#[test]
+fn anchors_are_added_turned_round_and_averaged() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let curve = open_path(
+        "a",
+        &[
+            &[0.0, 0.0],
+            &[100.0, 0.0, 0.0, 0.0, 30.0, 30.0],
+            &[200.0, 0.0, -30.0, 30.0, 0.0, 0.0],
+        ],
+    );
+    let corner = json!({"kind": "path", "outline": [{"closed": true, "anchors":
+        [[0, 0], [100, 0, -9, 1, 9, -1], [100, -100], [0, -100]]}]});
+    let objects = json!({"within": made["layer"], "objects": [curve, corner]});
+    let new = me.run("art.create", objects);
+    let (curve, corner) = (p(&new["paths"][0]), p(&new["paths"][1]));
+    me.run("art.add_anchors", json!({"objects": [curve]}));
+    assert_eq!(
+        said(&me, &curve).1,
+        [
+            [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [50.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            [100.0, 0.0, 0.0, 0.0, 15.0, 15.0],
+            [150.0, 22.5, -17.5, 0.0, 17.5, 0.0],
+            [200.0, 0.0, -15.0, 15.0, 0.0, 0.0],
+        ]
+    );
+    // A closed one still begins where it did.
+    me.run("art.reverse", json!({"objects": [corner]}));
+    assert_eq!(
+        said(&me, &corner),
+        (
+            true,
+            vec![
+                [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                [0.0, -100.0, 0.0, 0.0, 0.0, 0.0],
+                [100.0, -100.0, 0.0, 0.0, 0.0, 0.0],
+                [100.0, 0.0, 9.0, -1.0, -9.0, 1.0],
+            ]
+        )
+    );
+    // Two of its anchors in a row; then all in one place.
+    let two = json!([{"path": corner, "anchors": [[0, 0], [0, 1]]}]);
+    me.run("art.average", json!({"points": two, "axis": "horizontal"}));
+    let at = |me: &Person| -> Vec<[f64; 2]> {
+        said(me, &corner).1.iter().map(|a| [a[0], a[1]]).collect()
+    };
+    assert_eq!(at(&me)[..3], [[0.0, -50.0], [0.0, -50.0], [100.0, -100.0]]);
+    me.run("art.average", json!({"objects": [corner]}));
+    assert!(at(&me).iter().all(|a| *a == [50.0, -50.0]), "{:?}", at(&me));
+}
+
+/// A closed path of four corners, filled red and with a blue line.
+fn square(name: &str, at: [f64; 2], side: f64, wide: f64) -> Json {
+    let ([x, y], s) = (at, side);
+    let color = |v: [f64; 4]| json!({"type": "color", "value": v});
+    let kind = json!({"type": "enum", "value": "color"});
+    json!({"kind": "path", "name": name,
+        "outline": [{"closed": true, "anchors": [[x, y], [x + s, y], [x + s, y - s], [x, y - s]]}],
+        "set": {"fill:kind": kind, "fill:color": color([1.0, 0.0, 0.0, 1.0]),
+            "stroke:kind": kind, "stroke:color": color([0.0, 0.0, 1.0, 1.0]),
+            "stroke:width": {"type": "float", "value": wide}}})
+}
+
+/// All contours of a path: the places of their anchors, in the drawing.
+fn places(me: &Person, path: &PrimPath) -> Vec<Vec<[f64; 2]>> {
+    let outline = shape::outline(&me.stage.prim(path).unwrap()).unwrap();
+    let to = place::in_drawing(&me.stage, path);
+    let one = |c: &bae_model::outline::Contour| {
+        let at = |a: &bae_model::outline::Anchor| {
+            let at = to * bae_vector::kurbo::Point::new(a.at[0], a.at[1]);
+            [at.x, at.y].map(|v| (v * 1e4).round() / 1e4 + 0.0)
+        };
+        c.anchors.iter().map(at).collect()
+    };
+    outline.contours.iter().map(one).collect()
+}
+
+/// Measured in Illustrator 30.4.
+#[test]
+fn anchors_go_without_a_cut_and_paths_become_one_with_holes() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let make = |me: &mut Person, objects: Json| -> Vec<PrimPath> {
+        let new = me.run(
+            "art.create",
+            json!({"within": made["layer"], "objects": objects}),
+        );
+        new["paths"].as_array().unwrap().iter().map(p).collect()
+    };
+    let curve = open_path(
+        "curve",
+        &[
+            &[0.0, 0.0, 0.0, 0.0, 0.0, 30.0],
+            &[50.0, 40.0, -20.0, 0.0, 20.0, 0.0],
+            &[100.0, 0.0, 0.0, 30.0, 0.0, 0.0],
+        ],
+    );
+    let new = make(
+        &mut me,
+        json!([square("square", [0.0; 2], 100.0, 1.0), curve]),
+    );
+    let one = |path: &PrimPath, anchors: &[usize]| {
+        let anchors: Vec<[usize; 2]> = anchors.iter().map(|a| [0, *a]).collect();
+        json!({"points": [{"path": path, "anchors": anchors}]})
+    };
+    me.run("art.remove_anchors", one(&new[0], &[1]));
+    let is = said(&me, &new[0]);
+    assert_eq!(
+        is,
+        (true, plain(&[[0.0, 0.0], [100.0, -100.0], [0.0, -100.0]]))
+    );
+    me.run("art.remove_anchors", one(&new[0], &[1]));
+    let is = said(&me, &new[0]);
+    assert_eq!(is, (false, plain(&[[0.0, 0.0], [0.0, -100.0]])));
+    me.run("art.remove_anchors", one(&new[1], &[1]));
+    let is = said(&me, &new[1]);
+    let ends = vec![
+        [0.0, 0.0, 0.0, 0.0, 0.0, 30.0],
+        [100.0, 0.0, 0.0, 30.0, 0.0, 0.0],
+    ];
+    assert_eq!(is, (false, ends));
+    me.run("art.remove_anchors", one(&new[1], &[0, 1]));
+    assert!(!me.stage.has_prim(&new[1]));
+    // Three over each other, and one that has nothing to do with them between.
+    let new = make(
+        &mut me,
+        json!([
+            square("top", [30.0, -30.0], 20.0, 5.0),
+            square("between", [300.0, 0.0], 9.0, 1.0),
+            square("middle", [20.0, -20.0], 60.0, 5.0),
+            square("low", [0.0; 2], 100.0, 2.0),
+        ]),
+    );
+    let three = json!({"objects": [new[0], new[2], new[3]]});
+    let out = me.run("art.make_compound", three);
+    let one = p(&out["paths"][0]);
+    assert_eq!(
+        places(&me, &one),
+        [
+            vec![[0.0, 0.0], [100.0, 0.0], [100.0, -100.0], [0.0, -100.0]],
+            vec![[20.0, -80.0], [80.0, -80.0], [80.0, -20.0], [20.0, -20.0]],
+            vec![[30.0, -50.0], [50.0, -50.0], [50.0, -30.0], [30.0, -30.0]],
+        ]
+    );
+    let wide = |me: &Person, path: &PrimPath| {
+        let view = me.stage.prim(path).unwrap();
+        view.value("stroke:width").and_then(Value::as_f64)
+    };
+    assert_eq!(wide(&me, &one), Some(2.0), "it is painted as the lowest");
+    let layer = me.stage.children(&p(&made["layer"]));
+    assert_eq!(
+        layer[..2],
+        [one.clone(), new[1].clone()],
+        "where the topmost was"
+    );
+    let out = me.run("art.release_compound", json!({"objects": [one]}));
+    let paths: Vec<PrimPath> = out["paths"].as_array().unwrap().iter().map(p).collect();
+    assert_eq!(paths.len(), 3);
+    assert_eq!(me.stage.children(&p(&made["layer"]))[..3], paths);
+    assert_eq!(
+        places(&me, &paths[0]),
+        [[[30.0, -50.0], [50.0, -50.0], [50.0, -30.0], [30.0, -30.0]]]
+    );
+    assert!(paths.iter().all(|path| wide(&me, path) == Some(2.0)));
+}
+
+#[test]
+fn what_is_below_is_divided_and_strokes_become_outlines() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let layer = p(&made["layer"]);
+    let objects = json!([
+        square("above", [40.0, 10.0], 20.0, 1.0),
+        square("knife", [50.0, 20.0], 40.0, 5.0),
+        square("low", [0.0; 2], 100.0, 2.0),
+        square("beside", [300.0, 0.0], 10.0, 2.0),
+    ]);
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let new: Vec<PrimPath> = new["paths"].as_array().unwrap().iter().map(p).collect();
+    me.run("art.divide_below", json!({"path": new[1]}));
+    let all = me.stage.children(&layer);
+    assert_eq!((all.len(), &all[0], &all[3]), (4, &new[0], &new[3]));
+    let area = |me: &Person, path: &PrimPath| {
+        let view = me.stage.prim(path).unwrap();
+        let outline = place::bez_path(&shape::outline(&view).unwrap());
+        bae_vector::kurbo::Shape::area(&outline).abs().round()
+    };
+    assert_eq!(
+        [area(&me, &all[1]), area(&me, &all[2])],
+        [40.0 * 20.0, 10_000.0 - 800.0]
+    );
+    let wide = |me: &Person, path: &PrimPath, attr: &str| {
+        let view = me.stage.prim(path).unwrap();
+        view.value(attr).cloned()
+    };
+    assert_eq!(wide(&me, &all[2], "stroke:width"), Some(Value::Float(2.0)));
+    // A line alone is a path; with a fill a group of both, the line on top.
+    let mut line = open_path("line", &[&[0.0, 0.0], &[100.0, 0.0]]);
+    line["set"] = square("", [0.0; 2], 1.0, 10.0)["set"].clone();
+    line["set"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|attr, _| attr.starts_with("stroke"));
+    let objects = json!([line, square("both", [0.0; 2], 100.0, 10.0)]);
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let out = me.run("art.outline_stroke", json!({"objects": new["paths"]}));
+    let (line, both) = (p(&out["paths"][0]), p(&out["paths"][1]));
+    let blue = Some(Value::Color([0.0, 0.0, 1.0, 1.0]));
+    assert_eq!(area(&me, &line), 1000.0);
+    assert_eq!(wide(&me, &line, "fill:color"), blue);
+    assert!(!matches!(wide(&me, &line, "stroke:kind"), Some(Value::Enum(k)) if k != "none"));
+    let inside = query::artwork(&me.stage, &both);
+    assert_eq!(inside.len(), 2);
+    assert_eq!(area(&me, &inside[0]), 110.0 * 110.0 - 90.0 * 90.0);
+    assert_eq!(area(&me, &inside[1]), 10_000.0);
+    assert_eq!(wide(&me, &inside[0], "fill:color"), blue);
+}

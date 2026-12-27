@@ -5,6 +5,7 @@
 //! a look of its own); what is in any other group is pieces of its own.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 use bae_model::{Change, PrimPath, PrimType, Stage, Value};
@@ -18,8 +19,10 @@ use crate::{look, query, scene};
 #[derive(Clone, Debug)]
 pub struct Unit {
     pub path: PrimPath,
-    /// In the coordinates of the drawing.
+    /// In the coordinates of the drawing, before `by`.
     pub scene: Arc<VectorScene>,
+    /// Where it is dragged to ([`Carrying`]).
+    pub by: Affine,
     /// What it covers, with its strokes.
     pub bounds: Rect,
 }
@@ -39,6 +42,30 @@ pub enum Changed {
     Nothing,
     Areas(Vec<Rect>),
     Everything,
+}
+
+impl Changed {
+    /// Both.
+    #[must_use]
+    pub fn and(self, other: Changed) -> Changed {
+        match (self, other) {
+            (Changed::Nothing, one) | (one, Changed::Nothing) => one,
+            (Changed::Areas(mut all), Changed::Areas(more)) => {
+                all.extend(more);
+                Changed::of(all)
+            }
+            _ => Changed::Everything,
+        }
+    }
+
+    fn of(mut areas: Vec<Rect>) -> Changed {
+        areas.retain(|a| a.area() > 0.0);
+        match areas.len() {
+            0 => Changed::Nothing,
+            n if n > 2000 => Changed::Everything,
+            _ => Changed::Areas(areas),
+        }
+    }
 }
 
 impl Units {
@@ -124,7 +151,7 @@ impl Units {
                 continue;
             };
             let new = unit(stage, &painter, &path);
-            let old = &mut self.list[place as usize];
+            let old = &self.list[place as usize];
             if let Some(new) = &new
                 && new.scene == old.scene
             {
@@ -133,18 +160,49 @@ impl Units {
             let new = new.unwrap_or_else(|| Unit {
                 path: path.clone(),
                 scene: Arc::default(),
+                by: Affine::IDENTITY,
                 bounds: Rect::ZERO,
             });
             areas.extend([old.bounds, new.bounds]);
-            self.grid.take(place, old.bounds);
-            self.grid.put(place, new.bounds);
-            *old = new;
+            self.put(place, new);
         }
         areas.retain(|a| a.area() > 0.0);
         match areas.is_empty() {
             true => Changed::Nothing,
             false => Changed::Areas(areas),
         }
+    }
+
+    fn put(&mut self, place: u32, new: Unit) {
+        let old = &mut self.list[place as usize];
+        self.grid.take(place, old.bounds);
+        self.grid.put(place, new.bounds);
+        *old = new;
+    }
+
+    /// The pieces of each of `objects`, from the lowest of these on. `None`: one of them is a part
+    /// of a piece, or nothing of it is seen.
+    pub fn of(&self, objects: &HashSet<PrimPath>) -> Option<Vec<Range<u32>>> {
+        let mut out: Vec<Range<u32>> = Vec::new();
+        let mut last: Option<PrimPath> = None;
+        for (i, unit) in self.list.iter().enumerate() {
+            let i = i as u32;
+            // (The pieces of an object are beside each other.)
+            if let (Some(of), Some(range)) = (&last, out.last_mut())
+                && of.is_prefix_of(&unit.path)
+            {
+                range.end = i + 1;
+                continue;
+            }
+            last = match objects.contains(&unit.path) {
+                true => Some(unit.path.clone()),
+                false => unit.path.ancestors().find(|p| objects.contains(p)),
+            };
+            if last.is_some() {
+                out.push(i..i + 1);
+            }
+        }
+        (out.len() == objects.len()).then_some(out)
     }
 
     /// The pieces that none of `changes` is about, nor about what they are in.
@@ -187,6 +245,139 @@ impl Units {
             grid: Grid::new(&list),
             list,
         }
+    }
+}
+
+/// Objects that are dragged, and so many that the project is told of it only when they are let go
+/// of: until then the canvas alone has them where they are.
+#[derive(Clone, Debug)]
+pub struct Carried {
+    /// None is in another one.
+    pub objects: Arc<HashSet<PrimPath>>,
+    /// In the drawing.
+    pub by: Affine,
+    /// They stay, and copies of them go.
+    pub copies: bool,
+}
+
+/// (Whether these are the same objects: not more than that is asked for each frame.)
+impl PartialEq for Carried {
+    fn eq(&self, other: &Self) -> bool {
+        self.is_of(other) && self.by == other.by
+    }
+}
+
+impl Carried {
+    fn is_of(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.objects, &other.objects) && self.copies == other.copies
+    }
+
+    /// Whether all is as large as it was: then it is drawn as it was, only elsewhere. (Lines stay
+    /// as wide as they are when something gets larger.)
+    pub fn is_rigid(&self) -> bool {
+        let [a, b, c, d, ..] = self.by.as_coeffs();
+        let near = |v: f64, w: f64| (v - w).abs() < 1e-9;
+        near(a.hypot(b), 1.0) && near(c.hypot(d), 1.0) && near(a * c + b * d, 0.0)
+    }
+}
+
+/// The pieces of a drawing while some are [`Carried`].
+#[derive(Debug)]
+pub struct Carrying {
+    what: Carried,
+    /// Those that go, as they were and where they are in `units`.
+    before: Vec<(u32, Unit)>,
+    units: Units,
+}
+
+impl Carrying {
+    /// `None`: they cannot go alone ([`Units::of`]).
+    pub fn new(units: &Units, what: &Carried) -> Option<Self> {
+        let of = units.of(&what.objects)?;
+        let mut before = Vec::new();
+        let units = if what.copies {
+            let mut list = Vec::with_capacity(units.list.len() + of.len());
+            let mut at = 0;
+            for range in of {
+                let [from, to] = [range.start, range.end].map(|v| v as usize);
+                list.extend_from_slice(&units.list[at..to]);
+                for unit in &units.list[from..to] {
+                    before.push((list.len() as u32, unit.clone()));
+                    list.push(unit.clone());
+                }
+                at = to;
+            }
+            list.extend_from_slice(&units.list[at..]);
+            Units {
+                grid: Grid::new(&list),
+                places: HashMap::new(),
+                list,
+            }
+        } else {
+            let all = of.into_iter().flatten();
+            before.extend(all.map(|i| (i, units.list[i as usize].clone())));
+            units.clone()
+        };
+        let what = Carried {
+            by: Affine::IDENTITY,
+            ..what.clone()
+        };
+        Some(Carrying {
+            what,
+            before,
+            units,
+        })
+    }
+
+    /// Whether `other` are the same objects, maybe elsewhere.
+    pub fn is_of(&self, other: &Carried) -> bool {
+        self.what.is_of(other)
+    }
+
+    pub fn units(&self) -> &Units {
+        &self.units
+    }
+
+    /// They are elsewhere now. `project`: it, the drawing and its pictures, for what is not
+    /// [`Carried::is_rigid`]: without that they stay.
+    pub fn go(
+        &mut self,
+        to: Affine,
+        project: Option<(&Stage, &PrimPath, &dyn Sources)>,
+    ) -> Changed {
+        self.what.by = to;
+        let rigid = self.what.is_rigid();
+        let painter = match project {
+            _ if rigid => None,
+            Some((stage, drawing, sources)) => Some((stage, Painter::new(stage, drawing, sources))),
+            None => return Changed::Nothing,
+        };
+        let mut areas = Vec::with_capacity(2 * self.before.len());
+        for (place, was) in &self.before {
+            let mut new = was.clone();
+            if let Some((stage, painter)) = &painter {
+                let within = was.path.parent().map(|p| place::in_drawing(stage, &p));
+                let within = within.unwrap_or(Affine::IDENTITY);
+                match drawn(painter, &was.path, to * within) {
+                    Some(unit) => new = unit,
+                    None => (new.scene, new.bounds) = (Arc::default(), Rect::ZERO),
+                }
+            } else {
+                new.by = to;
+                new.bounds = to.transform_rect_bbox(was.bounds);
+            }
+            areas.extend([self.units.list[*place as usize].bounds, new.bounds]);
+            self.units.put(*place, new);
+        }
+        Changed::of(areas)
+    }
+
+    /// What is another without it: where they are, and where they were.
+    pub fn ends(&self) -> Changed {
+        let was = self.before.iter().map(|(_, unit)| unit.bounds);
+        let now = self.before.iter();
+        let now = now.map(|(place, _)| self.units.list[*place as usize].bounds);
+        Changed::of(was.chain(now).collect())
     }
 }
 
@@ -279,6 +470,7 @@ fn drawn(painter: &Painter<'_>, art: &PrimPath, to: Affine) -> Option<Unit> {
     Some(Unit {
         path: art.clone(),
         scene: Arc::new(scene),
+        by: Affine::IDENTITY,
         bounds: bounds.inflate(1.0, 1.0),
     })
 }
@@ -326,11 +518,7 @@ fn differences(old: &[Unit], new: &[Unit]) -> Changed {
             .filter(|u| !kept.contains(&u.path))
             .map(|u| u.bounds),
     );
-    match areas.len() {
-        0 => Changed::Nothing,
-        n if n > 2000 => Changed::Everything,
-        _ => Changed::Areas(areas),
-    }
+    Changed::of(areas)
 }
 
 /// Which pieces are in which square of the drawing.

@@ -4,7 +4,7 @@
 menubar ps.menus "Menu Bar" "菜单栏"
   menu file "File" "文件"
     item new "New..." "新建..." key=Cmd+N opens=ps.new_document
-    item open "Open..." "打开..." key=Cmd+O runs=file.open
+    item open "Open..." "打开..." key=Cmd+O runs=photo.open_files
     item open_as "Open As..." "打开为..." key=Cmd+Alt+Shift+O
     item open_as_smart_object "Open as Smart Object..." "打开为智能对象..."
     menu open_recent_menu "Open Recent" "最近打开文件"
@@ -14,7 +14,7 @@ menubar ps.menus "Menu Bar" "菜单栏"
     item close_others "Close Others" "关闭其它" key=Cmd+Alt+P
     item save "Save" "存储" key=Cmd+S runs=file.save
     item save_as "Save As..." "存储为..." key=Cmd+Shift+S runs=file.save_as
-    item save_a_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=file.save_a_copy
+    item save_a_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=photo.save_a_copy
     item revert "Revert" "恢复" key=F12 runs=file.revert
     line
     menu export_menu "Export" "导出"

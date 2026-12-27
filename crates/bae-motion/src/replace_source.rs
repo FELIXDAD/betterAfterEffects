@@ -14,10 +14,14 @@ use crate::util::{ensure_unlocked, fail, set};
 
 /// The layer kind a project item makes: a comp a pre-comp layer, a solid a
 /// solid layer, audio-only footage an audio layer, other footage a footage
-/// layer; `None` for anything else (folders, layers).
+/// layer, and so do a drawing, an artboard and a layer of one; `None` for
+/// anything else (folders, layers).
 pub fn kind_for_item(stage: &Stage, item: &PrimPath) -> Option<LayerKind> {
     if query::comp_info(stage, item).is_some() {
         return Some(LayerKind::PreComp);
+    }
+    if bae_model::document::shown(stage, item, None).is_some() {
+        return Some(LayerKind::Footage);
     }
     let view = stage.prim(item)?;
     if !view.is_a(&bae_model::PrimType::ASSET) {

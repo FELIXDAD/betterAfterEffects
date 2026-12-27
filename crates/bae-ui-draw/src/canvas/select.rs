@@ -1,9 +1,14 @@
 //! The Selection tool: clicking selects, dragging moves, the handles of the box scale and turn.
 //! The Group Selection tool is the same for what is inside of groups, without a box.
 //!
-//! While something is dragged the project only shows it (`live_preview`); letting go is one command.
+//! While something is dragged the project only shows it (`live_preview`), or, of very much, only the
+//! canvas does ([`Carried`]); letting go is one command.
 
-use bae_draw::units::Units;
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use bae_draw::commands::TransformArtParams;
+use bae_draw::units::{Carried, Units};
 use bae_draw::{pick, place, query, shape};
 use bae_model::{PrimPath, PrimType, Stage};
 use bae_ui::PanelContext;
@@ -24,6 +29,9 @@ const TURNS: f32 = 14.0;
 pub const REACH: f64 = 3.0;
 /// More outlines than this are not drawn for a selection, only its box.
 const MOST: usize = 2000;
+/// Of more pieces than this only the canvas shows where they are dragged to: the project would take
+/// longer for them than a frame does.
+const MANY: usize = 200;
 
 /// The box around what is selected: a rectangle in coordinates of its own.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +66,26 @@ impl Frame {
             to: Affine::IDENTITY,
             turned: 0.0,
         })
+    }
+
+    /// Where it is once `by` is done to it.
+    #[must_use]
+    pub fn moved(&self, by: Affine) -> Self {
+        let [a, b, c, d, ..] = by.as_coeffs();
+        let near = |v: f64, w: f64| (v - w).abs() < 1e-9;
+        let turns = near(a, d) && near(b, -c) && near(a.hypot(b), 1.0) && !near(b, 0.0);
+        if turns {
+            return Frame {
+                area: self.area,
+                to: by * self.to,
+                turned: self.turned + b.atan2(a).to_degrees(),
+            };
+        }
+        let own = self.to.inverse() * by * self.to;
+        Frame {
+            area: own.transform_rect_bbox(self.area),
+            ..*self
+        }
     }
 
     /// Where a handle is: 0, 0.5, 1 from left to right and from the top down.
@@ -107,46 +135,78 @@ enum Doing {
     },
 }
 
+/// `objects`, if they are so many pieces that they are to be [`Carried`].
+pub fn carries(units: &Units, objects: &[PrimPath]) -> Option<Arc<HashSet<PrimPath>>> {
+    let objects = bae_model::making::outermost(objects);
+    let objects: HashSet<PrimPath> = objects.into_iter().collect();
+    let pieces = units.of(&objects)?;
+    let count: usize = pieces.iter().map(ExactSizeIterator::len).sum();
+    (count > MANY).then(|| Arc::new(objects))
+}
+
 /// What a drag does to what is selected: the project shows it, letting go is one command.
 #[derive(Debug, Default)]
 pub struct Dragged {
-    /// What the last frame asked for: the command, without `live_preview`.
+    /// What the last frame asked for: the command, without its objects and `live_preview`.
     last: Option<Json>,
+    /// What only the canvas shows.
+    carries: Option<Arc<HashSet<PrimPath>>>,
     /// Names for the copies that are being dragged, the same in each frame.
     names: Vec<String>,
 }
 
 impl Dragged {
-    /// `command`: the parameters of `art.transform` for where the pointer is. `copies`: Alt is
-    /// down; whether it is when all is let go of counts (AI-SELECT-041 to 043).
+    /// `does`: the parameters of `art.transform` for where the pointer is, without `objects`.
+    /// `copies`: Alt is down; whether it is when all is let go of counts (AI-SELECT-041 to 043).
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
+        ui: &Ui,
         cx: &mut PanelContext<'_>,
+        units: &Units,
         state: &mut DrawState,
-        mut command: Json,
+        objects: &[PrimPath],
+        mut does: Json,
         copies: bool,
         down: bool,
     ) {
         if copies {
-            let count = command["objects"].as_array().map_or(0, Vec::len);
-            self.names.truncate(count);
-            while self.names.len() < count {
+            does["copy"] = true.into();
+        }
+        if down && self.last.as_ref() == Some(&does) {
+            return;
+        }
+        if self.last.is_none() {
+            self.carries = carries(units, objects);
+        }
+        if let Some(objects) = self.carries.as_ref().filter(|_| down) {
+            if let Some(by) = done(&does) {
+                state.carried = Some(Carried {
+                    objects: objects.clone(),
+                    by,
+                    copies,
+                });
+                ui.ctx().request_repaint();
+            }
+            self.last = Some(does);
+            return;
+        }
+        let mut command = does.clone();
+        command["objects"] = json!(objects);
+        if copies {
+            self.names.truncate(objects.len());
+            while self.names.len() < objects.len() {
                 self.names.push(bae_draw::commands::new_name("art"));
             }
-            command["copy"] = true.into();
             command["prims"] = json!(self.names);
         }
         if down {
-            if self.last.as_ref() == Some(&command) {
-                return;
-            }
             if self.last.is_some() {
                 cx.invoke(REVERT_PREVIEW);
             }
-            let mut shown = command.clone();
-            shown[bae_model::PREVIEW] = true.into();
-            cx.invoke_with("art.transform", shown);
-            self.last = Some(command);
+            command[bae_model::PREVIEW] = true.into();
+            cx.invoke_with("art.transform", command);
+            self.last = Some(does);
             return;
         }
         if self.last.take().is_some() {
@@ -155,16 +215,31 @@ impl Dragged {
             }
             cx.invoke_with("art.transform", command);
         }
-        self.names.clear();
+        self.ends(state);
     }
 
     /// Nothing comes of it.
-    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
-        if self.last.take().is_some() {
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
+        if self.last.take().is_some() && self.carries.is_none() {
             cx.invoke(REVERT_PREVIEW);
         }
-        self.names.clear();
+        self.ends(state);
     }
+
+    fn ends(&mut self, state: &mut DrawState) {
+        self.names.clear();
+        if self.carries.take().is_some() {
+            state.carried = None;
+        }
+    }
+}
+
+/// What `art.transform` with these parameters does to all of its objects.
+fn done(does: &Json) -> Option<Affine> {
+    let mut all = does.clone();
+    all["objects"] = json!([]);
+    let all: TransformArtParams = serde_json::from_value(all).ok()?;
+    all.does()
 }
 
 #[derive(Debug, Default)]
@@ -204,12 +279,12 @@ impl Select {
         let selection = state.selection(cx.stage);
         if self.doing == Doing::Nothing {
             if response.hovered() && !inside {
-                self.hover(ui, cx.stage, &selection, screen, at);
+                self.hover(ui, cx.stage, state, screen, at);
             }
             if pressed && response.contains_pointer() {
                 let more = modifiers.shift;
                 self.doing = match inside {
-                    false => self.press(cx.stage, &selection, screen, units, at, more),
+                    false => self.press(cx.stage, state, screen, units, at, more),
                     true => Doing::Pressed {
                         from: point,
                         hit: pick::leaf(units, cx.stage, point, REACH / screen.zoom),
@@ -222,7 +297,7 @@ impl Select {
         }
         // (What is moved is not given up with it: AI-SELECT-046.)
         if escape && !matches!(self.doing, Doing::Moving { .. }) {
-            return self.stop(cx);
+            return self.stop(cx, state);
         }
         if let Doing::Pressed {
             from,
@@ -264,7 +339,7 @@ impl Select {
             return;
         }
         let selection = state.selection(cx.stage);
-        let command = match &self.doing {
+        let does = match &self.doing {
             Doing::Framing { from, inside } => {
                 if !down {
                     let frame = Rect::from_points(*from, point);
@@ -292,11 +367,9 @@ impl Select {
                 if modifiers.shift {
                     by = along(by, 45.0);
                 }
-                json!({"objects": selection, "move": [by.x, by.y]})
+                json!({"move": [by.x, by.y]})
             }
-            Doing::Scaling { frame, handle } => {
-                scaled(&selection, frame, *handle, point, modifiers)
-            }
+            Doing::Scaling { frame, handle } => scaled(frame, *handle, point, modifiers),
             Doing::Turning { frame, from } => {
                 let middle = frame.at([0.5; 2]);
                 let angle = |p: Point| (p - middle).atan2().to_degrees();
@@ -304,21 +377,22 @@ impl Select {
                 if modifiers.shift {
                     by = (by / 45.0).round() * 45.0;
                 }
-                json!({"objects": selection, "about": [middle.x, middle.y], "rotate": by})
+                json!({"about": [middle.x, middle.y], "rotate": by})
             }
             Doing::Nothing | Doing::Pressed { .. } => return,
         };
         // (With the box Alt is about the middle.)
         let copies = modifiers.alt && matches!(self.doing, Doing::Moving { .. });
-        self.dragged.step(cx, state, command, copies, down);
+        let dragged = &mut self.dragged;
+        dragged.step(ui, cx, units, state, &selection, does, copies, down);
         if !down {
             self.doing = Doing::Nothing;
         }
     }
 
     /// Nothing comes of what is being done.
-    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
-        self.dragged.stop(cx);
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>, state: &mut DrawState) {
+        self.dragged.stop(cx, state);
         self.doing = Doing::Nothing;
     }
 
@@ -330,14 +404,14 @@ impl Select {
     fn press(
         &self,
         stage: &Stage,
-        selection: &[PrimPath],
+        state: &mut DrawState,
         screen: Screen,
         units: &Units,
         at: Pos2,
         more: bool,
     ) -> Doing {
         let from = screen.point_at(at);
-        if let Some(frame) = Frame::of(stage, selection) {
+        if let Some(frame) = state.frame(stage) {
             if let Some(handle) = handle(&frame, screen, at) {
                 return Doing::Scaling { frame, handle };
             }
@@ -353,8 +427,8 @@ impl Select {
         }
     }
 
-    fn hover(&self, ui: &Ui, stage: &Stage, selection: &[PrimPath], screen: Screen, at: Pos2) {
-        let Some(frame) = Frame::of(stage, selection) else {
+    fn hover(&self, ui: &Ui, stage: &Stage, state: &mut DrawState, screen: Screen, at: Pos2) {
+        let Some(frame) = state.frame(stage) else {
             return;
         };
         if let Some([x, y]) = handle(&frame, screen, at) {
@@ -396,9 +470,13 @@ impl Select {
             }
             self.outlines = Some((revision, selection.clone(), out));
         }
+        let by = state.carried.as_ref().filter(|c| !c.copies).map(|c| c.by);
         if let Some((_, _, all)) = &self.outlines {
             for path in all.iter().take(MOST) {
-                draw_outline(p, path, screen, line);
+                match by {
+                    Some(by) => draw_outline(p, &(by * path), screen, line),
+                    None => draw_outline(p, path, screen, line),
+                }
             }
         }
         if let (Doing::Framing { from, .. }, Some(to)) = (&self.doing, pointer) {
@@ -407,7 +485,7 @@ impl Select {
             p.rect_stroke(frame, 0.0, dim, egui::StrokeKind::Middle);
             return;
         }
-        let Some(frame) = Frame::of(stage, &selection).filter(|_| boxed) else {
+        let Some(frame) = state.frame(stage).filter(|_| boxed) else {
             return;
         };
         let corner = |x, y| screen.place_of(frame.at([x, y]));
@@ -515,13 +593,7 @@ pub fn along(by: Vec2, step: f64) -> Vec2 {
 }
 
 /// The command for a handle dragged to `to`: Alt: about the middle, Shift: as wide as high.
-fn scaled(
-    selection: &[PrimPath],
-    frame: &Frame,
-    handle: [f64; 2],
-    to: Point,
-    modifiers: Modifiers,
-) -> Json {
+fn scaled(frame: &Frame, handle: [f64; 2], to: Point, modifiers: Modifiers) -> Json {
     let about = match modifiers.alt {
         true => [0.5; 2],
         false => handle.map(|v| 1.0 - v),
@@ -550,7 +622,6 @@ fn scaled(
     let scale = scale.map(|v| if v.abs() < 1e-4 { 1e-4 } else { v } * 100.0);
     let about = frame.at(about);
     json!({
-        "objects": selection,
         "about": [about.x, about.y],
         "scale": scale,
         "scale_axis": frame.turned,
@@ -591,7 +662,7 @@ mod tests {
         };
         let none = Modifiers::NONE;
         let of = |handle, to: (f64, f64), modifiers| {
-            let all = scaled(&[], &frame, handle, to.into(), modifiers);
+            let all = scaled(&frame, handle, to.into(), modifiers);
             let two = |k: &str| [0, 1].map(|i| all[k][i].as_f64().unwrap());
             (two("about"), two("scale"))
         };

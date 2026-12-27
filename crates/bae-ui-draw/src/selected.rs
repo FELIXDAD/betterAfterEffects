@@ -142,6 +142,11 @@ impl Seen {
         out
     }
 
+    /// The box around it.
+    pub fn frame(&self) -> Option<Frame> {
+        self.frame
+    }
+
     fn token(&self, attr: &str) -> Option<&str> {
         self.values.get(attr)?.as_ref()?.as_str()
     }
@@ -173,6 +178,7 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
 pub struct Selected {
     state: SharedDraw,
     seen: Arc<Seen>,
+    frame: Option<Frame>,
     /// The command that is being shown.
     shown: Option<Json>,
     /// Where all was before a number began to be dragged.
@@ -192,6 +198,7 @@ impl Selected {
         Selected {
             state,
             seen: Arc::default(),
+            frame: None,
             shown: None,
             before: None,
             linked: false,
@@ -201,7 +208,9 @@ impl Selected {
 
     /// Reads what is selected, before anything asks for it.
     pub fn look(&mut self, cx: &PanelContext<'_>) {
-        self.seen = self.state.lock().seen(cx.stage);
+        let mut state = self.state.lock();
+        self.seen = state.seen(cx.stage);
+        self.frame = state.frame(cx.stage);
     }
 
     /// Runs `command`, or shows what it would do.
@@ -240,7 +249,7 @@ impl Selected {
 
     /// `x`, `y`, `w`, `h`, `rotate`, `shear`: how it is.
     fn place(&self, id: &str) -> Option<f64> {
-        let frame = self.seen.frame.as_ref()?;
+        let frame = self.frame.as_ref()?;
         let at = frame.at(self.reference());
         Some(match id {
             "x" => at.x - self.seen.zero[0],
@@ -256,7 +265,7 @@ impl Selected {
 
     fn set_place(&mut self, cx: &mut PanelContext<'_>, id: &str, now: f64, step: Step) {
         // While it is dragged the project shows the new place: it goes on from the old one.
-        let Some(frame) = self.before.or(self.seen.frame) else {
+        let Some(frame) = self.before.or(self.frame) else {
             return;
         };
         self.before = Some(frame);

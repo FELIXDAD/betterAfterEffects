@@ -9,7 +9,7 @@ pub mod letters;
 mod pen;
 pub mod select;
 pub mod shapes;
-mod sources;
+pub mod sources;
 #[cfg(test)]
 mod tests;
 mod tiles;
@@ -165,7 +165,8 @@ impl Canvas {
                 origin,
                 size: size.map(|v| v as u32),
             };
-            tiles.look_at(cx.stage, drawing, view);
+            let carried = self.state.lock().carried.clone();
+            tiles.look_at(cx.stage, drawing, view, carried.as_ref());
             for tile in tiles.placed() {
                 let place = |x: f64, y: f64| on_screen(x + origin[0] as f64, y + origin[1] as f64);
                 let [x, y] = tile.at;
@@ -249,9 +250,9 @@ impl Canvas {
         if tool != self.used {
             // (Another tool was chosen while something was dragged: nothing comes of that.)
             self.used = tool;
-            self.select.stop(cx);
-            self.direct.stop(cx);
-            self.turns.stop(cx);
+            self.select.stop(cx, state);
+            self.direct.stop(cx, state);
+            self.turns.stop(cx, state);
             self.boards.stop(cx);
             self.shapes.stop();
             self.pen.stop();
@@ -315,7 +316,9 @@ impl Canvas {
         let painter = ui.painter().with_clip_rect(self.area);
         let pointer = ui.input(|i| i.pointer.interact_pos());
         match tool {
-            Tool::DirectSelection => self.direct.paint(&painter, stage, screen, pointer),
+            Tool::DirectSelection => {
+                (self.direct).paint(&painter, stage, screen, state, pointer);
+            }
             Tool::Pen => {
                 let over = pointer.filter(|_| response.contains_pointer());
                 self.pen.paint(&painter, stage, screen, over);

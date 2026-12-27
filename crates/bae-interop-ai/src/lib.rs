@@ -32,6 +32,8 @@ mod clip;
 mod command;
 mod comp;
 mod doc;
+#[cfg(feature = "render")]
+pub mod drawn;
 mod error;
 mod flat;
 pub mod follow;
@@ -52,7 +54,7 @@ use std::path::Path;
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{
-    ImportAi, ImportAiParams, OpenDrawing, OpenDrawingParams, OpenedOutput, read_ahead,
+    ImportAi, ImportAiParams, KeepData, OpenDrawing, OpenDrawingParams, OpenedOutput, read_ahead,
     register_commands,
 };
 pub use comp::{
@@ -133,13 +135,14 @@ pub fn read_own_data(path: &Path) -> Result<Copied, String> {
     read_native(&data)
 }
 
-/// [`open_drawing`] of a file.
-pub fn open_drawing_file(path: &Path) -> Result<OpenedDrawing, Error> {
+/// [`open_drawing`] of a file, and Illustrator's own data in it: what [`save_drawing`] needs later.
+pub fn open_drawing_file(path: &Path) -> Result<(OpenedDrawing, Vec<u8>), Error> {
     let bytes = std::fs::read(path).map_err(|source| Error::Io {
         path: path.to_owned(),
         source,
     })?;
-    open_drawing(&bytes)
+    let opened = open_drawing(&bytes)?;
+    Ok((opened, own_data(&bytes).unwrap_or(bytes)))
 }
 
 /// Reads an .ai file to be a drawing of BAI, by Illustrator's own data in it.
@@ -154,13 +157,30 @@ pub fn open_drawing(bytes: &[u8]) -> Result<OpenedDrawing, Error> {
     native::drawing::open(&packed).map_err(|why| Error::Unsupported(why.into()))
 }
 
+/// Illustrator's own data of the .ai file `bytes`, packed as they are there: what of it is to be
+/// kept for [`save_drawing`], which takes it as well.
+pub fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
+    match sniff(bytes) {
+        FileKind::Pdf => pdf::own_data(bytes),
+        FileKind::LegacyAi => Some(bytes.to_vec()),
+        _ => None,
+    }
+}
+
 /// A drawing that was opened from the .ai file `bytes` as Illustrator's own data again: what
-/// nobody changed is as it was there. What cannot be written yet is told.
+/// nobody changed is as it was there. What cannot be written yet is told. `None`: it is from no
+/// file, or that is gone.
 pub fn save_drawing(
     stage: &bae_model::Stage,
     drawing: &bae_model::PrimPath,
-    bytes: &[u8],
+    sources: &dyn bae_draw::scene::Sources,
+    bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
+    let Some(bytes) = bytes else {
+        let blank = native::setup::blank(stage, drawing);
+        return native::save::save(stage, drawing, sources, &blank)
+            .map_err(|why| Error::Unsupported(why.into()));
+    };
     let packed = match sniff(bytes) {
         FileKind::Pdf => pdf::own_data(bytes),
         FileKind::LegacyAi => Some(bytes.to_vec()),
@@ -168,7 +188,8 @@ pub fn save_drawing(
     };
     let packed =
         packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
-    native::save::save(stage, drawing, &packed).map_err(|why| Error::Unsupported(why.into()))
+    native::save::save(stage, drawing, sources, &packed)
+        .map_err(|why| Error::Unsupported(why.into()))
 }
 
 /// [`save_drawing`] as a whole .ai file: beside Illustrator's own data every artboard as other
@@ -177,10 +198,10 @@ pub fn save_drawing_file(
     stage: &bae_model::Stage,
     drawing: &bae_model::PrimPath,
     sources: &dyn bae_draw::scene::Sources,
-    bytes: &[u8],
+    bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
     use bae_draw::query;
-    let mut saved = save_drawing(stage, drawing, bytes)?;
+    let mut saved = save_drawing(stage, drawing, sources, bytes)?;
     let painter = bae_draw::scene::Painter::new(stage, drawing, sources);
     let layers = query::layers(stage, drawing);
     let boards = query::artboards(stage, drawing);

@@ -284,3 +284,70 @@ fn collapsing_a_layer_converts_its_effect_points() {
         }
     }
 }
+
+/// A drawing of the project, one of its artboards or layers: a still as large as the artboard.
+#[test]
+fn a_layer_of_a_drawing_is_as_large_as_its_artboard() {
+    use bae_model::{Op, PrimType};
+    let mut fx = Fx::new();
+    let p = |at: &str| PrimPath::new(at).unwrap();
+    let kinds = [
+        ("/drawings", PrimType::FOLDER),
+        ("/drawings/logo", PrimType::DRAWING),
+        ("/drawings/logo/artboards", PrimType::FOLDER),
+        ("/drawings/logo/artboards/page", PrimType::ARTBOARD),
+        ("/drawings/logo/layers", PrimType::FOLDER),
+        ("/drawings/logo/layers/ink", PrimType::ART_LAYER),
+    ];
+    let mut ops: Vec<Op> = kinds
+        .into_iter()
+        .map(|(path, kind)| Op::CreatePrim {
+            path: p(path),
+            specifier: Default::default(),
+            prim_type: Some(kind),
+            index: None,
+        })
+        .collect();
+    for (path, attr, value) in [
+        ("/drawings/logo", "name", Value::String("Logo".into())),
+        (
+            "/drawings/logo/artboards/page",
+            "size",
+            Value::Vec2([300.0, 200.0]),
+        ),
+        (
+            "/drawings/logo/layers/ink",
+            "name",
+            Value::String("Ink".into()),
+        ),
+    ] {
+        ops.push(Op::SetValue {
+            path: p(path),
+            attr: attr.into(),
+            value: Some(value),
+        });
+    }
+    let author = fx.author.clone();
+    fx.stage
+        .transact::<_, bae_model::ModelError>(&author, "Draw", |tx| {
+            ops.into_iter().try_for_each(|op| tx.apply(op).map(|_| ()))
+        })
+        .unwrap();
+    let comp = fx.comp(LARGE);
+    let drawing = json!({"source": "/drawings/logo"});
+    let layer = fx.layer(&comp, "footage", drawing);
+    let of = |fx: &Fx, attr: &str| fx.stage.prim(&layer).unwrap().value(attr).cloned();
+    let anchor = of(&fx, ANCHOR);
+    let at = |v: Option<Value>| match v {
+        Some(Value::Vec3([x, y, _])) => [x, y],
+        Some(Value::Vec2(v)) => v,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(at(anchor), [150.0, 100.0]);
+    assert_eq!(of(&fx, "name"), Some(Value::String("Logo".into())));
+    let ink = json!({"layers": [layer], "source": "/drawings/logo/layers/ink"});
+    fx.run("layer.replace_source", ink);
+    let source = Value::PrimRef(p("/drawings/logo/layers/ink"));
+    assert_eq!(of(&fx, "source"), Some(source));
+    assert_eq!(of(&fx, "name"), Some(Value::String("Ink".into())));
+}

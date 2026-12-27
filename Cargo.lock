@@ -963,6 +963,7 @@ dependencies = [
  "bae-gpu",
  "bae-interop-ae",
  "bae-interop-ai",
+ "bae-media",
  "bae-model",
  "bae-render",
  "bae-text",
@@ -1005,13 +1006,17 @@ dependencies = [
 name = "bae-interop-photo"
 version = "0.2.5"
 dependencies = [
+ "bae-app",
  "bae-blocks",
  "bae-model",
  "bae-photo",
  "rayon",
  "rust-motion-psd",
+ "schemars",
+ "serde",
  "serde_json",
  "tempfile",
+ "tracing",
 ]
 
 [[package]]
@@ -1455,10 +1460,10 @@ name = "bae-ui-draw"
 version = "0.2.5"
 dependencies = [
  "bae-app",
+ "bae-blocks",
  "bae-draw",
  "bae-gpu",
  "bae-interop-ai",
- "bae-media",
  "bae-model",
  "bae-platform",
  "bae-render",
@@ -1595,6 +1600,7 @@ version = "0.2.5"
 dependencies = [
  "bae-app",
  "bae-blocks",
+ "bae-interop-photo",
  "bae-model",
  "bae-photo",
  "bae-ui",

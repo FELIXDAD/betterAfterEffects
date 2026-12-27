@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_draw::scene::Sources;
-use bae_draw::units::{Changed, Unit, Units};
+use bae_draw::units::{Carried, Carrying, Changed, Unit, Units};
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{Change, PrimPath, Stage};
@@ -94,6 +94,7 @@ struct Request {
     /// The project, if it is another than it was, and what has changed since; `None`: maybe all.
     project: Option<(Stage, Option<Vec<Change>>)>,
     view: View,
+    carried: Option<Carried>,
 }
 
 #[derive(Default)]
@@ -117,6 +118,7 @@ pub struct Tiles {
     drawing: Option<PrimPath>,
     revision: u64,
     view: View,
+    carried: Option<Carried>,
 }
 
 /// A square to be put on the screen.
@@ -164,17 +166,27 @@ impl Tiles {
             drawing: None,
             revision: 0,
             view: View::default(),
+            carried: None,
         })
     }
 
     /// Says what is to be seen. Costs next to nothing where that is as before.
-    pub fn look_at(&mut self, stage: &Stage, drawing: &PrimPath, view: View) {
+    pub fn look_at(
+        &mut self,
+        stage: &Stage,
+        drawing: &PrimPath,
+        view: View,
+        carried: Option<&Carried>,
+    ) {
         let other = self.drawing.as_ref() != Some(drawing);
         let changed = other || self.revision != stage.revision();
-        if !changed && self.view == view {
+        let carries = self.carried.as_ref() != carried;
+        if !changed && !carries && self.view == view {
             return;
         }
-        let project = changed.then(|| {
+        // (What gets larger is drawn anew, from the project.)
+        let asks = carries && carried.is_some_and(|c| !c.is_rigid());
+        let project = (changed || asks).then(|| {
             let changes = stage.changes_since(self.revision).filter(|_| !other);
             let changes = changes.map(|all| all.flat_map(|e| e.changes.iter().cloned()).collect());
             (stage.reading_copy(), changes)
@@ -182,6 +194,7 @@ impl Tiles {
         self.revision = stage.revision();
         self.drawing = Some(drawing.clone());
         self.view = view;
+        self.carried = carried.cloned();
         let mut request = self.shared.request.lock();
         let project = match (project, request.take()) {
             // The one before was not looked at yet.
@@ -206,6 +219,7 @@ impl Tiles {
             drawing: drawing.clone(),
             project,
             view,
+            carried: self.carried.clone(),
         });
         self.shared.rests.store(false, Ordering::Release);
         self.shared.wake.notify_all();
@@ -288,6 +302,8 @@ struct Worker {
     shared: Arc<Shared>,
     sources: Box<dyn Sources>,
     units: Units,
+    /// The same with what is dragged: that is what is drawn.
+    carrying: Option<Carrying>,
     /// What the renderer is told for a piece, by where its display list is in memory (which is
     /// kept with it: nothing else is there as long as it is).
     encoded: HashMap<usize, (Arc<VectorScene>, vello::Scene)>,
@@ -325,7 +341,7 @@ struct Work {
 /// Pieces of the drawing for the processor: without a graphics card of its own a computer (a
 /// remote desktop, a virtual one) has no other way.
 struct Pieces<'p> {
-    scenes: Vec<&'p VectorScene>,
+    scenes: Vec<(&'p VectorScene, Affine)>,
     to: Affine,
 }
 
@@ -334,12 +350,13 @@ impl VectorDraw for Pieces<'_> {
         let to = transform * self.to;
         self.scenes
             .iter()
-            .for_each(|s| encode(scene, s, to, viewport));
+            .for_each(|(s, by)| encode(scene, s, to * *by, viewport));
     }
 
     fn draw_cpu(&self, ctx: &mut vello_cpu::RenderContext, transform: Affine) {
         let to = transform * self.to;
-        self.scenes.iter().for_each(|s| draw_cpu(ctx, s, to));
+        let all = self.scenes.iter();
+        all.for_each(|(s, by)| draw_cpu(ctx, s, to * *by));
     }
 }
 
@@ -485,6 +502,7 @@ impl Worker {
             shared,
             sources,
             units: Units::default(),
+            carrying: None,
             encoded: HashMap::new(),
             drawing: None,
             view: View::default(),
@@ -544,21 +562,42 @@ impl Worker {
             drawing,
             project,
             view,
+            carried,
         } = request;
-        if let Some((stage, changes)) = project {
-            let other = self.drawing.as_ref() != Some(&drawing);
-            let changes = changes.filter(|_| !other);
-            let sources = self.sources.as_ref();
-            let changed = (self.units).follow(&stage, &drawing, sources, changes.as_deref());
-            self.changed(&changed, other);
+        let sources = self.sources.as_ref();
+        let other = self.drawing.as_ref() != Some(&drawing);
+        let mut changed = Changed::Nothing;
+        if let Some((stage, changes)) = &project {
+            let changes = changes.as_deref().filter(|_| !other);
+            changed = (self.units).follow(stage, &drawing, sources, changes);
             if changed != Changed::Nothing {
                 *self.shared.units.lock() = Arc::new(self.units.clone());
             }
-            self.drawing = Some(drawing);
-            if self.encoded.len() > 2 * self.units.list().len() + 1000 {
-                let live: HashSet<usize> = self.units.list().iter().map(place).collect();
-                self.encoded.retain(|at, _| live.contains(at));
+        }
+        // (Another project under what is dragged: it is taken out of that again.)
+        let is_new = changed != Changed::Nothing;
+        let goes_on = |c: &Carrying| !is_new && carried.as_ref().is_some_and(|new| c.is_of(new));
+        if let Some(ended) = self.carrying.take_if(|c| !goes_on(c)) {
+            changed = changed.and(ended.ends());
+        }
+        if let Some(carried) = &carried {
+            if self.carrying.is_none() {
+                self.carrying = Carrying::new(&self.units, carried);
             }
+            if let Some(carrying) = &mut self.carrying {
+                let project = project
+                    .as_ref()
+                    .map(|(stage, _)| (stage, &drawing, sources));
+                changed = changed.and(carrying.go(carried.by, project));
+            }
+        }
+        self.changed(&changed, other);
+        self.drawing = Some(drawing);
+        let drawn = self.drawn().list();
+        if self.encoded.len() > 2 * drawn.len() + 1000 {
+            let all = drawn.iter().chain(self.units.list());
+            let live: HashSet<usize> = all.map(place).collect();
+            self.encoded.retain(|at, _| live.contains(at));
         }
         if view.scale != self.view.scale {
             let mut shown = self.shared.shown.lock();
@@ -590,6 +629,11 @@ impl Worker {
             self.zoomed = (!shown.before.tiles.is_empty()).then(Instant::now);
         }
         self.view = view;
+    }
+
+    fn drawn(&self) -> &Units {
+        let carrying = self.carrying.as_ref();
+        carrying.map_or(&self.units, Carrying::units)
     }
 
     /// Marks the squares that are no longer as the drawing is.
@@ -682,7 +726,7 @@ impl Worker {
         let mut inside = self.inside(batch);
         let mut whole = on_card.then(|| self.scene(&inside, batch, None));
         let most = self.most;
-        let too_much = |inside: &[usize], scene: &vello::Scene, batch: Batch| {
+        let too_much = |inside: &[Encoded], scene: &vello::Scene, batch: Batch| {
             inside.len() > most || !fits(scene, batch.size())
         };
         while whole
@@ -720,7 +764,8 @@ impl Worker {
                 let done = draws.vello.render_into(&self.gpu, &scene, &work.view, w, h);
                 done.map(|()| binding = Some(work.binding.clone()))
             } else {
-                let scenes = left.iter().map(|unit| &*self.encoded[unit].0).collect();
+                let scenes = left.iter();
+                let scenes = scenes.map(|(at, by)| (&*self.encoded[at].0, *by)).collect();
                 let area = IRect::new(0, 0, size[0] as i32, size[1] as i32);
                 let all = Pieces { scenes, to };
                 let image = draws.vello.render_region(&self.gpu, area, 1.0, &all);
@@ -751,33 +796,37 @@ impl Worker {
     }
 
     /// `units` as the renderer draws them, on what is there already.
-    fn scene(&self, units: &[usize], batch: Batch, below: Option<&ShownTexture>) -> vello::Scene {
+    fn scene(&self, units: &[Encoded], batch: Batch, below: Option<&ShownTexture>) -> vello::Scene {
         let mut scene = vello::Scene::new();
         if let Some(below) = below {
             below.draw(&mut scene);
         }
-        for unit in units {
-            scene.append(&self.encoded[unit].1, Some(self.to(batch)));
+        let to = self.to(batch);
+        for (at, by) in units {
+            scene.append(&self.encoded[at].1, Some(to * *by));
         }
         scene
     }
 
     /// The pieces in it, the lowest first; each is encoded from then on.
-    fn inside(&mut self, batch: Batch) -> Vec<usize> {
+    fn inside(&mut self, batch: Batch) -> Vec<Encoded> {
         let side = f64::from(TILE) / self.view.scale;
         let [x, y] = batch.first.map(f64::from);
         let [w, h] = batch.count.map(f64::from);
         let area = Rect::new(x * side, y * side, (x + w) * side, (y + h) * side);
         let mut out = Vec::new();
-        for i in self.units.within(area) {
-            let unit = &self.units.list()[i as usize];
+        // (Not `drawn`: what is encoded is written beside it.)
+        let drawn = self.carrying.as_ref().map_or(&self.units, |c| c.units());
+        for i in drawn.within(area) {
+            let unit = &drawn.list()[i as usize];
             let at = place(unit);
             self.encoded.entry(at).or_insert_with(|| {
                 let mut scene = vello::Scene::new();
-                encode(&mut scene, &unit.scene, Affine::IDENTITY, unit.bounds);
+                let bounds = unit.by.inverse().transform_rect_bbox(unit.bounds);
+                encode(&mut scene, &unit.scene, Affine::IDENTITY, bounds);
                 (unit.scene.clone(), scene)
             });
-            out.push(at);
+            out.push((at, unit.by));
         }
         out
     }
@@ -930,6 +979,9 @@ impl Worker {
         bae_gpu::warm_up::request_redraw();
     }
 }
+
+/// A piece as it is encoded ([`Worker::encoded`]), and where that is dragged to.
+type Encoded = (usize, Affine);
 
 fn place(unit: &Unit) -> usize {
     Arc::as_ptr(&unit.scene).addr()
