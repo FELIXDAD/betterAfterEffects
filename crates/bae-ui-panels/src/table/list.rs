@@ -6,7 +6,7 @@ use bae_ui::{Icon, icons, tr};
 use egui::{Align2, Id, Rangef, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
 
 use super::draw::Draw;
-use super::{Is, Kind, Part};
+use super::{Is, Part};
 
 /// How high the head is, and a row.
 const HEAD: f32 = 22.0;
@@ -291,9 +291,4 @@ impl Draw<'_, '_> {
         }
         Listed::Select(ids)
     }
-}
-
-/// A list of the table is one of [`Kind::List`].
-pub(super) fn is_list(part: &Part) -> bool {
-    matches!(part.kind, Kind::List(_))
 }

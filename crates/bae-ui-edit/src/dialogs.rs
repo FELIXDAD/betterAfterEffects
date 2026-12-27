@@ -122,9 +122,11 @@ fn name_of(rate: FrameRate) -> String {
 
 const PIXELS: &[(&str, f64)] = &[("square", 1.0)];
 
-/// What new sequences can be like: the name, the size, and at which rates. (The first is what
+/// Its name, how large it is, and its rate, as the list says it.
+type Preset = (&'static str, [f64; 2], &'static str);
+/// What new sequences can be like, in their groups. (The first is what
 /// Premiere has open at first; how those of the other groups are was not read.)
-const PRESETS: &[(&str, &[(&str, [f64; 2], &str)])] = &[
+const PRESETS: &[(&str, &[Preset])] = &[
     ("Broadcast", &[]),
     (
         "HD 1080p",
