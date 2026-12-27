@@ -930,6 +930,9 @@ pub struct ResetEffectsParams {
     /// keyframe with the default value there (AE); others become static.
     #[serde(default)]
     pub time: Time,
+    /// The parameters of one that is not among the program's effects (as `effect.apply` has it).
+    #[serde(default)]
+    pub definition: Option<EffectDef>,
 }
 
 impl bae_model::Command for ResetEffects {
@@ -949,7 +952,10 @@ impl bae_model::Command for ResetEffects {
                 .and_then(|v| v.attr("match_name").and_then(|a| a.value.clone()))
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .unwrap_or_default();
+            let given = p.definition.as_ref();
+            let given = given.filter(|def| def.match_name == match_name);
             let def = find_def(&self.defs, &match_name)
+                .or_else(|| Some(Arc::new(given?.clone())))
                 .ok_or_else(|| fail(format!("unknown effect `{match_name}`")))?;
             let controls = bae_model::effect::AEX_CONTROLS_ATTR;
             if tx

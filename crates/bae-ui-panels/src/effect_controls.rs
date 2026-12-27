@@ -21,7 +21,7 @@ use bae_ui::{PanelContext, theme, tr, widgets};
 use egui::{Color32, Modifiers, Rect, Response, Ui, pos2};
 use serde_json::json;
 
-use crate::effects::{EffectDrag, EffectRegistries, instance_name, shown_name};
+use crate::effects::{EffectDrag, EffectRegistries, clip_only, instance_name, shown_name};
 use crate::values::Edit;
 
 mod colorama;
@@ -455,7 +455,11 @@ pub fn do_it(cx: &mut PanelContext<'_>, key: Time, act: Do<'_>) {
             json!({"path": at.prim, "attr": at.attr, "time": key, "value": to}),
         ),
         Do::Reset { of, .. } => {
-            cx.invoke_with("effect.reset", json!({"effects": [of.prim], "time": key}));
+            let mut params = json!({"effects": [of.prim], "time": key});
+            if let Some(def) = clip_only(&of.match_name) {
+                params["definition"] = json!(def);
+            }
+            cx.invoke_with("effect.reset", params);
         }
         Do::Duplicate { of } => cx.invoke_with("effect.duplicate", json!({"effects": [of.prim]})),
         Do::Remove { of } => cx.invoke_with("effect.remove", json!({"effects": [of.prim]})),
