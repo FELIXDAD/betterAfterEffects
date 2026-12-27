@@ -3,7 +3,7 @@
 
 use bae_edit::query::{self, TrackKind};
 use bae_model::{PrimPath, PrimType, Stage, Time, Value as Attr};
-use bae_ui::craft::{ClipEnd, Craft, Opened, Part, Playback, Selection};
+use bae_ui::craft::{At, ClipEnd, Craft, Opened, Part, Playback, Selection};
 use bae_ui::tr;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -79,6 +79,16 @@ impl Craft for EditCraft {
 
     fn open(&self) -> Vec<PrimPath> {
         self.ask(|s| s.open.clone())
+    }
+
+    fn time_of(&self, stage: &Stage, prim: &PrimPath) -> Option<At> {
+        let sequence = query::sequence_of(stage, prim)?;
+        let time = self.ask(|s| s.playhead_of(&sequence));
+        // (Of an effect, or what else is of a clip, the clip's.)
+        let mut above = std::iter::once(prim.clone()).chain(prim.ancestors());
+        let clip = above.find_map(|p| query::clip(stage, &p, 0));
+        let own = clip.map_or(time, |c| c.place.clip_time(time));
+        Some(At { time, own })
     }
 
     fn playback(&self) -> Playback {
@@ -259,6 +269,13 @@ mod tests {
                 "clip.place",
                 json!({"source": "/film", "at": Time::ZERO, "video": out["video_tracks"][0]}),
             );
+            // (Another one, that begins four seconds into its source.)
+            let s = Time::from_seconds;
+            run(
+                &mut stage,
+                "clip.place",
+                json!({"source": "/film", "at": s(30.0), "source_in": s(4.0), "video": out["video_tracks"][0]}),
+            );
             made.push(PrimPath::new(out["sequence"].as_str().unwrap()).unwrap());
         }
         let (program, _source) = SharedEdit::both();
@@ -303,6 +320,19 @@ mod tests {
                 .name_of(&stage, &PrimPath::new("/film").unwrap(), "name")
                 .is_none()
         );
+        // An effect of a clip has the clip's time, wherever the sequence is; a file has none.
+        let late = {
+            let mut s = again.lock();
+            s.go_to(Time::from_seconds(32.0));
+            let t = s.timeline().unwrap().clone();
+            t.clips().last().unwrap().1.path.clone()
+        };
+        let effect = late.child("effects").unwrap().child("blur").unwrap();
+        let at = craft.time_of(&stage, &effect).unwrap();
+        assert_eq!(at.time, Time::from_seconds(32.0));
+        assert_eq!(at.own, Time::from_seconds(6.0));
+        let film = PrimPath::new("/film").unwrap();
+        assert_eq!(craft.time_of(&stage, &film), None);
         // Nothing is kept that keeps the session.
         drop((again, _source));
         assert!(craft.open().is_empty());
