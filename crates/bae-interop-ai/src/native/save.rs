@@ -176,6 +176,10 @@ const USUAL: [&str; SLOTS] = [
     "0 D",
 ];
 
+/// What holds for a fill or a stroke after a gradient: that gradient, until a color is said again.
+/// (Illustrator 30.4 fills what comes next with it.)
+const LAID: &str = "Bb";
+
 /// The lines that hold now. `None`: as at the beginning of a layer.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Lines([Option<Arc<str>>; SLOTS]);
@@ -202,6 +206,11 @@ impl Lines {
         if let Some(slot) = slot(operator) {
             self.0[slot] = Some(line.into());
             return true;
+        }
+        if operator == LAID {
+            let slot = if line.starts_with('1') { STROKE } else { FILL };
+            self.0[slot] = Some(LAID.into());
+            return false;
         }
         if !matches!(operator, "J" | "j" | "w" | "M" | "d") {
             return false;
@@ -480,7 +489,7 @@ impl<'p> Save<'_, 'p> {
     fn hold(&mut self, want: &Lines, slots: &[usize]) {
         for slot in slots.iter().copied() {
             let line = want.get(slot, self.cmyk);
-            if self.now.get(slot, self.cmyk) != line {
+            if self.now.get(slot, self.cmyk) != line && line != LAID {
                 let line = line.to_owned();
                 self.line(&line);
             }
@@ -1870,14 +1879,9 @@ fn whole(view: &PrimView<'_>) -> (f64, usize) {
     (opacity.unwrap_or(100.0) / 100.0, blend.unwrap_or(0))
 }
 
-/// Inks for a color somebody gave an object of a CMYK drawing without any.
+/// Inks for a color somebody gave an object of a CMYK drawing without any: those that look like it.
 pub(super) fn plain_inks(rgb: [f64; 3]) -> [f64; 4] {
-    let black = 1.0 - rgb.iter().copied().fold(0.0, f64::max);
-    if black >= 1.0 {
-        return [0.0, 0.0, 0.0, 1.0];
-    }
-    let [c, m, y] = rgb.map(|v| (1.0 - v - black) / (1.0 - black));
-    [c, m, y, black]
+    crate::rgb_to_ink(rgb)
 }
 
 /// The kinds of what was lost, with how many there are of each.

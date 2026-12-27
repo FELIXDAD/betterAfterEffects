@@ -69,9 +69,43 @@ pub fn is_global(swatch: &PrimView<'_>) -> bool {
     }
 }
 
+/// The swatch that `swatch` is a tint of, however many are between; itself where it is none. Tints
+/// of each other (two people, a broken file) end before they begin again.
+fn base(stage: &Stage, swatch: &PrimPath) -> PrimPath {
+    let mut seen = HashSet::new();
+    let mut at = swatch.clone();
+    while seen.insert(at.clone()) {
+        let view = stage.prim(&at);
+        let next = view.as_ref().and_then(|v| v.value("swatch")?.as_prim_ref());
+        match next.filter(|next| stage.has_prim(next) && !seen.contains(*next)) {
+            Some(next) => at = next.clone(),
+            None => break,
+        }
+    }
+    at
+}
+
 /// What painting with `swatch` sets of `fill` or `stroke`: names without the prefix. A gradient is
 /// not laid anywhere yet.
 pub fn paint(stage: &Stage, swatch: &PrimPath) -> Vec<(&'static str, Value)> {
+    let Some(view) = stage.prim(swatch) else {
+        return Vec::new();
+    };
+    let base = base(stage, swatch);
+    let mut out = paint_plain(stage, &base);
+    if base != *swatch {
+        let tint = view.value("tint").and_then(Value::as_f64).unwrap_or(100.0);
+        for (name, value) in &mut out {
+            if *name == "tint" {
+                *value = Value::Float(tint);
+            }
+        }
+    }
+    out
+}
+
+/// The same of one that is no tint.
+fn paint_plain(stage: &Stage, swatch: &PrimPath) -> Vec<(&'static str, Value)> {
     let Some(view) = stage.prim(swatch) else {
         return Vec::new();
     };
@@ -81,20 +115,6 @@ pub fn paint(stage: &Stage, swatch: &PrimPath) -> Vec<(&'static str, Value)> {
         all.filter_map(|name| Some((*name, view.value(name)?.clone())))
             .collect::<Vec<_>>()
     };
-    // (A tint of another one.)
-    if let Some(base) = view.value("swatch").and_then(Value::as_prim_ref)
-        && stage.has_prim(base)
-        && base != swatch
-    {
-        let mut out = paint(stage, base);
-        let tint = view.value("tint").and_then(Value::as_f64).unwrap_or(100.0);
-        for (name, value) in &mut out {
-            if *name == "tint" {
-                *value = Value::Float(tint);
-            }
-        }
-        return out;
-    }
     let mut out = match view.value("swatch_kind").and_then(Value::as_str) {
         Some("gradient") => {
             let mut out = own(&[
@@ -194,6 +214,7 @@ pub fn users(
 /// once, in the order they are found; and the swatches that something is painted with.
 pub fn used(stage: &Stage, drawing: &PrimPath) -> (Vec<(Value, Option<Value>)>, HashSet<PrimPath>) {
     let (mut colors, mut swatches) = (Vec::new(), HashSet::new());
+    let mut known = HashSet::new();
     let mut open = query::layers(stage, drawing);
     while let Some(art) = open.pop() {
         open.extend(query::artwork(stage, &art).into_iter().rev());
@@ -206,8 +227,10 @@ pub fn used(stage: &Stage, drawing: &PrimPath) -> (Vec<(Value, Option<Value>)>, 
             match of("kind").and_then(Value::as_str) {
                 Some("color") => {
                     let color = of("color").cloned().map(|c| (c, of("ink").cloned()));
-                    if let Some(color) = color.filter(|c| !colors.contains(c)) {
-                        colors.push(color);
+                    if let Some((color, ink)) = color
+                        && known.insert(key(&color, ink.as_ref()))
+                    {
+                        colors.push((color, ink));
                     }
                 }
                 Some("swatch") => {
@@ -218,6 +241,28 @@ pub fn used(stage: &Stage, drawing: &PrimPath) -> (Vec<(Value, Option<Value>)>, 
         }
     }
     (colors, swatches)
+}
+
+/// A color to look for among many: as light and as inks.
+pub type ColorKey = Vec<u64>;
+
+pub fn key(color: &Value, ink: Option<&Value>) -> ColorKey {
+    let numbers = |value: &Value| match value {
+        Value::Color(all) => all.to_vec(),
+        Value::FloatList(all) => all.clone(),
+        _ => Vec::new(),
+    };
+    let ink = ink.map(numbers).unwrap_or_default();
+    let all = numbers(color).into_iter().chain(ink);
+    // (0 and -0 are the same.)
+    all.map(|v| (v + 0.0).to_bits()).collect()
+}
+
+/// The [`key`] of a swatch that nobody has to follow.
+pub fn plain_key(swatch: &PrimView<'_>) -> Option<ColorKey> {
+    let color = swatch.value("color")?;
+    let ink = swatch.value("ink");
+    is_color(swatch, color, ink).then(|| key(color, ink))
 }
 
 /// Whether `swatch` is what `color` and `ink` say, and nobody has to follow it.

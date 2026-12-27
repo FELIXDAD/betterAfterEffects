@@ -214,6 +214,12 @@ const ZH: &[(&str, &str)] = &[
     ("Open project", "打开项目"),
     ("Animate your compositions", "将合成内容制成动画"),
     ("New file", "新文件"),
+    ("New document", "新建文档"),
+    ("Open file", "打开文件"),
+    (
+        "Start with a new document, or open one",
+        "新建一个文档，或者打开一个",
+    ),
     ("New Team Project", "新建团队项目"),
     ("Open Team Project", "打开团队项目"),
     ("BAE has no team projects yet.", "BAE 目前还没有团队项目。"),

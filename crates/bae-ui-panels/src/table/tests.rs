@@ -755,6 +755,8 @@ fn a_menu_bar_has_all_its_lines_and_those_nobody_handles_are_grey() {
         ("Window", "All History"),
     ];
     assert_eq!(all, is.map(|(t, e)| (t, e.to_owned())));
+    // (Whatever these words are elsewhere.)
+    assert_eq!(tree.names_zh["Object"], "对象");
     // What each runs, and with which key.
     let (stage, resources) = (Stage::new(), Resources::new());
     let handled = std::collections::HashSet::from(["test.group".to_owned()]);
@@ -825,10 +827,13 @@ fn tools_of_a_slot_are_behind_each_other() {
     let read = Tables::read(&[("tools.txt", TOOLS)]).unwrap();
     let window = &read.all()[0];
     let keys = tool_keys(window, "test.tool");
-    let keys = keys.iter().map(|k| (k.action.as_str(), &k.params["id"]));
+    let keys = keys
+        .iter()
+        .map(|k| (k.action.as_str(), k.params["id"].clone()));
     assert_eq!(
         keys.collect::<Vec<_>>(),
-        [("test.tool", &json!("pen")), ("test.tool", &json!("add"))]
+        // (+ is = where Shift is not down.)
+        ["pen", "add", "add", "add"].map(|id| ("test.tool", json!(id)))
     );
     let mut seen = Seen::new();
     let mut side = Uses("pen");

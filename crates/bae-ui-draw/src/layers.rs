@@ -348,7 +348,7 @@ impl List {
             out.push(Row {
                 path: path.clone(),
                 depth,
-                name: own.map_or_else(|| what(&view).to_owned(), str::to_owned),
+                name: own.map_or_else(|| unnamed(&view), str::to_owned),
                 named: own.is_some(),
                 open: (!inside.is_empty()).then_some(is_open),
                 visible,
@@ -612,7 +612,42 @@ pub fn name_of(stage: &Stage, art: &PrimPath) -> String {
         .value("name")
         .and_then(Value::as_str)
         .filter(|n| !n.is_empty());
-    own.unwrap_or_else(|| what(&view)).to_owned()
+    own.map_or_else(|| unnamed(&view), str::to_owned)
+}
+
+/// What stands for the name an object has not: a text says how it begins, all others what they are.
+fn unnamed(view: &bae_model::PrimView<'_>) -> String {
+    if let Some(Value::TextDocument(text)) = view.value("text:source") {
+        let mut lines = text.text.split(['\r', '\n', '\u{3}']);
+        if let Some(line) = lines.find(|line| !line.trim().is_empty()) {
+            return line.trim().chars().take(60).collect();
+        }
+    }
+    what(view).to_owned()
+}
+
+/// What these are, together: the first line of the Properties panel, as in Illustrator
+/// (AI-PROPERTIES-007 to 019).
+pub fn kind_of(stage: &Stage, objects: &[PrimPath]) -> &'static str {
+    let kind = |path: &PrimPath| {
+        stage
+            .prim(path)
+            .map(|view| (what(&view), view.is_a(&PrimType::ART_PATH)))
+    };
+    let mut kinds = objects.iter().take(1000).filter_map(kind);
+    let Some((mut all, mut paths)) = kinds.next() else {
+        return "";
+    };
+    for (one, path) in kinds {
+        match (one == all, paths && path) {
+            (true, _) => {}
+            // (A rectangle and an ellipse.)
+            (_, true) => all = tr("<Path>"),
+            _ => return tr("Mixed Objects"),
+        }
+        paths &= path;
+    }
+    all.trim_start_matches('<').trim_end_matches('>')
 }
 
 /// What is said of an object that BAI shows in another way than Illustrator, or only shows.
@@ -691,6 +726,7 @@ impl Panel for Layers {
 pub const ZH: &[(&str, &str)] = &[
     ("Visibility", "可视性"),
     ("Target", "目标"),
+    ("Mixed Objects", "混合对象"),
     ("Select", "选择"),
     ("Lock", "锁定"),
     ("Name", "名称"),

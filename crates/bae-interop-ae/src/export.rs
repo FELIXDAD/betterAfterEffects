@@ -317,6 +317,14 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
         ("Comp", "markers_locked" | "poster_time")
             // (A layer showing its footage's styles gets a copy, `prim_in`.)
             | ("Layer", "markers_locked" | "hide_locked_masks" | bae_model::layer_styles::USE_SOURCE)
+            // What a layer shows of a document: AE has none, and the user is told of that.
+            | (
+                "Layer",
+                bae_model::document::BOARD
+                    | bae_model::document::TAKE
+                    | bae_model::document::CORNER
+                    | bae_model::document::SIZE
+            )
             // What BAE read of a PSD's layer, which AE reads from the file:
             // whether to show its styles, and a type layer's text.
             | ("Asset", "psd:ignore_styles" | "psd:text" | "psd:text_origin")

@@ -593,8 +593,10 @@ panel ai.properties "Properties" "属性"
     row
       button effect "Choose an effect" "选取效果" icon=Fx
       button more_appearance "Open the Appearance panel" "打开“外观”面板" icon=Menu
-  fold "Text" "文字"
-    own text "Character and Paragraph" "字符和段落" high=90
+  fold "Text" "文字" shown=open_character
+    row
+      button open_character "Character" "字符" opens=ai.character wide=108
+      button open_paragraph "Paragraph" "段落" opens=ai.paragraph wide=108
   fold "Align" "对齐"
     row
       button left "Horizontal Align Left" "水平左对齐" icon=AlignLeft
@@ -610,7 +612,7 @@ panel ai.properties "Properties" "属性"
       button intersect "Intersect" "交集" icon=intersect
       button exclude "Exclude" "差集" icon=exclude
   fold "Quick Actions" "快速操作"
-    own actions "Quick Actions" "快速操作" high=70
+    own actions "Quick Actions" "快速操作" high=120
 
 panel ai.retype "Retype" "Retype"
   note "Find the fonts in a picture or an outlined text, and make the text live again." "在图片或转成轮廓的文字里找出字体，再变回能改的文字。"

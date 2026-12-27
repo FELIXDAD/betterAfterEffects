@@ -205,6 +205,9 @@ pub struct MenuItemSpec {
     pub title: String,
     /// Optional package-supplied Simplified Chinese title.
     pub title_zh: Option<String>,
+    /// The Chinese titles of `path`, where a word is another one elsewhere: Type is 文字 in
+    /// Illustrator's menus and 类型 in a list of files.
+    pub path_zh: Vec<String>,
     /// Command id run when the item is chosen.
     pub action: String,
     /// Parameters of the command (`Null` = none).
@@ -267,6 +270,7 @@ impl MenuItemSpec {
             path: path.iter().map(|s| (*s).to_owned()).collect(),
             title: title.into(),
             title_zh: None,
+            path_zh: Vec::new(),
             action: action.into(),
             params: serde_json::Value::Null,
             group: 0,
@@ -461,11 +465,22 @@ impl MenuEntry {}
 pub struct MenuTree {
     /// `(English title, entries)` of each top-level menu, in display order.
     pub menus: Vec<(String, Vec<MenuEntry>)>,
+    /// Chinese titles of menus and submenus, where an item says some ([`MenuItemSpec::path_zh`]).
+    pub names_zh: HashMap<String, String>,
     /// Items dropped because another item had the same path and title.
     pub conflicts: Vec<String>,
 }
 
 impl MenuTree {
+    /// How the menu or submenu `title` is called in the active language.
+    pub fn name<'a>(&'a self, title: &'a str) -> &'a str {
+        let own = self.names_zh.get(title);
+        match own.filter(|_| crate::i18n::lang() == crate::i18n::Lang::Zh) {
+            Some(own) => own,
+            None => crate::i18n::tr(title),
+        }
+    }
+
     /// All items, depth first.
     pub fn items(&self) -> Vec<(&str, &Arc<MenuItemSpec>)> {
         fn walk<'a>(entries: &'a [MenuEntry], out: &mut Vec<(&'a str, &'a Arc<MenuItemSpec>)>) {
@@ -644,6 +659,10 @@ pub fn build_menus_localized(
     let mut tops: Vec<(String, Level)> = Vec::new();
     for (i, id, spec) in kept {
         let top = &spec.path[0];
+        for (title, name) in spec.path.iter().zip(&spec.path_zh) {
+            let known = tree.names_zh.entry(title.clone());
+            known.or_insert_with(|| name.clone());
+        }
         let idx = match tops.iter().position(|(t, _)| t == top) {
             Some(idx) => idx,
             None => {

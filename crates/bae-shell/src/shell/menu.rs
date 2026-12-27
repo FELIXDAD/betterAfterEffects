@@ -433,13 +433,13 @@ impl AppMenu {
                 // The macOS application menu, under the application's name.
                 if cfg!(target_os = "macos") {
                     let app = Submenu::new(bae_platform::product().name, true);
-                    append_entries(&app, entries, &mut items, &mut special)?;
+                    append_entries(&app, entries, &contributed, &mut items, &mut special)?;
                     menu.append(&app)?;
                 }
                 continue;
             }
-            let sub = Submenu::new(menu_text(tr(title), mnemonic(title)), true);
-            append_entries(&sub, entries, &mut items, &mut special)?;
+            let sub = Submenu::new(menu_text(contributed.name(title), mnemonic(title)), true);
+            append_entries(&sub, entries, &contributed, &mut items, &mut special)?;
             #[cfg(target_os = "macos")]
             if title == "View" {
                 sub.append(&PredefinedMenuItem::separator())?;
@@ -536,7 +536,7 @@ impl AppMenu {
             if unchanged.contains(title.as_str()) {
                 continue;
             }
-            let label = menu_text(tr(title), mnemonic(title));
+            let label = menu_text(tree.name(title), mnemonic(title));
             let sub = if let Some(muda::MenuItemKind::Submenu(sub)) = current.get(at) {
                 if sub.text() != label {
                     sub.set_text(label);
@@ -548,7 +548,7 @@ impl AppMenu {
                 self.menu.append(&sub)?;
                 sub
             };
-            append_entries(&sub, entries, &mut self.contributed, &mut special)?;
+            append_entries(&sub, entries, &tree, &mut self.contributed, &mut special)?;
         }
         while self.menu.remove_at(count).is_some() {}
         if !unchanged.contains("File") {
@@ -1030,6 +1030,7 @@ pub struct MenuLine {
 fn append_entries(
     menu: &Submenu,
     entries: &[MenuEntry],
+    tree: &MenuTree,
     items: &mut HashMap<String, Contributed>,
     special: &mut Special,
 ) -> muda::Result<()> {
@@ -1093,7 +1094,8 @@ fn append_entries(
             }
             MenuEntry::Submenu { title, entries } => {
                 // AE shows a submenu with nothing in it (History) greyed.
-                let sub = Submenu::new(menu_text(tr(title), mnemonic(title)), !entries.is_empty());
+                let text = menu_text(tree.name(title), mnemonic(title));
+                let sub = Submenu::new(text, !entries.is_empty());
                 if title == "Assign Shortcut to Workspace" {
                     special.assign = Some(sub.clone());
                 }
@@ -1107,7 +1109,7 @@ fn append_entries(
                     // Its items are the project's lines (AppMenu::set_lines).
                     special.lines = Some(sub.clone());
                 } else {
-                    append_entries(&sub, entries, items, special)?;
+                    append_entries(&sub, entries, tree, items, special)?;
                 }
                 menu.append(&sub)?;
             }

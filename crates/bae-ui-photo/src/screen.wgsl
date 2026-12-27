@@ -109,9 +109,13 @@ fn over_zero(v: f32) -> f32 {
     return max(v, 1e-12);
 }
 
+// As in blend.rs.
+const HAIR: f32 = 4e-6;
+const HALF: f32 = 0.502;
+
 fn burn(b: f32, s: f32) -> f32 {
-    if b >= 1.0 { return 1.0; }
-    if s <= 0.0 { return 0.0; }
+    if b >= 1.0 - HAIR { return 1.0; }
+    if s <= HAIR { return 0.0; }
     return 1.0 - min((1.0 - b) / over_zero(s), 1.0);
 }
 
@@ -132,8 +136,8 @@ fn soft(b: f32, s: f32) -> f32 {
 }
 
 fn vivid(b: f32, s: f32) -> f32 {
-    if s <= 0.0 { return 0.0; }
-    if s >= 1.0 { return 1.0; }
+    if s <= HAIR { return 0.0; }
+    if s >= 1.0 - HAIR { return 1.0; }
     if s <= 0.5 { return burn(b, 2.0 * s); }
     return dodge(b, 2.0 * s - 1.0);
 }
@@ -149,7 +153,7 @@ fn counted() -> f32 {
 
 fn tone(c: vec3<f32>) -> f32 {
     let by = counted();
-    if by > 0.0 { return floor(luma(c) * by + 0.5); }
+    if by > 0.0 { return floor(luma(c) * by + HALF); }
     return luma(c);
 }
 
@@ -158,16 +162,16 @@ fn hard_mix(b: f32, s: f32) -> f32 {
     var p = b;
     var q = s;
     if by > 0.0 {
-        p = floor(b * by + 0.5) / by;
-        q = floor(s * by + 0.5) / by;
+        p = floor(b * by + HALF) / by;
+        q = floor(s * by + HALF) / by;
     }
     let more = p + q - 1.0;
     return select(0.0, 1.0, more > 1e-6 || (more > -1e-6 && q < 0.5));
 }
 
 fn divide(b: f32, s: f32) -> f32 {
-    if s > 0.0 { return b / over_zero(s); }
-    return select(0.0, 1.0, b > 0.0);
+    if s > HAIR { return b / over_zero(s); }
+    return select(0.0, 1.0, b > HAIR);
 }
 
 fn fit(c: vec3<f32>) -> vec3<f32> {
@@ -209,12 +213,12 @@ fn blend(mode: u32, b: vec3<f32>, s: vec3<f32>) -> vec3<f32> {
 }
 
 fn darker(b: f32, by: f32) -> f32 {
-    if b >= 1.0 { return 1.0; }
+    if b >= 1.0 - HAIR { return 1.0; }
     return 1.0 - (1.0 - b) / max(by, 1e-6);
 }
 
 fn lighter(b: f32, by: f32) -> f32 {
-    if b <= 0.0 { return 0.0; }
+    if b <= HAIR { return 0.0; }
     return b / max(by, 1e-6);
 }
 

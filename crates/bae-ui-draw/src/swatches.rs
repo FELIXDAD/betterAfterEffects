@@ -436,16 +436,18 @@ impl Side for SwatchSide {
             }
             "select_unused" => {
                 let (colors, used) = swatches::used(cx.stage, &drawing);
+                let key =
+                    |(color, ink): &(Value, Option<Value>)| swatches::key(color, ink.as_ref());
+                let colors: HashSet<_> = colors.iter().map(key).collect();
                 let is_used = |path: &PrimPath| {
                     let Some(view) = cx.stage.prim(path) else {
                         return true;
                     };
                     let kind = view.value("swatch_kind").and_then(Value::as_str);
                     let other = matches!(kind, Some("gradient" | "pattern"));
-                    let mut colors = colors.iter();
                     other
                         || used.contains(path)
-                        || colors.any(|(c, i)| swatches::is_color(&view, c, i.as_ref()))
+                        || swatches::plain_key(&view).is_some_and(|key| colors.contains(&key))
                 };
                 let all = swatches::all(cx.stage, &drawing).into_iter();
                 self.state.lock().swatches = all.filter(|p| !is_used(p)).collect();
@@ -453,11 +455,10 @@ impl Side for SwatchSide {
             "add_used" => {
                 let (colors, _) = swatches::used(cx.stage, &drawing);
                 let known = swatches::all(cx.stage, &drawing);
+                let known = known.iter().filter_map(|p| cx.stage.prim(p));
+                let known: HashSet<_> = known.filter_map(|v| swatches::plain_key(&v)).collect();
                 let is_new = |(color, ink): &&(Value, Option<Value>)| {
-                    !known.iter().any(|p| {
-                        let view = cx.stage.prim(p);
-                        view.is_some_and(|v| swatches::is_color(&v, color, ink.as_ref()))
-                    })
+                    !known.contains(&swatches::key(color, ink.as_ref()))
                 };
                 let new = colors.iter().filter(is_new).map(|(color, ink)| {
                     let mut set = json!({"color": color});

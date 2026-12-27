@@ -1992,3 +1992,40 @@ fn a_swatch_is_changed_and_used_at_the_same_time() {
         assert_eq!(is, Some(Value::Color([0.9, 0.0, 0.0, 1.0])));
     }
 }
+
+/// Tints of each other, as two people or a broken file make them: painting with one ends.
+#[test]
+fn tints_in_a_circle_paint_something() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let one = |name: &str| json!({"name": name, "set": {"color": color(0.5), "global": {"type": "bool", "value": true}}});
+    let both = [one("A"), one("B")];
+    let new = me.run(
+        "swatch.create",
+        json!({"drawing": made["path"], "swatches": both}),
+    );
+    let [a, b] = [0, 1].map(|i| p(&new["swatches"][i]));
+    let author = me.author.clone();
+    let point = |me: &mut Person, from: &PrimPath, to: &PrimPath| {
+        let to = Value::PrimRef(to.clone());
+        let set = |tx: &mut bae_model::Transaction<'_>| {
+            bae_model::making::set(tx, from, "tint", Value::Float(40.0))?;
+            bae_model::making::set(tx, from, "swatch", to)
+        };
+        me.stage.transact(&author, "Tint", set).unwrap();
+    };
+    let of = |me: &Person, swatch: &PrimPath| {
+        let all: BTreeMap<_, _> = swatches::paint(&me.stage, swatch).into_iter().collect();
+        (all["swatch"].clone(), all["tint"].clone())
+    };
+    let tint = |v: f64| Value::Float(v);
+    assert_eq!(of(&me, &a), (Value::PrimRef(a.clone()), tint(100.0)));
+    point(&mut me, &a, &b);
+    assert_eq!(of(&me, &a), (Value::PrimRef(b.clone()), tint(40.0)));
+    point(&mut me, &b, &a);
+    assert_eq!(of(&me, &a), (Value::PrimRef(b.clone()), tint(40.0)));
+    assert_eq!(of(&me, &b), (Value::PrimRef(a.clone()), tint(40.0)));
+    // Of itself.
+    point(&mut me, &a, &a);
+    assert_eq!(of(&me, &a).0, Value::PrimRef(a.clone()));
+}

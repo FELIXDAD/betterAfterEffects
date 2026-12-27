@@ -6,10 +6,12 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 use bae_blocks::Blocks;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{GpuContext, wgpu};
+use bae_media::memory;
 use bae_model::{BlockName, PrimPath, Tiles};
 use bae_photo::blend::Mode;
 use bae_photo::brush::{Dab, Tip};
@@ -28,8 +30,10 @@ use crate::pictures::Key;
 /// Tiles in one of the four textures the shader knows.
 const SHEET: u32 = 1024;
 const SHEETS: usize = 4;
-/// Bytes of layers' tiles on the card at most.
+/// Bytes of layers' tiles on the card at most, where there is room for them ([`share`]).
 const MOST: u64 = 1 << 30;
+/// How long an answer of [`share`] counts.
+const LOOK_AGAIN: Duration = Duration::from_millis(500);
 /// Words of a tile of ink: two pixels each.
 const INK: u64 = 256 * 128;
 /// So many tiles are read from the store at a time, and sent to the card in a frame.
@@ -177,6 +181,8 @@ struct Pool {
     free: Vec<u32>,
     /// How many a sheet can have.
     sheet_most: u32,
+    /// Bytes that all of them may take.
+    limit: u64,
 }
 
 struct Loaded {
@@ -276,6 +282,8 @@ pub struct Card {
     registry: Arc<ViewportTextureRegistry>,
     pipes: Arc<OnceLock<Pipes>>,
     pool: Pool,
+    /// When [`Pool::limit`] was asked for.
+    looked: Option<Instant>,
     now: Option<Shown>,
     /// From another distance, until all of `now` is there.
     before: Option<Shown>,
@@ -297,6 +305,14 @@ pub struct Card {
     loads: (mpsc::Sender<Loaded>, mpsc::Receiver<Loaded>),
     /// Those that were made without pixels that are on their way; `true`: some came.
     waits: HashMap<u64, Arc<AtomicBool>>,
+}
+
+/// What the tiles may take now, of which there are `held` bytes: what the rest of BAE and the other
+/// programs leave on the card, by the limit that all of BAE goes by (`bae_media::memory`). 0: the
+/// processor draws.
+fn share(held: u64) -> u64 {
+    let most = memory::scaled(MOST);
+    memory::room_for_pictures(held, 0).map_or(most, |room| room.min(most))
 }
 
 impl Drop for Card {
@@ -332,7 +348,9 @@ impl Card {
                 slots: HashMap::new(),
                 free: Vec::new(),
                 sheet_most,
+                limit: 0,
             },
+            looked: None,
             now: None,
             before: None,
             ink: None,
@@ -419,12 +437,54 @@ impl Card {
 
     // ---- what is seen
 
+    /// Goes by what there is room for now.
+    fn keep_to_share(&mut self) {
+        if self.looked.is_none_or(|at| at.elapsed() >= LOOK_AGAIN) {
+            self.looked = Some(Instant::now());
+            self.keep_to(share(self.pool.held()));
+        }
+    }
+
+    /// The tiles take so many bytes at most. Where that is less than they have, they are gone, and
+    /// those that are seen come again, as many as fit.
+    fn keep_to(&mut self, limit: u64) {
+        let held = self.pool.held();
+        if limit != self.pool.limit {
+            self.too_near = None;
+        }
+        self.pool.limit = limit;
+        // (A stroke goes on with what it has. A little over it is no matter: it is not to go to and
+        // fro.)
+        if held <= limit + limit / 8 || !self.strokes.is_empty() {
+            return;
+        }
+        tracing::info!(
+            "the canvas gives back {} MB of the graphics card's memory",
+            held.saturating_sub(limit) >> 20
+        );
+        self.pool.clear();
+        self.last = None;
+    }
+
+    /// The same, whatever others leave: from now on.
+    #[cfg(test)]
+    pub fn allow(&mut self, bytes: u64) {
+        self.looked = Some(Instant::now() + Duration::from_secs(3600));
+        self.keep_to(bytes);
+    }
+
+    #[cfg(test)]
+    pub fn held(&self) -> u64 {
+        self.pool.held()
+    }
+
     /// Makes what is seen and is another one now.
     pub fn draw(&mut self, ctx: &egui::Context, blocks: &Blocks, seen: &Seen<'_>) -> Drew {
         let Some(pipes) = self.pipes.clone().get().map(|_| self.pipes.clone()) else {
-            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            ctx.request_repaint_after(Duration::from_millis(50));
             return Drew::No;
         };
+        self.keep_to_share();
         let same = |last: &Option<Last>| {
             last.as_ref().is_some_and(|(plan, level, tiles)| {
                 Arc::ptr_eq(plan, seen.plan) && *level == seen.level && tiles == seen.tiles
@@ -442,8 +502,8 @@ impl Card {
             _ => wgpu::TextureFormat::Rgba16Float,
         };
         if self.pool.format != format {
-            (self.pool.sheets, self.pool.slots) = (Vec::new(), HashMap::new());
-            (self.pool.free, self.pool.format) = (Vec::new(), format);
+            self.pool.clear();
+            self.pool.format = format;
         }
         if !same && self.count(seen) > self.pool.most() {
             self.too_near = Some((seen.plan.clone(), seen.level, seen.tiles.to_vec()));
@@ -1082,9 +1142,25 @@ impl Pool {
         }
     }
 
+    fn clear(&mut self) {
+        self.sheets.clear();
+        self.slots.clear();
+        self.free.clear();
+    }
+
+    fn tile_bytes(&self) -> u64 {
+        u64::from(SIDE_ * SIDE_ * self.texel())
+    }
+
+    /// Bytes on the card.
+    fn held(&self) -> u64 {
+        let tiles: u32 = self.sheets.iter().map(|s| s.depth_or_array_layers()).sum();
+        u64::from(tiles) * self.tile_bytes()
+    }
+
     /// So many tiles there can be.
     fn most(&self) -> u64 {
-        let by_memory = MOST / u64::from(SIDE_ * SIDE_ * self.texel());
+        let by_memory = self.limit / self.tile_bytes();
         by_memory.min(u64::from(self.sheet_most) * SHEETS as u64)
     }
 
@@ -1093,18 +1169,21 @@ impl Pool {
         if let Some(slot) = self.free.pop() {
             return Some(slot);
         }
-        let bytes = u64::from(SIDE_ * SIDE_ * self.texel());
         let sheet_most = self.sheet_most;
         let there: u32 = self.sheets.iter().map(|s| s.depth_or_array_layers()).sum();
         let last = self.sheets.len().max(1) - 1;
         let now = self.sheets.last().map_or(0, |s| s.depth_or_array_layers());
-        // The first grows, the others are as large as can be.
-        let (index, layers) = match now {
-            _ if now < sheet_most => (last, (now * 2).clamp(128, sheet_most)),
-            _ => (last + 1, sheet_most),
+        // The last one grows until it is as large as can be, then there is another one.
+        let room = u32::try_from(self.most()).unwrap_or(u32::MAX);
+        let room = room.saturating_sub(there);
+        let (index, layers, more) = match now {
+            _ if now < sheet_most => {
+                let more = ((now * 2).clamp(128, sheet_most) - now).min(room);
+                (last, now + more, more)
+            }
+            _ => (last + 1, sheet_most.min(room), sheet_most.min(room)),
         };
-        let more = if index == last { layers - now } else { layers };
-        if index < SHEETS && u64::from(there + more) * bytes <= MOST {
+        if index < SHEETS && more > 0 {
             let new = sheet(gpu, self.format, layers);
             if index == last && now > 0 {
                 // (At once: what is sent after this is not to be covered by it.)

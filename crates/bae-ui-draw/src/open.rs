@@ -15,7 +15,7 @@ use serde_json::json;
 pub const OPEN: &str = "draw.open";
 
 /// Asks for files and opens them.
-pub fn ask(resources: &Resources) {
+fn ask(resources: &Resources) {
     let request = OpenRequest {
         title: tr("Open").to_owned(),
         filters: vec![(
@@ -28,11 +28,24 @@ pub fn ask(resources: &Resources) {
     all(resources, SharedFilePicker::open(resources, &request));
 }
 
+/// [`OPEN`]: these files, or those the user chooses.
+pub fn act(resources: &Resources, params: &serde_json::Value) {
+    let files = params.get("paths").cloned();
+    match files.and_then(|files| serde_json::from_value(files).ok()) {
+        Some(files) => all(resources, files),
+        None => ask(resources),
+    }
+}
+
+pub fn is_art(file: &Path) -> bool {
+    is(file, &["ai"])
+}
+
 fn all(resources: &Resources, files: Vec<PathBuf>) {
     for file in files {
         match resources.get::<Actions>() {
             // A project takes the place of the one that is open.
-            Some(actions) if !is(&file, &["ai"]) => {
+            Some(actions) if !is_art(&file) => {
                 let open = bae_ui::action::ids::OPEN_PROJECT;
                 actions.send(Invocation::with_params(open, json!({ "path": file })));
                 return;

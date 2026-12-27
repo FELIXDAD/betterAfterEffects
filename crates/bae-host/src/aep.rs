@@ -160,12 +160,14 @@ fn write_aep_with(
                 .replace("{fonts}", &unknown_fonts.join(", ")),
         );
     }
+    let documents = documents(stage);
     let mut anew = false;
     // The file as it is opened again, where it is another one.
     let mut back = None;
     let mut bytes = match source {
         Some(prev)
-            if prev.model.prims == model.prims
+            if (without || documents.is_empty())
+                && prev.model.prims == model.prims
                 && prev.model.report.unsupported == model.report.unsupported =>
         {
             prev.bytes.clone()
@@ -196,6 +198,7 @@ fn write_aep_with(
             // What no AE file can have; a new file more than a changed one.
             if !without {
                 let mut lines = not_exported(&model);
+                lines.extend(documents);
                 if edited.is_none() {
                     lines.extend(not_writable(&aep::unwritable(&model, &effects)));
                     lines.extend(not_writable(&aep::unread(&model)));
@@ -539,6 +542,9 @@ impl std::fmt::Display for AeRefused {
 
 impl std::error::Error for AeRefused {}
 
+const DOCUMENT: &str =
+    "a document, which After Effects does not have (layers that show it are missing footage there)";
+
 /// What the export found no place for in an AE file (its report), with
 /// where it is; the report's own words go to the log.
 fn not_exported(model: &Interchange) -> Vec<(String, String)> {
@@ -565,6 +571,18 @@ fn not_exported(model: &Interchange) -> Vec<(String, String)> {
         )
     };
     items.iter().map(line).collect()
+}
+
+/// The photo documents and drawings of the project, by name: they are in no AE file, and layers
+/// that show them have no source there.
+fn documents(stage: &Stage) -> Vec<(String, String)> {
+    let kinds = [bae_model::PrimType::PHOTO, bae_model::PrimType::DRAWING];
+    let all = kinds.iter().flat_map(|kind| stage.prims_of(kind).to_vec());
+    let line = |path: bae_model::PrimPath| {
+        let name = bae_motion::query::display_name_of(stage, &path);
+        (name, tr(DOCUMENT).to_owned())
+    };
+    all.map(line).collect()
 }
 
 /// Refused for `lines`: where and what.
@@ -1437,6 +1455,87 @@ mod tests {
         assert_eq!(value("wheels", 125), Some(kept(0.5)));
         assert_eq!(value("key", 125), Some(lut("mine 2.cube", 0.25)));
         assert_eq!(value("key", 5).and_then(|v| v.as_f64()), Some(2.));
+    }
+
+    /// A photo document that a layer shows: the user is asked first, by its name. Then the layer is
+    /// in the file with all it has, and what it shows is missing footage.
+    #[test]
+    fn a_document_is_named_before_it_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Poster.aep");
+        let mut project = Project::new();
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut commands);
+        let user = bae_model::AuthorId::new("user:test").unwrap();
+        let run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
+            commands.execute(stage, &user, id, params).unwrap().output
+        };
+        let main = serde_json::json!({"name": "Main", "width": 320, "height": 180, "fps": 25});
+        run(&mut project.stage, "comp.create", main);
+        let solid = serde_json::json!({"comp": "/comps/Main", "kind": "solid", "name": "Shown",
+            "size": [80, 60], "color": [1.0, 0.25, 0.0, 1.0]});
+        run(&mut project.stage, "layer.create", solid);
+        let layer = bae_motion::query::comp_layers(
+            &project.stage,
+            &bae_model::PrimPath::new("/comps/Main").unwrap(),
+        )[0]
+        .clone();
+        let photo = bae_model::PrimPath::new("/photos/p").unwrap();
+        let mut ops: Vec<bae_model::Op> = Vec::new();
+        for (path, prim_type) in [
+            (photo.parent().unwrap(), bae_model::PrimType::FOLDER),
+            (photo.clone(), bae_model::PrimType::PHOTO),
+        ] {
+            ops.push(bae_model::Op::CreatePrim {
+                path,
+                specifier: Default::default(),
+                prim_type: Some(prim_type),
+                index: None,
+            });
+        }
+        for (path, attr, value) in [
+            (&photo, "name", bae_model::Value::String("Poster".into())),
+            (&layer, "kind", bae_model::Value::Enum("footage".into())),
+            (&layer, "source", bae_model::Value::PrimRef(photo.clone())),
+            (
+                &layer,
+                "photo:take",
+                bae_model::Value::Enum("content".into()),
+            ),
+            (&layer, "photo:corner", bae_model::Value::Vec2([5.0, 5.0])),
+            (&layer, "photo:size", bae_model::Value::Vec2([40.0, 30.0])),
+        ] {
+            ops.push(bae_model::Op::SetValue {
+                path: path.clone(),
+                attr: attr.into(),
+                value: Some(value),
+            });
+        }
+        let edit = |tx: &mut bae_model::Transaction<'_>| {
+            ops.into_iter().try_for_each(|op| tx.apply(op).map(|_| ()))
+        };
+        let done = project
+            .stage
+            .transact::<_, bae_model::ModelError>(&user, "edit", edit);
+        done.unwrap();
+        let refused = write_aep(&project.stage, None, None, false, &aep)
+            .err()
+            .unwrap();
+        let refused = refused.downcast_ref::<AeRefused>().unwrap();
+        let what = refused.without.as_ref().unwrap();
+        assert_eq!(what, &[("Poster".to_owned(), tr(DOCUMENT).to_owned())]);
+        assert!(!aep.exists());
+        write_aep(&project.stage, None, None, true, &aep).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (opened, _) = load_ae(&aep, &defs).unwrap();
+        let stage = opened.project.stage;
+        let comp = bae_motion::query::comps(&stage)[0].clone();
+        let layers = bae_motion::query::comp_layers(&stage, &comp);
+        assert_eq!(layers.len(), 1);
+        let view = stage.prim(&layers[0]).unwrap();
+        let source = view.value("source").and_then(|v| v.as_prim_ref()).unwrap();
+        let kind = stage.prim(source).unwrap().value("kind").cloned();
+        assert_eq!(kind, Some(bae_model::Value::Enum("placeholder".into())));
     }
 
     /// Changes that cannot be put into the AE file: the project is written

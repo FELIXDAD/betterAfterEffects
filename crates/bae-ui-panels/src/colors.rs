@@ -233,16 +233,19 @@ pub fn sliders(ui: &mut Ui, id: Id, model: Model, now: &mut Mixed, print: Print<
     }
     let before = parts.clone();
     let mut out = Edit::None;
-    for (i, row) in rows(model).iter().enumerate() {
-        let seen = |parts: &[f64]| Mixed::of(parts, model, print).rgb;
-        let edit = self::row(ui, id.with(i), row, &mut parts, i, &seen);
-        if model == Model::Web {
-            parts[i] = (parts[i] * 5.0).round() / 5.0;
+    // (Under each other also where they are beside something.)
+    ui.vertical(|ui| {
+        for (i, row) in rows(model).iter().enumerate() {
+            let seen = |parts: &[f64]| Mixed::of(parts, model, print).rgb;
+            let edit = self::row(ui, id.with(i), row, &mut parts, i, &seen);
+            if model == Model::Web {
+                parts[i] = (parts[i] * 5.0).round() / 5.0;
+            }
+            if edit != Edit::None {
+                out = edit;
+            }
         }
-        if edit != Edit::None {
-            out = edit;
-        }
-    }
+    });
     if out != Edit::None || parts != before {
         *now = Mixed::of(&parts, model, print);
         ui.data_mut(|d| d.insert_temp(kept, (model, parts)));
@@ -745,6 +748,40 @@ mod tests {
         let to = |x: f32, y: f32| before(&places, View::SMALL, pos2(x, y));
         assert_eq!([to(1.0, 1.0), to(20.0, 5.0), to(38.0, 5.0)], [0, 1, 2]);
         assert_eq!([to(47.0, 5.0), to(40.0, 36.0)], [3, 6]);
+    }
+
+    /// In Illustrator's panel they are beside the squares of fill and stroke.
+    #[test]
+    fn the_rows_are_under_each_other_beside_something() {
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let id = Id::new("rows");
+        let print = Print {
+            rgb: &|[c, m, y, _]| [1.0 - c, 1.0 - m, 1.0 - y],
+            inks: &|[r, g, b]| [1.0 - r, 1.0 - g, 1.0 - b, 0.0],
+        };
+        let mut now = Mixed {
+            rgb: [0.8, 0.2, 0.4],
+            ink: None,
+        };
+        for _ in 0..2 {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(320.0, 200.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("beside");
+                    sliders(ui, id, Model::Cmyk, &mut now, print);
+                });
+            });
+            out.textures_delta.clear();
+        }
+        let of = |i: usize| ctx.read_response(id.with(i)).unwrap().rect;
+        let bars = [0, 1, 2, 3].map(of);
+        for pair in bars.windows(2) {
+            assert_eq!(pair[0].left(), pair[1].left());
+            assert!(pair[1].top() - pair[0].top() > 10.0, "{bars:?}");
+        }
     }
 
     /// Whatever the sliders are about, they show the color and give it back.

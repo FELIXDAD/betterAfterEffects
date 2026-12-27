@@ -91,8 +91,12 @@ pub(super) struct Look {
     /// the paths there.
     on_canvas: Option<Vec2>,
     /// Between `Bb` and `BB`: the fill's and (`1 Bb`) the stroke's.
+    /// They hold after that, too, until a color is said again: Illustrator 30.4 fills what comes
+    /// next with them.
     gradients: [Option<Placed>; 2],
     on_stroke: bool,
+    /// Between `Bb` and `BB`.
+    laying: bool,
 }
 
 /// A gradient on a path.
@@ -131,6 +135,7 @@ impl Default for Look {
             on_canvas: None,
             gradients: [None, None],
             on_stroke: false,
+            laying: false,
         }
     }
 }
@@ -257,6 +262,13 @@ impl Look {
     /// Applies a line of the data. `false`: it says something this module does not know.
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
+        if !self.laying {
+            match op {
+                "g" | "k" | "Xa" | "x" | "Xk" | "Xx" | "Xs" | "p" => self.gradients[0] = None,
+                "G" | "K" | "XA" | "X" | "XK" | "XX" | "XS" | "P" => self.gradients[1] = None,
+                _ => {}
+            }
+        }
         match op {
             "g" | "k" | "Xa" | "x" | "Xk" | "Xx" | "Xs" => {
                 self.fill = ink(args, op, setup.cmyk);
@@ -295,10 +307,11 @@ impl Look {
             }
             "J" | "j" | "w" | "M" | "d" => self.stroke_line(args, op),
             "Bb" => {
+                self.laying = true;
                 self.on_stroke = args == "1";
                 self.gradients[usize::from(self.on_stroke)] = Some(Placed::default());
             }
-            "BB" => self.gradients = [None, None],
+            "BB" => self.laying = false,
             "Bg" | "Bm" | "Xm" | "Bh" => {
                 let to_page = self.canvas_to_paths() * UP;
                 let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {

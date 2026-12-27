@@ -1807,3 +1807,74 @@ fn swatches_are_read_and_saved() {
     // What nothing changed of is there as it was.
     assert!(text.contains(&spot(0.7, "Xx")));
 }
+
+/// What comes after a gradient has its own color: Illustrator fills it with the gradient until a
+/// color is said, whatever held before. And a gradient has its colors again in a CMYK file.
+#[test]
+fn a_color_after_a_gradient_is_said_again() {
+    for mode in ["rgb", "cmyk"] {
+        let mut stage = Stage::new();
+        let me = AuthorId::new("user:me").unwrap();
+        let mut commands = CommandRegistry::with_builtins();
+        bae_draw::register_commands(&mut commands).unwrap();
+        let run = |stage: &mut Stage, id: &str, params: Json| {
+            let done = commands.execute(stage, &me, id, params);
+            done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+        };
+        let made = run(&mut stage, "drawing.create", json!({"color_mode": mode}));
+        let kind = |kind: &str| json!({"type": "enum", "value": kind});
+        let point = |at: [f64; 2]| json!({"type": "vec2", "value": at});
+        let white = json!({"type": "color", "value": [1.0, 1.0, 1.0, 1.0]});
+        let white = json!({"fill:kind": kind("color"), "fill:color": white});
+        let colors = [0.0, 0.9, 0.6, 0.3, 1.0, 0.35, 0.2, 0.45, 0.0, 1.0, 1.0, 1.0];
+        let ramp = json!({
+            "fill:kind": kind("gradient"),
+            "fill:colors": {"type": "float_list", "value": colors},
+            "fill:color_stops": {"type": "int", "value": 2},
+            "fill:opacity_stops": {"type": "int", "value": 2},
+            "fill:start_point": point([-10.0, 0.0]),
+            "fill:end_point": point([10.0, 0.0]),
+        });
+        let one = |name: &str, x: f64, set: &Json| {
+            json!({"kind": "shape", "shape": "rectangle", "at": [x, 50], "size": [20, 20],
+                "name": name, "set": set})
+        };
+        // (The last is the lowest: it is written first.)
+        let objects = [
+            one("After", 90.0, &white),
+            one("Ramp", 60.0, &ramp),
+            one("Before", 30.0, &white),
+        ];
+        run(
+            &mut stage,
+            "art.create",
+            json!({"within": made["layer"], "objects": objects}),
+        );
+        let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+        let saved = save_drawing_file(&stage, &drawing, &NoSources, None).unwrap();
+        assert_eq!(saved.lost, []);
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            let file = std::path::Path::new(&folder).join(format!("after-{mode}.ai"));
+            std::fs::write(file, &saved.data).unwrap();
+        }
+        let again = Shown::new(open_drawing(&saved.data).unwrap());
+        assert_eq!(again.of("Ramp", "fill:kind"), enumerated("gradient"));
+        for name in ["Before", "After"] {
+            assert_eq!(
+                again.of(name, "fill:kind"),
+                enumerated("color"),
+                "{mode} {name}"
+            );
+            let Some(Value::Color(color)) = again.of(name, "fill:color") else {
+                panic!("{mode} {name}")
+            };
+            assert!(color.iter().all(|v| *v > 0.99), "{mode} {name} {color:?}");
+        }
+        let Some(Value::FloatList(list)) = again.of("Ramp", "fill:colors") else {
+            panic!("{mode}")
+        };
+        for (is, was) in list.iter().zip(colors).take(8) {
+            assert!((is - was).abs() < 0.03, "{mode} {list:?}");
+        }
+    }
+}

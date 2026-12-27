@@ -125,7 +125,7 @@ pub fn of_text(view: &PrimView<'_>, attr: &str) -> Option<Value> {
     })
 }
 
-fn is_text(stage: &Stage, path: &PrimPath) -> bool {
+pub fn is_text(stage: &Stage, path: &PrimPath) -> bool {
     stage
         .prim(path)
         .is_some_and(|v| v.is_a(&PrimType::ART_TEXT))
