@@ -26,6 +26,7 @@ use crate::brushes;
 use crate::painting::{Asks, Painting};
 use crate::pictures::{self, Pictures};
 use crate::screen::{Card, Drew, Seen};
+use crate::selecting::{self, Desk, Selecting};
 use crate::state::{self, SharedPhoto};
 use crate::status::{self, Status};
 
@@ -61,6 +62,9 @@ pub struct Canvas {
     screen: Option<Card>,
     by_card: bool,
     painting: Painting,
+    selecting: Selecting,
+    /// The tool of the last frame.
+    tool: &'static str,
     /// Where the last stroke ended: with Shift the next one begins there.
     last: Option<(PrimPath, [f64; 2])>,
     /// A drag that makes the brush larger or harder: where the pointer was pressed.
@@ -82,6 +86,8 @@ impl Canvas {
             screen: screen(spawn.resources),
             by_card: false,
             painting: Painting::default(),
+            selecting: Selecting::default(),
+            tool: "",
             last: None,
             sizes: None,
             status: Status::default(),
@@ -322,6 +328,7 @@ impl Canvas {
         };
         let mode = query::photo_of(cx.stage, &to).and_then(|p| query::photo_info(cx.stage, &p));
         let mode = mode.map_or(query::ColorMode::Rgb, |info| info.mode);
+        let chosen = query::photo_of(cx.stage, &to).and_then(|p| state.chosen(&p));
         let params = StrokeParams {
             to,
             points: Vec::new(),
@@ -330,6 +337,7 @@ impl Canvas {
             opacity: Some(set.opacity),
             erase: erases || set.mode == "clear",
             blend_mode: (set.mode != "clear").then_some(set.mode),
+            selection: chosen.map(|chosen| chosen.parts()),
         };
         let step = if erases { "Eraser Tool" } else { "Brush Tool" };
         drop(state);
@@ -575,7 +583,7 @@ impl Panel for Canvas {
             let tools = view::Tools {
                 hand: tool == "hand",
                 zoom: tool == "zoom",
-                busy: self.painting.is_down(),
+                busy: self.painting.is_down() || self.selecting.is_busy(),
             };
             let taken = view::navigate(ui, &response, area, look, tools, steps);
             if tool == "rotate_view" && !taken {
@@ -590,6 +598,10 @@ impl Panel for Canvas {
             .settle(&mut self.pictures, self.screen.as_mut());
         self.pictures.look(cx.stage, &info);
         let paints = brushes::paints(tool).filter(|_| !taken);
+        if self.tool != tool {
+            self.selecting.leave(cx);
+            self.tool = tool;
+        }
         self.paint_with(ui, cx, &info, &response, screen, paints);
         self.by_card = self.draw_by_card(ui, cx, &info, screen);
         if !self.by_card {
@@ -598,6 +610,22 @@ impl Panel for Canvas {
         self.paint(ui, &info, screen);
         if let Some(tool) = paints {
             self.cursor(ui, &response, screen, tool);
+        }
+        let blocks = cx.resources.get::<OpenBlocks>().and_then(OpenBlocks::get);
+        if let Some(blocks) = blocks {
+            let desk = Desk {
+                state: &self.state,
+                info: &info,
+                blocks: &blocks,
+                screen,
+                area,
+            };
+            let selects = selecting::selects(tool);
+            if let Some(tool) = selects {
+                let over = !taken && response.contains_pointer();
+                self.selecting.run(ui, cx, &desk, tool, over);
+            }
+            self.selecting.paint(ui, cx, &desk, selects);
         }
         if rulers {
             let [x, y, ..] = bounds(&info);

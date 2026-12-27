@@ -3,6 +3,7 @@
 
 mod common;
 
+use bae_edit::query::Hold;
 use bae_edit::{Draft, Edge, Move, Retime, Timeline, Trim, Way};
 use bae_model::{AuthorId, PrimType, Stage, Time, Value};
 use common::{
@@ -519,6 +520,69 @@ fn cutting() {
     // On all tracks; a cut where one is already is none.
     let all = json!({"sequence": SEQUENCE, "at": s(4.0)});
     assert_eq!(run(&mut stage, "clip.razor", all)["cuts"], 1);
+}
+
+/// A picture stands still from a time on, or for a while in between.
+#[test]
+fn holding() {
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0)]);
+    let before = read(&stage);
+    let own = [clip("v1/v1_0"), clip("a1/a1_0")];
+    let held = |stage: &Stage, made: &serde_json::Value| {
+        let path = p(made["clips"][0].as_str().unwrap());
+        assert_eq!(made["clips"].as_array().unwrap().len(), 1);
+        read(stage).clip(&path).unwrap().1.clone()
+    };
+    let params = json!({"clips": own, "at": s(1.0)});
+    let made = run(&mut stage, "clip.hold_frame", params);
+    let t = read(&stage);
+    let there = ["v1: 0-1@1 1-4@2 4-8@1", "a1: 0-4@1 4-8@1"];
+    assert_eq!(picture(&t), there);
+    let later = held(&stage, &made);
+    assert_eq!(
+        (later.hold, later.place.start()),
+        (Some(Hold::At(s(2.0))), s(1.0))
+    );
+    for at in [1.0, 2.2, 3.96] {
+        assert_eq!(later.shows(s(at), Time(FRAME)), s(2.0));
+    }
+    // One frame has no end; and it does not go on where the one before stops.
+    let ends = json!([{"clip": later.path, "edge": "out"}]);
+    let params = json!({"ends": ends, "by": s(60.0), "mode": "ripple"});
+    let by = run(&mut stage, "clip.trim", params)["by"].as_i64();
+    assert_eq!(by, Some(s(60.0).0));
+    let ends = json!([{"clip": later.path, "edge": "in"}]);
+    assert!(try_run(&mut stage, "clip.join", json!({ "ends": ends })).is_err());
+    let author = AuthorId::new("user:test").unwrap();
+    stage.undo(&author).unwrap();
+    undone(&mut stage, &before);
+
+    let mut stage = film(&[(0.0, 4.0), (4.0, 8.0)]);
+    let params = json!({"clips": own, "at": s(1.0), "insert": s(2.0)});
+    let made = run(&mut stage, "clip.hold_frame", params);
+    let t = read(&stage);
+    let there = ["v1: 0-1@1 1-3@2 3-6@2 6-10@1", "a1: 0-1@1 3-6@2 6-10@1"];
+    assert_eq!(picture(&t), there);
+    let between = held(&stage, &made);
+    assert_eq!((between.hold, between.link), (Some(Hold::At(s(2.0))), None));
+    let after = t.clip(&p(&names(&t, "v1")[2])).unwrap().1;
+    assert_eq!((after.hold, t.linked(&after.path).len()), (None, 2));
+    undone(&mut stage, &before);
+    // Nothing to see there: neither in a sound nor beside the clip.
+    for (own, at) in [(&own[1], 1.0), (&own[0], 5.0)] {
+        let params = json!({"clips": [own], "at": s(at)});
+        assert!(try_run(&mut stage, "clip.hold_frame", params).is_err());
+    }
+    // The first and the last frame follow the ends.
+    edit(&mut stage, |tx| {
+        set(tx, &own[0], "frame_hold", Value::Enum("out".into()));
+    });
+    let clip = |stage: &Stage| read(stage).clip(&p(&own[0])).unwrap().1.clone();
+    assert_eq!(clip(&stage).held(Time(FRAME)), Some(s(1.96)));
+    let ends = json!([{"clip": own[0], "edge": "out"}]);
+    let params = json!({"ends": ends, "by": s(-0.4)});
+    run(&mut stage, "clip.trim", params);
+    assert_eq!(clip(&stage).held(Time(FRAME)), Some(s(1.56)));
 }
 
 #[test]

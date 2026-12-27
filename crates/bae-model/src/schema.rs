@@ -1536,6 +1536,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 &["frame_sampling", "frame_blend", "optical_flow"],
             ),
             boolean("maintain_pitch", false),
+            choice("frame_hold", "none", &["none", "in", "out", "time"])
+                .doc("One frame all along: the first the clip has, its last, or the one at `frame_hold:time`."),
+            time("frame_hold:time", 0).doc("Source time."),
             boolean("time:remap_enabled", false),
             AttrDef::new("time:remap", ValueType::Time, DefaultValue::None, true)
                 .doc("The source time shown where the clip would show the key's time."),

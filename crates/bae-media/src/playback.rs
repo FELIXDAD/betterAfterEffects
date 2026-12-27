@@ -43,6 +43,8 @@ struct Monitor {
     held: AtomicBool,
     /// Silent while a picture is late ([`AudioOutput::hold_for_video`]).
     video_wait: AtomicBool,
+    /// Another mix waits to be heard ([`AudioOutput::swap`]).
+    coming: AtomicBool,
     /// The epoch the producer has sound for.
     ready_epoch: AtomicU64,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
@@ -313,6 +315,18 @@ impl AudioOutput {
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Prepare(mix));
     }
+    /// Go on with another mix of the same while this one is heard: without a gap, and the clock
+    /// runs on. The new one is heard once all of it can be read, a few blocks later.
+    pub fn swap(&self, mix: AudioMix) {
+        self.monitor.coming.store(true, Ordering::Release);
+        let _ = self.commands.send(producer::Command::Swap(mix));
+    }
+
+    /// The mix that is made ready to be heard is the last one it was given.
+    pub fn settled(&self) -> bool {
+        !self.monitor.coming.load(Ordering::Acquire)
+    }
+
     /// Start or seek within the prepared mix; retain its decoders.
     pub fn seek(&self, from: Time, range: TimeRange, repeat: bool) {
         self.hold(false);
@@ -478,6 +492,60 @@ fn stream<T: SizedSample + FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Another mix comes in while one plays: every sample is there, none jumps, and in the end it
+    /// is the new one. One that cannot be read yet is waited for while the old one plays on.
+    #[test]
+    fn another_mix_comes_without_a_gap() {
+        use crate::mix::aside::made;
+
+        let folder = tempfile::tempdir().unwrap();
+        let [old, new] = [("old", 0.25), ("new", 0.75)].map(|(name, value)| {
+            let path = folder.path().join(format!("{name}.wav"));
+            std::fs::write(&path, made::a_second_of(value)).unwrap();
+            path
+        });
+        let (writer, mut ring) = RingBuffer::<Block>::new(4);
+        let monitor = Arc::new(Monitor::default());
+        let (commands, messages) = mpsc::channel();
+        let of = monitor.clone();
+        let producer = std::thread::spawn(move || producer::run(&messages, writer, &of, 48_000));
+        let send = |command| commands.send(command).unwrap();
+        send(producer::Command::Prepare(made::of(&[&old])));
+        let range = TimeRange::new(Time::ZERO, Time::ONE_SECOND);
+        let (epoch, at) = (7, Time::ZERO);
+        send(producer::Command::Seek { epoch, at, range });
+        let mut heard = Vec::new();
+        let begun = std::time::Instant::now();
+        while begun.elapsed().as_secs() < 20 {
+            let Ok(block) = ring.pop() else {
+                std::thread::yield_now();
+                continue;
+            };
+            // (Not all at once: a file takes a moment to be opened.)
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            assert_eq!(block.epoch, epoch);
+            if block.len == 0 {
+                break;
+            }
+            heard.extend(block.samples[..block.len].iter().map(|s| s[0]));
+            if heard.len() == 10 * BLOCK_FRAMES {
+                monitor.coming.store(true, Ordering::Release);
+                send(producer::Command::Swap(made::of(&[&new])));
+            }
+        }
+        assert_eq!(heard.len(), 48_000);
+        assert!(!monitor.coming.load(Ordering::Acquire));
+        let near = |i: usize, is: f32| assert!((heard[i] - is).abs() < 1e-3, "{i}: {}", heard[i]);
+        near(0, 0.25);
+        near(10 * BLOCK_FRAMES, 0.25);
+        near(47_999, 0.75);
+        let jumps = heard.windows(2).map(|w| (w[1] - w[0]).abs());
+        let most = jumps.fold(0.0, f32::max);
+        assert!(most < 0.002, "it jumps by {most}");
+        drop(commands);
+        producer.join().unwrap();
+    }
 
     #[test]
     fn seek_discards_queued_audio_and_underruns_hold_the_dac_clock() {

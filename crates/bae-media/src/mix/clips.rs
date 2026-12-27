@@ -156,6 +156,7 @@ impl AudioMix {
                         fades: h.fades,
                         ..Loudness::default()
                     },
+                    glides: None,
                     effects: crate::audio_fx::Rack::read(stage, &h.clip.path),
                     late: true,
                     whose: Some(Whose {

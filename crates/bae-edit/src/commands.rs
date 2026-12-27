@@ -11,6 +11,7 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::attributes::{ClearAttributes, PasteAttributes};
 use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Put, Retime, STILL, Trim, Way, part_of, three_points};
 use crate::groups::{GroupClips, regroup};
@@ -52,9 +53,13 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
+    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
+    r.register(HoldFrame)?;
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;
     r.register(CloseGap)?;
+    // Covers in part: `pr:PR-TL-027`: how one is drawn was not measured
+    r.register(JoinClips)?;
     // Covers in part: `pr:PR-MON-012`: not compared with Premiere yet
     r.register(RemoveRange)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
@@ -63,6 +68,9 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(GroupClips)?;
     r.register(ResolveOverlaps)?;
     r.register(PasteClips)?;
+    // Covers in part: `pr:PR-TL-033`: no masks, no Vector Motion, no types of sounds
+    r.register(ClearAttributes)?;
+    r.register(PasteAttributes)?;
     // Covers in part: `pr:PR-FX-016`, `pr:PR-FX-019`: the command only, nobody is asked
     r.register(AddTransition)?;
     // Covers in part: `pr:PR-FX-018`, `pr:PR-FX-020`: the command only
@@ -140,7 +148,7 @@ pub(crate) fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandEr
 }
 
 /// `base`, `base_2` …, the first no sublayer has under `parent`.
-fn free_name(tx: &Transaction<'_>, parent: &PrimPath, base: &str) -> String {
+pub(crate) fn free_name(tx: &Transaction<'_>, parent: &PrimPath, base: &str) -> String {
     let stage = tx.stage();
     let mut base: String = base
         .chars()
@@ -864,6 +872,42 @@ impl Command for Razor {
     }
 }
 
+pub struct HoldFrame;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct HoldParams {
+    /// Those of them with a picture at `at`.
+    pub clips: Vec<PrimPath>,
+    pub at: Time,
+    /// A piece so long goes in there and what follows moves on; when left out the clip is cut and
+    /// its later part held.
+    pub insert: Option<Time>,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+impl Command for HoldFrame {
+    type Params = HoldParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.hold_frame";
+    const TITLE: &'static str = "Add Frame Hold";
+    const DESCRIPTION: &'static str = "Let the picture of clips stand still from a time on, or for a while in between (Insert Frame Hold Segment). Their sounds go on. `frame_hold` of a clip says which frame it holds.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: HoldParams) -> Result<Edited, CommandError> {
+        let held = edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.hold_frame(&p.clips, p.at, p.insert, p.sync_lock)
+        })?;
+        for (clip, shows) in &held {
+            set(tx, clip, "frame_hold", Value::Enum("time".to_owned()))?;
+            set(tx, clip, "frame_hold:time", Value::Time(*shows))?;
+        }
+        Ok(Edited {
+            clips: held.into_iter().map(|(clip, _)| clip).collect(),
+            by: None,
+        })
+    }
+}
+
 pub struct DeleteClips;
 
 #[derive(Deserialize, JsonSchema)]
@@ -923,6 +967,31 @@ impl Command for CloseGap {
                 None => refuse(format!("{track} is not a track of it")),
             }
         })
+    }
+}
+
+pub struct JoinClips;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct JoinParams {
+    /// Ends of clips, at the cuts.
+    pub ends: Vec<TrimEnd>,
+}
+
+impl Command for JoinClips {
+    type Params = JoinParams;
+    type Output = ();
+    const ID: &'static str = "clip.join";
+    const TITLE: &'static str = "Join Through Edits";
+    const DESCRIPTION: &'static str = "Make one clip again of two that were only cut: the second shows the same source from where the first ends. What the first has beside its place is kept.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: JoinParams) -> Result<(), CommandError> {
+        let ends = p.ends.iter().map(|e| (e.clip.clone(), Edge::from(e.edge)));
+        let ends: Vec<_> = ends.collect();
+        let Some((first, _)) = ends.first() else {
+            return Err(CommandError::Failed("no edit point".into()));
+        };
+        edit(tx, &first.clone(), |draft| draft.join(&ends)).map(|_| ())
     }
 }
 

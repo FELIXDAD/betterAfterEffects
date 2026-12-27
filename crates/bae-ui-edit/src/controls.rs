@@ -240,6 +240,28 @@ fn of_sound() -> Vec<Arc<EffectDef>> {
     ]
 }
 
+/// The attributes of a clip that a group of its controls has: `motion`, `opacity`, `time`,
+/// `volume`, `channel_volume` and `panner`.
+pub(crate) fn attrs_of(session: &EditSession, group: &str) -> Vec<String> {
+    let group = match group {
+        "time" => {
+            return ["time:remap_enabled", "time:remap"]
+                .map(str::to_owned)
+                .into();
+        }
+        "channel_volume" => "channels",
+        group => group,
+    };
+    let all = of_picture(session, [[0.0; 2]; 2], true);
+    let all = all.into_iter().chain(of_sound());
+    let own = all.filter(|def| def.match_name == group);
+    let own = own
+        .flat_map(|def| def.params.clone())
+        .filter_map(|p| p.match_name);
+    let own: std::collections::BTreeSet<String> = own.collect();
+    own.into_iter().collect()
+}
+
 /// The clip `prim` is, or is of.
 fn clip_of<'t>(t: &'t Timeline, prim: &PrimPath) -> Option<&'t Clip> {
     let above = std::iter::successors(Some(prim.clone()), PrimPath::parent);
@@ -259,6 +281,22 @@ struct Side<'a> {
 impl Side<'_> {
     fn is_clip(&self, prim: &PrimPath) -> bool {
         self.timeline.clip(prim).is_some()
+    }
+
+    /// How loud a clip is is heard as soon as it is said here, before the project has it.
+    fn is_heard(&mut self, prim: &PrimPath, attr: &str, value: &Value) -> bool {
+        let knob = match attr {
+            LEVEL => bae_media::mix::Knob::Level,
+            "audio:pan" => bae_media::mix::Knob::Balance,
+            _ => return false,
+        };
+        let (true, Some(value)) = (self.is_clip(prim), value.as_f64()) else {
+            return false;
+        };
+        let of = prim.clone();
+        let held = bae_media::mix::Held { of, knob, value };
+        self.session.transport.hold(held);
+        true
     }
 
     fn laid(&self, prim: &PrimPath) -> Option<bae_edit::Place> {
@@ -345,10 +383,20 @@ impl ControlsSide for Side<'_> {
         let own = self.key_time(cx.stage, prim, now);
         let (value, committed) = match edit {
             Edit::None | Edit::Typing => return,
-            Edit::Cancel => return self.session.scrub = None,
-            Edit::Live(value) => (self.meant(attr, value), None),
+            Edit::Cancel => {
+                self.session.transport.take_back();
+                return self.session.scrub = None;
+            }
+            Edit::Live(value) => {
+                let value = self.meant(attr, value);
+                self.is_heard(prim, attr, &value);
+                (value, None)
+            }
             Edit::Commit(value) => {
                 let value = self.meant(attr, value);
+                if self.is_heard(prim, attr, &value) {
+                    self.session.transport.let_go();
+                }
                 let params = json!({"path": prim, "attr": attr, "time": own, "value": value});
                 cx.invoke_with("attr.set_at", params);
                 (value, Some((cx.stage.revision(), Instant::now())))

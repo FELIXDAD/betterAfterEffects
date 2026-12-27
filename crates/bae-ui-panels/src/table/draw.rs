@@ -440,9 +440,13 @@ impl Draw<'_, '_> {
                 let mut each = |ui: &mut Ui| {
                     for option in part.parts.iter().filter(|p| p.kind == Kind::Option) {
                         let on = !mixed && option.id == now;
-                        let pressed = match part.kind {
+                        let each = |ui: &mut Ui| match part.kind {
                             Kind::Icons => icon_button(ui, option, on).clicked(),
                             _ => widgets::radio(ui, on, option.name.get()).clicked(),
+                        };
+                        let pressed = match self.side.has_choice(part, option.id) {
+                            true => each(ui),
+                            false => ui.add_enabled_ui(false, each).inner,
                         };
                         if pressed && !on {
                             picked = Some((Value::Text(option.id.to_owned()), Step::Done));
@@ -626,7 +630,12 @@ impl Draw<'_, '_> {
         };
         let wide = wide.min(ui.available_width().max(48.0));
         let id = ui.id().with("choice");
-        let picked = widgets::list_dropdown(ui, id, shown, at, &names, wide, part.name.get());
+        let has = |i: usize| {
+            let one = all.get(i).and_then(Option::as_ref);
+            one.is_none_or(|(choice, _)| self.side.has_choice(part, choice))
+        };
+        let name = part.name.get();
+        let picked = widgets::long_dropdown(ui, id, shown, at, &names, has, wide, name);
         let (value, _) = all.into_iter().nth(picked?)??;
         (mixed || value != now).then_some((Value::Text(value), Step::Done))
     }

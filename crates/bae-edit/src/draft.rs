@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use bae_model::{PrimPath, Stage, Time};
 
 use crate::place::{Place, nearest_frame};
-use crate::query::{self, Clip, TRANSITION_IN, TRANSITION_OUT, TrackKind};
+use crate::query::{self, Clip, Hold, TRANSITION_IN, TRANSITION_OUT, TrackKind};
 use crate::timeline::{Timeline, Track};
 
 /// Why an edit is not possible, for people to read.
@@ -257,8 +257,8 @@ impl<'t> Draft<'t> {
         let Some(long) = source.and_then(|s| s.duration) else {
             return (None, None);
         };
-        // (What is remapped has no end that this says.)
-        if clip.remapped {
+        // (What is remapped has no end that this says, and one frame has none.)
+        if clip.remapped || matches!(clip.hold, Some(Hold::At(_))) {
             return (None, None);
         }
         let place = &clip.place;

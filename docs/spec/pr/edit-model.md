@@ -225,7 +225,7 @@ Pr 每个视频片段都有"运动""不透明度""时间重映射"，音频片�
 | `maintain_pitch` | bool | false | 变速时保持音调 | M4 |
 | `time:remap_enabled` | bool | false | 时间重映射开关 | 以后（**M1 预留名字**） |
 | `time:remap` | time（可动画） | | 片段时间 τ → 源时间（与 AE 时间重映射同一种表达，Premiere 的文件里也是这两列）；Pr 界面上的"速度百分比 + 速度坡度"由 `bae-ui-edit` 换算显示 | 以后（**M1 预留名字**） |
-| `frame_hold` | enum `none \| in \| out \| time` | none | 帧定格选项；`time` 时取 `frame_hold:time`（源时间） | M4 |
+| `frame_hold` | enum `none \| in \| out \| time` | none | 帧定格选项：`in`、`out` 跟着片段的头尾走，`time` 时取 `frame_hold:time`（源时间）。只定住来源的画面，关键帧和效果照走；声音不看它 | 已有；存进 `.prproj` 的样子还没量 |
 
 ### 5.4 效果
 

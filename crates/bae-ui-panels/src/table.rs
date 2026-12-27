@@ -320,6 +320,11 @@ pub trait Side {
         None
     }
 
+    /// Whether anybody does something with this choice of `part`: it is grey where not.
+    fn has_choice(&self, _: &Part, _: &str) -> bool {
+        true
+    }
+
     /// A length is shown in what the document has, for example.
     fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
         Unit::of(name)

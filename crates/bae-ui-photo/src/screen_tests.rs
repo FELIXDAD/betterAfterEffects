@@ -347,6 +347,30 @@ fn it_keeps_to_its_share_of_the_card() {
     show(&mut screen, &desk.blocks, &plan, 0);
 }
 
+/// While nothing is drawn its memory can be had; what is drawn next is as it was.
+#[test]
+fn a_canvas_that_rests_gives_its_memory_back() {
+    let Some(mut screen) = screen() else { return };
+    let mut desk = Desk::new(8);
+    let photo = desk.photo.clone();
+    (0..2).for_each(|_| _ = desk.layer(&photo, json!({"opacity": 60})));
+    let plan = desk.plan();
+    show(&mut screen, &desk.blocks, &plan, 0);
+    let before: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    // (It is being worked on: nothing goes.)
+    screen.rests(Duration::ZERO);
+    show(&mut screen, &desk.blocks, &plan, 0);
+    screen.rests(Duration::from_secs(5));
+    let still: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    assert!(still == before, "what is seen stays");
+    // Something else is to be seen: the tiles are read again.
+    desk.layer(&photo, json!({"opacity": 0}));
+    let plan = desk.plan();
+    show(&mut screen, &desk.blocks, &plan, 0);
+    let after: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    assert!(after == before);
+}
+
 #[test]
 fn the_card_blends_as_the_processor() {
     blends(8);
@@ -414,6 +438,7 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
     for (erase, mode, hardness) in [
         (false, "normal", 0),
         (false, "multiply", 100),
+        (false, "screen", 20),
         (true, "normal", 50),
     ] {
         let mut desk = Desk::new(8);
@@ -425,6 +450,10 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
         show(&mut screen, &desk.blocks, &plan, 0);
         let params = json!({"to": layer, "points": [], "color": [0.9, 0.3, 0.1], "opacity": 70,
             "blend_mode": mode, "erase": erase,
+            "selection": (mode == "screen").then(|| json!([
+                {"ellipse": [60, 90, 430, 380], "feather": 3},
+                {"rectangle": [150, 0, 200, 500], "how": "subtract"},
+            ])),
             "brush": {"size": 90, "hardness": hardness, "roundness": 60, "angle": 30, "flow": 40}});
         let params: StrokeParams = serde_json::from_value(params).unwrap();
         let mut painter = Painter::begin(&desk.stage, desk.blocks.clone(), &params).unwrap();

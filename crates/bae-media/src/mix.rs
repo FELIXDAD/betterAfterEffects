@@ -1,7 +1,7 @@
 //! Stereo composition mix, shared by the preview device and file encoders.
 //! A pre-comp layer's sound is its composition's mix; Time Remap and Time
 //! Stretch change a layer's speed and pitch together, as in AE.
-mod aside;
+pub(crate) mod aside;
 mod clips;
 pub use clips::{level_at, level_curve};
 mod live;
@@ -33,12 +33,21 @@ struct Track {
     /// Time Remap; a kernel of its own for each speed.
     remap: Option<Remap>,
     loudness: Loudness,
+    /// Until the end of the block it goes from there to `loudness`: a fader moves, and a gain
+    /// that jumps crackles. Only while a block is mixed.
+    glides: Option<Glide>,
     effects: crate::audio_fx::Rack,
     /// Of the thousands of clips of a sequence few are heard at a time: its file
     /// is opened shortly before and closed again.
     late: bool,
     /// Of a sequence: which clip and which track it is of. (Those of one track follow each other.)
     whose: Option<live::Whose>,
+}
+
+/// From how loud something was at the beginning of a block of so many frames.
+struct Glide {
+    from: Loudness,
+    long: usize,
 }
 
 /// Where a layer's sound comes from.
@@ -165,6 +174,8 @@ pub struct AudioMix {
     tracks: Vec<Track>,
     /// Somebody mixes while it is heard.
     live: Option<Arc<Live>>,
+    /// What was held when the last block was mixed.
+    was_held: Option<live::Held>,
     /// One track by itself, before it is in the mix.
     alone: Vec<[f32; 2]>,
 }
@@ -318,6 +329,7 @@ impl AudioMix {
                             automation,
                             ..Loudness::default()
                         },
+                        glides: None,
                         effects,
                         late: false,
                         whose: None,
@@ -331,6 +343,7 @@ impl AudioMix {
         Self {
             cache: None,
             live: None,
+            was_held: None,
             alone: Vec::new(),
             tracks: tracks.into_iter().map(|(_, t)| t).collect(),
         }
@@ -357,6 +370,7 @@ impl AudioMix {
         Self {
             cache: None,
             live: None,
+            was_held: None,
             alone: Vec::new(),
             tracks: vec![Track {
                 input: Input::File(file),
@@ -364,6 +378,7 @@ impl AudioMix {
                 timing: LayerTiming::default(),
                 remap: None,
                 loudness: Loudness::default(),
+                glides: None,
                 effects: crate::audio_fx::Rack::default(),
                 late: false,
                 whose: None,
@@ -471,6 +486,8 @@ impl AudioMix {
         out: &mut [[f32; 2]],
     ) -> Result<(), MediaError> {
         let held = live.held();
+        let before = std::mem::replace(&mut self.was_held, held.clone());
+        let moved = before != held;
         let mut own = std::mem::take(&mut self.alone);
         let mut rest = &mut self.tracks[..];
         while let Some(first) = rest.first() {
@@ -485,10 +502,19 @@ impl AudioMix {
                 if track.late {
                     track.come_and_go(start, rate, self.cache.as_ref());
                 }
-                let held = held.as_ref().zip(track.whose.as_ref());
-                let now = held.and_then(|(held, whose)| whose.with(held, &track.loudness));
+                let with = |held: &Option<live::Held>| {
+                    let (held, whose) = held.as_ref().zip(track.whose.as_ref())?;
+                    whose.with(held, &track.loudness)
+                };
+                let (now, then) = (with(&held), with(&before));
+                if moved && (now.is_some() || then.is_some()) {
+                    let from = then.unwrap_or_else(|| track.loudness.clone());
+                    let long = out.len();
+                    track.glides = Some(Glide { from, long });
+                }
                 let was = now.map(|now| std::mem::replace(&mut track.loudness, now));
                 let added = track.add(start, rate, &mut own, self.cache.as_deref());
+                track.glides = None;
                 if let Some(was) = was {
                     track.loudness = was;
                 }
@@ -507,9 +533,27 @@ impl AudioMix {
 
     /// Somebody mixes while it is heard ([`Live`]).
     pub fn with_live(mut self, live: Arc<Live>) -> Self {
+        // (One that is made while something is held goes on from there.)
+        self.was_held = live.held();
         self.live = Some(live);
         self
     }
+}
+
+/// How loud a track is `i` frames into the block, at `own` of its own time and `mix` of the mix's.
+fn gain(
+    (loudness, glides): (&Loudness, Option<&Glide>),
+    i: usize,
+    own: Time,
+    mix: Time,
+) -> [f32; 2] {
+    let now = loudness.at(own, mix);
+    let Some(glide) = glides else {
+        return now;
+    };
+    let from = glide.from.at(own, mix);
+    let t = i as f32 / glide.long.max(1) as f32;
+    [0, 1].map(|c| from[c] + (now[c] - from[c]) * t)
 }
 
 impl Track {
@@ -581,17 +625,19 @@ impl Track {
         let frames = data.len() / channels;
         let gain_at = |i| {
             let time = sample_to_time(start + i as i64, rate);
-            self.loudness.at(layer_time(i), time)
+            gain(
+                (&self.loudness, self.glides.as_ref()),
+                i,
+                layer_time(i),
+                time,
+            )
         };
+        let moves = self.loudness.moves() || self.glides.is_some();
         // Evaluate keyframes at short block boundaries, then ramp in linear gain.
         for offset in (a..b).step_by(32) {
             let end = (offset + 32).min(b);
             let from = gain_at(offset);
-            let to = if self.loudness.moves() {
-                gain_at(end)
-            } else {
-                from
-            };
+            let to = if moves { gain_at(end) } else { from };
             for (i, dst) in out[offset..end].iter_mut().enumerate() {
                 let pos = head + (offset + i - a) as f64 * step - base as f64;
                 let sample = if frames == 0 || pos < -1e-5 || pos >= frames as f64 {

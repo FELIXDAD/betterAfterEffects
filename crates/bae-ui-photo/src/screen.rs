@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
 
 use bae_blocks::Blocks;
@@ -19,9 +19,11 @@ use bae_photo::commands::{Painter, Prints};
 use bae_photo::compose::Plan;
 use bae_photo::compose::steps::{self, Channel, Look, Part, Step};
 use bae_photo::paint::Paint;
+use bae_photo::select::Selection;
 use bae_photo::tiles::SIDE;
 use bytemuck::{Pod, Zeroable};
 use egui::{Rect, TextureId, pos2, vec2};
+use parking_lot::Mutex;
 use rustc_hash::FxHasher;
 use wgpu::util::DeviceExt as _;
 
@@ -132,6 +134,8 @@ struct Stroke {
     dabs: Vec<Dab>,
     /// The canvas in the layer's pixels: from and to.
     within: [i32; 4],
+    /// It leaves ink there only; and where the layer's pixels begin.
+    only: Option<(Arc<Selection>, [i32; 2])>,
     /// The tiles where it printed, at the level it is seen from; of so many of `dabs`.
     touches: HashSet<[i32; 2]>,
     touched: usize,
@@ -152,6 +156,12 @@ struct Ink {
     count: usize,
 }
 
+enum Only {
+    All,
+    Nothing,
+    Some(u32),
+}
+
 /// What a frame has to do.
 struct Work<'w> {
     encoder: &'w mut wgpu::CommandEncoder,
@@ -167,13 +177,45 @@ struct Work<'w> {
 /// A tile that is not on the card.
 struct Want {
     key: u64,
-    tiles: Arc<Tiles>,
+    pixels: Pixels,
     tile: [i32; 2],
-    is_mask: bool,
+}
+
+enum Pixels {
+    Of(Arc<Tiles>, bool),
+    /// How much is selected, in the pixels of a layer that begin there.
+    Selected(Arc<Selection>, [i32; 2]),
+}
+
+/// The sheets of a [`Pool`], for who asks for their memory while nothing is drawn.
+struct Sheets(Mutex<Held>);
+
+struct Held {
+    sheets: Vec<wgpu::Texture>,
+    drawn: Instant,
+    /// They are no more: nobody has told the pool yet.
+    gone: bool,
+}
+
+/// What was drawn so long ago is not being looked at, or does not change.
+const RESTS: Duration = Duration::from_secs(2);
+
+impl memory::GivesWay for Sheets {
+    fn give_way(&self) {
+        let mut held = self.0.lock();
+        if held.drawn.elapsed() < RESTS || held.sheets.is_empty() {
+            return;
+        }
+        // (What is seen is a picture of its own, and stays.)
+        held.sheets.drain(..).for_each(|sheet| sheet.destroy());
+        held.gone = true;
+        tracing::info!("the canvas rests: its memory of the graphics card is given back");
+    }
 }
 
 /// The tiles of layers on the card.
 struct Pool {
+    held: Arc<Sheets>,
     format: wgpu::TextureFormat,
     sheets: Vec<wgpu::Texture>,
     /// Where each is, and in which frame it was used last.
@@ -326,7 +368,7 @@ impl Drop for Card {
 struct Found {
     slot: u32,
     /// Its ink: where, and which stroke.
-    inks: Vec<[u32; 2]>,
+    inks: Vec<[u32; 4]>,
     /// Goes into the stamp: what is in the slot and how much ink.
     what: Vec<u64>,
 }
@@ -338,11 +380,19 @@ impl Card {
         // (It takes a moment on Windows; the processor draws until then.)
         rayon::spawn(move || _ = to.set(Pipes::new(&device)));
         let sheet_most = SHEET.min(gpu.limits().max_texture_array_layers);
+        let held = Arc::new(Sheets(Mutex::new(Held {
+            sheets: Vec::new(),
+            drawn: Instant::now(),
+            gone: false,
+        })));
+        let holder: Weak<Sheets> = Arc::downgrade(&held);
+        memory::holds(holder);
         Card {
             gpu,
             registry,
             pipes,
             pool: Pool {
+                held,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 sheets: Vec::new(),
                 slots: HashMap::new(),
@@ -393,6 +443,7 @@ impl Card {
             tip: painter.tip(),
             dabs: Vec::new(),
             within: [within.from[0], within.from[1], within.to[0], within.to[1]],
+            only: painter.only().map(|(only, at)| (only.clone(), at)),
             touches: HashSet::new(),
             touched: 0,
             ink: HashMap::new(),
@@ -478,12 +529,23 @@ impl Card {
         self.pool.held()
     }
 
+    /// It was drawn last so long ago, and somebody needs the memory.
+    #[cfg(test)]
+    pub fn rests(&self, for_: Duration) {
+        self.pool.held.0.lock().drawn = Instant::now().checked_sub(for_).unwrap();
+        memory::GivesWay::give_way(&*self.pool.held);
+    }
+
     /// Makes what is seen and is another one now.
     pub fn draw(&mut self, ctx: &egui::Context, blocks: &Blocks, seen: &Seen<'_>) -> Drew {
         let Some(pipes) = self.pipes.clone().get().map(|_| self.pipes.clone()) else {
             ctx.request_repaint_after(Duration::from_millis(50));
             return Drew::No;
         };
+        if self.pool.is_gone() {
+            self.pool.clear();
+            self.last = None;
+        }
         self.keep_to_share();
         let same = |last: &Option<Last>| {
             last.as_ref().is_some_and(|(plan, level, tiles)| {
@@ -769,9 +831,8 @@ impl Card {
                     if again || there.is_none() && (n == 0 || n == last) {
                         work.wanted.push(Want {
                             key,
-                            tiles,
+                            pixels: Pixels::Of(tiles, is_mask),
                             tile: part.tile,
-                            is_mask,
                         });
                     }
                     there
@@ -788,13 +849,47 @@ impl Card {
             };
             for n in &on[inks..] {
                 if self.strokes[*n].touches.contains(&part.tile) {
+                    let only = match self.only(*n, part.tile, seen.level, work)? {
+                        Only::Nothing => continue,
+                        Only::All => NOTHING,
+                        Only::Some(slot) => slot,
+                    };
                     let ink = self.ink(*n, part.tile, seen.level, work)?;
-                    found.inks.push([ink.slot, *n as u32]);
+                    found.inks.push([ink.slot, *n as u32, only, 0]);
                     found.what.extend([self.strokes[*n].id, ink.count as u64]);
                 }
             }
             return Some(found);
         }
+        None
+    }
+
+    /// Where in a tile a stroke may leave ink. `None`: that is on its way to the card.
+    fn only(&mut self, n: usize, tile: [i32; 2], level: u32, work: &mut Work<'_>) -> Option<Only> {
+        let stroke = &self.strokes[n];
+        let Some((selection, at)) = &stroke.only else {
+            return Some(Only::All);
+        };
+        let mut all = steps::inside(tile, level).map(|(tile, _)| tile);
+        let some = |tile| selection.is_whole(tile, *at);
+        if all.all(some) {
+            return Some(Only::All);
+        }
+        let mut hasher = FxHasher::default();
+        (stroke.id, tile, level, "selected").hash(&mut hasher);
+        let key = hasher.finish();
+        if let Some((slot, used)) = self.pool.slots.get_mut(&key) {
+            *used = self.frame;
+            return Some(Only::Some(*slot));
+        }
+        if steps::inside(tile, level).all(|(tile, _)| selection.ink(tile, *at).is_none()) {
+            return Some(Only::Nothing);
+        }
+        work.wanted.push(Want {
+            key,
+            pixels: Pixels::Selected(selection.clone(), *at),
+            tile,
+        });
         None
     }
 
@@ -897,15 +992,15 @@ impl Card {
             };
             rayon::spawn(move || {
                 let mut read = |name: BlockName| blocks.read(name).ok();
-                let (bytes, missing) = steps::load(
-                    &want.tiles,
-                    mode,
-                    want.is_mask,
-                    want.tile,
-                    level,
-                    channel,
-                    &mut read,
-                );
+                let (bytes, missing) = match &want.pixels {
+                    Pixels::Selected(selection, at) => {
+                        let bytes = steps::load_selected(selection, *at, want.tile, level, channel);
+                        (bytes, Vec::new())
+                    }
+                    Pixels::Of(tiles, is_mask) => {
+                        steps::load(tiles, mode, *is_mask, want.tile, level, channel, &mut read)
+                    }
+                };
                 let _ = tell.send(Loaded {
                     key: want.key,
                     format,
@@ -976,7 +1071,7 @@ impl Card {
         pipes: &Pipes,
         encoder: &mut wgpu::CommandEncoder,
         seen: &Seen<'_>,
-        (steps, inks, jobs): (&[RawStep], &[[u32; 2]], &[RawJob]),
+        (steps, inks, jobs): (&[RawStep], &[[u32; 4]], &[RawJob]),
     ) {
         let Some(shown) = &self.now else { return };
         let strokes = self.strokes.iter().map(|s| RawStroke {
@@ -1142,7 +1237,15 @@ impl Pool {
         }
     }
 
+    /// It is drawn now. Whether its sheets were given back since it was last.
+    fn is_gone(&self) -> bool {
+        let mut held = self.held.0.lock();
+        held.drawn = Instant::now();
+        std::mem::take(&mut held.gone)
+    }
+
     fn clear(&mut self) {
+        self.held.0.lock().sheets.clear();
         self.sheets.clear();
         self.slots.clear();
         self.free.clear();
@@ -1202,6 +1305,7 @@ impl Pool {
             } else {
                 self.sheets.push(new);
             }
+            self.held.0.lock().sheets.clone_from(&self.sheets);
             let from = if index == last { now } else { 0 };
             let slots = (from..layers).rev().map(|n| (index as u32) << 10 | n);
             self.free.extend(slots);

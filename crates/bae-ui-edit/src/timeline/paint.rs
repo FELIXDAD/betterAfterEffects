@@ -161,6 +161,27 @@ impl Look<'_> {
             self.clip(p, clip, track, rect);
         }
         thin.into_iter().for_each(block);
+        if self.shows.through {
+            let near = clips[first.saturating_sub(1)..].windows(2);
+            for pair in near.take_while(|pair| pair[1].place.start() < until) {
+                if Timeline::goes_through(&pair[0], &pair[1]) {
+                    self.through(p, self.scale.x(pair[1].place.start()), row);
+                }
+            }
+        }
+    }
+
+    /// A cut through which the same goes on: a small triangle on each side, ten points wide and
+    /// nine high together, in the middle of the row (PR-TIMELINE-267; which way they point was
+    /// not written down).
+    fn through(&self, p: &Painter, x: f32, row: Rect) {
+        let ink = Color32::from_rgb(0xdb, 0xe7, 0xf3);
+        for side in [-1.0, 1.0] {
+            let y = row.center().y;
+            let all = [(0.5, 0.0), (5.0, -4.7), (5.0, 4.7)];
+            let all = all.map(|(dx, dy)| pos2(x + side * dx, y + dy)).to_vec();
+            p.add(Shape::convex_polygon(all, ink, Stroke::NONE));
+        }
     }
 
     fn clip(&self, p: &Painter, clip: &Clip, track: &Track, rect: Rect) {

@@ -450,6 +450,8 @@ fn pages_can_be_a_list_at_the_left_with_checks() {
 /// What a panel's side was asked, with some controls that work.
 #[derive(Default)]
 struct Works {
+    /// Choices nobody has made.
+    grey: Vec<&'static str>,
     did: Vec<(&'static str, Value, Step)>,
     pressed: Vec<&'static str>,
 }
@@ -474,6 +476,10 @@ impl Side for Works {
 
     fn press(&mut self, _: &mut PanelContext<'_>, control: &Part) {
         self.pressed.push(control.id);
+    }
+
+    fn has_choice(&self, _: &Part, choice: &str) -> bool {
+        !self.grey.contains(&choice)
     }
 }
 
@@ -905,6 +911,29 @@ fn choices_go_down_and_lines_come_and_go() {
         seen.frame(vec![], &mut |ui, cx| menu(ui, cx, window, &mut without));
     }
     assert!(is_there(&seen, "Solid"));
+}
+
+/// A choice nobody has made is there, and grey.
+#[test]
+fn a_choice_that_is_not_made_cannot_be_taken() {
+    let window = tables().get("test.all").unwrap();
+    let mut seen = Seen::new();
+    let mut side = Works {
+        grey: vec!["under", "bevel"],
+        ..Works::default()
+    };
+    let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| show(ui, cx, window, &mut side);
+    (0..3).for_each(|_| _ = seen.frame(vec![], &mut draw));
+    assert_eq!(["Over", "Under"].map(|n| seen.of(n).1), [true, false]);
+    seen.click("Under", &mut draw);
+    seen.click("Over", &mut draw);
+    seen.click("Joins:", &mut draw);
+    assert_eq!(["Miter", "Bevel"].map(|n| seen.of(n).1), [true, false]);
+    seen.click("Bevel", &mut draw);
+    assert_eq!(
+        side.did,
+        [("order", Value::Text("over".into()), Step::Done)]
+    );
 }
 
 /// As far apart as the table says, and a single column of them is in the middle.

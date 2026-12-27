@@ -68,7 +68,8 @@ pub struct Laid {
 /// sequence.
 fn spare(stage: &Stage, clip: &Clip) -> (Time, Time) {
     let source = clip.source.as_ref().and_then(|s| query::source(stage, s));
-    let Some(long) = source.and_then(|s| s.duration).filter(|_| !clip.remapped) else {
+    let runs = !clip.remapped && clip.hold.is_none();
+    let Some(long) = source.and_then(|s| s.duration).filter(|_| runs) else {
         return (Time::MAX, Time::MAX);
     };
     let place: &Place = &clip.place;
