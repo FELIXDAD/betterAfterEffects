@@ -14,7 +14,9 @@
 //!
 //! Users see "document"; in code that word is the open project.
 
+pub mod blend;
 pub mod commands;
+pub mod compose;
 pub mod query;
 pub mod stack;
 pub mod tiles;
@@ -36,3 +38,5 @@ pub const MASK: &str = "mask";
 pub const VECTOR_MASK: &str = "vector_mask";
 pub const ADJUST: &str = "adjust";
 pub const FILTERS: &str = "filters";
+/// As in a layer of a comp.
+pub const STYLES: &str = "layer_styles";
