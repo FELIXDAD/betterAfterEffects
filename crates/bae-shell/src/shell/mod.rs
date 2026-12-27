@@ -2435,7 +2435,10 @@ impl Shell {
         };
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let link = crate::premiere_link::Link::start(&dirs.state, move |ask| {
-            let _ = proxy.lock().unwrap().send_event(UserEvent::Premiere(Box::new(ask)));
+            let _ = proxy
+                .lock()
+                .unwrap()
+                .send_event(UserEvent::Premiere(Box::new(ask)));
         });
         match link {
             Ok(link) => self.premiere = Some(link),
