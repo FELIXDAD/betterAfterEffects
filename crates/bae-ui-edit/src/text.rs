@@ -440,7 +440,7 @@ impl Text {
                 if top(i) > seen.max.y {
                     break;
                 }
-                self.row(ui, cx, session, t, *one, row(i));
+                self.row(ui, cx, session, t, one, row(i));
             }
         });
     }
