@@ -41,7 +41,7 @@ pub use fonts::{
 };
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
-    TextStroke, layout_text, pair_kerning,
+    TextStroke, layout_in_shape, layout_text, pair_kerning,
 };
 pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};

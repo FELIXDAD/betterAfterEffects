@@ -459,6 +459,9 @@ pub struct IllustratorText {
     pub axes: [[f64; 2]; 2],
     /// Text on a path; its start is then no matter.
     pub on_path: Option<TextOnPath>,
+    /// The cubic curves of the shape it is in, in the text's own space; none: there is no other
+    /// than its box.
+    pub shape: Vec<[f64; 8]>,
     /// What of it is not in the document.
     pub unread: Vec<Unread>,
 }
@@ -624,6 +627,13 @@ fn read_story<'a>(
             _ => return Err("a text"),
         },
     };
+    let shape = match unread.contains(&Unread::Shape) {
+        true => numbers(&["0", "1", "0"]),
+        false => Vec::new(),
+    };
+    let shape = shape.as_chunks::<8>().0.iter();
+    let shape = shape.map(|c| std::array::from_fn(|i| c[i] - start[i % 2]));
+    let shape = shape.collect();
     let m = numbers(&["0", "2", "2"]);
     let [a, b, c, d, x, y] = m[..].try_into().unwrap_or([1., 0., 0., 1., 0., 0.]);
     Ok(IllustratorText {
@@ -634,6 +644,7 @@ fn read_story<'a>(
         ],
         axes: [[a, b], [c, d]],
         on_path,
+        shape,
         unread,
     })
 }

@@ -1113,6 +1113,10 @@ impl<'p> Save<'_, 'p> {
         };
         let to_canvas = Affine::translate(page) * to;
         let mut new = illustrator_text(&now, to_canvas);
+        let as_numbers = |c: &[Point; 4]| {
+            let [a, b, c, d] = c;
+            [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]
+        };
         if view.value("text:kind").and_then(Value::as_str) == Some("path") {
             let Some(around) = Around::of(self.stage, art, &now) else {
                 return false;
@@ -1122,10 +1126,6 @@ impl<'p> Save<'_, 'p> {
                 return false;
             }
             // (The path is on the canvas itself.)
-            let each = curves.iter().map(|c| {
-                let [a, b, c, d] = c;
-                [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]
-            });
             new = illustrator_text(&now, Affine::IDENTITY);
             let number = |attr: &str| view.value(attr).and_then(Value::as_f64).unwrap_or(0.0);
             let flipped = flag(view, "text:path_flipped", false);
@@ -1134,9 +1134,12 @@ impl<'p> Save<'_, 'p> {
             let larger = to_canvas.determinant().abs().sqrt();
             new.on_path = Some(TextOnPath {
                 range: range_of(&curves, closed, margins.map(|v| v * larger), flipped),
-                curves: each.collect(),
+                curves: curves.iter().map(as_numbers).collect(),
                 flipped,
             });
+        } else if let Some(shape) = Around::line(self.stage, art) {
+            let (curves, _) = shape.curves(Affine::IDENTITY);
+            new.shape = curves.iter().map(as_numbers).collect();
         }
         let data = self.data;
         let engine = self.texts.get_or_insert_with(|| Engine::read(data));
@@ -2487,15 +2490,8 @@ struct Around {
 impl Around {
     /// `None`: it is at a point.
     fn of(stage: &Stage, art: &PrimPath, text: &TextDocument) -> Option<Self> {
-        let mut inside = stage.children(art);
-        inside.retain(|c| stage.prim(c).is_some_and(|v| v.is_a(&PrimType::ART_PATH)));
-        if let Some(line) = inside.first().and_then(|c| stage.prim(c)) {
-            let mut contours = shape::outline(&line)?.contours;
-            contours.retain(|c| c.anchors.len() > 1);
-            return Some(Around {
-                contours,
-                to: Placed::of(&line).matrix(),
-            });
+        if let Some(line) = Self::line(stage, art) {
+            return Some(line);
         }
         let [w, h] = text.box_size?;
         let [x, y] = text.box_position.unwrap_or([-w / 2.0, -h / 2.0]);
@@ -2508,6 +2504,19 @@ impl Around {
         Some(Around {
             contours: vec![box_of],
             to: Affine::IDENTITY,
+        })
+    }
+
+    /// The path in it, if it is no plain box.
+    fn line(stage: &Stage, art: &PrimPath) -> Option<Self> {
+        let mut inside = stage.children(art);
+        inside.retain(|c| stage.prim(c).is_some_and(|v| v.is_a(&PrimType::ART_PATH)));
+        let line = stage.prim(inside.first()?)?;
+        let mut contours = shape::outline(&line)?.contours;
+        contours.retain(|c| c.anchors.len() > 1);
+        Some(Around {
+            contours,
+            to: Placed::of(&line).matrix(),
         })
     }
 
@@ -2541,6 +2550,7 @@ fn illustrator_text(text: &TextDocument, to: Affine) -> IllustratorText {
         position: [x, y],
         axes: [[a, b], [c, d]],
         on_path: None,
+        shape: Vec::new(),
         unread: Vec::new(),
     }
 }

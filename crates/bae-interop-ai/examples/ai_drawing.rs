@@ -172,6 +172,9 @@ fn main() {
             for one in &saved.lost {
                 *lost.entry(format!("{:?}", one.what)).or_default() += 1;
             }
+            for one in saved.lost.iter().take(5) {
+                println!("  not as it is: {:?} {:?}", one.what, one.object);
+            }
             let took = started.elapsed();
             let size = saved.data.len() / 1024;
             println!("  again: {size} KB in {took:.0?}; not as it is: {lost:?}");

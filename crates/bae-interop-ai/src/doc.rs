@@ -374,6 +374,8 @@ pub struct AiText {
     /// Degrees that its letters lean to the right, before it is scaled and turned.
     pub slant: f64,
     pub path: Option<Box<AiTextPath>>,
+    /// What it is in, from the text's position, where that is another shape than its box.
+    pub shape: Option<Box<BezierPath>>,
 }
 
 /// What a text runs along.
@@ -403,6 +405,7 @@ impl AiText {
             document: None,
             slant: 0.0,
             path: None,
+            shape: None,
             clips: Vec::new(),
             opacity: 1.0,
             blend: BlendMode::Normal,

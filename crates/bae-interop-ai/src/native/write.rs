@@ -513,6 +513,9 @@ impl Art {
                 false => [[a, b], [c, d]],
             },
             on_path,
+            shape: (text.shape.as_ref())
+                .map(|s| curves(&bae_vector::path::to_bez_path(s)))
+                .unwrap_or_default(),
             unread: Vec::new(),
         });
         for line in ["/AI11Text :", "0 /FreeUndo ,", "0 /FrameIndex ,"] {
@@ -627,17 +630,21 @@ impl Ids {
     }
 }
 
-/// The line a text runs along, as the text engine has it.
-fn on_path(line: &BezPath, on: &crate::doc::AiTextPath) -> Option<TextOnPath> {
-    use bae_vector::kurbo::{ParamCurveArclen as _, PathSeg};
-    let segments: Vec<PathSeg> = line.segments().collect();
-    let curves = segments.iter().map(|s| {
+fn curves(line: &BezPath) -> Vec<[f64; 8]> {
+    let curve = |s: bae_vector::kurbo::PathSeg| {
         let c = s.to_cubic();
         [
             c.p0.x, c.p0.y, c.p1.x, c.p1.y, c.p2.x, c.p2.y, c.p3.x, c.p3.y,
         ]
-    });
-    let curves: Vec<[f64; 8]> = curves.collect();
+    };
+    line.segments().map(curve).collect()
+}
+
+/// The line a text runs along, as the text engine has it.
+fn on_path(line: &BezPath, on: &crate::doc::AiTextPath) -> Option<TextOnPath> {
+    use bae_vector::kurbo::{ParamCurveArclen as _, PathSeg};
+    let segments: Vec<PathSeg> = line.segments().collect();
+    let curves = curves(line);
     if curves.is_empty() {
         return None;
     }

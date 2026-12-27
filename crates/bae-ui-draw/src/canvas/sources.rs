@@ -27,7 +27,6 @@ impl CanvasSources {
 }
 
 impl Sources for CanvasSources {
-    /// In a shape that is no box it is as in the box around that, so far.
     fn text(
         &self,
         _: &PrimPath,

@@ -18,20 +18,21 @@ use crate::layout::{CharKind, TextLayout, TextLine};
 const STEPS: usize = 32;
 
 /// A path flattened for arc-length lookups.
-struct Measured {
-    points: Vec<Point>,
+pub struct Measured {
+    pub points: Vec<Point>,
     /// The curve's direction at both ends of each step between points.
-    tangents: Vec<[Vec2; 2]>,
+    pub tangents: Vec<[Vec2; 2]>,
     /// Arc length at each point.
-    lengths: Vec<f64>,
+    pub lengths: Vec<f64>,
     /// The path's direction at its start and end. (The first and last steps of a
     /// tight curve are turned from it.)
     ends: [Vec2; 2],
-    closed: bool,
+    pub closed: bool,
 }
 
 impl Measured {
-    fn new(shape: &BezierPath, reverse: bool) -> Option<Self> {
+    /// `reverse`: from its end to its beginning. `None`: it has no length.
+    pub fn new(shape: &BezierPath, reverse: bool) -> Option<Self> {
         let n = shape.vertices.len();
         if n < 2 {
             return None;
@@ -98,12 +99,12 @@ impl Measured {
         })
     }
 
-    fn length(&self) -> f64 {
+    pub fn length(&self) -> f64 {
         *self.lengths.last().unwrap_or(&0.0)
     }
 
     /// The point at arc length `s` and the path's direction there.
-    fn at(&self, s: f64) -> (Point, Vec2) {
+    pub fn at(&self, s: f64) -> (Point, Vec2) {
         let len = self.length();
         let s = if self.closed { s.rem_euclid(len) } else { s };
         let n = self.points.len();

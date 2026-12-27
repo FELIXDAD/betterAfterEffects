@@ -798,10 +798,9 @@ impl<'d> Reader<'d> {
                 set.insert("text:path_flipped".into(), Value::Bool(true));
             }
         }
-        let along = text.path.as_ref().map(|p| {
-            let line = bae_vector::path::to_bez_path(&p.path);
-            crate::native::drawing::outline_of(&line)
-        });
+        let along = text.path.as_ref().map(|p| &p.path);
+        let along = along.or(text.shape.as_deref());
+        let along = along.map(|p| outline_of(&bae_vector::path::to_bez_path(p)));
         let at = own * Point::ZERO;
         let plain = || TextDocument::new(&*text.text, &*text.font, text.size);
         let source = text.document.clone().unwrap_or_else(|| Box::new(plain()));

@@ -2,6 +2,7 @@
 //! After Effects uses too; an object says which of them it shows.
 
 use bae_interop_ae::{TextOnPath, Unread, illustrator_texts};
+use bae_model::BezierPath;
 use bae_vector::path::from_bez_path;
 use kurbo::{BezPath, ParamCurve as _, ParamCurveArclen as _, PathSeg, Point};
 
@@ -75,6 +76,7 @@ fn find(text: &str, setup: &Setup) -> Option<[Vec<Read>; 2]> {
         out.scale = [round(wide * 100.0), round(high * 100.0)];
         out.slant = round(slant);
         out.path = path.map(Box::new);
+        out.shape = in_shape(&t.shape).map(Box::new);
         out.document = Some(Box::new(t.document));
         let unlike = t.unread.iter().map(|u| match u {
             Unread::Columns => Difference::TextColumns,
@@ -103,6 +105,17 @@ fn find(text: &str, setup: &Setup) -> Option<[Vec<Read>; 2]> {
     let drawn = table("/AI11UndoFreeTextDocument : /ASCII85Decode ,");
     let drawn = drawn.and_then(|(data, _)| texts(&data));
     Some([texts(&data)?, drawn.unwrap_or_default()])
+}
+
+/// The shape a text is in.
+fn in_shape(curves: &[[f64; 8]]) -> Option<BezierPath> {
+    let mut line = BezPath::new();
+    line.move_to((curves.first()?[0], curves[0][1]));
+    for [_, _, ax, ay, bx, by, x, y] in curves {
+        line.curve_to((*ax, *ay), (*bx, *by), (*x, *y));
+    }
+    line.close_path();
+    from_bez_path(&line).pop()
 }
 
 /// The path of a text, from its first point on: where the text's own space begins.

@@ -1307,12 +1307,18 @@ fn boxes_and_paths_of_texts_are_saved() {
     let ring = json!([{"closed": true, "anchors": [
         [0.0, -40.0, -22.0, 0.0, 22.0, 0.0], [40.0, 0.0, 0.0, -22.0, 0.0, 22.0],
         [0.0, 40.0, 22.0, 0.0, -22.0, 0.0], [-40.0, 0.0, 0.0, 22.0, 0.0, -22.0]]}]);
+    let oval = json!([{"closed": true, "anchors": [
+        [0.0, -30.0, -33.0, 0.0, 33.0, 0.0], [60.0, 0.0, 0.0, -16.5, 0.0, 16.5],
+        [0.0, 30.0, 33.0, 0.0, -33.0, 0.0], [-60.0, 0.0, 0.0, 16.5, 0.0, -16.5]]}]);
+    let mut round = boxed.clone();
+    (round.box_size, round.box_position) = (Some([120.0, 60.0]), Some([-60.0, -30.0]));
     let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
     let mut shown = Shown(stage, drawing);
     let objects = json!([
         {"kind": "text", "at": [20, 30], "source": boxed, "name": "Boxed"},
         {"kind": "text", "at": [150, 60], "source": along, "along": arc, "name": "Arc"},
         {"kind": "text", "at": [80, 160], "source": along, "along": ring, "name": "Ring"},
+        {"kind": "text", "at": [280, 160], "source": round, "along": oval, "name": "Oval"},
     ]);
     shown.run(
         "art.create",
@@ -1340,7 +1346,7 @@ fn boxes_and_paths_of_texts_are_saved() {
         });
         anchors.collect()
     };
-    let names = ["Boxed", "Arc", "Ring"];
+    let names = ["Boxed", "Arc", "Ring", "Oval"];
     let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
         let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
         assert_eq!(saved.lost, [], "{name}");
@@ -1353,6 +1359,7 @@ fn boxes_and_paths_of_texts_are_saved() {
             let (is, wanted) = (around(&again, name), around(shown, name));
             let same = is.len() == wanted.len() && is.iter().zip(&wanted).all(|(a, b)| near(a, b));
             assert!(same, "{name}: {is:?} {wanted:?}");
+            assert_eq!(again.of(name, "text:kind"), shown.of(name, "text:kind"));
         }
         (saved.data, again)
     };
@@ -1372,7 +1379,11 @@ fn boxes_and_paths_of_texts_are_saved() {
         "art.transform",
         json!({"objects": two, "rotate": 20.0, "move": [5.0, 12.0]}),
     );
-    for (name, at) in [("Arc", [130.0, 20.0]), ("Ring", [70.0, 0.0])] {
+    for (name, at) in [
+        ("Arc", [130.0, 20.0]),
+        ("Ring", [70.0, 0.0]),
+        ("Oval", [60.0, 9.0]),
+    ] {
         let line = shown.0.children(&shown.named(name)).remove(0);
         let change = json!([{"do": "set", "contour": 0, "anchor": 1, "at": at}]);
         shown.run("art.set_path", json!({"path": line, "changes": change}));

@@ -137,7 +137,9 @@ fn frame(out: &mut Vec<u8>, d: &TextDocument, placed: Option<&IllustratorText>) 
         let [x, y] = d.box_position.unwrap_or([-w / 2., -h / 2.]);
         out.extend(b"/1 << /0 [ ");
         let points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
-        for i in 0..4 {
+        let shape = placed.map_or(&[][..], |t| &t.shape);
+        out.extend(numbers(shape.as_flattened()).bytes());
+        for i in 0..if shape.is_empty() { 4 } else { 0 } {
             for (u, v) in [points[i], points[(i + 1) % 4]] {
                 write!(out, "{u:.6} {v:.6} {u:.6} {v:.6} ").expect("buffer");
             }

@@ -153,7 +153,8 @@ pub enum NewKind {
     Group { objects: Vec<NewArt> },
     /// Topmost first; only in a layer.
     Layer { objects: Vec<NewArt> },
-    /// `at`: where its first line begins. `along`: the path it runs along, from there.
+    /// `at`: where its first line begins. `along`: the path it runs along, from there; of a text
+    /// in a box what it is in instead.
     Text {
         at: [f64; 2],
         source: Box<bae_model::TextDocument>,
@@ -244,12 +245,17 @@ pub(super) fn add_as(
             middle
         }
         NewKind::Text { at, source, along } => {
+            let kind = if source.box_size.is_some() {
+                "area"
+            } else {
+                "path"
+            };
             set(tx, &path, "text:source", Value::TextDocument(source))?;
             if let Some(outline) = along {
                 let line = child(&path, "line")?;
                 create(tx, &line, PrimType::ART_PATH, None)?;
                 set(tx, &line, "path", Value::Outline(Arc::new(outline)))?;
-                set(tx, &path, "text:kind", Value::Enum("path".into()))?;
+                set(tx, &path, "text:kind", Value::Enum(kind.into()))?;
             }
             at
         }

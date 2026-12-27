@@ -59,6 +59,7 @@ pub enum Tool {
     Type,
     VerticalType,
     PathType,
+    AreaType,
 }
 
 impl Tool {
@@ -121,6 +122,7 @@ impl Tool {
             "type" => Tool::Type,
             "vertical_type" => Tool::VerticalType,
             "path_type" => Tool::PathType,
+            "area_type" => Tool::AreaType,
             _ => return None,
         })
     }

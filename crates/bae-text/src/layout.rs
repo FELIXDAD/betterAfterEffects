@@ -20,9 +20,11 @@ use std::ops::Range;
 use crate::animator::CharacterAlignment;
 use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle};
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
-use kurbo::{Affine, Point, Rect, Vec2};
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
+use room::Room;
 
 mod proportional;
+mod room;
 mod vertical;
 use parley::{
     Alignment, AlignmentOptions, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
@@ -431,10 +433,15 @@ impl TextLayout {
                 (r.y0 - y).max(y - r.y1).max(0.)
             }
         };
-        let line = self
-            .lines
-            .iter()
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+        // (In a shape there may be two parts of a line beside each other.)
+        let beside = |l: &TextLine| (l.x - x).max(x - l.x - l.width).max(0.);
+        let line = self.lines.iter().min_by(|a, b| {
+            let order = distance(a).total_cmp(&distance(b));
+            match a.baseline == b.baseline {
+                true => order.then_with(|| beside(a).total_cmp(&beside(b))),
+                false => order,
+            }
+        })?;
         let chars = &self.chars[line.chars.clone()];
         chars
             .iter()
@@ -544,6 +551,15 @@ impl TextLayout {
         self.ink_bounds(matrix, |paint| {
             paint.stroke.map_or(0.0, |s| s.width.max(0.0))
         })
+    }
+
+    /// How far above the baseline the em box of the first letters goes ([`em_top`]).
+    pub fn em_top(&self) -> Option<f64> {
+        let run = self.runs.first()?;
+        let font = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+        let coords = run.normalized_coords.iter();
+        let coords: Vec<_> = coords.map(|&v| NormalizedCoord::from_bits(v)).collect();
+        Some(em_top(&font, LocationRef::new(&coords))? * f64::from(run.em))
     }
 
     /// Where the outlines of character `index` start and end from left to
@@ -1114,6 +1130,20 @@ pub fn layout_text(fonts: &mut FontSystem, doc: &TextDocument) -> TextLayout {
     shape_text(fonts, doc, false)
 }
 
+/// Lays out `doc` in `shape`, whose lines are as wide as that lets them be; the box is the one
+/// around it. Across only: what is written from top to bottom is as in the box.
+pub fn layout_in_shape(fonts: &mut FontSystem, doc: &TextDocument, shape: &BezPath) -> TextLayout {
+    let around = shape.bounding_box();
+    let mut doc = doc.clone();
+    if around.area() > 0. {
+        doc.box_position = Some([around.x0, around.y0]);
+        doc.box_size = Some([around.width(), around.height()]);
+    }
+    let room = Room::new(shape, doc.text_box.inset);
+    let room = room.filter(|_| doc.line_orientation == bae_model::LineOrientation::Horizontal);
+    shape_text_in(fonts, &doc, false, &[], room.as_ref())
+}
+
 pub(crate) fn shape_text(
     fonts: &mut FontSystem,
     doc: &TextDocument,
@@ -1130,7 +1160,17 @@ pub(crate) fn shape_text_varied(
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
-    let out = shape_as_styled(fonts, doc, individual_chars, variations);
+    shape_text_in(fonts, doc, individual_chars, variations, None)
+}
+
+fn shape_text_in(
+    fonts: &mut FontSystem,
+    doc: &TextDocument,
+    individual_chars: bool,
+    variations: &[Vec<parley::FontVariation>],
+    room: Option<&Room>,
+) -> TextLayout {
+    let out = shape_as_styled(fonts, doc, individual_chars, variations, room);
     if out.faux.is_empty() {
         return out;
     }
@@ -1145,7 +1185,7 @@ pub(crate) fn shape_text_varied(
     }
     TextLayout {
         faux: out.faux,
-        ..shape_as_styled(fonts, &doc, individual_chars, variations)
+        ..shape_as_styled(fonts, &doc, individual_chars, variations, room)
     }
 }
 
@@ -1154,6 +1194,7 @@ fn shape_as_styled(
     doc: &TextDocument,
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
+    room: Option<&Room>,
 ) -> TextLayout {
     let mut out = TextLayout::empty(document_paint(&doc.style));
     out.orientation = doc.line_orientation;
@@ -1184,6 +1225,7 @@ fn shape_as_styled(
             start..start + count,
             individual_chars,
             variations,
+            room,
             &mut out,
         );
         if out.overset {
@@ -1314,7 +1356,15 @@ fn first_baseline(
 ) -> Option<f64> {
     use bae_model::FirstBaseline as First;
     use skrifa::raw::TableProvider;
-    let em_box = || Some((nominal_size + letter_height(run, 'H', nominal_size)?) / 2.);
+    let em_box = || {
+        let data = run.font();
+        let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
+        let coords = run.normalized_coords().iter();
+        let coords: Vec<_> = coords
+            .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+            .collect();
+        Some(em_top(&font, LocationRef::new(&coords))? * nominal_size)
+    };
     // A height in the font's tables, in its units.
     let table = |height: fn(&skrifa::FontRef<'_>) -> Option<i16>| {
         let data = run.font();
@@ -1333,6 +1383,38 @@ fn first_baseline(
         First::Legacy => table(|f| Some(f.head().ok()?.y_max())),
         First::TypoAscent => table(|f| Some(f.os2().ok()?.s_typo_ascender())),
     }
+}
+
+/// How far above the baseline the em box of `font` goes, in ems: it is around
+/// the middle of the capitals. Of a font with Chinese characters it is theirs:
+/// an em above where the font's `BASE` table has their bottom, or, where it
+/// says nothing, around one of them. (Illustrator 30.4 has it so in Adobe Song,
+/// Source Han Sans, PingFang, Hiragino Sans, Apple SD Gothic Neo and Songti; in
+/// Arial Unicode, Heiti and Kaiti it is up to 0.016 em from here.)
+fn em_top(font: &skrifa::FontRef<'_>, location: LocationRef<'_>) -> Option<f64> {
+    use skrifa::raw::TableProvider;
+    let units = f64::from(font.head().ok()?.units_per_em());
+    let metrics = font.glyph_metrics(Size::unscaled(), location);
+    let bounds = |letter: char| metrics.bounds(font.charmap().map(letter)?);
+    let bottom = || {
+        let axis = font.base().ok()?.horiz_axis()?.ok()?;
+        let tags = axis.base_tag_list()?.ok()?;
+        let mut tags = tags.baseline_tags().iter();
+        let index = tags.position(|t| t.get() == skrifa::Tag::new(b"ideo"))?;
+        let scripts = axis.base_script_list().ok()?;
+        let script = scripts.base_script_records().first()?;
+        let script = script.base_script(scripts.offset_data()).ok()?;
+        let coord = script.base_values()?.ok()?.base_coords().get(index).ok()?;
+        Some(f64::from(coord.coordinate()))
+    };
+    let top = match bounds('\u{4e2d}') {
+        Some(b) => bottom().map_or_else(
+            || (units + f64::from(b.y_min) + f64::from(b.y_max)) / 2.,
+            |bottom| units + bottom,
+        ),
+        None => (units + f64::from(bounds('H')?.y_max)) / 2.,
+    };
+    Some(top / units)
 }
 
 /// Puts the lines of a box, laid out from its top, where it has them when
@@ -1483,6 +1565,7 @@ fn tightened<B: parley::Brush>(
     tight
 }
 
+#[allow(clippy::too_many_arguments)]
 fn shape_paragraph(
     fonts: &mut FontSystem,
     doc: &TextDocument,
@@ -1490,6 +1573,7 @@ fn shape_paragraph(
     source: Range<usize>,
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
+    room: Option<&Room>,
     out: &mut TextLayout,
 ) {
     let doc_len = source.end;
@@ -1756,8 +1840,103 @@ fn shape_paragraph(
     } else {
         layout.set_alignment(Alignment::Left, AlignmentOptions::default());
     }
-    layout.break_all_lines(box_width);
-    if p.every_line
+    let line_style = |i| doc.style_at(display.source_at(i));
+    let leading_of = |line: &parley::Line<'_, _>| {
+        let clusters = line.runs().flat_map(|run| {
+            let starts = run.clusters().map(|c| c.text_range().start);
+            starts.collect::<Vec<_>>()
+        });
+        let leading = clusters.fold(0.0_f64, |leading, at| {
+            let style = line_style(at);
+            let own = style.leading.filter(|n| *n > 0.);
+            leading.max(own.unwrap_or(AUTO_LEADING * style.font_size))
+        });
+        match leading == 0. {
+            true => base.leading.unwrap_or(AUTO_LEADING * base.font_size),
+            false => leading,
+        }
+    };
+    // How far below the top of the box the first baseline is, if this is the first line.
+    let first_of = |line: &parley::Line<'_, _>, leading: f64| {
+        let first = doc.text_box.first_baseline;
+        let heights = line.runs().filter_map(|run| {
+            let styles = || {
+                let clusters = run.clusters();
+                clusters.map(|cluster| line_style(cluster.text_range().start))
+            };
+            let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
+            // Faux bold letters stand half of what they grow lower (AE).
+            let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
+            let grown = bold.fold(0., f64::max) * FAUX_BOLD_EM / 2.;
+            Some(first_baseline(first, &run, nominal_size, leading)? + grown)
+        });
+        // The largest letters': the lowest, or of what is above the box the highest.
+        heights.reduce(|a, b| if a < 0. { a.min(b) } else { a.max(b) })
+    };
+    // The first paragraph starts at the top all the same (AE).
+    let gap = match source.start {
+        0 => 0.,
+        start => p.space_before + doc.paragraph_at(start - 1).space_after,
+    };
+    let rows = room.zip(paragraph).map(|(room, _)| {
+        let mut words = Vec::new();
+        layout.break_all_lines(Some(0.));
+        for line in layout.lines() {
+            let m = line.metrics();
+            let runs = line.runs();
+            let capitals = runs.filter_map(|run| {
+                let sizes = run
+                    .clusters()
+                    .map(|c| line_style(c.text_range().start).font_size);
+                letter_height(&run, 'H', sizes.reduce(f64::max)?)
+            });
+            let up = capitals.fold(0., f64::max) * room::UP;
+            let leading = leading_of(&line);
+            let least = doc.text_box.first_baseline_min;
+            let letters = line.runs().flat_map(|run| {
+                let clusters = run.clusters().flat_map(|c| {
+                    let count = display.text[c.text_range()].chars().count();
+                    let each = f64::from(c.advance()) / count.max(1) as f64;
+                    std::iter::repeat_n(each, count)
+                });
+                clusters.collect::<Vec<_>>()
+            });
+            words.push(room::Word {
+                advance: f64::from(m.advance),
+                ink: f64::from(m.advance - m.hanging_advance),
+                letters: letters.collect(),
+                ends: line.break_reason() == parley::BreakReason::Explicit,
+                leading,
+                first: first_of(&line, leading).unwrap_or(up).max(least),
+                up,
+            });
+        }
+        let around = room::Around {
+            after: out.lines.last().map(|l| l.baseline),
+            gap,
+            indents: [p.left_indent, p.right_indent],
+            first: first_line_indent,
+        };
+        let (rows, over) = room::fill(words, room, &around);
+        let mut breaker = layout.break_lines();
+        breaker.state_mut().set_layout_max_advance(1e6);
+        for row in &rows {
+            let wide = row.to - row.from - p.left_indent - p.right_indent;
+            // (The whole width, which justified lines fill.)
+            breaker.state_mut().set_line_max_advance(wide as f32);
+            if breaker.break_next_with_length(row.chars as u32).is_none() {
+                break;
+            }
+        }
+        breaker.finish();
+        out.overset |= over;
+        rows
+    });
+    if rows.is_none() {
+        layout.break_all_lines(box_width);
+    }
+    if rows.is_none()
+        && p.every_line
         && let Some(width) = box_width
         && layout.len() > 1
     {
@@ -1770,24 +1949,22 @@ fn shape_paragraph(
         if local_line > 0 && line.text_range().is_empty() && display.text.ends_with('\n') {
             break;
         }
+        let row = rows.as_ref().map(|rows| rows.get(local_line));
+        let Some(row) = row.map_or(Some(None), |row| row.map(Some)) else {
+            break;
+        };
+        // (Of a shape: what of the box this line has.)
+        let paragraph = match row {
+            Some(row) => paragraph.map(|b| Rect::new(row.from, b.y0, row.to, b.y1)),
+            None => paragraph,
+        };
+        let box_width = match row {
+            Some(row) => Some((row.to - row.from - p.left_indent - p.right_indent) as f32),
+            None => box_width,
+        };
         let line_index = out.lines.len();
         let bytes = line.text_range();
-        let line_style = |i| doc.style_at(display.source_at(i));
-        let mut leading = 0.0_f64;
-        for run in line.runs() {
-            for cluster in run.clusters() {
-                let style = line_style(cluster.text_range().start);
-                leading = leading.max(
-                    style
-                        .leading
-                        .filter(|n| *n > 0.)
-                        .unwrap_or(AUTO_LEADING * style.font_size),
-                );
-            }
-        }
-        if leading == 0. {
-            leading = base.leading.unwrap_or(AUTO_LEADING * base.font_size);
-        }
+        let leading = leading_of(&line);
         // The em box around the middle of the capitals, of the largest letters.
         let em_top = line
             .runs()
@@ -1814,25 +1991,9 @@ fn shape_paragraph(
         let ascent = f64::from(m.baseline - m.content_block_min_coord).max(0.0) * k;
         let descent = f64::from(m.content_block_max_coord - m.baseline).max(0.0) * k;
         let baseline = match (line_index, paragraph) {
+            _ if let Some(row) = row => row.baseline,
             (0, Some(b)) => {
-                let first = doc.text_box.first_baseline;
-                let height = line
-                    .runs()
-                    .filter_map(|run| {
-                        let styles = || {
-                            let clusters = run.clusters();
-                            clusters.map(|cluster| line_style(cluster.text_range().start))
-                        };
-                        let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
-                        // Faux bold letters stand half of what they grow lower (AE).
-                        let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
-                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_EM / 2.;
-                        Some(first_baseline(first, &run, nominal_size, leading)? + grown)
-                    })
-                    // The largest letters': the lowest, or of what is above the
-                    // box the highest.
-                    .reduce(|a, b| if a < 0. { a.min(b) } else { a.max(b) })
-                    .unwrap_or(ascent);
+                let height = first_of(&line, leading).unwrap_or(ascent);
                 let least = doc.text_box.first_baseline_min;
                 b.y0 + if least > 0. {
                     height.max(least)
@@ -1850,12 +2011,8 @@ fn shape_paragraph(
             // What is above the box is so of the first line only.
             (1, Some(b)) => out.lines[0].baseline.max(b.y0) + leading,
             _ => out.lines[line_index - 1].baseline + leading,
-        } + if local_line == 0 {
-            // The first paragraph starts at the top all the same (AE).
-            match source.start {
-                0 => 0.,
-                start => p.space_before + doc.paragraph_at(start - 1).space_after,
-            }
+        } + if local_line == 0 && row.is_none() {
+            gap
         } else {
             0.
         };
