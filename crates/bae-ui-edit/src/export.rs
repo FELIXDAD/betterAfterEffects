@@ -1224,6 +1224,7 @@ mod tests {
                 size: [320, 180],
                 rate: FrameRate::FPS_25,
                 range: TimeRange::new(Time::ZERO, Time::ONE_SECOND),
+                says: false,
             };
             Order {
                 read: stage.snapshot_reader(),
