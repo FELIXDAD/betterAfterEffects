@@ -24,6 +24,7 @@ pub mod presets;
 pub mod project;
 pub mod rail;
 pub mod table;
+pub mod thumbnails;
 pub mod typing;
 pub mod values;
 pub mod view;

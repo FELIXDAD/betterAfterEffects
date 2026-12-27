@@ -12,6 +12,8 @@ publish.workspace = true
 bae-aex.workspace = true
 bae-anim.workspace = true
 bae-app.workspace = true
+# What the numbers of a file mean, for its small picture.
+bae-color.workspace = true
 bae-effects.workspace = true
 bae-gpu.workspace = true
 bae-import.workspace = true
