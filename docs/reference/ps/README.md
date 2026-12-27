@@ -34,7 +34,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 
 - 对照键由 `ps:menu/`、`ps:tool/`、`ps:panel/` 或 `ps:filter/` 加上文件内的 `id` 组成。快捷键表使用 `ps:shortcut/`。当前进度脚本只读取 AI 和 PR。
 - `scope: excluded` 表示网络生成、云文档或 Adobe 服务。只记录入口，未启动这些功能。清单不收录第三方插件、用户预设内容、最近文件和用户工作区名。
-- `label` 是中文短名称，`en` 是动作管理器的英文名。六个校样选项用 `plateEn` 记录色版。缺英文名的动态项留空。负命令号是本次会话的动态编号，跨版本先按路径和名称复核。
+- 菜单清单的 `label` 是中文短名称，`en` 是动作管理器的英文名。六个校样选项用 `plateEn` 记录色版。缺英文名的动态项留空。负命令号是本次会话的动态编号，跨版本先按路径和名称复核。
 - 工具和面板的 `enSource` 标出英文名称来源。`menu` 来自动作管理器的窗口菜单，`panel` 是中文界面中原本显示的英文名，`translation` 为中文名称的对照译名。未切换英文界面。8 个专用工具未返回名称，只留工具标识。
 - 工具选项和滤镜参数的 `en` 为对照译名，来源见清单顶部的 `source.fieldEnSource`。按工具或滤镜区分同名字段。例如渐变工具的“对称”对应 Reflected，画笔工具里的同名入口对应 Symmetry。只有图标而没看清名称的，沿用对形状的简短描述，不推断功能。
 - 菜单的 `keys` 是文档打开后的菜单提示。快捷键表来自“编辑 → 键盘快捷键 → Photoshop 默认值 → 摘要”。旧版还原、旧版通道均未勾选。多组绑定按显示次序保留，修饰键统一写成 Ctrl、Alt、Shift。表中有键位不代表已经按过。`occupied` 中的组合被别的程序占用，没有真按过。Camera Raw 滤镜的 Ctrl+Shift+A 属于这一类。
@@ -107,12 +107,16 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 - `sizePx` 是实际截图宽高，`originPx` 是有记录时的屏幕物理坐标。
 - `size` 和 `rect` 都已按 144 DPI 折算为 100% 像素。矩形次序为左、上、宽、高。原点取截图左上角。不同尺寸分别量取，不能只按比例拉伸。
 - `controls` 为系统控件，`ink` 为可见图文边界。工具选项栏按工具另存 `native` 和 `options`。可见边界、命中范围、勾选状态和系统的启用状态是不同数据。
+- 对话框的 `en` 和 `displayEn` 分别是控件和显示值的对照译名。实测界面为简体中文。`display` 记录该状态下的读数，`checked` 记录勾选或单选状态。图层样式的页级 `checked` 列出左侧已启用的效果。输入框的 `maxLength` 是系统返回的长度限制，数值范围另看 `minimum` 和 `maximum`。
+- 截图名以 `panel-choice-` 开头的下拉框按系统行序保留分隔线。`rect` 为系统行矩形，`background` 为行底色，`highlightRect` 单独量出选中项的色带。以 [段落样式](interaction/paragraph-style-options.md) 的语言列表为例，行高 17.33 px，高亮为 18 px。虚线框和当前选中项可以分开出现。
 
 运行 `python tools/ps/check_layouts.py docs/reference/ps` 核对同名文档、用例编号和外观尺寸。加上 `--shots <截图目录>` 会查找所有截图引用，并逐张核对 layout 中原图的像素尺寸。更新双向索引后运行 `python tools/ps/appearance.py docs/reference/ps` 生成外观索引。加上 `--check` 只检查有无遗漏。
 
 ## 复采
 
 在已获前台的 Photoshop 内展开菜单或下拉框，再调用 [menu_layout.py](../../../tools/ps/menu_layout.py)。`read_popup` 接收菜单窗口句柄和进程号，返回每行的屏幕边界、命令号和状态。`read_combo_popup` 接收组合框句柄和进程号，返回输入框与弹出列表的屏幕边界、从零起算的选中行、行数、相对列表左上角的行边界和字体度量。两者返回的原始边界均为物理像素，次序为左、上、右、下。它们不发送按键，也不读取菜单文字。自绘列表的项目名和分隔线要对本机截图逐行标注。关闭列表后重查选中行。
+
+离线调用 `project_combo_popup(capture, image, reviewed)`。依次传入 `read_combo_popup` 的返回值、同次采集的列表原图、按行复核的中英文短名二元组。分隔线占一项，传 `None`。图片尺寸、行数或选中行与原始数据不符时先复核。行被裁掉时另采可见部分，不能按行高补出看不见的内容。
 
 用 [snapshot.jsx](../../../tools/ps/snapshot.jsx) 的 `snapshot(outputFile)` 从 COM 读取动作管理器。按上表分别保存七份同名 JSON。把快捷键窗口导出的摘要命名为 `bindings.html`。原始文件只留在本机私有临时目录。执行 `python tools/ps/inventory.py <输入目录> <新建的审核目录>`，逐项检查动态名称、用户信息和数量后再提交。工作区副本里的设置和截图不随仓库发布。
 

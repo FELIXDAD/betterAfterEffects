@@ -42,6 +42,29 @@ def check_panel_menu(view, siblings, shortcuts):
     return commands
 
 
+def check_dropdown(view):
+    """Check native list rows without requiring the highlight to fit a row."""
+    name = view["screenshot"]
+    selected = 0
+    width, height = view["sizePx"]
+    for index, row in enumerate(view["controls"]):
+        if row["kind"] == "ListItem":
+            if not row.get("label") or not row.get("en") or type(row.get("selected")) is not bool:
+                raise ValueError(f"{name}: incomplete item {index}")
+        elif row["kind"] != "Separator" or "selected" in row:
+            raise ValueError(f"{name}: unexpected row {index}")
+        selected += int(row.get("selected", False))
+        if "highlightRect" in row and not row.get("selected"):
+            raise ValueError(f"{name}: highlight on unselected row {index}")
+        for key in ("rect", "highlightRect"):
+            if key in row:
+                x, y, w, h = (round(n * 144 / 96) for n in row[key])
+                if min(x, y) < 0 or min(w, h) <= 0 or x + w > width or y + h > height:
+                    raise ValueError(f"{name}: {key} outside dropdown at {index}")
+    if selected > 1:
+        raise ValueError(f"{name}: multiple selected rows in a combo box")
+
+
 def verify(root, shots):
     count = states = rects = 0
     seen = set()
@@ -78,6 +101,8 @@ def verify(root, shots):
             seen.add(name)
             if name.startswith("popup-"):
                 menus[view["case"]] = check_panel_menu(view, siblings, panel_shortcuts)
+            if name.startswith("panel-choice-"):
+                check_dropdown(view)
             raw = view["sizePx"]
             if len(raw) != 2 or any(type(v) is not int or v < 1 for v in raw):
                 raise ValueError(f"{name}: invalid physical size")
