@@ -1347,7 +1347,8 @@ fn shift_on_what_is_selected() {
     assert_eq!((b.picture(), b.picked()), lines(&there, "V2 2 A1 2"));
     b.with(SHIFT, |b| b.click(at("V2", 3.0)));
     assert_eq!(b.picked(), "");
-    b.with(SHIFT, |b| b.click(at("V2", 3.0)));
+    // (Not where the last one was: two clicks there are a double click.)
+    b.with(SHIFT, |b| b.click(at("V2", 2.5)));
     b.with(SHIFT, |b| b.click(at("V1", 1.0)));
     assert_eq!(b.picked(), "V1 0 V2 2 A1 0 A1 2");
 }
