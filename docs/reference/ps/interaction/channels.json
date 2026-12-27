@@ -1416,6 +1416,306 @@
       ]
     },
     {
+      "screenshot": "channels-menu.png",
+      "case": "PS-CHANNELS-004",
+      "sizePx": [
+        187,
+        402
+      ],
+      "size": [
+        124.67,
+        268.0
+      ],
+      "controls": [],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "新建通道",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Channel",
+          "ellipsis": true,
+          "shortcutRef": "panels-259"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "复制通道",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Duplicate Channel",
+          "ellipsis": true,
+          "shortcutRef": "panels-260"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "删除通道",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Delete Channel",
+          "shortcutRef": "panels-261"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "新建专色通道",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Spot Channel",
+          "ellipsis": true,
+          "shortcutRef": "panels-262"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "合并专色通道",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Merge Spot Channel",
+          "accessKey": "G",
+          "shortcutRef": "panels-263"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "通道选项",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Channel Options",
+          "ellipsis": true,
+          "shortcutRef": "panels-264"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "分离通道",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Split Channels",
+          "shortcutRef": "panels-265"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "合并通道",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Merge Channels",
+          "ellipsis": true,
+          "shortcutRef": "panels-266"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "面板选项",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Panel Options",
+          "ellipsis": true,
+          "shortcutRef": "panels-267"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close",
+          "shortcutRef": "panels-268"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close Tab Group",
+          "shortcutRef": "panels-269"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            55.33,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            48.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            120.0,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            75.33,
+            79.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            95.33,
+            87.33,
+            12.67
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            116.0,
+            120.0,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            120.0,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            151.33,
+            48.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            192.0,
+            120.0,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            201.33,
+            54.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            220.0,
+            120.0,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            229.33,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            250.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "frame": "#A0A0A0",
+      "background": "#F0F0F0"
+    },
+    {
       "sizePx": [
         187,
         402
