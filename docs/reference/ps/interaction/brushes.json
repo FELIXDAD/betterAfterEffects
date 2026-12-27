@@ -1494,6 +1494,485 @@
       ]
     },
     {
+      "screenshot": "brushes-menu.png",
+      "case": "PS-BRUSHES-004",
+      "sizePx": [
+        233,
+        652
+      ],
+      "size": [
+        155.33,
+        434.67
+      ],
+      "controls": [],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "新建画笔预设",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "New Brush Preset",
+          "ellipsis": true,
+          "shortcutRef": "panels-110"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "新建画笔组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "New Brush Group",
+          "ellipsis": true,
+          "shortcutRef": "panels-111"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "重命名画笔",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Rename Brush",
+          "ellipsis": true,
+          "shortcutRef": "panels-112"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "删除画笔",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Delete Brush",
+          "ellipsis": true,
+          "shortcutRef": "panels-113"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "画笔名称",
+          "enabled": true,
+          "checked": true,
+          "submenu": false,
+          "en": "Brush Name",
+          "shortcutRef": "panels-114"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "画笔描边",
+          "enabled": true,
+          "checked": true,
+          "submenu": false,
+          "en": "Brush Stroke",
+          "shortcutRef": "panels-115",
+          "checkRect": [
+            7.33,
+            125.33,
+            6.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "label": "画笔笔尖",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Brush Tip",
+          "shortcutRef": "panels-116"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "显示其他预设信息",
+          "enabled": true,
+          "checked": true,
+          "submenu": false,
+          "en": "Show Additional Preset Info",
+          "shortcutRef": "panels-117"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "显示搜索栏",
+          "enabled": true,
+          "checked": true,
+          "submenu": false,
+          "en": "Show Search Bar",
+          "shortcutRef": "panels-118"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "显示近期画笔",
+          "enabled": true,
+          "checked": true,
+          "submenu": false,
+          "en": "Show Recent Brushes",
+          "shortcutRef": "panels-119"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "追加默认画笔",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Append Default Brushes",
+          "ellipsis": true,
+          "shortcutRef": "panels-120"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "导入画笔",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Import Brushes",
+          "ellipsis": true,
+          "shortcutRef": "panels-121"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "导出选中的画笔",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Export Selected Brushes",
+          "ellipsis": true,
+          "shortcutRef": "panels-122"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "获取更多画笔",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Get More Brushes",
+          "ellipsis": true,
+          "shortcutRef": "panels-123"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "转换后的旧版工具预设",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Converted Legacy Tool Presets",
+          "shortcutRef": "panels-124"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "旧版画笔",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Legacy Brushes",
+          "shortcutRef": "panels-125"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close",
+          "shortcutRef": "panels-126"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close Tab Group",
+          "shortcutRef": "panels-127"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            5.33,
+            79.33,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            26.67,
+            67.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            151.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            66.67,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            75.33,
+            55.33,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            151.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 6,
+          "rect": [
+            7.33,
+            103.33,
+            60.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 7,
+          "rect": [
+            7.33,
+            123.33,
+            60.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            144.67,
+            48.67,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 9,
+          "rect": [
+            2.0,
+            164.0,
+            151.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 10,
+          "rect": [
+            7.33,
+            173.33,
+            108.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            192.0,
+            151.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            200.67,
+            72.67,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 13,
+          "rect": [
+            7.33,
+            221.33,
+            84.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            241.33,
+            151.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            249.33,
+            78.67,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            269.33,
+            54.67,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            290.67,
+            90.67,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            310.0,
+            151.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            318.67,
+            78.67,
+            12.67
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            338.0,
+            151.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            347.33,
+            120.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 22,
+          "rect": [
+            20.0,
+            367.33,
+            47.33,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 23,
+          "rect": [
+            2.0,
+            387.33,
+            151.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            396.0,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            416.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "frame": "#A0A0A0",
+      "background": "#F0F0F0"
+    },
+    {
       "sizePx": [
         233,
         652
@@ -1623,7 +2102,13 @@
           "label": "画笔描边",
           "en": "Brush Stroke",
           "submenu": false,
-          "shortcutRef": "panels-115"
+          "shortcutRef": "panels-115",
+          "checkRect": [
+            7.33,
+            126.67,
+            6.67,
+            7.33
+          ]
         },
         {
           "kind": "MenuItem",
