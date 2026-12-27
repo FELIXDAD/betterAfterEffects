@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bae_agent::{ScriptHost, Served, WorkspaceMut};
+use bae_host::script_services::Desktop;
 use bae_model::loro::VersionVector;
 use bae_model::{Project, Stage, SublayerId};
 use bae_script::ScriptWindows;
 use bae_sync::History;
-use bae_ui_motion::script_services::Desktop;
 use serde_json::{Value, json};
 
 use crate::agent_render::GpuFrames;

@@ -198,38 +198,10 @@ fn error_text(error: &str) -> String {
     }
 }
 
-/// Script files AE runs (`.jsx`, compiled `.jsxbin`) and plain JavaScript.
-const EXTENSIONS: &[&str] = &["jsx", "jsxbin", "js"];
-
-fn is_script(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
-}
-
-/// Scripts in `dir`, sorted by file name.
-pub fn installed_scripts(dir: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && is_script(p))
-        .collect();
-    out.cold_sort();
-    out
-}
-
-pub use bae_aex::Whose;
-
-/// How many scripts and panels are in a folder of scripts.
-pub fn count_scripts(dir: &Path) -> usize {
-    let panels = installed_scripts(&dir.join(crate::scriptui::PANELS_FOLDER));
-    scripts_below(dir).len() + panels.len()
-}
+use bae_host::script_files::{EXTENSIONS, PANELS_FOLDER, is_script, scripts_below};
+pub use bae_host::script_files::{Whose, installed_scripts};
 
 /// The scripts and panels in the menus, to look for them again while the app runs.
-#[derive(Clone)]
 pub struct ScriptMenus {
     pub(crate) menu: Arc<Registry<MenuItemSpec>>,
     pub(crate) panels: Arc<Registry<bae_ui::PanelKind>>,
@@ -239,10 +211,8 @@ pub struct ScriptMenus {
     pub(crate) turn: Arc<parking_lot::Mutex<()>>,
 }
 
-impl ScriptMenus {
-    /// Those in `folders` now; how many there are. Reads the disk, off the UI thread: the menus
-    /// have what they had until all is read.
-    pub fn search(&self, folders: impl FnOnce() -> Vec<(Whose, PathBuf)>) -> usize {
+impl bae_host::script_files::ScriptMenus for ScriptMenus {
+    fn search(&self, folders: Box<dyn FnOnce() -> Vec<(Whose, PathBuf)> + '_>) -> usize {
         let _turn = self.turn.lock();
         let folders = folders();
         let items = menu_items(&folders);
@@ -267,34 +237,6 @@ impl ScriptMenus {
 
 /// How the ids of the scripts' menu items begin.
 const ITEM: &str = "motion.file.script.";
-
-/// What of a folder of scripts is not for the Scripts menu: panels are in the Window menu, and
-/// what After Effects runs when it starts and ends is its own business.
-const NOT_LISTED: &[&str] = &[crate::scriptui::PANELS_FOLDER, "Startup", "Shutdown"];
-
-/// The scripts of a folder for the menu, as AE 26.2.1 lists them: those in it by name, then
-/// those of the folders in it, but for a folder with its name in parentheses.
-fn scripts_below(dir: &Path) -> Vec<PathBuf> {
-    /// Folders in folders are looked into so deep.
-    const DEEPEST: usize = 10;
-    fn below(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
-        out.extend(installed_scripts(dir));
-        let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        let mut folders: Vec<PathBuf> = (entries.map(|e| e.path()))
-            .filter(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("(");
-                let off = name.starts_with('(') && name.ends_with(')') || name.starts_with('.');
-                let listed = depth > 0 || !NOT_LISTED.contains(&name);
-                !off && listed && depth < DEEPEST && p.is_dir()
-            })
-            .collect();
-        folders.cold_sort();
-        folders.iter().for_each(|f| below(f, depth + 1, out));
-    }
-    let mut out = Vec::new();
-    below(dir, 0, &mut out);
-    out
-}
 
 /// The menu item of an installed script: below the separator of File ▸
 /// Scripts, where the catalog keeps AE's run-time list (group 1 of that
@@ -546,7 +488,7 @@ impl ScriptActions {
     /// and its panel into the Window menu at once (AE: after a restart).
     fn install_panel(&self, cx: &PanelContext<'_>, file: &Path) {
         let Some(dir) = &self.dir else { return };
-        let dir = dir.join(crate::scriptui::PANELS_FOLDER);
+        let dir = dir.join(PANELS_FOLDER);
         let target = dir.join(file.file_name().unwrap_or_default());
         match std::fs::create_dir_all(&dir).and_then(|()| std::fs::copy(file, &target)) {
             Ok(_) => crate::scriptui::register_panel(
@@ -755,6 +697,7 @@ mod tests {
     /// stays is the one it was (it may be open).
     #[test]
     fn scripts_are_found_again_while_the_app_runs() {
+        use bae_host::script_files::ScriptMenus as _;
         let dir = tempfile::tempdir().unwrap();
         let put = |name: &str| {
             let file = dir.path().join(name);
@@ -771,12 +714,12 @@ mod tests {
         let folders = [(Whose::Added, dir.path().to_owned())];
         let before = std::cell::Cell::new(0);
         let search = || {
-            let n = menus.search(|| {
+            let n = menus.search(Box::new(|| {
                 // What is there stays until the folders are read, however long that takes.
                 let shown = menus.menu.snapshot().len();
                 assert_eq!(shown, before.replace(0));
                 folders.to_vec()
-            });
+            }));
             before.set(menus.menu.snapshot().len());
             let items = menus.menu.snapshot();
             let mut names: Vec<_> = items.iter().map(|e| e.item().title.clone()).collect();
@@ -795,7 +738,7 @@ mod tests {
         put("b.jsx");
         assert_eq!(search(), (2, "b.jsx p.jsx".to_owned()));
         assert!(Arc::ptr_eq(&before, &kept("p.jsx").unwrap()) && kept("q.jsx").is_none());
-        assert_eq!(count_scripts(dir.path()), 2);
+        assert_eq!(bae_host::script_files::count_scripts(dir.path()), 2);
     }
 
     /// Choosing an installed script runs `script.run` with the session's comp,
@@ -885,7 +828,7 @@ mod tests {
             let cx = PanelContext::new(&id, "Timeline", &stage, &author, &resources, &mut requests);
             actions.install_panel(&cx, &file);
         }
-        let installed = dir.join(crate::scriptui::PANELS_FOLDER).join("hello.jsx");
+        let installed = dir.join(PANELS_FOLDER).join("hello.jsx");
         assert!(installed.is_file());
         let key = "scriptui.68656c6c6f2e6a7378";
         assert!(actions.panels.get(key).is_some());

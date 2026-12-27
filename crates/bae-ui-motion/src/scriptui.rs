@@ -71,7 +71,7 @@ pub(crate) fn key(path: &Path) -> String {
 }
 
 /// AE's folder of ScriptUI panels in the Scripts folder.
-pub(crate) const PANELS_FOLDER: &str = "ScriptUI Panels";
+pub(crate) use bae_host::script_files::PANELS_FOLDER;
 
 /// The ScriptUI panel of the script at `path`: its Window menu item and its
 /// panel (at startup, and when File ▸ Scripts ▸ Install ScriptUI Panel…
@@ -234,7 +234,7 @@ impl bae_ui::DialogHost for Host {
                     .resources
                     .get::<super::script_services::Requests>()
                     .cloned()
-                    .is_some_and(|requests| requests.draw(cx, &window));
+                    .is_some_and(|requests| super::script_services::go_on(&requests, cx, &window));
             if rendering {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
             }

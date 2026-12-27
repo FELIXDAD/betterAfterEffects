@@ -59,10 +59,7 @@ fn desktop_with(dir: &Path, write_files: bool) -> Ui {
         .unwrap()
         .clone();
     let mut p = (*prefs.current()).clone();
-    p.set(
-        bae_ui_motion::script_services::WRITE_FILES_PREF,
-        write_files,
-    );
+    p.set(bae_host::script_services::WRITE_FILES_PREF, write_files);
     prefs.set(p).unwrap();
     settle(&mut ui);
     ui
@@ -129,7 +126,7 @@ fn a_script_measures_visible_edges_through_sample_image() {
     let mut h = desktop(dir.path());
     h.state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap()
         .use_gpu(&gpu);
     run(
@@ -195,7 +192,7 @@ fn value_at_time_runs_expressions_with_sampled_pixels() {
     let mut h = desktop(dir.path());
     h.state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap()
         .use_gpu(&gpu);
     run(
@@ -231,7 +228,7 @@ fn scripts_save_frames_sample_past_the_layer_and_quit() {
     let desktop = h
         .state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap()
         .clone();
     desktop.use_gpu(&gpu);
@@ -279,7 +276,7 @@ fn scripts_copy_paste_groups_sample_shapes_and_close_before_quitting() {
     let desktop = h
         .state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap()
         .clone();
     desktop.use_gpu(&gpu);
@@ -1347,7 +1344,7 @@ fn an_agent_hears_how_its_scripts_save_went() {
     let (send, asked) = std::sync::mpsc::channel();
     h.state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap()
         .use_actions(move |inv| send.send(inv).unwrap());
     let service = crate::agent_host::AgentService::new(Arc::new(bae_agent::AuditLog::new()));

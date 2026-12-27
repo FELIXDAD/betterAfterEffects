@@ -705,13 +705,13 @@ fn every_new_layer_is_the_same_picture_from_its_aep() {
         let prefs = h.state().app.resource::<Arc<bae_prefs::PrefsStore>>();
         let prefs = prefs.unwrap().clone();
         let mut write = (*prefs.current()).clone();
-        write.set(bae_ui_motion::script_services::WRITE_FILES_PREF, true);
+        write.set(bae_host::script_services::WRITE_FILES_PREF, true);
         prefs.set(write).unwrap();
         settle(&mut h);
         let desktop = h
             .state()
             .app
-            .resource::<bae_ui_motion::script_services::Desktop>();
+            .resource::<bae_host::script_services::Desktop>();
         desktop.unwrap().use_gpu(&gpu);
         if let Some(name) = from {
             open(&mut h, &from_ae(name, &inputs));

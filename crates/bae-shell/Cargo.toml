@@ -36,7 +36,6 @@ bae-artwork.workspace = true
 bae-ui-artwork.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
-bae-ui-motion.workspace = true
 bae-ui-panels.workspace = true
 # Sharing a project through a folder (File > Collaborate).
 # `hub`: File ▸ Collaborate's hub entries (ws://, no TLS yet).
@@ -93,6 +92,9 @@ cc.workspace = true
 bae-cep = { workspace = true, features = ["test-signing"] }
 # Two documents sharing a project through a running hub (document tests).
 bae-hub = { path = "../../services/bae-hub" }
+# BAE is what the shell's tests run; the shell itself knows no workspace's library
+# (tools/ci/test_pack_crates.py).
+bae-ui-motion.workspace = true
 png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true

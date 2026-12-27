@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bae_aex::Whose;
+use bae_host::script_files::{SharedScriptMenus, count_scripts};
 use bae_platform::AppDirs;
 use bae_prefs::{Preferences, keys};
 use bae_ui::settings::TableRow;
-use bae_ui_motion::scripts::{ScriptMenus, count_scripts};
 
 use crate::i18n::tr;
 
@@ -124,7 +124,7 @@ fn list(dirs: &AppDirs, added: &[PathBuf]) -> Vec<Folder> {
 /// the menus once they are read, on a thread of its own: a folder may be on a server that is
 /// away.
 pub fn begin(
-    menus: Option<ScriptMenus>,
+    menus: Option<SharedScriptMenus>,
     dirs: AppDirs,
     added: Vec<PathBuf>,
 ) -> Option<std::thread::JoinHandle<()>> {
@@ -137,11 +137,11 @@ pub fn begin(
 
 /// The scripts in what `folders` finds, in the menus once they are read.
 pub fn search_later(
-    menus: ScriptMenus,
+    menus: SharedScriptMenus,
     folders: impl FnOnce() -> Vec<(Whose, PathBuf)> + Send + 'static,
 ) -> Option<std::thread::JoinHandle<()>> {
     let thread = std::thread::Builder::new().name("bae-added-scripts".into());
-    match thread.spawn(move || _ = menus.search(folders)) {
+    match thread.spawn(move || _ = menus.search(Box::new(folders))) {
         Ok(thread) => Some(thread),
         Err(e) => {
             tracing::warn!("the scripts of the folders added are not read: {e}");
@@ -189,7 +189,7 @@ pub struct Searcher {
     dirs: AppDirs,
     /// Not in Safe Mode, which has no plug-ins.
     plug_ins: Option<bae_aex::Again>,
-    scripts: Option<ScriptMenus>,
+    scripts: Option<SharedScriptMenus>,
     tell: Arc<dyn Fn(Told) + Send + Sync>,
 }
 
@@ -198,7 +198,7 @@ impl Searcher {
         Some(Self {
             dirs: app.resource::<AppDirs>()?.clone(),
             plug_ins: app.resource::<bae_aex::Again>().cloned(),
-            scripts: app.resource::<ScriptMenus>().cloned(),
+            scripts: app.resource::<SharedScriptMenus>().cloned(),
             tell: Arc::new(tell),
         })
     }
@@ -225,7 +225,10 @@ impl Searcher {
         bae_aex::set_added_folders(added.clone());
         self.run("bae-search-again", move |me| {
             let folders = || bae_aex::script_folders(&me.dirs, &added);
-            let scripts = me.scripts.as_ref().map_or(0, |menus| menus.search(folders));
+            let scripts = me
+                .scripts
+                .as_ref()
+                .map_or(0, |menus| menus.search(Box::new(folders)));
             let plug_ins = me.plug_ins.as_ref().map(|p| p.search()).unwrap_or_default();
             tracing::info!("searched the folders again: {plug_ins:?}, {scripts} scripts");
             let text = tr("Effects: {found} new, {gone} gone. Scripts in the menus: {scripts}.");

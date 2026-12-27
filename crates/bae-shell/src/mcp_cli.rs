@@ -212,7 +212,7 @@ impl AppModule for McpCliModule {
             // Scripts draw with it too (`sampleImage`, `saveFrameToPng`).
             let desktop = ctx
                 .app
-                .resource::<bae_ui_motion::script_services::Desktop>();
+                .resource::<bae_host::script_services::Desktop>();
             if let Some(desktop) = desktop {
                 let frames = frames.clone();
                 desktop.use_gpu_source(move || frames.gpu().map_err(|e| e.to_string()));

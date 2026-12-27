@@ -191,7 +191,7 @@ impl AutoSave {
         now: Instant,
         prefs: &Preferences,
         doc: &Document,
-        queue: Option<&bae_ui_motion::SharedRenderQueue>,
+        queue: Option<&bae_host::render_queue::SharedRenderQueue>,
     ) -> Option<anyhow::Result<PathBuf>> {
         if let Some(running) = &self.running {
             let result = match running.rx.try_recv() {

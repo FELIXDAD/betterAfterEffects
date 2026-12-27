@@ -1,134 +1,79 @@
-use super::{Desktop, ScriptSave};
 use bae_app::Registry;
+use bae_host::script_services::{APPLY, Desktop, Phase, Requests};
 use bae_script::{ScriptWindow, ScriptWindows};
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::{
     ActionHandler, ActionInfo, Invocation, MenuContext, MenuItemSpec, PanelContext, PanelKind, tr,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
-const APPLY: &str = "motion.file.jsx_application";
-
-/// What Cancel does at a question that came of the project script `window`
-/// asked for: the script goes on with the open one.
-pub fn keep_project(window: u64) -> Invocation {
-    Invocation::with_params(APPLY, json!({"id": window, "kept": true}))
+/// [`Requests::finish`] for a request with what `work` gives, on a thread
+/// of its own. The windows go on meanwhile.
+fn finish_later(
+    requests: &Requests,
+    id: u64,
+    work: impl FnOnce() -> Result<Value> + Send + 'static,
+) -> Result<()> {
+    let requests = requests.clone();
+    std::thread::Builder::new()
+        .name("bae-script-wait".into())
+        .spawn(move || {
+            let result = work();
+            requests.finish(id, result);
+            bae_gpu::warm_up::request_redraw();
+        })
+        .map(drop)
+        .map_err(|e| e.to_string())
 }
-enum Phase {
-    Issued,
-    Save(Option<PathBuf>),
-    Rendering(Vec<u64>),
-    /// The project the script opens is being read.
-    Reading,
-    Ready(Result<Value>),
-}
-#[derive(Default, Clone)]
-pub struct Requests(Arc<Mutex<BTreeMap<u64, Phase>>>);
-
-impl Requests {
-    /// The save the script of window `id` waits for.
-    pub fn take_save(&self, id: u64) -> Option<ScriptSave> {
-        let mut map = self.0.lock().unwrap();
-        if matches!(map.get(&id), Some(Phase::Save(_)))
-            && let Some(Phase::Save(path)) = map.insert(id, Phase::Issued)
-        {
-            let requests = self.clone();
-            return Some(ScriptSave::for_window(path, move |result| {
-                requests.finish(id, result.map(|text| json!(text)));
-            }));
+/// Moves `w`'s request on; returns whether it still waits for a render.
+pub(crate) fn go_on(requests: &Requests, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> bool {
+    use std::collections::btree_map::Entry;
+    let mut pending = requests.lock();
+    match pending.entry(w.id) {
+        Entry::Vacant(slot) => {
+            slot.insert(Phase::Issued);
+            cx.invoke_with(APPLY, json!({"id":w.id}));
         }
-        None
-    }
-    pub fn finish(&self, id: u64, result: Result<Value>) {
-        self.0.lock().unwrap().insert(id, Phase::Ready(result));
-    }
-    /// The script `id` waits for the project it opens to be read.
-    pub fn reading(&self, id: u64) {
-        self.0.lock().unwrap().insert(id, Phase::Reading);
-    }
-    /// The project was read, and is the open one or did not open. Whether a
-    /// script waited for it.
-    pub fn read(&self, result: Result<()>) -> bool {
-        let mut waited = false;
-        for phase in self.0.lock().unwrap().values_mut() {
-            if matches!(phase, Phase::Reading) {
-                *phase = Phase::Ready(result.clone().map(|()| json!(true)));
-                waited = true;
-            }
+        Entry::Occupied(slot) if matches!(slot.get(), Phase::Ready(_)) => {
+            let Phase::Ready(result) = slot.remove() else {
+                unreachable!()
+            };
+            let reply = match result {
+                Ok(value) => json!({"value":value}),
+                Err(error) => json!({"error":error}),
+            };
+            cx.invoke_with(bae_script::RUN_SCRIPT, json!({"window":w.id,"event":reply}));
+            cx.invoke(crate::scripts::REPORT);
         }
-        waited
-    }
-    /// [`Self::finish`] for `w`'s request with what `work` gives, on a thread
-    /// of its own. The windows go on meanwhile.
-    fn finish_later(
-        &self,
-        id: u64,
-        work: impl FnOnce() -> Result<Value> + Send + 'static,
-    ) -> Result<()> {
-        let requests = self.clone();
-        std::thread::Builder::new()
-            .name("bae-script-wait".into())
-            .spawn(move || {
-                let result = work();
-                requests.finish(id, result);
-                bae_gpu::warm_up::request_redraw();
-            })
-            .map(drop)
-            .map_err(|e| e.to_string())
-    }
-    /// Moves `w`'s request on; returns whether it still waits for a render.
-    pub(crate) fn draw(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> bool {
-        use std::collections::btree_map::Entry;
-        let mut pending = self.0.lock().unwrap();
-        match pending.entry(w.id) {
-            Entry::Vacant(slot) => {
-                slot.insert(Phase::Issued);
-                cx.invoke_with(APPLY, json!({"id":w.id}));
-            }
-            Entry::Occupied(slot) if matches!(slot.get(), Phase::Ready(_)) => {
-                let Phase::Ready(result) = slot.remove() else {
-                    unreachable!()
-                };
-                let reply = match result {
-                    Ok(value) => json!({"value":value}),
-                    Err(error) => json!({"error":error}),
-                };
-                cx.invoke_with(bae_script::RUN_SCRIPT, json!({"window":w.id,"event":reply}));
-                cx.invoke(crate::scripts::REPORT);
-            }
-            Entry::Occupied(mut slot) if matches!(slot.get(), Phase::Rendering(_)) => {
-                if let Some(queue) = cx.resources.get::<crate::SharedRenderQueue>() {
-                    let queue = queue.lock();
-                    if !queue.is_running() {
-                        let Phase::Rendering(batch) = slot.get() else {
-                            unreachable!()
-                        };
-                        let error = queue
-                            .items()
-                            .iter()
-                            .filter(|i| batch.contains(&i.id))
-                            .find_map(|i| match &i.status {
-                                crate::render_queue::ItemStatus::Failed(e) => Some(e.clone()),
-                                crate::render_queue::ItemStatus::Stopped { .. } => {
-                                    Some("render stopped".into())
-                                }
-                                _ => None,
-                            });
-                        slot.insert(Phase::Ready(error.map_or(Ok(Value::Null), Err)));
-                    }
+        Entry::Occupied(mut slot) if matches!(slot.get(), Phase::Rendering(_)) => {
+            if let Some(queue) = cx.resources.get::<crate::SharedRenderQueue>() {
+                let queue = queue.lock();
+                if !queue.is_running() {
+                    let Phase::Rendering(batch) = slot.get() else {
+                        unreachable!()
+                    };
+                    let error = queue
+                        .items()
+                        .iter()
+                        .filter(|i| batch.contains(&i.id))
+                        .find_map(|i| match &i.status {
+                            crate::render_queue::ItemStatus::Failed(e) => Some(e.clone()),
+                            crate::render_queue::ItemStatus::Stopped { .. } => {
+                                Some("render stopped".into())
+                            }
+                            _ => None,
+                        });
+                    slot.insert(Phase::Ready(error.map_or(Ok(Value::Null), Err)));
                 }
             }
-            _ => {}
         }
-        matches!(pending.get(&w.id), Some(Phase::Rendering(_)))
+        _ => {}
     }
+    matches!(pending.get(&w.id), Some(Phase::Rendering(_)))
 }
-
 pub(crate) fn install(app: &mut bae_app::AppBuilder, desktop: Desktop) {
     let reqs = Requests::default();
     app.insert_resource(reqs.clone());
@@ -191,8 +136,7 @@ impl Actions {
             Some(op @ ("socketOpen" | "socketRead" | "socketWrite")) => {
                 let (sockets, op) = (self.desktop.sockets().clone(), op.to_owned());
                 let args = args.clone();
-                self.reqs
-                    .finish_later(w.id, move || sockets.call(None, &op, &args))?;
+                finish_later(&self.reqs, w.id, move || sockets.call(None, &op, &args))?;
                 Ok(None)
             }
             Some("folder") => {
@@ -230,7 +174,7 @@ impl Actions {
             }
             Some("save") => {
                 let path = self.desktop.save_target(args)?;
-                self.reqs.0.lock().unwrap().insert(w.id, Phase::Save(path));
+                self.reqs.lock().insert(w.id, Phase::Save(path));
                 cx.invoke_with(bae_ui::action::ids::SAVE, json!({"script_window":w.id}));
                 Ok(None)
             }
@@ -278,11 +222,7 @@ impl Actions {
                     return Ok(Some(Value::Null));
                 }
                 crate::render_queue::start(queue, cx.stage, cx.resources)?;
-                self.reqs
-                    .0
-                    .lock()
-                    .unwrap()
-                    .insert(w.id, Phase::Rendering(batch));
+                self.reqs.lock().insert(w.id, Phase::Rendering(batch));
                 Ok(None)
             }
             _ => Err("unknown application request".into()),

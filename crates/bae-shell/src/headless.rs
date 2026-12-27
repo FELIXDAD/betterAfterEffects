@@ -58,7 +58,7 @@ pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
     };
     crash::set_context("gpu", gpu.summary());
     app.insert_resource(gpu.clone());
-    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+    if let Some(desktop) = app.resource::<bae_host::script_services::Desktop>() {
         desktop.use_gpu(&gpu);
     }
 

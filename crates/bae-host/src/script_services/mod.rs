@@ -1,5 +1,6 @@
 //! Desktop services for user-run JSX files. Plugin entries have no access to these.
 
+mod requests;
 mod sockets;
 
 use bae_model::ColdSort as _;
@@ -18,6 +19,8 @@ use serde_json::{Value, json};
 
 use crate::render_queue::{self, SharedRenderQueue};
 use sockets::Clients;
+
+pub use requests::{APPLY, Phase, Requests, keep_project};
 
 type Result<T> = std::result::Result<T, String>;
 type Settings = BTreeMap<String, BTreeMap<String, String>>;
@@ -384,6 +387,13 @@ pub fn install(app: &mut bae_app::AppBuilder) -> Desktop {
     desktop
 }
 
+fn drawn(image: bae_gpu::transfer::ImageData) -> bae_artwork::Drawn {
+    bae_artwork::Drawn {
+        size: [image.width, image.height],
+        pixels: image.data,
+    }
+}
+
 impl Desktop {
     pub fn new(queue: SharedRenderQueue, project: ProjectFile, file: Option<PathBuf>) -> Self {
         let settings = load_settings(file.as_deref());
@@ -486,6 +496,30 @@ impl Desktop {
         f(sampler).map_err(|e| e.to_string())
     }
 
+    /// Draws the first frame of a comp of `stage`, any stage; on any thread.
+    pub fn draw(&self, stage: &Stage, comp: &PrimPath) -> Result<bae_artwork::Drawn> {
+        let image = self.frame(stage, comp, bae_model::Time::ZERO)?;
+        Ok(drawn(image))
+    }
+
+    /// Draws one layer of a comp alone, in full opacity and normal mode; on any thread.
+    pub fn layer(
+        &self,
+        stage: &Stage,
+        shot: &bae_interop_ai::Shot<'_>,
+    ) -> Result<bae_artwork::Drawn> {
+        let alone = |rc: &mut bae_render::RenderComp| {
+            for layer in &mut rc.layers {
+                layer.visible = layer.path == *shot.layer;
+                if layer.visible {
+                    (layer.opacity, layer.blend_mode) = (1.0, bae_render::BlendMode::Normal);
+                }
+            }
+        };
+        let image = self.frame_with(stage, shot.comp, shot.time, &alone)?;
+        Ok(drawn(image))
+    }
+
     /// `comp.saveFrameToPng(time, file)`: the frame's working values as an
     /// 8-bit PNG, without the output module's colour conversion (AE).
     fn save_frame(&self, stage: &Stage, args: &Value) -> Result<Value> {
@@ -507,6 +541,17 @@ impl Desktop {
         comp: &PrimPath,
         time: bae_model::Time,
     ) -> Result<bae_gpu::transfer::ImageData> {
+        self.frame_with(stage, comp, time, &|_| {})
+    }
+
+    /// [`Self::frame`] of what `change` makes of the comp.
+    fn frame_with(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: bae_model::Time,
+        change: &dyn Fn(&mut bae_render::RenderComp),
+    ) -> Result<bae_gpu::transfer::ImageData> {
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut drawn = None;
         self.with_engine(stage, None, |engine| {
@@ -522,6 +567,7 @@ impl Desktop {
                     engine.renderer.wait_samples(&samples)?;
                     rc = engine.anim.evaluate(stage, comp, time)?;
                 }
+                change(&mut rc);
                 let request = bae_render::RenderRequest {
                     purpose: RenderPurpose::Final,
                     depth: render_queue::render_depth(stage),
@@ -577,9 +623,9 @@ impl Desktop {
         let Some(path) = args["path"].as_str().map(|p| self.output(Path::new(p))) else {
             return Ok(None);
         };
-        let kinds = ["bae", "baez", bae_interop_ae::AEP_EXTENSION];
-        let kind = path.extension().and_then(|e| e.to_str());
-        if kind.is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k))) {
+        let ours = bae_model::project::is_named_project_or_package(&path);
+        let aep = |e: &std::ffi::OsStr| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION);
+        if ours || path.extension().is_some_and(aep) {
             Ok(Some(path))
         } else {
             Err("save a project with a .bae, .baez or .aep extension".into())

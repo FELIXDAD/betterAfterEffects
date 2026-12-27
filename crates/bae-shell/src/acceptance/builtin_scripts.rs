@@ -651,7 +651,7 @@ fn script_plugplug_events_are_queued_once_for_cep() {
     let desktop = h
         .state()
         .app
-        .resource::<bae_ui_motion::script_services::Desktop>()
+        .resource::<bae_host::script_services::Desktop>()
         .unwrap();
     assert_eq!(
         desktop.take_cep_events(),

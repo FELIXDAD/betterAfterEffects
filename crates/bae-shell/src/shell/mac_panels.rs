@@ -113,8 +113,8 @@ pub fn system_shortcuts(standard: bool) {
     unsafe { bae_system_shortcuts(standard) };
 }
 
-pub fn render_event(event: bae_ui_motion::render_queue::RenderEvent, notify: bool) {
-    use bae_ui_motion::render_queue::RenderEvent;
+pub fn render_event(event: bae_host::render_queue::RenderEvent, notify: bool) {
+    use bae_host::render_queue::RenderEvent;
     // SAFETY: winit delivers these events on the AppKit main thread.
     unsafe {
         match event {

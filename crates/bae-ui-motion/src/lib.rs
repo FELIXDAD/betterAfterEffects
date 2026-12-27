@@ -373,13 +373,15 @@ impl AppModule for MotionUiModule {
         let windows = app.resource::<bae_script::ScriptWindows>();
         let windows = windows.cloned().unwrap_or_default();
         let panels = app.registry::<PanelKind>();
-        app.insert_resource(scripts::ScriptMenus {
-            menu: menu.clone(),
-            panels: panels.clone(),
-            owner: owner.clone(),
-            windows: windows.clone(),
-            turn: Default::default(),
-        });
+        let menus: bae_host::script_files::SharedScriptMenus =
+            std::sync::Arc::new(scripts::ScriptMenus {
+                menu: menu.clone(),
+                panels: panels.clone(),
+                owner: owner.clone(),
+                windows: windows.clone(),
+                turn: Default::default(),
+            });
+        app.insert_resource(menus);
         let script_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(scripts::ScriptActions {
                 recent: std::sync::Mutex::new(recent),

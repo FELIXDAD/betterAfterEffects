@@ -130,7 +130,7 @@ pub fn run_file_command(
     let outcome = file_command(app, doc, workspace, dialogs, inv);
     let script = inv.params.get("script_window").and_then(|v| v.as_u64());
     if let Some(id) = script.filter(|_| inv.id != bae_ui::action::ids::SAVE)
-        && let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>()
+        && let Some(requests) = app.resource::<bae_host::script_services::Requests>()
     {
         match &outcome {
             Some(FileOutcome::Read(_)) => requests.reading(id),
@@ -206,8 +206,8 @@ fn file_command(
 }
 
 /// The save a script asked for with `inv`.
-fn script_save(app: &App, inv: &Invocation) -> Option<bae_ui_motion::script_services::ScriptSave> {
-    use bae_ui_motion::script_services::{Desktop, Requests};
+fn script_save(app: &App, inv: &Invocation) -> Option<bae_host::script_services::ScriptSave> {
+    use bae_host::script_services::{Desktop, Requests};
     if inv.id != bae_ui::action::ids::SAVE {
         return None;
     }
@@ -225,7 +225,7 @@ pub fn project_opened(app: &App, doc: &Document, workspace: &mut crate::ui::Work
     workspace.dismiss_home();
     restore(app, doc);
     workspace.restore_project_workspace(doc);
-    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+    if let Some(queue) = app.resource::<bae_host::render_queue::SharedRenderQueue>() {
         queue.lock().clear();
     }
 }
@@ -233,7 +233,7 @@ pub fn project_opened(app: &App, doc: &Document, workspace: &mut crate::ui::Work
 /// The project to open could not be read, as `error` says. Whether a script
 /// opened it, which goes on with the error.
 pub fn script_opens_nothing(app: &App, error: &str) -> bool {
-    app.resource::<bae_ui_motion::script_services::Requests>()
+    app.resource::<bae_host::script_services::Requests>()
         .is_some_and(|requests| requests.read(Err(error.to_owned())))
 }
 
@@ -255,7 +255,7 @@ pub fn open_read_project(
         location.set(doc.location().map(std::path::Path::to_owned));
     }
     project_opened(app, doc, workspace);
-    if let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>() {
+    if let Some(requests) = app.resource::<bae_host::script_services::Requests>() {
         requests.read(Ok(()));
     }
     tracing::info!("opened {}", path.display());
@@ -289,7 +289,7 @@ pub fn confirm_quit(
 
 /// The name of the composition the render queue renders.
 fn rendering(app: &App) -> Option<String> {
-    app.resource::<bae_ui_motion::SharedRenderQueue>()?
+    app.resource::<bae_host::render_queue::SharedRenderQueue>()?
         .lock()
         .rendering()
 }
@@ -307,7 +307,7 @@ fn stop_rendering(app: &App, dialogs: &mut dyn FileDialogs) -> bool {
     if !dialogs.confirm_stop_rendering(&comp) {
         return false;
     }
-    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+    if let Some(queue) = app.resource::<bae_host::render_queue::SharedRenderQueue>() {
         queue.lock().stop();
         let deadline = std::time::Instant::now() + RENDER_STOPS;
         while queue.lock().is_running() && std::time::Instant::now() < deadline {

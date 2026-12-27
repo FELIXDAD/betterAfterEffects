@@ -367,7 +367,7 @@ impl<'a> Asking<'a> {
                     // The script that asked for the other project goes on.
                     let script = inv.params.get("script_window")?.as_u64()?;
                     let saves = inv.id == ids::SAVE;
-                    return (!saves).then(|| bae_ui_motion::script_services::keep_project(script));
+                    return (!saves).then(|| bae_host::script_services::keep_project(script));
                 };
                 answered.push(answer);
                 let mut again = inv.clone();

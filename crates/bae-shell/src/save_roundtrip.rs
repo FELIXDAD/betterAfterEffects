@@ -713,7 +713,7 @@ mod ui_flow {
         ui.press(Key::M, Modifiers::COMMAND | Modifiers::CTRL);
         let queue = ui
             .app
-            .resource::<bae_ui_motion::SharedRenderQueue>()
+            .resource::<bae_host::render_queue::SharedRenderQueue>()
             .unwrap()
             .clone();
         assert_eq!(queue.lock().items().len(), 1);

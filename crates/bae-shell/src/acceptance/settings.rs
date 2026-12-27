@@ -143,7 +143,7 @@ fn the_start_does_not_wait_for_folders_that_were_added() {
     let menus = h
         .state()
         .app
-        .resource::<bae_ui_motion::scripts::ScriptMenus>();
+        .resource::<bae_host::script_files::SharedScriptMenus>();
     let menus = menus.unwrap().clone();
     let folder = tempfile::tempdir().unwrap();
     let read = |name: &str| {
@@ -151,7 +151,7 @@ fn the_start_does_not_wait_for_folders_that_were_added() {
         vec![(bae_aex::Whose::Added, folder.path().to_owned())]
     };
     let first = read("there already.jsx");
-    assert_eq!(menus.search(move || first), 1);
+    assert_eq!(menus.search(Box::new(move || first)), 1);
     let (answer, answered) = std::sync::mpsc::channel();
     // (It would hang here if it waited.)
     let reading = crate::folders::search_later(menus, move || answered.recv().unwrap()).unwrap();

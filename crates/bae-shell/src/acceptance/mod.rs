@@ -282,7 +282,7 @@ impl Gui {
         // the test process held 0.75 GB (no frame was ever cached).
         prefs.update_capacity(bae_platform::memory::total_bytes(), None);
         app.insert_resource(prefs.clone());
-        if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        if let Some(desktop) = app.resource::<bae_host::script_services::Desktop>() {
             desktop.use_preferences(&prefs);
             if let Some(picker) = app.resource::<bae_ui::files::SharedFilePicker>() {
                 desktop.use_file_picker(picker);

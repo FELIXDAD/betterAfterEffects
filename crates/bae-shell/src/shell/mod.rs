@@ -280,7 +280,7 @@ enum UserEvent {
     /// line), which hands them over and exits. Empty: just come forward.
     OpenFiles(Vec<std::path::PathBuf>),
     #[cfg(target_os = "macos")]
-    Render(bae_ui_motion::render_queue::RenderEvent),
+    Render(bae_host::render_queue::RenderEvent),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
     /// Illustrator's transfer panel wants something of the document.
@@ -497,7 +497,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     #[cfg(target_os = "macos")]
     {
         let render_proxy = proxy.clone();
-        app.insert_resource(bae_ui_motion::render_queue::RenderFeedback(Arc::new(
+        app.insert_resource(bae_host::render_queue::RenderFeedback(Arc::new(
             move |event| {
                 let _ = render_proxy.send_event(UserEvent::Render(event));
             },
@@ -1150,10 +1150,7 @@ impl Shell {
             })
         };
         self.app.insert_resource(gpu.clone());
-        if let Some(desktop) = self
-            .app
-            .resource::<bae_ui_motion::script_services::Desktop>()
-        {
+        if let Some(desktop) = self.app.resource::<bae_host::script_services::Desktop>() {
             desktop.use_gpu(&gpu);
         }
         #[cfg(windows)]
@@ -1262,10 +1259,7 @@ impl Shell {
                 part.in_window(&mut self.app);
             }
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
-            if let Some(desktop) = self
-                .app
-                .resource::<bae_ui_motion::script_services::Desktop>()
-            {
+            if let Some(desktop) = self.app.resource::<bae_host::script_services::Desktop>() {
                 desktop.use_file_picker(&picker);
                 // Scripts' `app.quit()`, `project.close()` and a session's menu
                 // commands: run after the script, as from the menu.
@@ -1653,7 +1647,7 @@ impl Shell {
             // Not saved: a script that waits for another project keeps this one.
             let script = after.as_ref().and_then(|inv| {
                 let window = inv.params.get("script_window")?.as_u64()?;
-                Some(bae_ui_motion::script_services::keep_project(window))
+                Some(bae_host::script_services::keep_project(window))
             });
             if done.result.is_err() {
                 self.pending.extend(script);
@@ -2388,11 +2382,11 @@ impl Shell {
         let proxy = std::sync::Mutex::new(self.proxy.clone());
         let desktop = self
             .app
-            .resource::<bae_ui_motion::script_services::Desktop>()
+            .resource::<bae_host::script_services::Desktop>()
             .cloned();
         let draw: crate::illustrator_link::Draw = Box::new(move |stage, comp| {
             let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
-            bae_ui_motion::artwork::Drawn::first_frame(desktop, stage, comp)
+            desktop.draw(stage, comp)
         });
         let link = crate::illustrator_link::Link::start(&dirs.state, draw, move |ask| {
             let _ = proxy
@@ -2842,7 +2836,9 @@ impl Shell {
             return None;
         }
         let prefs = self.prefs.current();
-        let queue = self.app.resource::<bae_ui_motion::SharedRenderQueue>();
+        let queue = self
+            .app
+            .resource::<bae_host::render_queue::SharedRenderQueue>();
         let failed_before = self.autosave.failures() > 0;
         let result = self
             .autosave
@@ -3405,7 +3401,7 @@ impl Shell {
         }
         if let Some(desktop) = self
             .app
-            .resource::<bae_ui_motion::script_services::Desktop>()
+            .resource::<bae_host::script_services::Desktop>()
             .cloned()
         {
             for (kind, data) in desktop.take_cep_events() {

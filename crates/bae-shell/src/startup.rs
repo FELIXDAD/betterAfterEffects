@@ -98,7 +98,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
-    if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+    if let Some(desktop) = app.resource::<bae_host::script_services::Desktop>() {
         desktop.use_preferences(&prefs);
     }
     bae_host::prefs::apply(&prefs);
@@ -108,7 +108,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
     // logged. Not for subcommands that do not use them (`gpu-info`): a plugin
     // that hangs when read must not hold them up.
     let added = crate::folders::added(&prefs.current());
-    let menus = app.resource::<bae_ui_motion::scripts::ScriptMenus>();
+    let menus = app.resource::<bae_host::script_files::SharedScriptMenus>();
     let menus = menus.filter(|_| !is_subcommand).cloned();
     crate::folders::begin(menus, dirs.clone(), added);
     if !global.safe_mode && cli::loads_plugins(&invocation, &registry) {
