@@ -589,7 +589,16 @@ impl Page {
 
     fn name(&self, of: Option<&Of>) -> String {
         let own = self.name.clone().filter(|n| !n.trim().is_empty());
-        let usual = || of.map_or_else(String::new, |of| of.name.clone());
+        // (A sequence made of a film has the name of its file.)
+        let bare = |name: &str| {
+            let path = Path::new(name);
+            let ext = path.extension().map(|e| e.to_ascii_lowercase());
+            let is = |e: &str| ext.as_ref().is_some_and(|ext| ext == e);
+            let film = ["mov", "mp4", "mxf", "avi", "mkv", "wav", "mp3", "m4a"];
+            let stem = path.file_stem().filter(|_| film.iter().any(|e| is(e)));
+            stem.map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned())
+        };
+        let usual = || of.map_or_else(String::new, |of| bare(&of.name));
         file_name(&own.unwrap_or_else(usual))
     }
 
