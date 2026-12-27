@@ -82,6 +82,8 @@ def main():
     for name, color in (("a", "red"), ("b", "lime")):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=640x360:r=25:d=4,format=yuva444p10le,colorchannelmixer=aa=0.8",
                         "-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt", "yuva444p10le", str(files / "live" / f"{name}.mov")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=green:s=640x360:r=25:d=4", "-f", "lavfi", "-i", "sine=440:r=48000:d=4",
+                    "-c:v", "prores_ks", "-profile:v", "2", "-pix_fmt", "yuv422p10le", "-c:a", "pcm_s16le", str(files / "live" / "sound.mov")], check=True)
     shutil.copy(files / "live" / "a.mov", files / "live" / "a.mov.keep")
     shutil.copy(HERE.parent / "panel" / "host.jsx", out)
     for f in ("check.jsx", "ae.jsx", "run.ps1", "run.cmd", "README.md"):

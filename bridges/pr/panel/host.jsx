@@ -139,7 +139,7 @@
            some, which goes on a track that is free. `at`: ticks; the playhead's without it. */
         place: function (a) {
             var s = current(), item = brought(a.file), at = String(a.at || s.getPlayerPosition().ticks);
-            var to = Number(at) + Math.max(Number(a.duration || 0), 1), track, sound, clip = null;
+            var to = Number(at) + Math.max(Number(a.duration || 0), 1), track, sound = null, seconds = false, clip = null;
             function there() {
                 each(s.videoTracks[track].clips, function (c) { if (Math.abs(ticks(c.start) - Number(at)) < Number(s.timebase)) { clip = c; } });
                 return clip;
@@ -151,13 +151,14 @@
                 s.overwriteClip(item, at, track, sound);
                 // (For a sequence the manual says seconds. Ticks taken for those are beyond the end
                 // of time: nothing was put anywhere then.)
-                if (!there()) { s.overwriteClip(item, String(Number(at) / 254016000000), track, sound); }
+                seconds = !there();
+                if (seconds) { s.overwriteClip(item, String(Number(at) / 254016000000), track, sound); }
             } else {
                 s.videoTracks[track].overwriteClip(item, at);
             }
             there();
             if (!clip) { throw new Error("Premiere did not put the clip on the timeline"); }
-            return {track: track, start: clip.start.ticks, end: clip.end.ticks, item: item.nodeId};
+            return {track: track, sound: sound, seconds: seconds, start: clip.start.ticks, end: clip.end.ticks, item: item.nodeId};
         },
 
         /* {files: [{from, to}]}: the items that show `from` show `to`. Their clips keep their

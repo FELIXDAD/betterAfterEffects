@@ -46,6 +46,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -NoAfterEffects -Onl
 | `import_base_xml`、`frames_base_xml` | `open_base` 那条序列的 XML：变速、倒放、关键帧 |
 | `sound_base`、`sound_xml` | 声音在不在 |
 | `panel_place`、`panel_swap` | “改了就更新”靠不靠得住：视频放上时间轴，换成新文件以后多久画面变，片段的长度和位置变不变，旧文件多久能删 |
+| `panel_sound` | 带声音的视频放上去，声音落在哪条音频轨，那条轨上原来的片段有没有被切掉；时间是按刻度还是按秒认的（`seconds`） |
 | `panel_take` | 选中的片段交给 BAE 要多久，存出来的工程里有没有选中的内容 |
 | After Effects | AE 导入同一个 `.prproj` 以后，图层和画面是什么样 |
 
