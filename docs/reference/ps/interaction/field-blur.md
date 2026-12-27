@@ -374,3 +374,70 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 滑轨 3 | [2340.67, 167.34, 190.0, 3.33] |
 
 常见颜色依像素数排序为 #191919、#FFFFFF、#323232、#262626、#292929、#0D66D0、#3669AD。
+
+## 画布控制点与模糊工具开关
+
+沿用同一张 1280 × 900 像素测试图和 100% 视图。矩形的左、上、宽、高从截图左上角量。按 B 大于 225、R 小于 158 且 B 比 R 大 80 级以上的像素量蓝边，手柄内部白色不单计。所列为可见边界，拖动命中范围尚未测。
+
+中心外沿按蓝色像素量。中心实点为 6 × 6 物理像素。评估圆环拖动前还要另测命中范围。
+
+| 样本 | 标记 | 英文对照 | 折算到 100% | 物理像素 |
+| --- | --- | --- | --- | --- |
+| field-blur.png | 圆心蓝边 | Pin Outline | 1138.0, 727.33, 13.33, 12.67 | 1707, 1091, 20, 19 |
+| field-blur.png | 中心实点 | Center Dot | 1142.67, 732.0, 4.0, 4.0 | 1714, 1098, 6, 6 |
+| field-blur-wide.png | 圆心蓝边 | Pin Outline | 1001.33, 727.33, 13.33, 13.33 | 1502, 1091, 20, 20 |
+| field-blur-wide.png | 中心实点 | Center Dot | 1006.0, 732.0, 4.0, 4.0 | 1509, 1098, 6, 6 |
+| field-blur-min.png | 圆心蓝边 | Pin Outline | 1138.0, 727.33, 13.33, 13.33 | 1707, 1091, 20, 20 |
+| field-blur-min.png | 中心实点 | Center Dot | 1142.67, 732.0, 4.0, 4.0 | 1714, 1098, 6, 6 |
+
+### 模糊工具开关
+
+每档均量到五行右侧的方框。仅当前工具勾选且展开。效果页有散景时，其勾选单独列出。开关矩形为 100% px。
+
+| 样本 | 项目 | 方框 | 状态 |
+| --- | --- | --- | --- |
+| field-blur.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| field-blur.png | 旋转模糊 | 2532.0, 283.33, 13.33, 12.67 | 未勾选 |
+| field-blur.png | 路径模糊 | 2532.0, 256.0, 13.33, 12.67 | 未勾选 |
+| field-blur.png | 倾斜偏移 | 2532.0, 228.67, 13.33, 12.67 | 未勾选 |
+| field-blur.png | 光圈模糊 | 2532.0, 201.33, 13.33, 12.67 | 未勾选 |
+| field-blur.png | 场景模糊 | 2532.0, 111.33, 13.33, 13.33 | 勾选 |
+| field-blur-wide.png | 散景 | 2256.67, 484.67, 13.33, 13.33 | 勾选 |
+| field-blur-wide.png | 旋转模糊 | 2256.67, 283.33, 13.33, 12.67 | 未勾选 |
+| field-blur-wide.png | 路径模糊 | 2256.67, 256.0, 13.33, 12.67 | 未勾选 |
+| field-blur-wide.png | 倾斜偏移 | 2256.67, 228.67, 13.33, 12.67 | 未勾选 |
+| field-blur-wide.png | 光圈模糊 | 2256.67, 201.33, 13.33, 12.67 | 未勾选 |
+| field-blur-wide.png | 场景模糊 | 2256.67, 111.33, 13.33, 13.33 | 勾选 |
+| field-blur-min.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| field-blur-min.png | 旋转模糊 | 2532.0, 283.33, 13.33, 12.67 | 未勾选 |
+| field-blur-min.png | 路径模糊 | 2532.0, 256.0, 13.33, 12.67 | 未勾选 |
+| field-blur-min.png | 倾斜偏移 | 2532.0, 228.67, 13.33, 12.67 | 未勾选 |
+| field-blur-min.png | 光圈模糊 | 2532.0, 201.33, 13.33, 12.67 | 未勾选 |
+| field-blur-min.png | 场景模糊 | 2532.0, 111.33, 13.33, 13.33 | 勾选 |
+
+### 数值、下拉框和开关
+
+保留首次读到每种值和启用状态的截图名。英文为对照译名。范围用例只适用于对应的启用条件。
+
+| 控件 | 英文对照 | 读数 | 启用 | 范围用例 | 样本 |
+| --- | --- | --- | --- | --- | --- |
+| 范围上限 | Light Range Maximum | 255 | 是 | PS-BLURGALLERYRANGE-006 | field-blur.png |
+| 范围下限 | Light Range Minimum | 191 | 是 | PS-BLURGALLERYRANGE-005 | field-blur.png |
+| 散景颜色 | Bokeh Color | 0% | 是 | PS-BLURGALLERYRANGE-004 | field-blur.png |
+| 光源散景 | Light Bokeh | 0% | 是 | PS-BLURGALLERYRANGE-003 | field-blur.png |
+| 散景 | Bokeh | 勾选 | 是 | — | field-blur.png |
+| 旋转模糊 | Spin Blur | 未勾选 | 是 | — | field-blur.png |
+| 路径模糊 | Path Blur | 未勾选 | 是 | — | field-blur.png |
+| 倾斜偏移 | Tilt-Shift | 未勾选 | 是 | — | field-blur.png |
+| 光圈模糊 | Iris Blur | 未勾选 | 是 | — | field-blur.png |
+| 模糊 | Blur | 15 像素 | 是 | PS-BLURGALLERYRANGE-002 | field-blur.png |
+| 场景模糊 | Field Blur | 勾选 | 是 | — | field-blur.png |
+| 聚焦 | Focus | 空白 | 否 | — | field-blur.png |
+| 选区出血 | Selection Bleed | 0% | 是 | PS-BLURGALLERYRANGE-001 | field-blur.png |
+| 视图缩放 | View Zoom | 100% | 是 | — | field-blur.png |
+| 高光 | Highlights | 100% | 是 | PS-BLURGALLERYRANGE-011 | field-blur-noise.png |
+| 颜色 | Color | 0% | 是 | PS-BLURGALLERYRANGE-010 | field-blur-noise.png |
+| 粗糙度 | Roughness | 50% | 是 | PS-BLURGALLERYRANGE-009 | field-blur-noise.png |
+| 大小 | Size | 25% | 是 | PS-BLURGALLERYRANGE-008 | field-blur-noise.png |
+| 数量 | Amount | 0.00% | 是 | PS-BLURGALLERYRANGE-007 | field-blur-noise.png |
+| 杂色类型 | Noise Type | 颗粒 | 是 | — | field-blur-noise.png |
