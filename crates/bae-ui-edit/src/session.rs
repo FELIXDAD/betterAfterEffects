@@ -565,6 +565,10 @@ impl EditSession {
         view.map_or(Time::ZERO, |v| v.playhead)
     }
 
+    pub(crate) fn view_of(&self, sequence: &PrimPath) -> Option<&View> {
+        self.views.get(sequence)
+    }
+
     pub(crate) fn playhead_of(&self, sequence: &PrimPath) -> Time {
         self.views.get(sequence).map_or(Time::ZERO, |v| v.playhead)
     }

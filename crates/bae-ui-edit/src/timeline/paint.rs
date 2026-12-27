@@ -241,12 +241,13 @@ impl Look<'_> {
             (true, _) => format!("{name} [{}%]", round(place.speed)),
             _ => name,
         };
-        let at = pos2(seen.left() + text_from, body.top() + 3.0);
+        // (By its middle, whatever the font is like: the line of the opacity is right below.)
+        let at = pos2(seen.left() + text_from, body.top() + 8.0);
         let inside = p.with_clip_rect(seen.shrink2(vec2(3.0, 0.0)).intersect(p.clip_rect()));
         let font = FontId::proportional(11.0);
         inside.text(
             at,
-            Align2::LEFT_TOP,
+            Align2::LEFT_CENTER,
             name,
             font,
             Color32::from_black_alpha(230),
