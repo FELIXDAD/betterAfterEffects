@@ -629,6 +629,95 @@ fn roto_layer() -> (
     (h, layer, serde_json::from_value(fx).unwrap(), info)
 }
 
+/// A press where nothing can be drawn says why, at once and in the panel: a
+/// background stroke before any foreground, a locked layer, a time the layer
+/// does not show at.
+#[test]
+fn a_press_that_draws_nothing_says_why() {
+    let (mut h, layer, _, info) = roto_layer();
+    let other = h.comp_with_layers().1;
+    let comp = query::owning_comp(&h.stage, &other).unwrap();
+    let mut panel = LayerPanel::new(None);
+    let press = |h: &mut Harness, panel: &mut LayerPanel, modifiers: egui::Modifiers| {
+        let button = |pressed| Event::PointerButton {
+            pos: pos2(640.0, 300.0),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        let moved = vec![Event::PointerMoved(pos2(640.0, 300.0))];
+        h.frame_mods("layer", panel, moved, modifiers);
+        let mut ids = Vec::new();
+        for pressed in [true, false] {
+            let r = h.frame_mods("layer", panel, vec![button(pressed)], modifiers);
+            ids.extend(r.invocations.into_iter().map(|i| i.id));
+        }
+        ids
+    };
+    // Another comp's layer, without a matte yet: Alt first.
+    h.session().lock().open_comp(&info.path);
+    h.session().lock().layer_panel = Some(other.clone());
+    let sent = press(&mut h, &mut panel, egui::Modifiers::ALT);
+    assert!(sent.is_empty(), "{sent:?}");
+    let why = panel.roto.refused().expect("no reason").to_owned();
+    assert!(why.starts_with("Mark foreground first"), "{why}");
+    // The panel shows that layer although its comp was not the active one, and
+    // pressing in it makes it so.
+    assert_eq!(h.session().lock().active_comp.as_ref(), Some(&comp));
+    let sent = press(&mut h, &mut panel, egui::Modifiers::NONE);
+    assert_eq!(sent, ["roto.stroke"]);
+    assert_eq!(panel.roto.refused(), None, "a stroke clears it");
+
+    h.session().lock().layer_panel = Some(layer.clone());
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": layer, "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let sent = press(&mut h, &mut panel, egui::Modifiers::NONE);
+    assert!(sent.is_empty(), "{sent:?}");
+    let why = panel.roto.refused().expect("no reason").to_owned();
+    assert!(why.contains("is locked"), "{why}");
+    h.stage.undo(&h.author).unwrap();
+
+    let out = Time(info.frame_duration().0 * 2);
+    h.run(
+        "layer.trim",
+        serde_json::json!({"layers": [layer], "out_point": out}),
+    );
+    let sent = press(&mut h, &mut panel, egui::Modifiers::NONE);
+    assert!(sent.is_empty(), "{sent:?}");
+    let why = panel.roto.refused().expect("no reason").to_owned();
+    assert!(why.contains("does not show at the current time"), "{why}");
+}
+
+/// A quick bent stroke whose press, way and release come together, as they do
+/// while a frame takes long: it is drawn, with its bend.
+#[test]
+fn a_quick_stroke_in_a_slow_frame_is_drawn_with_its_bend() {
+    let (h, ..) = roto_layer();
+    bae_ui::clicks::split_passes(&h.ctx);
+    let mut panel = LayerPanel::new(None);
+    let way = [(600., 300.), (640., 270.), (680., 300.), (640., 340.)].map(|(x, y)| pos2(x, y));
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    h.frame("layer", &mut panel, vec![Event::PointerMoved(way[0])]);
+    let mut events = vec![button(way[0], true)];
+    events.extend(way[1..].iter().map(|p| Event::PointerMoved(*p)));
+    events.push(button(way[3], false));
+    let mut strokes = Vec::new();
+    for _ in 0..5 {
+        let r = h.frame("layer", &mut panel, std::mem::take(&mut events));
+        strokes.extend(r.invocations.into_iter().filter(|i| i.id == "roto.stroke"));
+    }
+    assert_eq!(strokes.len(), 1, "{strokes:?}");
+    let points = strokes[0].params["points"].as_array().unwrap();
+    assert_eq!(points.len(), way.len(), "{points:?}");
+}
+
 fn write_matte(matte: &std::path::Path) {
     let file = std::fs::File::create(matte).unwrap();
     let mut encoder = png::Encoder::new(file, 16, 16);

@@ -64,76 +64,91 @@
       "controls": [
         {
           "label": "分类",
+          "english": "Category",
           "rect": [23.33, 46.0, 130.0, 405.33],
           "value": "基本选中，末两项为 AEM 属性、原始数据"
         },
         {
           "label": "文档标题",
+          "english": "Document Title",
           "rect": [283.33, 46.0, 332.0, 18.67],
           "value": "Web"
         },
         {
           "label": "作者",
+          "english": "Author",
           "rect": [283.33, 72.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "作者头衔",
+          "english": "Author Title",
           "rect": [283.33, 125.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "描述",
+          "english": "Description",
           "rect": [283.33, 151.33, 332.0, 59.33],
           "value": "空"
         },
         {
           "label": "分级",
+          "english": "Rating",
           "rect": [283.33, 218.0, 113.33, 18.0],
           "value": "五颗空星"
         },
         {
           "label": "描述编写器",
+          "english": "Description Writer",
           "rect": [283.33, 244.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "关键字",
+          "english": "Keywords",
           "rect": [283.33, 270.0, 332.0, 59.33],
           "value": "空"
         },
         {
           "label": "版权状态",
+          "english": "Copyright Status",
           "rect": [283.33, 381.33, 103.33, 20.67],
           "value": "未知"
         },
         {
           "label": "版权公告",
+          "english": "Copyright Notice",
           "rect": [283.33, 409.33, 332.0, 42.0],
           "value": "未见值，底部截断"
         },
         {
           "label": "页内滚动条",
+          "english": "Page scrollbar",
           "rect": [625.33, 46.0, 12.0, 405.33],
           "value": "滑块在顶部"
         },
         {
           "label": "首选项",
+          "english": "Preferences",
           "rect": [173.33, 478.0, 80.0, 21.33],
           "value": "描边"
         },
         {
           "label": "模板文件夹",
+          "english": "Template folder",
           "rect": [265.33, 478.0, 94.0, 21.33],
           "value": "下拉"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [459.33, 478.0, 80.0, 21.33],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [551.33, 478.0, 80.0, 21.33],
           "value": "描边"
         }
@@ -267,36 +282,43 @@
       "controls": [
         {
           "label": "文档标题",
+          "english": "Document Title",
           "rect": [283.33, 46.0, 612.0, 18.67],
           "value": "Web"
         },
         {
           "label": "版权公告",
+          "english": "Copyright Notice",
           "rect": [283.33, 409.33, 612.0, 59.33],
           "value": "空"
         },
         {
           "label": "版权信息 URL",
+          "english": "Copyright Info URL",
           "rect": [283.33, 476.0, 590.0, 18.67],
           "value": "空，右侧箭头"
         },
         {
           "label": "创建日期、修改日期、应用程序",
+          "english": "Creation date, modification date and application",
           "rect": [211.33, 524.0, 290.0, 64.0],
           "value": "有值，分三行"
         },
         {
           "label": "首选项",
+          "english": "Preferences",
           "rect": [173.33, 634.0, 80.0, 21.33],
           "value": "描边"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [739.33, 634.0, 80.0, 21.33],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [831.33, 634.0, 80.0, 21.33],
           "value": "描边"
         }
@@ -331,11 +353,13 @@
       "controls": [
         {
           "label": "摄像机信息",
+          "english": "Camera information",
           "rect": [173.33, 46.67, 453.33, 124.0],
           "value": "品牌、第二行被提示遮挡、所有者、镜头，值为空"
         },
         {
           "label": "拍摄信息",
+          "english": "Capture information",
           "rect": [173.33, 189.33, 453.33, 174.0],
           "value": "焦距、曝光度、图像大小、方向、分辨率、闪光灯，值为空"
         }
@@ -396,51 +420,61 @@
       "controls": [
         {
           "label": "创建日期",
+          "english": "Date Created",
           "rect": [310.0, 46.0, 305.33, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "城市",
+          "english": "City",
           "rect": [310.0, 72.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "省／直辖市／自治区",
+          "english": "State / Province",
           "rect": [310.0, 98.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "国家／地区",
+          "english": "Country / Region",
           "rect": [310.0, 124.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "创作人员行",
+          "english": "Credit Line",
           "rect": [310.0, 167.33, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "源",
+          "english": "Source",
           "rect": [310.0, 193.33, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "大标题",
+          "english": "Headline",
           "rect": [310.0, 236.0, 305.33, 59.33],
           "value": "空"
         },
         {
           "label": "说明",
+          "english": "Description",
           "rect": [310.0, 303.33, 305.33, 59.33],
           "value": "空"
         },
         {
           "label": "传输引用",
+          "english": "Transmission Reference",
           "rect": [310.0, 370.67, 305.33, 59.33],
           "value": "空"
         },
         {
           "label": "紧急程度",
+          "english": "Urgency",
           "rect": [310.0, 437.33, 100.0, 14.0],
           "value": "选择值，露出上部"
         }
@@ -515,46 +549,55 @@
       "controls": [
         {
           "label": "联系方式第一项",
+          "english": "First contact field",
           "rect": [310.0, 128.0, 305.33, 18.67],
           "value": "标签被遮，空"
         },
         {
           "label": "创建者的作业标题",
+          "english": "Creator’s Job Title",
           "rect": [310.0, 181.33, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "地址",
+          "english": "Address",
           "rect": [310.0, 207.33, 305.33, 59.33],
           "value": "空"
         },
         {
           "label": "城市",
+          "english": "City",
           "rect": [310.0, 274.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "省／直辖市／自治区",
+          "english": "State / Province",
           "rect": [310.0, 300.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "邮政编码",
+          "english": "Postal Code",
           "rect": [310.0, 326.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "国家／地区",
+          "english": "Country / Region",
           "rect": [310.0, 352.0, 305.33, 18.67],
           "value": "空"
         },
         {
           "label": "电话",
+          "english": "Phone",
           "rect": [310.0, 378.0, 305.33, 39.33],
           "value": "空"
         },
         {
           "label": "电子邮件",
+          "english": "Email",
           "rect": [310.0, 424.67, 305.33, 26.67],
           "value": "仅上部可见"
         }
@@ -606,26 +649,31 @@
       "controls": [
         {
           "label": "数字图像标识符",
+          "english": "Digital Image Identifier",
           "rect": [212.67, 124.67, 100.0, 13.33],
           "value": "未见值"
         },
         {
           "label": "显示的人员",
+          "english": "Person Shown",
           "rect": [323.33, 185.33, 292.0, 59.33],
           "value": "空"
         },
         {
           "label": "已创建的位置",
+          "english": "Location Created",
           "rect": [323.33, 279.33, 292.0, 66.0],
           "value": "短横"
         },
         {
           "label": "显示的位置",
+          "english": "Location Shown",
           "rect": [323.33, 352.0, 292.0, 66.0],
           "value": "短横"
         },
         {
           "label": "主题组织的名称",
+          "english": "Organization Name",
           "rect": [323.33, 425.33, 292.0, 18.67],
           "value": "空"
         }
@@ -665,16 +713,19 @@
       "controls": [
         {
           "label": "摄像机位置",
+          "english": "Camera position",
           "rect": [173.33, 47.33, 442.0, 96.67],
           "value": "位置、高度、图像方向"
         },
         {
           "label": "焦点位置",
+          "english": "Subject position",
           "rect": [173.33, 163.33, 442.0, 96.67],
           "value": "首行部分遮挡、方位角、距离"
         },
         {
           "label": "时间及来源",
+          "english": "Time and source",
           "rect": [173.33, 286.67, 442.0, 157.33],
           "value": "时间戳、接收器移动、处理方法、地图资料、区域信息、差分校正"
         }
@@ -733,61 +784,73 @@
       "controls": [
         {
           "label": "标题",
+          "english": "Title",
           "rect": [283.33, 46.0, 332.0, 18.67],
           "value": "Web"
         },
         {
           "label": "艺术家",
+          "english": "Artist",
           "rect": [283.33, 72.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "专辑",
+          "english": "Album",
           "rect": [283.33, 98.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "曲目编号",
+          "english": "Track Number",
           "rect": [284.67, 132.67, 8.0, 9.33],
           "value": "短横"
         },
         {
           "label": "流派",
+          "english": "Genre",
           "rect": [283.33, 150.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "作曲家",
+          "english": "Composer",
           "rect": [283.33, 176.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "工程师",
+          "english": "Engineer",
           "rect": [283.33, 202.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "发行日期",
+          "english": "Release Date",
           "rect": [283.33, 228.0, 332.0, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "创建日期",
+          "english": "Date Created",
           "rect": [283.33, 258.0, 120.0, 14.0],
           "value": "有时间"
         },
         {
           "label": "版权公告",
+          "english": "Copyright Notice",
           "rect": [283.33, 280.0, 332.0, 59.33],
           "value": "空"
         },
         {
           "label": "创建者工具",
+          "english": "Creator Tool",
           "rect": [283.33, 350.0, 210.67, 15.33],
           "value": "Illustrator 30.1，Windows"
         },
         {
           "label": "注释",
+          "english": "Comments",
           "rect": [283.33, 373.33, 332.0, 59.33],
           "value": "空"
         }
@@ -843,36 +906,43 @@
       "controls": [
         {
           "label": "视频参数",
+          "english": "Video parameters",
           "rect": [173.33, 46.67, 442.0, 174.0],
           "value": "帧速率、压缩程序、场序、Alpha 模式、宽度、高度、像素长宽比"
         },
         {
           "label": "磁带名称",
+          "english": "Tape Name",
           "rect": [283.33, 245.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "场景",
+          "english": "Scene",
           "rect": [283.33, 271.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "拍摄／拍照",
+          "english": "Shot / Take",
           "rect": [283.33, 297.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "镜头日期",
+          "english": "Shot Date",
           "rect": [283.33, 323.33, 332.0, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "记录注释",
+          "english": "Log Comment",
           "rect": [283.33, 349.33, 332.0, 59.33],
           "value": "空"
         },
         {
           "label": "备用磁带名称",
+          "english": "Alternate Tape Name",
           "rect": [283.33, 433.33, 332.0, 18.0],
           "value": "空"
         }
@@ -914,6 +984,7 @@
       "controls": [
         {
           "label": "历史记录",
+          "english": "History",
           "rect": [283.33, 46.0, 344.0, 400.0],
           "value": "可见部分空，右侧滚动条"
         }
@@ -975,71 +1046,85 @@
       "controls": [
         {
           "label": "患者姓名",
+          "english": "Patient Name",
           "rect": [283.33, 46.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "患者ID",
+          "english": "Patient ID",
           "rect": [283.33, 72.0, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "出生日期",
+          "english": "Date of Birth",
           "rect": [283.33, 98.0, 332.0, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "患者性别",
+          "english": "Patient Sex",
           "rect": [283.33, 124.0, 100.0, 21.33],
           "value": "未知"
         },
         {
           "label": "研究ID",
+          "english": "Study ID",
           "rect": [283.33, 169.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "咨询医师",
+          "english": "Referring Physician",
           "rect": [283.33, 195.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "研究日期",
+          "english": "Study Date",
           "rect": [283.33, 221.33, 332.0, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "研究说明",
+          "english": "Study Description",
           "rect": [283.33, 247.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "组数量（前部被遮）",
+          "english": "Series number (partly obscured)",
           "rect": [283.33, 273.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "模态",
+          "english": "Modality",
           "rect": [283.33, 299.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "照片组日期",
+          "english": "Series Date",
           "rect": [283.33, 325.33, 332.0, 18.67],
           "value": "日期时间占位"
         },
         {
           "label": "照片组说明",
+          "english": "Series Description",
           "rect": [283.33, 351.33, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "设备机构",
+          "english": "Institution",
           "rect": [283.33, 394.67, 332.0, 18.67],
           "value": "空"
         },
         {
           "label": "设备制造商",
+          "english": "Equipment Manufacturer",
           "rect": [283.33, 420.67, 332.0, 18.67],
           "value": "空"
         }
@@ -1192,5 +1277,6 @@
       "result": "关闭窗口，返回文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

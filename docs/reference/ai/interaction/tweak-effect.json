@@ -89,72 +89,86 @@
     {
       "label": "数量",
       "rect": [22.67, 59.33, 291.33, 107.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Amount"
     },
     {
       "label": "水平滑轨",
       "rect": [92.0, 80.67, 148.67, 12.67],
-      "value": "圆钮靠左"
+      "value": "圆钮靠左",
+      "english": "Horizontal slider"
     },
     {
       "label": "水平",
       "rect": [246.67, 77.33, 57.33, 20.0],
-      "value": "10%，全选"
+      "value": "10%，全选",
+      "english": "Horizontal"
     },
     {
       "label": "垂直滑轨",
       "rect": [92.0, 110.67, 148.67, 12.67],
-      "value": "圆钮靠左"
+      "value": "圆钮靠左",
+      "english": "Vertical slider"
     },
     {
       "label": "垂直",
       "rect": [246.67, 107.33, 57.33, 20.0],
-      "value": "10%"
+      "value": "10%",
+      "english": "Vertical"
     },
     {
       "label": "相对",
       "rect": [94.67, 138.67, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Relative"
     },
     {
       "label": "绝对",
       "rect": [176.0, 138.0, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Absolute"
     },
     {
       "label": "修改",
       "rect": [22.67, 189.33, 291.33, 97.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Modify"
     },
     {
       "label": "锚点",
       "rect": [33.33, 208.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Anchor Points"
     },
     {
       "label": "导入控制点",
       "rect": [33.33, 233.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "In Control Points"
     },
     {
       "label": "导出控制点",
       "rect": [33.33, 258.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Out Control Points"
     },
     {
       "label": "预览",
       "rect": [23.33, 315.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [125.33, 309.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [222.0, 309.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -185,5 +199,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

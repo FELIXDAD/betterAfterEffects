@@ -23,6 +23,12 @@
 //! entirely, while plain buttons went on working. With [`split_passes`] a
 //! pass gets one button event at most, with the pointer where it happened;
 //! what follows it comes in the next pass, asked for at once.
+//!
+//! The same goes for a quick stroke: the press in one pass, all of the way and
+//! the release in the next is neither a click nor a drag to egui, and the
+//! stroke was gone. Its release waits for a pass of its own, so that there is
+//! one with the button down and the pointer away from where it was pressed.
+//! That pass has the way in its events: [`passed`].
 
 // The one place egui's own count is read: as a fallback and in the tests.
 #![allow(clippy::disallowed_methods)]
@@ -86,12 +92,36 @@ fn index(button: PointerButton) -> usize {
     }
 }
 
+impl Buttons {
+    /// Whether `events` end with the release of a button that left the place it
+    /// was pressed at only in them: no pass has seen it dragged.
+    fn ends_unseen_drag(&self, events: &[Event], click_dist: f32) -> bool {
+        let Some((
+            Event::PointerButton {
+                button,
+                pressed: false,
+                ..
+            },
+            way,
+        )) = events.split_last()
+        else {
+            return false;
+        };
+        let press = self.press[index(*button)].filter(|p| !p.moved_too_far);
+        press.is_some_and(|press| {
+            way.iter()
+                .any(|e| matches!(e, Event::PointerMoved(p) if press.pos.distance(*p) > click_dist))
+        })
+    }
+}
+
 impl Counter {
     /// Keeps `input`, of a pass at `now`, to one button event
     /// ([`split_passes`]). Returns when that one came: two clicks waiting for
     /// slow passes are as close together as they were made.
     fn pace(&mut self, ctx: &Context, input: &mut RawInput, now: f64) -> f64 {
         let viewport = input.viewport_id;
+        let click_dist = ctx.options(|o| o.input_options.max_click_dist);
         let view = self.views.entry(viewport).or_default();
         let mut events = std::mem::take(&mut view.held);
         let waited = events.len();
@@ -100,8 +130,12 @@ impl Counter {
             .iter()
             .position(|e| matches!(e, Event::PointerButton { .. }));
         let came = |at: usize, since: f64| if at < waited { since } else { now };
-        let time = at.map_or(now, |at| came(at, view.held_since));
-        if let Some(next) = at.map(|at| at + 1)
+        let whole_way = at.filter(|&at| view.ends_unseen_drag(&events[..=at], click_dist));
+        let time = match whole_way {
+            Some(_) => now,
+            None => at.map_or(now, |at| came(at, view.held_since)),
+        };
+        if let Some(next) = whole_way.or(at.map(|at| at + 1))
             && next < events.len()
         {
             view.held_since = came(next, view.held_since);
@@ -267,6 +301,40 @@ pub fn configure(ctx: &Context, distance_px: Option<f32>) {
 pub fn split_passes(ctx: &Context) {
     ctx.add_plugin(Counter::default());
     ctx.with_plugin::<Counter, _>(|c| c.split = true);
+}
+
+/// Where the pointer went in this pass with `button` down, in order: a slow
+/// pass has a good part of a stroke in it, and egui says only where it ends.
+/// Empty where it did not move.
+pub fn passed(ctx: &Context, button: PointerButton) -> Vec<Pos2> {
+    ctx.input(|i| {
+        let change = |e: &Event| match *e {
+            Event::PointerButton {
+                button: b,
+                pressed,
+                pos,
+                ..
+            } if b == button => Some((pressed, pos)),
+            _ => None,
+        };
+        let first = i.events.iter().find_map(change);
+        let mut down = first.map_or(i.pointer.button_down(button), |(pressed, _)| !pressed);
+        let mut way = Vec::new();
+        for event in &i.events {
+            if let Some((pressed, pos)) = change(event) {
+                if pressed {
+                    way.clear();
+                }
+                down = pressed;
+                way.push(pos);
+            } else if let Event::PointerMoved(pos) = event
+                && down
+            {
+                way.push(*pos);
+            }
+        }
+        way
+    })
 }
 
 /// Was `button` double-clicked (anywhere) in this pass?
@@ -462,6 +530,59 @@ mod tests {
             ctx.end_pass().drop_without_applying_deltas();
         }
         assert!(!clicked);
+    }
+
+    /// A quick stroke that falls into one slow pass, or its way and its end
+    /// that do: there is a pass with the button down away from the press, with
+    /// every place it passed, and the release comes after.
+    #[test]
+    fn a_stroke_in_one_pass_is_a_drag_with_all_of_its_way() {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let [a, b, c] = [pos2(40.0, 40.0), pos2(80.0, 45.0), pos2(90.0, 90.0)];
+        let to = Event::PointerMoved;
+        for passes in [
+            vec![vec![to(a), button(a, true), to(b), to(c), button(c, false)]],
+            vec![
+                vec![to(a), button(a, true)],
+                vec![to(b), to(c), button(c, false)],
+            ],
+        ] {
+            let ctx = Context::default();
+            configure(&ctx, None);
+            split_passes(&ctx);
+            let mut passes = passes.into_iter();
+            let mut time = 1.0;
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let input = RawInput {
+                    time: Some(time),
+                    events: passes.next().unwrap_or_default(),
+                    ..RawInput::default()
+                };
+                time += 0.5;
+                ctx.begin_pass(input);
+                seen.push((
+                    ctx.input(|i| i.pointer.primary_down()),
+                    ctx.input(|i| i.pointer.primary_clicked()),
+                    passed(&ctx, PointerButton::Primary),
+                ));
+                ctx.end_pass().drop_without_applying_deltas();
+            }
+            assert_eq!(
+                seen,
+                [
+                    (true, false, vec![a]),
+                    (true, false, vec![b, c]),
+                    (false, false, vec![c]),
+                    (false, false, vec![]),
+                ]
+            );
+        }
     }
 
     #[test]

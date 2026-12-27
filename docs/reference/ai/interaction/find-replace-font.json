@@ -71,51 +71,61 @@
       "controls": [
         {
           "label": "文档中的字体",
+          "english": "Fonts in Document",
           "value": "0 项，缺少字体 0",
           "rect": [22.0, 70.67, 290.0, 92.67]
         },
         {
           "label": "替换字体来自",
+          "english": "Replace With Fonts From",
           "value": "最近使用",
           "rect": [113.33, 192.0, 90.0, 21.33]
         },
         {
           "label": "列表选项",
+          "english": "List options",
           "value": "列表图形",
           "rect": [294.67, 230.0, 10.67, 8.67]
         },
         {
           "label": "替换字体列表",
+          "english": "Replacement font list",
           "value": "首行已选，显示样式预览",
           "rect": [22.0, 250.0, 290.0, 130.0]
         },
         {
           "label": "查找",
+          "english": "Find",
           "value": "可见",
           "rect": [322.0, 52.0, 122.0, 21.33]
         },
         {
           "label": "更改",
+          "english": "Change",
           "value": "可见",
           "rect": [322.0, 82.67, 122.0, 21.33]
         },
         {
           "label": "全部更改",
+          "english": "Change All",
           "value": "可见",
           "rect": [322.0, 114.0, 122.0, 21.33]
         },
         {
           "label": "存储列表…",
+          "english": "Save List...",
           "value": "可见",
           "rect": [322.0, 144.67, 122.0, 21.33]
         },
         {
           "label": "添加字体",
+          "english": "Add Fonts",
           "value": "灰显，未点",
           "rect": [322.0, 176.0, 122.0, 21.33]
         },
         {
           "label": "完成",
+          "english": "Done",
           "value": "蓝色",
           "rect": [352.0, 476.0, 92.67, 26.0]
         }
@@ -178,51 +188,61 @@
       "controls": [
         {
           "label": "文档中的字体",
+          "english": "Fonts in Document",
           "value": "0 项，缺少字体 0",
           "rect": [22.0, 70.67, 290.0, 92.67]
         },
         {
           "label": "替换字体来自",
+          "english": "Replace With Fonts From",
           "value": "最近使用",
           "rect": [113.33, 192.0, 90.0, 21.33]
         },
         {
           "label": "列表选项",
+          "english": "List options",
           "value": "列表图形",
           "rect": [294.67, 230.0, 10.67, 8.67]
         },
         {
           "label": "替换字体列表",
+          "english": "Replacement font list",
           "value": "首行已选，显示样式预览",
           "rect": [22.0, 250.0, 290.0, 130.0]
         },
         {
           "label": "查找",
+          "english": "Find",
           "value": "可见",
           "rect": [322.0, 52.0, 122.0, 21.33]
         },
         {
           "label": "更改",
+          "english": "Change",
           "value": "可见",
           "rect": [322.0, 82.67, 122.0, 21.33]
         },
         {
           "label": "全部更改",
+          "english": "Change All",
           "value": "可见",
           "rect": [322.0, 114.0, 122.0, 21.33]
         },
         {
           "label": "存储列表…",
+          "english": "Save List...",
           "value": "可见",
           "rect": [322.0, 144.67, 122.0, 21.33]
         },
         {
           "label": "添加字体",
+          "english": "Add Fonts",
           "value": "灰显，未点",
           "rect": [322.0, 176.0, 122.0, 21.33]
         },
         {
           "label": "完成",
+          "english": "Done",
           "value": "蓝色",
           "rect": [352.0, 476.0, 92.67, 26.0]
         }
@@ -308,51 +328,61 @@
       "controls": [
         {
           "label": "文档中的字体",
+          "english": "Fonts in Document",
           "value": "0 项，缺少字体 0",
           "rect": [22.0, 70.67, 544.0, 92.67]
         },
         {
           "label": "替换字体来自",
+          "english": "Replace With Fonts From",
           "value": "最近使用",
           "rect": [113.33, 192.0, 90.0, 21.33]
         },
         {
           "label": "列表选项",
+          "english": "List options",
           "value": "列表图形",
           "rect": [548.67, 230.0, 10.67, 8.67]
         },
         {
           "label": "替换字体列表",
+          "english": "Replacement font list",
           "value": "首行已选，显示样式预览",
           "rect": [22.0, 250.0, 544.0, 300.0]
         },
         {
           "label": "查找",
+          "english": "Find",
           "value": "可见",
           "rect": [576.0, 52.0, 148.67, 21.33]
         },
         {
           "label": "更改",
+          "english": "Change",
           "value": "可见",
           "rect": [576.0, 82.67, 122.0, 21.33]
         },
         {
           "label": "全部更改",
+          "english": "Change All",
           "value": "可见",
           "rect": [576.0, 114.0, 148.67, 21.33]
         },
         {
           "label": "存储列表…",
+          "english": "Save List...",
           "value": "可见",
           "rect": [576.0, 144.67, 148.67, 21.33]
         },
         {
           "label": "添加字体",
+          "english": "Add Fonts",
           "value": "灰显，未点",
           "rect": [576.0, 176.0, 148.67, 21.33]
         },
         {
           "label": "完成",
+          "english": "Done",
           "value": "蓝色",
           "rect": [632.0, 624.0, 92.67, 26.0]
         }
@@ -431,5 +461,6 @@
       "result": "关闭窗口，回到文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

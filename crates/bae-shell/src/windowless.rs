@@ -127,8 +127,6 @@ fn versions(stage: &Stage) -> Versions {
     layers.map(|l| (l.id().clone(), l.version())).collect()
 }
 
-const NO_FILE: &str =
-    "the project has no file yet: name one, as in app.project.save(new File(path))";
 const NOT_SAVED: &str = "the open project has changes that are not saved: save it first (app.project.save()), or give them up with app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES)";
 
 impl Projects {
@@ -160,11 +158,17 @@ impl Projects {
     fn is_open(&self, project: &Project, ae: Option<AepSource>) {
         let location = project.location();
         bae_model::asset::project_is_at(location.map(bae_model::asset::Place::of));
-        let file = ae.as_ref().map(AepSource::path).or(location);
+        let (converted, file) = match &ae {
+            Some(source) => (source.converted().is_some(), Some(source.path())),
+            None => (false, location),
+        };
+        // One of an older After Effects has no file of its own yet.
+        let file = file.filter(|_| !converted);
         self.desktop.project_file().set(file.map(Path::to_owned));
         self.frames.set_project(project);
         self.open.lock().unwrap().ae = ae;
         self.is_saved(&project.stage);
+        self.desktop.project_file().set_dirty(converted);
     }
 
     /// `stage`, the open project, is in its file as it is now.
@@ -222,7 +226,10 @@ impl Projects {
         let here = file.get();
         let target = match to {
             Some(to) => files::place_for_script(to, here.as_deref())?,
-            None => here.ok_or(NO_FILE)?,
+            None => here.ok_or_else(|| {
+                let open = self.open.lock().unwrap();
+                files::no_file(open.ae.as_ref().and_then(AepSource::converted))
+            })?,
         };
         if !files::is_ae_project(&target) {
             return self.save_bae(ws, Some(&target));
@@ -239,7 +246,8 @@ impl Projects {
     /// Saves the project as BAE's own to `target`, or where it is.
     fn save_bae(&self, ws: &mut WorkspaceMut<'_>, target: Option<&Path>) -> Result<String, String> {
         let before = ws.project.location().map(Path::to_owned);
-        let target = target.or(before.as_deref()).ok_or(NO_FILE)?.to_owned();
+        let target = target.or(before.as_deref());
+        let target = target.ok_or_else(|| files::no_file(None))?.to_owned();
         let left_out = bae_package::embed::save_as(ws.project, &target)
             .map_err(|error| crate::file_error::describe_save_error(&target, &error))?;
         let place = ws.project.location().map(Path::to_owned);
@@ -302,7 +310,10 @@ impl ScriptHost for Projects {
     }
 
     fn changed(&self, ws: &WorkspaceMut<'_>) {
-        let unsaved = self.unsaved(&ws.project.stage);
+        let open = self.open.lock().unwrap();
+        let converted = open.ae.as_ref().and_then(AepSource::converted).is_some();
+        drop(open);
+        let unsaved = converted || self.unsaved(&ws.project.stage);
         self.desktop.project_file().set_dirty(unsaved);
     }
 }

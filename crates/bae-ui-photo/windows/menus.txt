@@ -866,7 +866,7 @@ menubar ps.menus "Menu Bar" "菜单栏"
     item brush_settings "Brush Settings" "画笔设置" key=F5 opens=ps.brush_settings
     item canvas_hud "Canvas HUD" "画布 HUD"
     item gradients "Gradients" "渐变" opens=ps.gradients
-    item window_history "History" "历史记录" opens=panel:history
+    item window_history "History" "历史记录" opens=panel:ps.history
     item paths "Paths" "路径" opens=ps.paths
     item swatches "Swatches" "色板" opens=ps.swatches
     item timeline "Timeline" "时间轴" opens=ps.timeline

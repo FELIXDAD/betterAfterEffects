@@ -5,11 +5,14 @@
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
 mod appearance;
+mod artboards;
 mod canvas;
 mod craft;
 mod documents;
 mod i18n;
+mod info;
 mod layers;
+mod live;
 mod names;
 mod objects;
 mod open;
@@ -160,6 +163,13 @@ const VIEWS: &[&str] = &[
     canvas::ids::FIT_ALL,
     canvas::ids::ACTUAL_SIZE,
     canvas::ids::RULERS,
+    canvas::ids::SMART_GUIDES,
+    canvas::ids::SNAP_TO_POINT,
+    canvas::ids::GUIDES_SHOW,
+    canvas::ids::GUIDES_LOCK,
+    canvas::ids::GUIDES_MAKE,
+    canvas::ids::GUIDES_RELEASE,
+    canvas::ids::GUIDES_CLEAR,
 ];
 
 /// Whether this module does it.
@@ -267,6 +277,8 @@ const ZH: &[(&str, &str)] = &[
     ("Align Objects", "对齐对象"),
     ("Change Appearance", "更改外观"),
     ("Edit Outline", "编辑路径"),
+    ("Cut Path", "剪切路径"),
+    ("Shape Builder", "形状生成器"),
     ("Edit Text", "编辑文字"),
     ("Text Style", "文字样式"),
     ("Arrange Objects", "排列对象"),

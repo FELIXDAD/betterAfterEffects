@@ -9,7 +9,7 @@
     "display": "3840 × 2160，150%",
     "capturedDate": "2026-12-27"
   },
-  "status": "按效果清单顺序列出实机入口。索引只统计菜单去向，有关默认值、坐标、撤销和未测项见各页。所有截图仅在采集机保存。",
+  "status": "119 个入口对应 178 个实测编号。48 项打开选项窗，48 项进入滤镜库，5 项展开 3D 和材质面板，1 项打开本地文件选择器，17 项未见选项窗口。",
   "effects": [
     {
       "order": 1,
@@ -23,6 +23,14 @@
       "cases": [
         "AI-FXNOW-003",
         "AI-FXNOW-004"
+      ],
+      "englishPath": "Effect ▸ Apply Last Effect",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        2.0,
+        300.0,
+        23.33
       ]
     },
     {
@@ -37,6 +45,14 @@
       "cases": [
         "AI-FXNOW-005",
         "AI-FXNOW-006"
+      ],
+      "englishPath": "Effect ▸ Last Effect",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        25.33,
+        300.0,
+        23.33
       ]
     },
     {
@@ -51,6 +67,20 @@
       "cases": [
         "AI-RASTERSET-001",
         "AI-RASTERSET-002"
+      ],
+      "englishPath": "Effect ▸ Document Raster Effects Settings...",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        56.0,
+        300.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "document-raster-effects-settings.png",
+      "size": [
+        368.0,
+        485.33
       ]
     },
     {
@@ -65,6 +95,20 @@
       "cases": [
         "AI-FX3D-001",
         "AI-FX3D-002"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ Extrude & Bevel...",
+      "menuState": "menu-effect-01",
+      "menuRect": [
+        2.0,
+        2.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-004",
+      "screenshot": "effect-004.png",
+      "size": [
+        242.0,
+        501.33
       ]
     },
     {
@@ -79,6 +123,20 @@
       "cases": [
         "AI-FX3D-003",
         "AI-FX3D-004"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ Revolve...",
+      "menuState": "menu-effect-01",
+      "menuRect": [
+        2.0,
+        25.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-005",
+      "screenshot": "effect-005.png",
+      "size": [
+        242.0,
+        501.33
       ]
     },
     {
@@ -93,6 +151,20 @@
       "cases": [
         "AI-FX3D-005",
         "AI-FX3D-006"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ Inflate...",
+      "menuState": "menu-effect-01",
+      "menuRect": [
+        2.0,
+        48.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-006",
+      "screenshot": "effect-006.png",
+      "size": [
+        242.0,
+        501.33
       ]
     },
     {
@@ -107,6 +179,20 @@
       "cases": [
         "AI-FX3D-007",
         "AI-FX3D-008"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ Rotate...",
+      "menuState": "menu-effect-01",
+      "menuRect": [
+        2.0,
+        72.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-007",
+      "screenshot": "effect-007.png",
+      "size": [
+        242.0,
+        501.33
       ]
     },
     {
@@ -121,6 +207,20 @@
       "cases": [
         "AI-FX3D-009",
         "AI-FX3D-010"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ Materials...",
+      "menuState": "menu-effect-01",
+      "menuRect": [
+        2.0,
+        95.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-008",
+      "screenshot": "effect-008.png",
+      "size": [
+        242.0,
+        501.33
       ]
     },
     {
@@ -136,6 +236,20 @@
         "AI-EXTRUDE3D-001",
         "AI-EXTRUDE3D-002",
         "AI-EXTRUDE3D-003"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ 3D (Classic) ▸ Extrude & Bevel (Classic)...",
+      "menuState": "menu-effect-01-01",
+      "menuRect": [
+        2.0,
+        2.0,
+        216.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "extrude-and-bevel-classic.png",
+      "size": [
+        532.0,
+        445.33
       ]
     },
     {
@@ -151,6 +265,20 @@
         "AI-REVOLVE3D-001",
         "AI-REVOLVE3D-002",
         "AI-REVOLVE3D-003"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ 3D (Classic) ▸ Revolve (Classic)...",
+      "menuState": "menu-effect-01-01",
+      "menuRect": [
+        2.0,
+        25.33,
+        216.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "revolve-classic.png",
+      "size": [
+        532.0,
+        462.67
       ]
     },
     {
@@ -166,6 +294,20 @@
         "AI-ROTATE3D-001",
         "AI-ROTATE3D-002",
         "AI-ROTATE3D-003"
+      ],
+      "englishPath": "Effect ▸ 3D and Materials ▸ 3D (Classic) ▸ Rotate (Classic)...",
+      "menuState": "menu-effect-01-01",
+      "menuRect": [
+        2.0,
+        48.67,
+        216.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "rotate-classic.png",
+      "size": [
+        532.0,
+        360.67
       ]
     },
     {
@@ -180,6 +322,20 @@
       "cases": [
         "AI-FXSVG-001",
         "AI-FXSVG-002"
+      ],
+      "englishPath": "Effect ▸ SVG Filters ▸ Apply SVG Filter...",
+      "menuState": "menu-effect-02",
+      "menuRect": [
+        2.0,
+        2.0,
+        188.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "apply-svg-filter.png",
+      "size": [
+        320.67,
+        263.33
       ]
     },
     {
@@ -194,6 +350,20 @@
       "cases": [
         "AI-IMPORTSVG-001",
         "AI-IMPORTSVG-002"
+      ],
+      "englishPath": "Effect ▸ SVG Filters ▸ Import SVG Filter...",
+      "menuState": "menu-effect-02",
+      "menuRect": [
+        2.0,
+        25.33,
+        188.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "import-svg-filter.png",
+      "size": [
+        1200.0,
+        720.0
       ]
     },
     {
@@ -207,6 +377,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-001"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Arc...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        2.0,
+        146.0,
+        23.33
+      ],
+      "state": "effect-014",
+      "screenshot": "effect-014.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -220,6 +404,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-002"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Arc Lower...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        25.33,
+        146.0,
+        23.33
+      ],
+      "state": "effect-015",
+      "screenshot": "effect-015.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -233,6 +431,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-003"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Arc Upper...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        48.67,
+        146.0,
+        23.33
+      ],
+      "state": "effect-016",
+      "screenshot": "effect-016.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -246,6 +458,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-004"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Arch...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        72.0,
+        146.0,
+        23.33
+      ],
+      "state": "effect-017",
+      "screenshot": "effect-017.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -259,6 +485,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-005"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Bulge...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        95.33,
+        146.0,
+        23.33
+      ],
+      "state": "effect-018",
+      "screenshot": "effect-018.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -272,6 +512,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-006"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Shell Lower...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        118.67,
+        146.0,
+        23.33
+      ],
+      "state": "effect-019",
+      "screenshot": "effect-019.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -285,6 +539,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-007"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Shell Upper...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        142.0,
+        146.0,
+        23.33
+      ],
+      "state": "effect-020",
+      "screenshot": "effect-020.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -298,6 +566,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-008"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Flag...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        165.33,
+        146.0,
+        23.33
+      ],
+      "state": "effect-021",
+      "screenshot": "effect-021.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -311,6 +593,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-009"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Wave...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        188.67,
+        146.0,
+        23.33
+      ],
+      "state": "effect-022",
+      "screenshot": "effect-022.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -324,6 +620,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-010"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Fish...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        212.0,
+        146.0,
+        23.33
+      ],
+      "state": "effect-023",
+      "screenshot": "effect-023.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -337,6 +647,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-011"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Rise...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        235.33,
+        146.0,
+        23.33
+      ],
+      "state": "effect-024",
+      "screenshot": "effect-024.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -350,6 +674,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-012"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Fisheye...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        258.67,
+        146.0,
+        23.33
+      ],
+      "state": "effect-025",
+      "screenshot": "effect-025.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -363,6 +701,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-013"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Inflate...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        282.0,
+        146.0,
+        23.33
+      ],
+      "state": "effect-026",
+      "screenshot": "effect-026.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -376,6 +728,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-014"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Squeeze...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        305.33,
+        146.0,
+        23.33
+      ],
+      "state": "effect-027",
+      "screenshot": "effect-027.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -389,6 +755,20 @@
       "record": "warp-options.md",
       "cases": [
         "AI-WARPOPT-015"
+      ],
+      "englishPath": "Effect ▸ Warp ▸ Twist...",
+      "menuState": "menu-effect-03",
+      "menuRect": [
+        2.0,
+        328.67,
+        146.0,
+        23.33
+      ],
+      "state": "effect-028",
+      "screenshot": "effect-028.png",
+      "size": [
+        388.0,
+        313.33
       ]
     },
     {
@@ -403,6 +783,20 @@
       "cases": [
         "AI-FXTRANSFORM-001",
         "AI-FXTRANSFORM-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Transform...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        2.0,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "transform-effect.png",
+      "size": [
+        432.67,
+        596.67
       ]
     },
     {
@@ -417,6 +811,20 @@
       "cases": [
         "AI-FXTWEAK-001",
         "AI-FXTWEAK-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Tweak...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        25.33,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "tweak-effect.png",
+      "size": [
+        336.67,
+        372.67
       ]
     },
     {
@@ -431,6 +839,20 @@
       "cases": [
         "AI-FXTWIST-001",
         "AI-FXTWIST-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Twist...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        48.67,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "twist-effect.png",
+      "size": [
+        320.67,
+        158.67
       ]
     },
     {
@@ -445,6 +867,20 @@
       "cases": [
         "AI-FXPUCKER-001",
         "AI-FXPUCKER-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Pucker & Bloat...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        72.0,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "pucker-and-bloat.png",
+      "size": [
+        358.67,
+        167.33
       ]
     },
     {
@@ -459,6 +895,20 @@
       "cases": [
         "AI-FXZIGZAG-001",
         "AI-FXZIGZAG-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Zig Zag...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        95.33,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "zig-zag.png",
+      "size": [
+        402.0,
+        322.67
       ]
     },
     {
@@ -473,6 +923,20 @@
       "cases": [
         "AI-FXROUGH-001",
         "AI-FXROUGH-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Roughen...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        118.67,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "roughen-effect.png",
+      "size": [
+        430.0,
+        322.67
       ]
     },
     {
@@ -487,6 +951,20 @@
       "cases": [
         "AI-FXFREEDISTORT-001",
         "AI-FXFREEDISTORT-002"
+      ],
+      "englishPath": "Effect ▸ Distort & Transform ▸ Free Distort...",
+      "menuState": "menu-effect-04",
+      "menuRect": [
+        2.0,
+        142.0,
+        168.67,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "free-distort.png",
+      "size": [
+        348.67,
+        347.33
       ]
     },
     {
@@ -501,6 +979,20 @@
       "cases": [
         "AI-FXOFFSET-001",
         "AI-FXOFFSET-002"
+      ],
+      "englishPath": "Effect ▸ Path ▸ Offset Path...",
+      "menuState": "menu-effect-05",
+      "menuRect": [
+        2.0,
+        2.0,
+        163.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "offset-path-effect.png",
+      "size": [
+        320.67,
+        220.67
       ]
     },
     {
@@ -515,6 +1007,14 @@
       "cases": [
         "AI-FXNOW-001",
         "AI-FXNOW-002"
+      ],
+      "englishPath": "Effect ▸ Path ▸ Outline Object",
+      "menuState": "menu-effect-05",
+      "menuRect": [
+        2.0,
+        25.33,
+        163.33,
+        23.33
       ]
     },
     {
@@ -529,6 +1029,14 @@
       "cases": [
         "AI-FXNOW-007",
         "AI-FXNOW-008"
+      ],
+      "englishPath": "Effect ▸ Path ▸ Outline Stroke",
+      "menuState": "menu-effect-05",
+      "menuRect": [
+        2.0,
+        48.67,
+        163.33,
+        23.33
       ]
     },
     {
@@ -543,6 +1051,14 @@
       "cases": [
         "AI-FXNOW-013",
         "AI-FXNOW-014"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Add",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        2.0,
+        172.67,
+        23.33
       ]
     },
     {
@@ -557,6 +1073,14 @@
       "cases": [
         "AI-FXNOW-015",
         "AI-FXNOW-016"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Intersect",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        25.33,
+        172.67,
+        23.33
       ]
     },
     {
@@ -571,6 +1095,14 @@
       "cases": [
         "AI-FXNOW-017",
         "AI-FXNOW-018"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Exclude",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        48.67,
+        172.67,
+        23.33
       ]
     },
     {
@@ -585,6 +1117,14 @@
       "cases": [
         "AI-FXNOW-019",
         "AI-FXNOW-020"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Subtract",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        72.0,
+        172.67,
+        23.33
       ]
     },
     {
@@ -599,6 +1139,14 @@
       "cases": [
         "AI-FXNOW-021",
         "AI-FXNOW-022"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Minus Back",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        95.33,
+        172.67,
+        23.33
       ]
     },
     {
@@ -613,6 +1161,14 @@
       "cases": [
         "AI-FXNOW-023",
         "AI-FXNOW-024"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Divide",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        118.67,
+        172.67,
+        23.33
       ]
     },
     {
@@ -627,6 +1183,14 @@
       "cases": [
         "AI-FXNOW-025",
         "AI-FXNOW-026"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Trim",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        142.0,
+        172.67,
+        23.33
       ]
     },
     {
@@ -641,6 +1205,14 @@
       "cases": [
         "AI-FXNOW-027",
         "AI-FXNOW-028"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Merge",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        165.33,
+        172.67,
+        23.33
       ]
     },
     {
@@ -655,6 +1227,14 @@
       "cases": [
         "AI-FXNOW-029",
         "AI-FXNOW-030"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Crop",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        188.67,
+        172.67,
+        23.33
       ]
     },
     {
@@ -669,6 +1249,14 @@
       "cases": [
         "AI-FXNOW-031",
         "AI-FXNOW-032"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Outline",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        212.0,
+        172.67,
+        23.33
       ]
     },
     {
@@ -683,6 +1271,14 @@
       "cases": [
         "AI-FXNOW-033",
         "AI-FXNOW-034"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Hard Mix",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        235.33,
+        172.67,
+        23.33
       ]
     },
     {
@@ -693,10 +1289,24 @@
         "ai:effect/Live Pathfinder Soft Mix",
         "ai:menu/Live Pathfinder Soft Mix"
       ],
-      "record": "pathfinder-options.md",
+      "record": "pathfinder-effect-options.md",
       "cases": [
         "AI-FXPATH-001",
         "AI-FXPATH-002"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Soft Mix...",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        258.67,
+        172.67,
+        23.33
+      ],
+      "state": "effect-050",
+      "screenshot": "effect-050.png",
+      "size": [
+        424.0,
+        548.67
       ]
     },
     {
@@ -707,10 +1317,24 @@
         "ai:effect/Live Pathfinder Trap",
         "ai:menu/Live Pathfinder Trap"
       ],
-      "record": "pathfinder-options.md",
+      "record": "pathfinder-effect-options.md",
       "cases": [
         "AI-FXPATH-003",
         "AI-FXPATH-004"
+      ],
+      "englishPath": "Effect ▸ Pathfinder ▸ Trap...",
+      "menuState": "menu-effect-06",
+      "menuRect": [
+        2.0,
+        282.0,
+        172.67,
+        23.33
+      ],
+      "state": "effect-051",
+      "screenshot": "effect-051.png",
+      "size": [
+        424.0,
+        548.67
       ]
     },
     {
@@ -724,6 +1348,20 @@
       "record": "convert-to-shape.md",
       "cases": [
         "AI-CONVERTSHAPE-001"
+      ],
+      "englishPath": "Effect ▸ Convert to Shape ▸ Rectangle...",
+      "menuState": "menu-effect-07",
+      "menuRect": [
+        2.0,
+        2.0,
+        158.67,
+        23.33
+      ],
+      "state": "effect-052",
+      "screenshot": "effect-052.png",
+      "size": [
+        320.67,
+        359.33
       ]
     },
     {
@@ -737,6 +1375,20 @@
       "record": "convert-to-shape.md",
       "cases": [
         "AI-CONVERTSHAPE-002"
+      ],
+      "englishPath": "Effect ▸ Convert to Shape ▸ Rounded Rectangle...",
+      "menuState": "menu-effect-07",
+      "menuRect": [
+        2.0,
+        25.33,
+        158.67,
+        23.33
+      ],
+      "state": "effect-053",
+      "screenshot": "effect-053.png",
+      "size": [
+        320.67,
+        359.33
       ]
     },
     {
@@ -750,6 +1402,20 @@
       "record": "convert-to-shape.md",
       "cases": [
         "AI-CONVERTSHAPE-003"
+      ],
+      "englishPath": "Effect ▸ Convert to Shape ▸ Ellipse...",
+      "menuState": "menu-effect-07",
+      "menuRect": [
+        2.0,
+        48.67,
+        158.67,
+        23.33
+      ],
+      "state": "effect-054",
+      "screenshot": "effect-054.png",
+      "size": [
+        320.67,
+        359.33
       ]
     },
     {
@@ -764,6 +1430,20 @@
       "cases": [
         "AI-FXINNER-001",
         "AI-FXINNER-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Inner Glow...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        2.0,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "inner-glow.png",
+      "size": [
+        320.67,
+        245.33
       ]
     },
     {
@@ -778,6 +1458,20 @@
       "cases": [
         "AI-FXROUND-001",
         "AI-FXROUND-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Round Corners...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        25.33,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "round-corners-effect.png",
+      "size": [
+        320.67,
+        158.67
       ]
     },
     {
@@ -792,6 +1486,20 @@
       "cases": [
         "AI-FXOUTER-001",
         "AI-FXOUTER-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Outer Glow...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        48.67,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "outer-glow.png",
+      "size": [
+        320.67,
+        220.67
       ]
     },
     {
@@ -806,6 +1514,20 @@
       "cases": [
         "AI-FXSHADOW-001",
         "AI-FXSHADOW-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Drop Shadow...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        72.0,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "drop-shadow.png",
+      "size": [
+        366.67,
+        313.33
       ]
     },
     {
@@ -820,6 +1542,20 @@
       "cases": [
         "AI-FXSCRIBBLE-001",
         "AI-FXSCRIBBLE-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Scribble...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        95.33,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "scribble-options.png",
+      "size": [
+        432.67,
+        553.33
       ]
     },
     {
@@ -834,6 +1570,20 @@
       "cases": [
         "AI-FXFEATHER-001",
         "AI-FXFEATHER-002"
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Feather...",
+      "menuState": "menu-effect-08",
+      "menuRect": [
+        2.0,
+        118.67,
+        147.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "feather-effect.png",
+      "size": [
+        320.67,
+        158.67
       ]
     },
     {
@@ -848,6 +1598,20 @@
       "cases": [
         "AI-FXRASTER-001",
         "AI-FXRASTER-002"
+      ],
+      "englishPath": "Effect ▸ Rasterize...",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        203.33,
+        300.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "rasterize-effect.png",
+      "size": [
+        482.0,
+        411.33
       ]
     },
     {
@@ -862,6 +1626,14 @@
       "cases": [
         "AI-FXNOW-009",
         "AI-FXNOW-010"
+      ],
+      "englishPath": "Effect ▸ Crop Marks",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        226.67,
+        300.0,
+        23.33
       ]
     },
     {
@@ -878,7 +1650,22 @@
         "AI-GALLERY-049",
         "AI-GALLERY-050",
         "AI-GALLERY-051"
-      ]
+      ],
+      "englishPath": "Effect ▸ Effect Gallery...",
+      "menuState": "menu-effect-ab",
+      "menuRect": [
+        2.0,
+        374.0,
+        300.0,
+        23.33
+      ],
+      "state": "effect-063",
+      "screenshot": "effect-063.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "滤镜库"
     },
     {
       "order": 64,
@@ -892,6 +1679,20 @@
       "cases": [
         "AI-FXHALFTONE-001",
         "AI-FXHALFTONE-002"
+      ],
+      "englishPath": "Effect ▸ Pixelate ▸ Color Halftone...",
+      "menuState": "menu-effect-09",
+      "menuRect": [
+        2.0,
+        2.0,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "color-halftone.png",
+      "size": [
+        388.67,
+        247.33
       ]
     },
     {
@@ -906,6 +1707,20 @@
       "cases": [
         "AI-FXCRYSTAL-001",
         "AI-FXCRYSTAL-002"
+      ],
+      "englishPath": "Effect ▸ Pixelate ▸ Crystallize...",
+      "menuState": "menu-effect-09",
+      "menuRect": [
+        2.0,
+        25.33,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "crystallize.png",
+      "size": [
+        472.0,
+        377.33
       ]
     },
     {
@@ -920,6 +1735,20 @@
       "cases": [
         "AI-FXPOINT-001",
         "AI-FXPOINT-002"
+      ],
+      "englishPath": "Effect ▸ Pixelate ▸ Pointillize...",
+      "menuState": "menu-effect-09",
+      "menuRect": [
+        2.0,
+        48.67,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "pointillize.png",
+      "size": [
+        472.0,
+        377.33
       ]
     },
     {
@@ -934,6 +1763,20 @@
       "cases": [
         "AI-FXMEZZO-001",
         "AI-FXMEZZO-002"
+      ],
+      "englishPath": "Effect ▸ Pixelate ▸ Mezzotint...",
+      "menuState": "menu-effect-09",
+      "menuRect": [
+        2.0,
+        72.0,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "mezzotint.png",
+      "size": [
+        420.67,
+        365.33
       ]
     },
     {
@@ -947,7 +1790,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-002"
-      ]
+      ],
+      "englishPath": "Effect ▸ Distort ▸ Diffuse Glow...",
+      "menuState": "menu-effect-10",
+      "menuRect": [
+        2.0,
+        2.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-068",
+      "screenshot": "effect-068.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "扩散亮光"
     },
     {
       "order": 69,
@@ -960,7 +1818,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-003"
-      ]
+      ],
+      "englishPath": "Effect ▸ Distort ▸ Ocean Ripple...",
+      "menuState": "menu-effect-10",
+      "menuRect": [
+        2.0,
+        25.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-069",
+      "screenshot": "effect-069.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "海洋波纹"
     },
     {
       "order": 70,
@@ -973,7 +1846,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-004"
-      ]
+      ],
+      "englishPath": "Effect ▸ Distort ▸ Glass...",
+      "menuState": "menu-effect-10",
+      "menuRect": [
+        2.0,
+        48.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-070",
+      "screenshot": "effect-070.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "玻璃"
     },
     {
       "order": 71,
@@ -987,6 +1875,20 @@
       "cases": [
         "AI-FXRADIAL-001",
         "AI-FXRADIAL-002"
+      ],
+      "englishPath": "Effect ▸ Blur ▸ Radial Blur...",
+      "menuState": "menu-effect-11",
+      "menuRect": [
+        2.0,
+        2.0,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "radial-blur.png",
+      "size": [
+        288.67,
+        285.33
       ]
     },
     {
@@ -1001,6 +1903,20 @@
       "cases": [
         "AI-FXSMART-001",
         "AI-FXSMART-002"
+      ],
+      "englishPath": "Effect ▸ Blur ▸ Smart Blur...",
+      "menuState": "menu-effect-11",
+      "menuRect": [
+        2.0,
+        25.33,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "smart-blur.png",
+      "size": [
+        424.67,
+        503.33
       ]
     },
     {
@@ -1015,6 +1931,20 @@
       "cases": [
         "AI-FXGAUSS-001",
         "AI-FXGAUSS-002"
+      ],
+      "englishPath": "Effect ▸ Blur ▸ Gaussian Blur...",
+      "menuState": "menu-effect-11",
+      "menuRect": [
+        2.0,
+        48.67,
+        141.33,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "gaussian-blur.png",
+      "size": [
+        310.67,
+        158.67
       ]
     },
     {
@@ -1028,7 +1958,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-005"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Spatter...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        2.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-074",
+      "screenshot": "effect-074.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "喷溅"
     },
     {
       "order": 75,
@@ -1041,7 +1986,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-006"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Sprayed Strokes...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        25.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-075",
+      "screenshot": "effect-075.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "喷色描边"
     },
     {
       "order": 76,
@@ -1054,7 +2014,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-007"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Ink Outlines...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        48.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-076",
+      "screenshot": "effect-076.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "墨水轮廓"
     },
     {
       "order": 77,
@@ -1067,7 +2042,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-008"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Accented Edges...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        72.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-077",
+      "screenshot": "effect-077.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "强化的边缘"
     },
     {
       "order": 78,
@@ -1080,7 +2070,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-009"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Angled Strokes...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        95.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-078",
+      "screenshot": "effect-078.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "成角的线条"
     },
     {
       "order": 79,
@@ -1093,7 +2098,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-010"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Dark Strokes...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        118.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-079",
+      "screenshot": "effect-079.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "深色线条"
     },
     {
       "order": 80,
@@ -1106,7 +2126,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-011"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Sumi-e...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        142.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-080",
+      "screenshot": "effect-080.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "烟灰墨"
     },
     {
       "order": 81,
@@ -1119,7 +2154,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-012"
-      ]
+      ],
+      "englishPath": "Effect ▸ Brush Strokes ▸ Crosshatch...",
+      "menuState": "menu-effect-12",
+      "menuRect": [
+        2.0,
+        165.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-081",
+      "screenshot": "effect-081.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "阴影线"
     },
     {
       "order": 82,
@@ -1132,7 +2182,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-013"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Note Paper...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        2.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-082",
+      "screenshot": "effect-082.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "便条纸"
     },
     {
       "order": 83,
@@ -1145,7 +2210,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-014"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Halftone Pattern...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        25.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-083",
+      "screenshot": "effect-083.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "半调图案"
     },
     {
       "order": 84,
@@ -1158,7 +2238,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-015"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Stamp...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        48.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-084",
+      "screenshot": "effect-084.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "图章"
     },
     {
       "order": 85,
@@ -1171,7 +2266,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-016"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Bas Relief...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        72.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-085",
+      "screenshot": "effect-085.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "基底凸现"
     },
     {
       "order": 86,
@@ -1184,7 +2294,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-017"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Photocopy...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        95.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-086",
+      "screenshot": "effect-086.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "影印"
     },
     {
       "order": 87,
@@ -1197,7 +2322,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-018"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Torn Edges...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        118.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-087",
+      "screenshot": "effect-087.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "撕边"
     },
     {
       "order": 88,
@@ -1210,7 +2350,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-019"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Water Paper...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        142.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-088",
+      "screenshot": "effect-088.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "水彩画纸"
     },
     {
       "order": 89,
@@ -1223,7 +2378,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-020"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Charcoal...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        165.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-089",
+      "screenshot": "effect-089.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "炭笔"
     },
     {
       "order": 90,
@@ -1236,7 +2406,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-021"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Conté Crayon...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        188.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-090",
+      "screenshot": "effect-090.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "炭精笔"
     },
     {
       "order": 91,
@@ -1249,7 +2434,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-022"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Plaster...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        212.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-091",
+      "screenshot": "effect-091.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "石膏效果"
     },
     {
       "order": 92,
@@ -1262,7 +2462,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-023"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Chalk & Charcoal...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        235.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-092",
+      "screenshot": "effect-092.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "粉笔和炭笔"
     },
     {
       "order": 93,
@@ -1275,7 +2490,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-024"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Graphic Pen...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        258.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-093",
+      "screenshot": "effect-093.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "绘图笔"
     },
     {
       "order": 94,
@@ -1288,7 +2518,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-025"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Reticulation...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        282.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-094",
+      "screenshot": "effect-094.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "网状"
     },
     {
       "order": 95,
@@ -1301,7 +2546,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-026"
-      ]
+      ],
+      "englishPath": "Effect ▸ Sketch ▸ Chrome...",
+      "menuState": "menu-effect-13",
+      "menuRect": [
+        2.0,
+        305.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-095",
+      "screenshot": "effect-095.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "铬黄渐变"
     },
     {
       "order": 96,
@@ -1314,7 +2574,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-027"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Patchwork...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        2.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-096",
+      "screenshot": "effect-096.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "拼缀图"
     },
     {
       "order": 97,
@@ -1327,7 +2602,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-028"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Stained Glass...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        25.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-097",
+      "screenshot": "effect-097.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "染色玻璃"
     },
     {
       "order": 98,
@@ -1340,7 +2630,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-029"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Texturizer...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        48.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-098",
+      "screenshot": "effect-098.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "纹理化"
     },
     {
       "order": 99,
@@ -1353,7 +2658,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-030"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Grain...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        72.0,
+        153.33,
+        23.33
+      ],
+      "state": "effect-099",
+      "screenshot": "effect-099.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "颗粒"
     },
     {
       "order": 100,
@@ -1366,7 +2686,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-031"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Mosaic Tiles...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        95.33,
+        153.33,
+        23.33
+      ],
+      "state": "effect-100",
+      "screenshot": "effect-100.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "马赛克拼贴"
     },
     {
       "order": 101,
@@ -1379,7 +2714,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-032"
-      ]
+      ],
+      "englishPath": "Effect ▸ Texture ▸ Craquelure...",
+      "menuState": "menu-effect-14",
+      "menuRect": [
+        2.0,
+        118.67,
+        153.33,
+        23.33
+      ],
+      "state": "effect-101",
+      "screenshot": "effect-101.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "龟裂缝"
     },
     {
       "order": 102,
@@ -1392,7 +2742,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-033"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Plastic Wrap...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        2.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-102",
+      "screenshot": "effect-102.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "塑料包装"
     },
     {
       "order": 103,
@@ -1405,7 +2770,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-034"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Fresco...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        25.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-103",
+      "screenshot": "effect-103.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "壁画"
     },
     {
       "order": 104,
@@ -1418,7 +2798,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-035"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Dry Brush...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        48.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-104",
+      "screenshot": "effect-104.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "干画笔"
     },
     {
       "order": 105,
@@ -1431,7 +2826,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-036"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Underpainting...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        72.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-105",
+      "screenshot": "effect-105.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "底纹效果"
     },
     {
       "order": 106,
@@ -1444,7 +2854,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-037"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Colored Pencil...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        95.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-106",
+      "screenshot": "effect-106.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "彩色铅笔"
     },
     {
       "order": 107,
@@ -1457,7 +2882,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-038"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Cutout...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        118.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-107",
+      "screenshot": "effect-107.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "木刻"
     },
     {
       "order": 108,
@@ -1470,7 +2910,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-039"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Watercolor...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        142.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-108",
+      "screenshot": "effect-108.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "水彩"
     },
     {
       "order": 109,
@@ -1483,7 +2938,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-040"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Poster Edges...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        165.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-109",
+      "screenshot": "effect-109.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "海报边缘"
     },
     {
       "order": 110,
@@ -1496,7 +2966,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-041"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Sponge...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        188.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-110",
+      "screenshot": "effect-110.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "海绵"
     },
     {
       "order": 111,
@@ -1509,7 +2994,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-042"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Smudge Stick...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        212.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-111",
+      "screenshot": "effect-111.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "涂抹棒"
     },
     {
       "order": 112,
@@ -1522,7 +3022,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-043"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Rough Pastels...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        235.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-112",
+      "screenshot": "effect-112.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "粗糙蜡笔"
     },
     {
       "order": 113,
@@ -1535,7 +3050,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-044"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Paint Daubs...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        258.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-113",
+      "screenshot": "effect-113.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "绘画涂抹"
     },
     {
       "order": 114,
@@ -1548,7 +3078,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-045"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Film Grain...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        282.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-114",
+      "screenshot": "effect-114.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "胶片颗粒"
     },
     {
       "order": 115,
@@ -1561,7 +3106,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-046"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Palette Knife...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        305.33,
+        141.33,
+        23.33
+      ],
+      "state": "effect-115",
+      "screenshot": "effect-115.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "调色刀"
     },
     {
       "order": 116,
@@ -1574,7 +3134,22 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-047"
-      ]
+      ],
+      "englishPath": "Effect ▸ Artistic ▸ Neon Glow...",
+      "menuState": "menu-effect-15",
+      "menuRect": [
+        2.0,
+        328.67,
+        141.33,
+        23.33
+      ],
+      "state": "effect-116",
+      "screenshot": "effect-116.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "霓虹灯光"
     },
     {
       "order": 117,
@@ -1588,6 +3163,14 @@
       "cases": [
         "AI-FXNOW-011",
         "AI-FXNOW-012"
+      ],
+      "englishPath": "Effect ▸ Video ▸ NTSC Colors",
+      "menuState": "menu-effect-16",
+      "menuRect": [
+        2.0,
+        2.0,
+        144.0,
+        23.33
       ]
     },
     {
@@ -1602,6 +3185,20 @@
       "cases": [
         "AI-FXDEINT-001",
         "AI-FXDEINT-002"
+      ],
+      "englishPath": "Effect ▸ Video ▸ De-Interlace...",
+      "menuState": "menu-effect-16",
+      "menuRect": [
+        2.0,
+        25.33,
+        144.0,
+        23.33
+      ],
+      "state": "normal",
+      "screenshot": "de-interlace.png",
+      "size": [
+        284.67,
+        169.33
       ]
     },
     {
@@ -1615,7 +3212,31 @@
       "record": "filter-gallery.md",
       "cases": [
         "AI-GALLERY-048"
-      ]
+      ],
+      "englishPath": "Effect ▸ Stylize ▸ Glowing Edges...",
+      "menuState": "menu-effect-17",
+      "menuRect": [
+        2.0,
+        2.0,
+        141.33,
+        23.33
+      ],
+      "state": "effect-119",
+      "screenshot": "effect-119.png",
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "windowTitle": "照亮边缘"
     }
-  ]
+  ],
+  "entryCounts": {
+    "无选项窗": 17,
+    "选项窗": 48,
+    "3D 和材质面板": 5,
+    "本地文件选择器": 1,
+    "滤镜库": 48
+  },
+  "verifiedOperationLinks": 178,
+  "method": "英文为菜单对照译名。menuState 对应 menu-effect.json 的状态名，menuRect 以该菜单左上角为原点。state 对应分表状态。size 是该入口截图宽高，物理像素除以 1.5。"
 }

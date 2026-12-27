@@ -119,131 +119,157 @@
       "controls": [
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [213.33, 52.0, 46.67, 20.0],
           "value": "未选"
         },
         {
           "label": "资源",
+          "english": "Assets",
           "rect": [260.0, 52.0, 46.0, 20.0],
           "value": "蓝字深底"
         },
         {
           "label": "缩略图区",
+          "english": "Thumbnail area",
           "rect": [22.0, 70.67, 476.67, 408.67],
           "value": "1 项"
         },
         {
           "label": "缩略图 / 列表",
+          "english": "Thumbnails / List",
           "rect": [22.0, 486.0, 45.33, 22.0],
           "value": "左侧选中"
         },
         {
           "label": "清除选区",
+          "english": "Clear Selection",
           "rect": [440.0, 486.0, 72.67, 21.33],
           "value": "描边"
         },
         {
           "label": "所有资源",
+          "english": "All Assets",
           "rect": [519.33, 90.67, 12.0, 12.0],
           "value": "勾选"
         },
         {
           "label": "导出至",
+          "english": "Export To",
           "rect": [518.67, 219.33, 176.0, 20.67],
           "value": "本地目录，值略"
         },
         {
           "label": "选目录",
+          "english": "Choose folder",
           "rect": [709.33, 224.67, 16.67, 14.0],
           "value": "文件夹图形"
         },
         {
           "label": "导出后打开位置",
+          "english": "Open Location after Export",
           "rect": [519.33, 250.67, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "创建子文件夹",
+          "english": "Create Subfolders",
           "rect": [519.33, 276.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "按缩放 / 格式",
+          "english": "By scale / format",
           "rect": [529.33, 300.67, 128.67, 13.33],
           "value": "缩放选中，均灰显"
         },
         {
           "label": "将 PDF 导出为",
+          "english": "Export PDF As",
           "rect": [614.0, 336.0, 192.67, 13.33],
           "value": "多个文件选中，均灰显"
         },
         {
           "label": "iOS / Android",
+          "english": "iOS / Android",
           "rect": [692.0, 366.67, 74.67, 14.67],
           "value": "并排"
         },
         {
           "label": "列表 / 格式设置",
+          "english": "List / Format Settings",
           "rect": [790.67, 365.33, 44.0, 16.0],
           "value": "两枚"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [517.33, 409.33, 66.0, 20.67],
           "value": "2x"
         },
         {
           "label": "后缀",
+          "english": "Suffix",
           "rect": [585.33, 409.33, 120.0, 20.67],
           "value": "@2x"
         },
         {
           "label": "格式",
+          "english": "Format",
           "rect": [706.67, 409.33, 84.0, 20.67],
           "value": "PNG"
         },
         {
           "label": "删除",
+          "english": "Delete",
           "rect": [796.0, 414.0, 10.67, 10.67],
           "value": "灰显"
         },
         {
           "label": "添加缩放",
+          "english": "Add Scale",
           "rect": [516.0, 434.67, 299.33, 24.67],
           "value": "加号在字前"
         },
         {
           "label": "前缀",
+          "english": "Prefix",
           "rect": [581.33, 486.0, 72.0, 21.33],
           "value": "空"
         },
         {
           "label": "选定数量 / 导出总数",
+          "english": "Selected / total exports",
           "rect": [350.0, 534.0, 162.67, 14.67],
           "value": "1 / 1"
         },
         {
           "label": "资源 1 缩略图",
+          "english": "Asset 1 thumbnail",
           "rect": [37.33, 82.67, 90.0, 90.67],
           "value": "蓝边，已选"
         },
         {
           "label": "缩略图勾选",
+          "english": "Thumbnail checkbox",
           "rect": [40.67, 152.0, 18.0, 18.0],
           "value": "已选"
         },
         {
           "label": "资源名",
+          "english": "Asset name",
           "rect": [41.33, 180.67, 38.0, 12.67],
           "value": "资源 1"
         },
         {
           "label": "导出资源",
+          "english": "Export Assets",
           "rect": [643.33, 528.67, 92.67, 26.67],
           "value": "蓝底"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [740.0, 528.67, 92.67, 26.67],
           "value": "描边"
         }
@@ -330,36 +356,43 @@
       "controls": [
         {
           "label": "资源 1",
+          "english": "Asset 1",
           "rect": [9.33, 50.0, 65.33, 65.33],
           "value": "蓝边，缩略图下有名称"
         },
         {
           "label": "导出设置",
+          "english": "Export Settings",
           "rect": [10.67, 266.0, 67.33, 12.67],
           "value": "展开"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [11.33, 327.33, 53.33, 20.67],
           "value": "2x"
         },
         {
           "label": "后缀",
+          "english": "Suffix",
           "rect": [66.67, 327.33, 89.33, 20.67],
           "value": "@2x"
         },
         {
           "label": "格式",
+          "english": "Format",
           "rect": [158.0, 327.33, 68.67, 20.67],
           "value": "PNG"
         },
         {
           "label": "添加缩放",
+          "english": "Add Scale",
           "rect": [12.67, 357.33, 237.33, 24.0],
           "value": "加号在字前"
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "rect": [185.33, 479.33, 68.0, 20.0],
           "value": "描边"
         }
@@ -507,5 +540,6 @@
       "result": "资源 1 在列表中并已勾选。选定数量和导出总数各为 1。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

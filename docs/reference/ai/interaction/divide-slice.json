@@ -77,67 +77,80 @@
     {
       "label": "水平划分为",
       "rect": [33.33, 52.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Divide Horizontally Into"
     },
     {
       "label": "纵向切片等分",
       "rect": [33.33, 81.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Evenly spaced rows"
     },
     {
       "label": "纵向数量",
       "rect": [53.33, 76.67, 97.33, 21.33],
-      "value": "1，全选"
+      "value": "1，全选",
+      "english": "Number of rows"
     },
     {
       "label": "按像素划分",
       "rect": [33.33, 112.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Divide by pixels"
     },
     {
       "label": "每片像素",
       "rect": [53.33, 108.0, 97.33, 21.33],
-      "value": "109"
+      "value": "109",
+      "english": "Pixels per slice"
     },
     {
       "label": "垂直划分为",
       "rect": [33.33, 160.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Divide Vertically Into"
     },
     {
       "label": "横向切片等分",
       "rect": [33.33, 188.0, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Evenly spaced columns"
     },
     {
       "label": "横向数量",
       "rect": [53.33, 184.0, 97.33, 21.33],
-      "value": "1"
+      "value": "1",
+      "english": "Number of columns"
     },
     {
       "label": "按像素划分",
       "rect": [33.33, 218.67, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Divide by pixels"
     },
     {
       "label": "每片像素",
       "rect": [53.33, 214.67, 97.33, 21.33],
-      "value": "163"
+      "value": "163",
+      "english": "Pixels per slice"
     },
     {
       "label": "预览",
       "rect": [23.33, 280.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 272.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 272.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -218,5 +231,6 @@
       "result": "路径数从 10 回到 9。重做项为新建切片。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

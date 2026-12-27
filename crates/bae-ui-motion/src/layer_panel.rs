@@ -263,7 +263,32 @@ pub(crate) fn open_clicked(
     cx.open_panel("layer");
 }
 
-fn camera_or_light(stage: &bae_model::Stage, layer: &PrimPath) -> bool {
+/// A paint or Roto Brush drag in the Composition panel on `layer` (or beside
+/// every layer), after AE's warning was shown: such a stroke is drawn in the
+/// Layer panel, so it opens there, and the status bar says so.
+pub(crate) fn open_for_painting(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    layer: Option<&PrimPath>,
+) {
+    let Some(layer) = layer else {
+        cx.notice(tr(crate::dialogs::LAYER_PANEL_TOOLS));
+        return;
+    };
+    {
+        let mut s = session.lock();
+        s.selected_layers = vec![layer.clone()];
+        s.layer_panel = Some(layer.clone());
+    }
+    let name = query::display_name_of(cx.stage, layer);
+    cx.notice(tr(OPENED_FOR_PAINTING).replace("{name}", &name));
+    cx.open_panel("layer");
+}
+
+const OPENED_FOR_PAINTING: &str =
+    "Paint and Object Matte strokes are drawn in the Layer panel. “{name}” is open there now.";
+
+pub(crate) fn camera_or_light(stage: &bae_model::Stage, layer: &PrimPath) -> bool {
     matches!(
         query::layer_kind(stage, layer).as_deref(),
         Some("camera" | "light")
@@ -369,7 +394,7 @@ impl Panel for LayerPanel {
         {
             self.roto.stop();
             let session = common::session(cx.resources);
-            if let Some(info) = common::active_comp(cx.stage, &session) {
+            if let Some(info) = self.comp(cx.stage, &session) {
                 let mut s = session.lock();
                 let sign = action
                     .params
@@ -401,7 +426,7 @@ impl Panel for LayerPanel {
         let next = action.id == crate::actions::ids::NEXT_KEY;
         if (next || action.id == crate::actions::ids::PREV_KEY) && !self.roto.stops.is_empty() {
             let session = common::session(cx.resources);
-            if let Some(info) = common::active_comp(cx.stage, &session) {
+            if let Some(info) = self.comp(cx.stage, &session) {
                 let mut s = session.lock();
                 crate::actions::jump_to_key_with(cx.stage, &mut s, &info, next, &self.roto.stops);
                 return true;
@@ -443,7 +468,7 @@ impl Panel for LayerPanel {
         let roto_tool = group == Group::Roto;
         self.roto.stops.clear();
         ui.allocate_rect(full, Sense::hover());
-        let info = common::active_comp(cx.stage, &session);
+        let info = self.comp(cx.stage, &session);
         let layer = self.layer(&session).filter(|l| cx.stage.prim(l).is_some());
         let (Some(info), Some(layer)) = (info, layer) else {
             self.roto.stop();
@@ -453,6 +478,14 @@ impl Panel for LayerPanel {
             return;
         };
         crate::tracker::follow(cx);
+        // Working in the panel brings its comp's Timeline to the front.
+        let pressed = ui.input(|i| {
+            let at = i.pointer.press_origin();
+            i.pointer.any_pressed() && at.is_some_and(|p| full.contains(p))
+        });
+        if pressed && session.lock().active_comp.as_ref() != Some(&info.path) {
+            session.lock().open_comp(&info.path);
+        }
         let time = session.lock().time(&info.path);
         let Some(comp) = self.evaluate(cx, &session, &info.path, time) else {
             return;
@@ -606,7 +639,7 @@ impl Panel for LayerPanel {
                 &opts,
                 selection && !roto_tool && !panning,
             );
-            self.roto.cursor(ui, area, &view, min);
+            self.roto.cursor(ui, area, &view, min, ready && !late);
             // Space pans whatever the tool (AE); a paint tool paints, a
             // Puppet tool places pins, otherwise a shown Liquify effect brushes.
             if !roto_tool
@@ -691,6 +724,15 @@ impl LayerPanel {
             .clone()
             .filter(|_| self.locked)
             .or_else(|| shown_layer(session))
+    }
+
+    /// The shown layer's comp: another one may be active by now, and the panel
+    /// goes on showing its layer. Without a layer, the active comp.
+    fn comp(&self, stage: &bae_model::Stage, session: &SharedSession) -> Option<CompInfo> {
+        self.layer(session)
+            .and_then(|l| query::owning_comp(stage, &l))
+            .and_then(|comp| query::comp_info(stage, &comp))
+            .or_else(|| common::active_comp(stage, session))
     }
 
     /// Whether the picture shown is that of the current time.
@@ -1226,11 +1268,10 @@ impl LayerPanel {
             }
             return true;
         }
-        if let Some(drawn) = &mut self.stroke
-            && let Some(pos) = resp.interact_pointer_pos()
-        {
-            let q = to_layer(pos);
-            drawn.to(q);
+        if let Some(drawn) = &mut self.stroke {
+            for pos in bae_ui::clicks::passed(ui.ctx(), egui::PointerButton::Primary) {
+                drawn.to(to_layer(pos));
+            }
         }
         // The brush outline at the pointer, the stroke so far.
         let painter = ui.painter_at(area);
@@ -1509,6 +1550,27 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Unfreeze", "解冻"),
     ("Propagation Span", "传播范围"),
     ("Mark foreground first", "请先标记前景"),
+    (
+        "Mark foreground first: draw on the subject without Alt.",
+        "请先标记前景：不按 Alt，在主体上画一笔。",
+    ),
+    (
+        "Mark foreground first: draw on the subject without Option.",
+        "请先标记前景：不按 Option，在主体上画一笔。",
+    ),
+    (
+        "Mark foreground first: draw on the subject with the Object Matte tool.",
+        "请先标记前景：用对象遮罩工具在主体上画一笔。",
+    ),
+    (
+        "The layer does not show at the current time. Move the current-time indicator onto it.",
+        "当前时间没有这个图层。请把当前时间指示器移到图层上。",
+    ),
+    ("Computing the matte…", "正在计算遮罩…"),
+    (
+        OPENED_FOR_PAINTING,
+        "绘画和对象遮罩的笔触要在图层面板里画。已在图层面板打开“{name}”。",
+    ),
     (
         "Object Matte propagation is frozen. Unfreeze to update.",
         "对象遮罩传播已冻结。请解冻以更新。",

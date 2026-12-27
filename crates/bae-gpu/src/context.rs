@@ -413,6 +413,11 @@ impl GpuContext {
 
     /// Async variant of [`Self::new_headless`].
     pub async fn new_headless_async(desc: GpuContextDescriptor) -> Result<Arc<Self>, GpuError> {
+        // BAE draws with Metal and Direct3D. Where neither is compiled in (Linux), wgpu would
+        // not say that there is no GPU but panic.
+        if wgpu::Instance::enabled_backend_features().is_empty() {
+            return Err(no_adapter(&desc, &[]));
+        }
         let instance = create_instance(&desc);
         Self::from_instance(instance, desc, None, false).await
     }

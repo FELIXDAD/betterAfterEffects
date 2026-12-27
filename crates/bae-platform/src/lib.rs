@@ -28,6 +28,7 @@ pub mod logging;
 pub mod memory;
 pub mod process;
 mod product;
+pub mod programs;
 pub mod registry;
 pub mod settings;
 pub mod single_instance;
@@ -38,7 +39,7 @@ pub use awake::KeepAwake;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};
 pub use dirs::{AppDirs, OwnFolder, PluginDir, PluginScope};
-pub use product::{BAE, BAI, BPR, BPS, Product, product, set_product};
+pub use product::{BAE, BAI, BPR, BPS, PRODUCTS, Product, product, set_product, trial};
 pub use settings::{SettingsFile, VersionedSettings};
 pub use single_instance::SingleInstance;
 
@@ -53,6 +54,8 @@ pub enum Launch {
     Reveal(std::path::PathBuf),
     /// The system's alert sound ([`alert_sound`]).
     Sound,
+    /// Another program of the family, with these arguments ([`programs::start`]).
+    Program(std::path::PathBuf, Vec<std::ffi::OsString>),
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
@@ -187,8 +190,12 @@ pub fn version_line() -> String {
 /// Version with build details, e.g. `0.1.0 (aarch64-macos, release)`; clap
 /// prefixes it with the binary name for `bae --version`.
 pub fn version_details() -> String {
+    let version = trial().map_or_else(
+        || VERSION.to_owned(),
+        |day| format!("{VERSION} trial {day}"),
+    );
     format!(
-        "{VERSION} ({}-{}, {})",
+        "{version} ({}-{}, {})",
         std::env::consts::ARCH,
         std::env::consts::OS,
         if cfg!(debug_assertions) {

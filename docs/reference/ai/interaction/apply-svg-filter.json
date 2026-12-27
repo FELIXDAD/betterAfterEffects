@@ -63,47 +63,56 @@
     {
       "label": "滤镜列表",
       "rect": [23.33, 52.0, 274.0, 105.33],
-      "value": "第一行蓝底"
+      "value": "第一行蓝底",
+      "english": "Filter list"
     },
     {
       "label": "可见选中行",
       "rect": [24.67, 53.33, 259.33, 20.0],
-      "value": "Alpha 系列第一项"
+      "value": "Alpha 系列第一项",
+      "english": "Selected row"
     },
     {
       "label": "竖滚动条",
       "rect": [284.0, 52.67, 12.67, 103.33],
-      "value": "滑块靠顶"
+      "value": "滑块靠顶",
+      "english": "Vertical scrollbar"
     },
     {
       "label": "效果符号",
       "rect": [225.33, 161.33, 12.0, 12.67],
-      "value": "字母 fx"
+      "value": "字母 fx",
+      "english": "Effect symbol"
     },
     {
       "label": "新建",
       "rect": [250.0, 162.0, 11.33, 11.33],
-      "value": "方框加号"
+      "value": "方框加号",
+      "english": "New"
     },
     {
       "label": "删除",
       "rect": [276.67, 161.33, 12.0, 12.67],
-      "value": "垃圾桶"
+      "value": "垃圾桶",
+      "english": "Delete"
     },
     {
       "label": "预览",
       "rect": [23.33, 206.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 200.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 200.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -134,5 +143,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

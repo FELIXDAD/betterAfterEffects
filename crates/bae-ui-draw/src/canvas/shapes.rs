@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use bae_draw::query;
+use bae_draw::units::Units;
 use bae_model::{PrimType, Stage, Value};
 use bae_ui::PanelContext;
 use bae_ui_panels::view::Screen;
@@ -13,6 +14,7 @@ use bae_vector::kurbo::{Affine, Point, Vec2};
 use egui::{Color32, CursorIcon, Key, Modifiers, Stroke, Ui};
 use serde_json::{Map, Value as Json, json};
 
+use super::guides::Guides;
 use crate::state::DrawState;
 use crate::tools::Tool;
 
@@ -120,6 +122,7 @@ struct Kept {
 #[derive(Debug)]
 pub struct Shapes {
     from: Option<Point>,
+    guides: Guides,
     kept: Kept,
 }
 
@@ -127,6 +130,7 @@ impl Default for Shapes {
     fn default() -> Self {
         Shapes {
             from: None,
+            guides: Guides::default(),
             // (Illustrator's.)
             kept: Kept {
                 sides: 6,
@@ -285,15 +289,18 @@ impl Shapes {
 
     pub fn stop(&mut self) {
         self.from = None;
+        self.guides.end();
     }
 
     /// One frame of the pointer over the canvas with `tool`.
+    #[allow(clippy::too_many_arguments)]
     pub fn pointer(
         &mut self,
         ui: &Ui,
         cx: &mut PanelContext<'_>,
         response: &egui::Response,
         screen: Screen,
+        units: &Units,
         tool: Tool,
         state: &mut DrawState,
     ) {
@@ -311,7 +318,15 @@ impl Shapes {
             )
         });
         let Some(at) = at else { return };
-        let to = screen.point_at(at);
+        let area = super::select::seen(response.rect, screen);
+        self.guides.keep(cx.stage, state, units, area);
+        // (As wide as high it goes its own way.)
+        let free = [!keys.shift || self.from.is_none(); 2];
+        let to = self.guides.hold_point(screen.point_at(at), screen, free);
+        let p = ui.painter().with_clip_rect(response.rect);
+        if self.from.is_none() && response.contains_pointer() {
+            self.guides.paint(&p, screen, Some(at));
+        }
         let Some(mut from) = self.from else {
             if pressed && response.contains_pointer() {
                 self.from = Some(to);
@@ -332,7 +347,10 @@ impl Shapes {
         if down {
             if let Some(new) = &new {
                 let line = Stroke::new(1.0, Color32::from_rgb(79, 128, 255));
-                let p = ui.painter().with_clip_rect(response.rect);
+                let [w, h] = new.size.map(f64::abs);
+                let units = state.units(cx.stage);
+                (self.guides).tell(super::guides::told(&[("W", w), ("H", h)], &units));
+                self.guides.paint(&p, screen, Some(at));
                 for contour in new.outline() {
                     let points = contour.iter().map(|p| screen.place_of(*p)).collect();
                     p.add(egui::Shape::line(points, line));
@@ -341,6 +359,7 @@ impl Shapes {
             return;
         }
         self.from = None;
+        self.guides.end();
         if (screen.place_of(from) - at).length() < CLICK {
             state.clicked = from;
             if let Some(dialog) = dialog(tool) {
