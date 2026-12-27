@@ -390,7 +390,7 @@ impl DialogSide for Dialogs {
                         params[id] = value.clone();
                     }
                 }
-                if said.0.get("speed").is_none()
+                if !said.0.contains_key("speed")
                     && let Some(long) = time("duration").filter(|t| *t > Time::ZERO)
                 {
                     params["duration"] = json!(long);
