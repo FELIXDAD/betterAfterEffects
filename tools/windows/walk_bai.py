@@ -28,7 +28,10 @@ WORDS = {
               "Color": "颜色", "Gradient": "渐变", "Stroke": "描边", "Swatches": "色板", "Evening": "傍晚",
               "Expand": "展开", "Select": "选择", "Fill": "填色", "Export": "导出", "Export As...": "导出为...",
               "Export Options": "导出选项", "Place...": "置入...",
-              "Arrange": "排列"},
+              "Arrange": "排列", "Stylize": "风格化", "Drop Shadow...": "投影...", "Drop Shadow": "投影",
+              "Appearance": "外观", "Export for Screens...": "导出为多种屏幕所用格式...",
+              "Export for Screens": "导出为多种屏幕所用格式",
+              "Open Location after Export": "导出后打开位置"},
     "en": {},
 }
 
@@ -298,6 +301,24 @@ def tools(w):
     w.step("outlines", (left, new) == (0, texts), f"Ctrl+Shift+O: {left} texts, {new} groups more")
     press("Ctrl+Z")
     w.settle()
+
+    # An effect from the menu, seen in the Appearance panel, and once more by its key.
+    press("V")
+    w.settle(0.8)
+    hand.click(w.canvas(0.565, 0.42))
+    w.settle()
+    if w.menu("Effect", "Stylize", "Drop Shadow..."):
+        w.step("effect_asks", w.rect("Drop Shadow"), "Effect > Stylize > Drop Shadow asks how")
+        press("Enter")
+        w.settle(3)
+    w.step("effect", w.count("Effect") == 1, f"Enter: {w.count('Effect')} effect")
+    w.step("appearance", w.open_panel("Appearance") and w.rect("Drop Shadow"), "the Appearance panel lists it")
+    press("Ctrl+Shift+E")
+    w.settle(3)
+    w.step("effect_again", w.count("Effect") == 2, f"Ctrl+Shift+E: {w.count('Effect')} effects")
+    press("Ctrl+Z")
+    w.settle()
+
     picture = os.path.join(w.out, "walk.png")
     if w.menu("File", "Export", "Export As..."):
         w.choose(picture)
@@ -415,6 +436,20 @@ def walk(w, saved, project):
         until(lambda: os.path.exists(saved), 30, None)
         w.settle(3)
     w.step("save_ai", os.path.exists(saved), "File > Save as Illustrator File writes an .ai file")
+    # Every artboard at once, into the folder of the project.
+    folder = os.path.dirname(project)
+    before = set(os.listdir(folder))
+    if w.menu("File", "Export", "Export for Screens..."):
+        w.settle(3)
+        w.step("screens_asks", w.rect("Export for Screens"), "File > Export > Export for Screens shows the artboards")
+        # (Else a window of the system would open over this one.)
+        hand.click(w.middle("Open Location after Export"))
+        w.settle()
+        press("Enter")
+        until(lambda: set(os.listdir(folder)) - before, 40, None)
+        w.settle()
+    new = sorted(set(os.listdir(folder)) - before)
+    w.step("screens", any(name.endswith(".png") for name in new), f"Enter writes {len(new)} file")
 
 
 def main():
