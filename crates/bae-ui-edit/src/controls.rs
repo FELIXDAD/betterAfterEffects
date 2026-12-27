@@ -705,7 +705,7 @@ impl Panel for ControlsPanel {
                     moved.entry(delta).or_default().push(key);
                 }
                 // (However many commands that is, it is one thing to undo.)
-                let group = bae_model::new_id();
+                let group = bae_model::UndoGroup::new();
                 for (delta, keys) in moved {
                     let mut params = json!({"keys": keys, "delta": delta});
                     params[bae_model::UNDO_GROUP] = json!(group);
