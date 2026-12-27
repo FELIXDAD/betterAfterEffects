@@ -15,7 +15,7 @@ dialog ai.tool.pencil "Pencil Tool Options" "铅笔工具选项" runs=tool.set w
     check alt_smooth "Alt key toggles to Smooth Tool" "Alt 键切换到平滑工具"
     row
       check close "Close paths when ends are within:" "当终端在此范围内时闭合路径：" is=on
-      number close_within "Close within" "闭合范围" 0..100 in=px is=15 bare when=close
+      number close_within "Close within" "闭合范围" 0..20 in=px is=15 bare when=close
     check edit "Edit selected paths" "编辑所选路径" is=on
     number edit_within "Within:" "范围：" 0..20 in=px slider is=6 when=edit
     check live "Live Preview" "实时预览" is=on
@@ -512,30 +512,30 @@ dialog ai.tool.dimension "Dimension Tool Options" "尺寸工具选项" runs=tool
 
 dialog ai.ask.rectangle "Rectangle" "矩形" runs=art.create
   row
-    number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=100
+    number width "Width:" "宽度：" 0.0001..16383 in=length decimals=4 is=100
     toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
-  number height "Height:" "高度：" 0..16383 in=length decimals=4 is=100
+  number height "Height:" "高度：" 0.0001..16383 in=length decimals=4 is=100
 
 dialog ai.ask.rounded_rectangle "Rounded Rectangle" "圆角矩形" runs=art.create
   row
-    number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=100
+    number width "Width:" "宽度：" 0.0001..16383 in=length decimals=4 is=100
     toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
-  number height "Height:" "高度：" 0..16383 in=length decimals=4 is=100
-  number radius "Corner Radius:" "圆角半径：" 0..8192 in=length decimals=4 is=12
+  number height "Height:" "高度：" 0.0001..16383 in=length decimals=4 is=100
+  number radius "Corner Radius:" "圆角半径：" 0..8191.5 in=length decimals=4 is=12
 
 dialog ai.ask.ellipse "Ellipse" "椭圆" runs=art.create
   row
-    number width "Width:" "宽度：" 0..16383 in=length decimals=4 is=100
+    number width "Width:" "宽度：" 0.0001..16383 in=length decimals=4 is=100
     toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
-  number height "Height:" "高度：" 0..16383 in=length decimals=4 is=100
+  number height "Height:" "高度：" 0.0001..16383 in=length decimals=4 is=100
 
 dialog ai.ask.polygon "Polygon" "多边形" runs=art.create
-  number radius "Radius:" "半径：" 0..8192 in=length decimals=4 is=50
+  number radius "Radius:" "半径：" 0.0001..8191.5 in=length decimals=4 is=50
   number sides "Sides:" "边数：" 3..1000 is=6
 
 dialog ai.ask.star "Star" "星形" runs=art.create
-  number radius_1 "Radius 1:" "半径 1：" 0..8192 in=length decimals=4 is=25
-  number radius_2 "Radius 2:" "半径 2：" 0..8192 in=length decimals=4 is=50
+  number radius_1 "Radius 1:" "半径 1：" 0.0001..8191.5 in=length decimals=4 is=19.0983
+  number radius_2 "Radius 2:" "半径 2：" 0.0001..8191.5 in=length decimals=4 is=50
   number points "Points:" "角点数：" 3..1000 is=5
 
 # Measured: docs/reference/ai/interaction/line-tool-options.md (line, arc, both grids).
@@ -558,7 +558,7 @@ dialog ai.ask.arc "Arc Segment Tool Options" "弧线段工具选项" runs=art.cr
   check fill "Fill Arc" "弧线填色"
 
 dialog ai.ask.spiral "Spiral" "螺旋线" runs=art.create
-  number radius "Radius:" "半径：" 0..8192 in=length decimals=4 is=50
+  number radius "Radius:" "半径：" 5..8191.5 in=length decimals=4 is=50
   number decay "Decay:" "衰减：" 5..150 in=percent is=80
   number segments "Segments:" "段数：" 2..1000 is=10
   icons style "Style:" "样式："

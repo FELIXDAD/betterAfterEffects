@@ -1278,6 +1278,9 @@ impl Workbench {
         {
             near.extend(f.tabs.iter().filter(|t| *t != id).cloned());
         }
+        if let Some(kind) = self.kinds.snapshot().get(id.kind()) {
+            near.extend(kind.beside.iter().map(|k| PanelId::new(*k)));
+        }
         // AE 26's Default workspace reopens these there (its frames' ReanimTabs).
         let group: &[&str] = match id.kind() {
             "render_queue" => &["timeline"],

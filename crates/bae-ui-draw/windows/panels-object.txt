@@ -1,6 +1,9 @@
 # Panels about objects: where they are, what is in the document. Menus, order and first values as
 # measured in Illustrator 30.1 (docs/reference/ai/interaction/); ranges are not measured yet.
 
+# (Of all windows: Esc keeps what was typed.)
+keys illustrator
+
 panel ai.transform "Transform" "变换"
   menu
     item options "Hide Options" "隐藏选项"
@@ -20,30 +23,38 @@ panel ai.transform "Transform" "变换"
     own origin "Reference Point" "参考点" high=40 wide=40
     column
       row
-        number x "X:" "X：" in=length decimals=4
-        number w "W:" "宽：" 0..16383 in=length decimals=4
+        number x "X:" "X：" in=length decimals=4 tab=1
+        number w "W:" "宽：" 0..16383 in=length decimals=4 tab=3
       row
-        number y "Y:" "Y：" in=length decimals=4
-        number h "H:" "高：" 0..16383 in=length decimals=4
+        number y "Y:" "Y：" in=length decimals=4 tab=2
+        number h "H:" "高：" 0..16383 in=length decimals=4 tab=4
     toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
   row
-    number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2
+    number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2 tab=5
       - 0
-      - 45
+      - 30
+      - 60
       - 90
-      - 135
+      - 120
+      - 150
       - 180
+      - 210
+      - 240
+      - 270
+      - 300
+      - 330
+    number shear "Shear:" "倾斜：" -89..89 in=angle decimals=2 tab=6
+      - -60
       - -45
-      - -90
-      - -135
-    number shear "Shear:" "倾斜：" -89..89 in=angle decimals=2
+      - -30
+      - -20
+      - -10
       - 0
       - 10
       - 20
       - 30
-      - -10
-      - -20
-      - -30
+      - 45
+      - 60
   line
   own shape "No Shape Properties" "无形状属性" high=150
   line
@@ -111,8 +122,8 @@ panel ai.pathfinder "Pathfinder" "路径查找器"
 
 panel ai.layers "Layers" "图层"
   menu
-    item new "New Layer..." "新建图层..." opens=ai.layer_options
-    item new_sub "New Sublayer..." "新建子图层..." opens=ai.layer_options
+    item new "New Layer" "新建图层"
+    item new_sub "New Sublayer" "新建子图层"
     item duplicate "Duplicate Current Layer" "复制当前层"
     item delete "Delete Current Layer" "删除当前层"
     item delete_hidden "Delete Hidden Layers" "删除隐藏图层"
@@ -141,7 +152,7 @@ panel ai.layers "Layers" "图层"
     item paste_remembers "Paste Remembers Layers" "粘贴时记住图层"
     line
     item panel_options "Panel Options..." "面板选项..." opens=ai.layers_options
-  own list "Layers" "图层" high=260
+  own list "Layers" "图层"
   row
     note count
     button export "Collect For Export" "收集以导出" icon=collect
@@ -446,7 +457,7 @@ panel ai.flattener "Flattener Preview" "拼合器预览"
     - low "[Low Resolution]" "[低分辨率]"
   number balance "Raster/Vector Balance:" "栅格/矢量平衡：" 0..100 slider is=75
   number line_ppi "Line Art and Text Resolution:" "线稿图和文本分辨率：" 1..9600 in=ppi is=300
-  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..1200 in=ppi is=150
+  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..9600 in=ppi is=150
   check text_to_outlines "Convert All Text to Outlines" "将所有文本转换为轮廓"
   check strokes_to_outlines "Convert All Strokes to Outlines" "将所有描边转换为轮廓"
   check clip "Clip Complex Regions" "剪切复杂区域"
@@ -557,14 +568,14 @@ panel ai.properties "Properties" "属性"
       own origin "Reference Point" "参考点" high=40 wide=40
       column
         row
-          number x "X:" "X：" in=length decimals=4
-          number w "W:" "宽：" 0..16383 in=length decimals=4
+          number x "X:" "X：" in=length decimals=4 tab=1
+          number w "W:" "宽：" 0..16383 in=length decimals=4 tab=3
         row
-          number y "Y:" "Y：" in=length decimals=4
-          number h "H:" "高：" 0..16383 in=length decimals=4
+          number y "Y:" "Y：" in=length decimals=4 tab=2
+          number h "H:" "高：" 0..16383 in=length decimals=4 tab=4
       toggle link "Constrain Width and Height Proportions" "约束宽度和高度比例" icon=Pickwhip
     row
-      number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2
+      number rotate "Rotate:" "旋转：" -360..360 in=angle decimals=2 tab=5
       button flip_h "Flip Along Horizontal Axis" "水平轴翻转" icon=Reflect
       button flip_v "Flip Along Vertical Axis" "垂直轴翻转" icon=reflect_v
   fold "Appearance" "外观"
@@ -578,7 +589,7 @@ panel ai.properties "Properties" "属性"
       number stroke_weight "Stroke Weight" "描边粗细" 0..1000 in=length decimals=4 bare
       button stroke_none "No Stroke" "不描边" icon=clear
     row
-      number opacity "Opacity" "不透明度" 0..100 in=percent is=100
+      number opacity "Opacity" "不透明度" 0..100 in=percent is=100 live
     row
       button effect "Choose an effect" "选取效果" icon=Fx
       button more_appearance "Open the Appearance panel" "打开“外观”面板" icon=Menu

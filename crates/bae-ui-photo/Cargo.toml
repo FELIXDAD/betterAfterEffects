@@ -12,6 +12,8 @@ publish.workspace = true
 bae-app.workspace = true
 bae-blocks.workspace = true
 bae-gpu.workspace = true
+# How much of the graphics card's memory there is for BAE; bae-ui-panels links it already.
+bae-media.workspace = true
 bae-model.workspace = true
 bae-interop-photo.workspace = true
 bae-photo.workspace = true

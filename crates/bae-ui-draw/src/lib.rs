@@ -7,8 +7,11 @@
 mod appearance;
 mod artboards;
 mod canvas;
+mod clip;
+mod colors;
 mod craft;
 mod documents;
+mod gradient;
 mod i18n;
 mod info;
 mod layers;
@@ -16,10 +19,12 @@ mod live;
 mod names;
 mod objects;
 mod open;
+mod paint;
 mod same;
 mod save;
 mod selected;
 mod state;
+mod swatches;
 #[cfg(test)]
 mod testing;
 mod tools;
@@ -76,12 +81,8 @@ impl AppModule for DrawUiModule {
             debug_assert!(false, "actions: {error}");
         }
         let canvas = PanelKind::new("Canvas", |spawn| Box::new(canvas::Canvas::new(spawn)));
-        // Covers in part: `ai:panel/AdobeLayerPalette1`: no dragging, thumbnails, panel menu, layer options
-        let layers = PanelKind::new("Layers", |spawn| Box::new(layers::Layers::new(spawn)) as _);
-        for (id, kind) in [("canvas", canvas), (LAYERS, layers.edits_project())] {
-            if let Err(error) = app.register(id, kind.hidden_from_window_menu()) {
-                debug_assert!(false, "panel {id}: {error}");
-            }
+        if let Err(error) = app.register("canvas", canvas.hidden_from_window_menu()) {
+            debug_assert!(false, "canvas: {error}");
         }
         // Covers in part: `ai:menu/zoomin`, `ai:menu/zoomout`: not compared with Illustrator in a window yet
         // Covers in part: `ai:menu/fitin`, `ai:menu/fitall`: not compared with Illustrator in a window yet
@@ -190,7 +191,14 @@ impl ActionHandler for Views {
         let objects = objects::ITEMS.iter().map(|i| i.id);
         let all = views
             .chain(objects)
-            .chain([open::OPEN, save::SAVE, tools::CHOOSE]);
+            .chain(clip::ACTIONS.iter().copied())
+            .chain([
+                canvas::REOPEN,
+                open::OPEN,
+                save::SAVE,
+                tools::CHOOSE,
+                paint::PAINT,
+            ]);
         all.map(str::to_owned).collect()
     }
 
@@ -201,12 +209,19 @@ impl ActionHandler for Views {
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == open::OPEN {
             open::ask(cx.resources);
+        } else if action.id == canvas::REOPEN {
+            state::of(cx.resources).lock().reopen(cx.stage);
         } else if action.id == save::SAVE {
             let drawing = state::of(cx.resources).lock().drawing(cx.stage);
             let saving = cx.resources.get::<save::Saving>().cloned();
             if let (Some(drawing), Some(saving)) = (drawing, saving) {
                 save::ask(&saving, cx, &drawing);
             }
+        } else if clip::act(&action.id, cx) {
+            // (Done.)
+        } else if action.id == paint::PAINT {
+            let id = action.params.get("id").and_then(|id| id.as_str());
+            paint::act(cx, id.unwrap_or_default());
         } else if action.id == tools::CHOOSE {
             let id = action.params.get("id").and_then(|id| id.as_str());
             tools::choose(cx, id.unwrap_or_default());
@@ -244,6 +259,7 @@ fn keymap() -> Keymap {
     keys.retain(|k| !own.iter().any(|o| o.chord == k.chord));
     keys.extend(own);
     keys.extend(windows::tool_keys());
+    keys.extend(paint::keys());
     keys.push(Binding::new("Backspace", "draw.clear").when("canvas"));
     keys.push(Binding::new("Delete", "draw.clear").when("canvas"));
     Keymap::new("Illustrator", keys)
@@ -278,6 +294,18 @@ const ZH: &[(&str, &str)] = &[
     ("Change Appearance", "更改外观"),
     ("Edit Outline", "编辑路径"),
     ("Cut Path", "剪切路径"),
+    ("Clear Guides", "清除参考线"),
+    ("Paste", "粘贴"),
+    ("Open...", "打开..."),
+    ("Reopen Closed Document", "重新打开关闭的文档"),
+    (
+        "The document stays in the project: File > Reopen Closed Document.",
+        "文档还在工程里：文件 > 重新打开关闭的文档。",
+    ),
+    (
+        "{file} cannot be opened or placed yet.",
+        "{file} 还不能打开，也不能置入。",
+    ),
     ("Shape Builder", "形状生成器"),
     ("Edit Text", "编辑文字"),
     ("Text Style", "文字样式"),

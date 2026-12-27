@@ -19,7 +19,7 @@ dialog ai.raster_settings "Document Raster Effects Settings" "文档栅格效果
     - transparent "Transparent" "透明"
   check antialias "Anti-alias" "消除锯齿"
   check clip "Create Clipping Mask" "创建剪切蒙版"
-  number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4 is=36
+  number around "Add Around Object:" "添加环绕对象：" 0..720 in=length decimals=4 is=36
   check spot "Preserve spot colors when possible" "可能时保留专色" is=on
 
 dialog ai.fx.warp "Warp Options" "变形选项" runs=art.add_effect preview
@@ -310,7 +310,7 @@ dialog ai.fx.rasterize "Rasterize" "栅格化" runs=art.add_effect preview
     - type "Type Optimized (Hinted)" "优化文字（提示）"
     - none "None" "无"
   check clip "Create Clipping Mask" "创建剪切蒙版"
-  number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4
+  number around "Add Around Object:" "添加环绕对象：" 0..720 in=length decimals=4
 
 dialog ai.fx.extrude "3D Extrude & Bevel Options (Classic)" "3D 凸出和斜角选项（经典）" runs=art.add_effect preview
   choice position "Position:" "位置：" is=off_front

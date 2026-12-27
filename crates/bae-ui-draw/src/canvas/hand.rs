@@ -1299,3 +1299,69 @@ fn guides_hold_and_go() {
     assert_eq!(look(&mut hand).len(), 0);
     assert!(!hand.desk.stage.has_prim(&line));
 }
+
+/// On a locked layer nobody takes hold of them and Clear Guides leaves them; a lock further in does
+/// not keep them from being cleared (measured in Illustrator 30.4).
+#[test]
+fn guides_on_locked_layers() {
+    let mut hand = hand(Tool::Selection);
+    let first = query::layers(&hand.desk.stage, &hand.desk.drawing)[0].clone();
+    let drawing = hand.desk.drawing.clone();
+    let layer = json!({"within": drawing});
+    hand.desk.go(|cx| cx.invoke_with("art.create_layer", layer));
+    let ruled = query::layers(&hand.desk.stage, &drawing).remove(0);
+    assert_ne!(ruled, first);
+    for (layer, name, y) in [(&ruled, "kept", 330.0), (&first, "own", 500.0)] {
+        let line = json!({"within": layer, "prims": [name], "objects": [{"kind": "path",
+            "outline": [{"anchors": [[-9000.0, y], [9000.0, y]]}],
+            "set": {"guide": Value::Bool(true)}}]});
+        hand.desk.go(|cx| cx.invoke_with("art.create", line));
+    }
+    let kept = ruled.child("kept").unwrap();
+    let own = first.child("own").unwrap();
+    let lock = json!({"objects": [ruled, own], "locked": true});
+    hand.desk.go(|cx| cx.invoke_with("art.update", lock));
+    let state = hand.desk.state.clone();
+    state.lock().guide_lines.locked = false;
+    state.lock().lines.look(&hand.desk.stage, &drawing);
+    assert_eq!(state.lock().lines.all.len(), 2);
+    for y in [330.0, 500.0] {
+        hand.click([60.0, y], NONE);
+        assert_eq!(hand.selected(), "");
+    }
+    hand.desk
+        .go(|cx| super::ruled::act(cx, &mut state.lock(), super::ids::GUIDES_CLEAR));
+    let there = [&kept, &own].map(|path| hand.desk.stage.has_prim(path));
+    assert_eq!(there, [true, false]);
+}
+
+/// A drag says where the gradient goes, whatever is selected; its ends are dragged.
+#[test]
+fn the_gradient_tool_lays_a_gradient() {
+    use crate::gradient::Of;
+    let mut hand = hand(Tool::Selection);
+    hand.click([250.0, 190.0], NONE);
+    hand.click([530.0, 200.0], SHIFT);
+    hand.desk.state.lock().tool = Tool::Gradient;
+    let ends = |hand: &Hand, name: &str| {
+        let path = hand.named(name);
+        let view = hand.desk.stage.prim(&path).unwrap();
+        let to = place::in_drawing(&hand.desk.stage, &path);
+        Of::ends(&view, "fill").map(|ends| {
+            ends.map(|p| {
+                let p = to * p;
+                [p.x.round(), p.y.round()]
+            })
+        })
+    };
+    hand.drag([200.0, 200.0], [500.0, 220.0], NONE);
+    let wanted = Some([[200.0, 200.0], [500.0, 220.0]]);
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [wanted; 2]);
+    // One end of it, straight across.
+    hand.drag([500.0, 220.0], [400.0, 205.0], SHIFT);
+    let wanted = Some([[200.0, 200.0], [400.0, 200.0]]);
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [wanted; 2]);
+    hand.desk.undo();
+    hand.desk.undo();
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [None; 2]);
+}

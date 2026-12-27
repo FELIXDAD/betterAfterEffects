@@ -18,6 +18,7 @@ use serde_json::Value as Json;
 
 use crate::WORKSPACE;
 use crate::dialogs::Dialogs;
+use crate::export::{self, Exports};
 use crate::habits::{Habits, params};
 use crate::mixer;
 use crate::session::SharedEdit;
@@ -31,6 +32,12 @@ use crate::still;
 // Covers in part: `pr:panel/audio-track-mixer`, `pr:PR-AUD-007`: no inputs and outputs, no effects and sends, no automation
 // Covers in part: `pr:panel/audio-clip-mixer`, `pr:PR-AUD-006`: no keyframes written while it plays
 bae_ui_panels::tables!(tables);
+
+/// The window of that name.
+#[cfg(test)]
+pub(crate) fn table(id: &str) -> &'static table::Window {
+    tables().get(id).expect("there is one")
+}
 
 /// Before the names of the menus a right click opens.
 const CONTEXT: &str = "context.";
@@ -81,8 +88,15 @@ pub(crate) struct Chosen {
 /// What a line does of itself, or the menu bar's line of the same name: a dialog it opens, an
 /// action all programs have.
 fn does(line: &Part) -> Option<Invocation> {
-    let menus = tables().get(menu_bar().id);
-    let other = menus.and_then(|m| m.part(line.id)).map(|l| l.runs);
+    // (The controls of a window are found with `Window::part`; it leaves out what is in menus.)
+    let mut other = None;
+    if let Some(menus) = tables().get(menu_bar().id) {
+        menus.each(&mut |l| {
+            if l.kind == table::Kind::Item && l.id == line.id {
+                other = other.or(Some(l.runs));
+            }
+        });
+    }
     [Some(line.runs), other]
         .into_iter()
         .flatten()
@@ -143,8 +157,11 @@ pub(crate) fn menu_with(
         chosen: None,
     };
     let most = ui.ctx().content_rect().height() - 24.0;
+    // (All of it, however little room there is below the pointer: the menu goes up as far as it
+    // must. Only what is higher than the window scrolls.)
     egui::ScrollArea::vertical()
         .max_height(most)
+        .min_scrolled_height(most)
         .show(ui, |ui| table::menu(ui, cx, window, &mut lines));
     lines.chosen
 }
@@ -198,6 +215,7 @@ pub(crate) fn register(
     habits: &'static Habits,
     own: &HashSet<&str>,
     program: &SharedEdit,
+    exports: &Exports,
 ) {
     let side = Dialogs::new(program.clone());
     let dialogs = Arc::new(TableDialogs::new(tables(), side));
@@ -215,7 +233,7 @@ pub(crate) fn register(
         if !i18n::has_translation(window.title.en) {
             i18n::register(&[(window.title.en, window.title.zh)]);
         }
-        let session = program.clone();
+        let (session, exports) = (program.clone(), exports.clone());
         let kind = PanelKind::new(window.title.en, move |_| {
             let mixer = |kind| mixer::Mixer::new(session.clone(), kind);
             match window.id {
@@ -223,11 +241,18 @@ pub(crate) fn register(
                     Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
+                export::PAGE => Box::new(TablePanel::new(
+                    window,
+                    export::Page::new(exports.clone(), window),
+                )),
                 _ => Box::new(TablePanel::new(window, NotYet(habits))),
             }
         });
         // (The menu bar says where it is in the Window menu.)
-        if let Err(error) = app.register(window.id, kind.hidden_from_window_menu()) {
+        let kind = kind
+            .hidden_from_window_menu()
+            .beside(habits.near(window.id));
+        if let Err(error) = app.register(window.id, kind) {
             debug_assert!(false, "{}: {error}", window.id);
         }
     }
@@ -278,7 +303,7 @@ mod tests {
         let resources = bae_app::Resources::default();
         let all = tables().all().iter();
         let own = all.filter_map(|w| Some((w, w.id.strip_prefix(CONTEXT)?)));
-        let mut menus = 0;
+        let (mut menus, mut known) = (0, 0);
         for (window, name) in own {
             menus += 1;
             let drawn = bae_ui::testing::drawn_menu_lines(&ctx, |ui| {
@@ -293,12 +318,25 @@ mod tests {
             let lines = lines.filter(|p| matches!(p.kind, table::Kind::Item | table::Kind::Menu));
             let lines: Vec<_> = lines.map(|p| p.name.get().to_owned()).collect();
             assert!(!lines.is_empty(), "{name}");
+            // (What opens a window from the menu bar opens it from here.)
+            window.each(&mut |line| {
+                let opens = |l: &Part| {
+                    let window = l.runs.opens.and_then(|id| tables().get(id));
+                    window.is_some_and(|w| w.place == Place::Dialog)
+                };
+                let mut there = false;
+                let menus = tables().get(menu_bar().id).unwrap();
+                menus.each(&mut |l| there |= l.id == line.id && opens(l));
+                assert!(!there || does(line).is_some(), "{name}: {}", line.id);
+                known += usize::from(there);
+            });
             // (A menu in it has an arrow behind its name.)
             let same = |(drawn, line): (&String, &String)| drawn.starts_with(line.as_str());
             assert_eq!(drawn.len(), lines.len(), "{name}: {drawn:?}");
             assert!(drawn.iter().zip(&lines).all(same), "{name}: {drawn:?}");
         }
         assert!(menus >= 20, "{menus}");
+        assert!(known >= 10, "{known}");
     }
 
     /// Pictures of all of them, where somebody wants them (docs/spec/table-windows.md).

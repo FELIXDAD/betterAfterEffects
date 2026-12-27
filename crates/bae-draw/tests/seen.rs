@@ -536,6 +536,17 @@ fn a_change_is_about_what_it_changes() {
     me.run("art.group", json!({"objects": [a, d]}));
     let boards = json!({"drawing": me.drawing, "size": [10.0, 10.0]});
     assert_eq!(me.run("artboard.create", boards), Changed::Nothing);
+    // A color of the drawing: only what is painted with it is another.
+    let new = json!({"set": {"global": {"type": "bool", "value": true}}});
+    let new = json!({"drawing": me.drawing, "swatches": [new]});
+    assert_eq!(me.run("swatch.create", new), Changed::Nothing);
+    let swatch = bae_draw::swatches::all(&me.stage, &me.drawing).remove(0);
+    let set = json!({"fill:kind": {"type": "enum", "value": "swatch"},
+        "fill:swatch": {"type": "prim_ref", "value": swatch}});
+    me.run("art.set_look", json!({"objects": [c], "set": set}));
+    let green = json!({"color": {"type": "color", "value": [0.0, 1.0, 0.0, 1.0]}});
+    let changed = me.run("swatch.update", json!({"swatch": swatch, "set": green}));
+    assert!(within(&changed, [195.0, 45.0, 205.0, 55.0]), "{changed:?}");
     // What is where.
     let seen = me.units.within(Rect::new(99.0, 49.0, 101.0, 51.0));
     let seen: Vec<_> = seen

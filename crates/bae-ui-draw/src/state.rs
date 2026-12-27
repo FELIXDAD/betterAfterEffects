@@ -8,6 +8,7 @@ use bae_app::Resources;
 use bae_draw::query;
 use bae_draw::units::Carried;
 use bae_model::{PrimPath, Stage, TextDocument, Value};
+use bae_ui_panels::colors::Mixed;
 use bae_ui_panels::view::Look;
 use bae_vector::kurbo::Point;
 use parking_lot::Mutex;
@@ -85,6 +86,12 @@ pub struct DrawState {
     pub recent_fonts: Vec<String>,
     /// The last item of Select ▸ Same and Object, for Reselect.
     pub last_choice: Option<&'static str>,
+    /// Of the two squares: what colors and swatches go to.
+    pub stroke_in_front: bool,
+    /// What was chosen last, the newest first.
+    pub recent: Vec<Mixed>,
+    /// The swatches that are selected in their panel, and color groups.
+    pub swatches: Vec<PrimPath>,
     /// Where a tool was clicked that asks for a size.
     pub clicked: Point,
     /// The point a dialog is about that a tool opened with a click there.
@@ -96,6 +103,7 @@ pub struct DrawState {
     tabs: Vec<PrimPath>,
     /// What of each is seen.
     pub looks: HashMap<PrimPath, Look>,
+    pub clipboard: crate::clip::Clipboard,
     /// Where the pointer is over the drawing.
     pub pointer: Option<Point>,
     /// Where new artwork goes.
@@ -106,6 +114,9 @@ pub struct DrawState {
     pub carried: Option<Carried>,
     /// Objects, in no order.
     selection: Vec<PrimPath>,
+    /// Hidden and locked objects that are selected with these: the Layers panel shows them so.
+    /// (Illustrator changes them with the others; here nothing does until they are free.)
+    held: Vec<PrimPath>,
     /// The revision at which all of them were there.
     there: Option<u64>,
     /// What the panels show of them.
@@ -151,17 +162,22 @@ impl Default for DrawState {
             restyle: Vec::new(),
             recent_fonts: Vec::new(),
             last_choice: None,
+            stroke_in_front: false,
+            recent: Vec::new(),
+            swatches: Vec::new(),
             clicked: Point::ZERO,
             about: None,
             drawing: None,
             closed: Vec::new(),
             tabs: Vec::new(),
             looks: HashMap::new(),
+            clipboard: Default::default(),
             pointer: None,
             layer: None,
             board: None,
             carried: None,
             selection: Vec::new(),
+            held: Vec::new(),
             there: None,
             seen: Arc::default(),
             later: None,
@@ -191,6 +207,7 @@ impl DrawState {
             if self.drawing.take().is_some() {
                 self.layer = None;
                 self.selection.clear();
+                self.held.clear();
             }
             self.drawing = open.first().cloned();
         }
@@ -209,6 +226,7 @@ impl DrawState {
         if self.drawing.as_ref() != Some(&drawing) {
             self.layer = None;
             self.selection.clear();
+            self.held.clear();
             self.drawing = Some(drawing);
         }
     }
@@ -218,6 +236,19 @@ impl DrawState {
             self.drawing = None;
         }
         self.closed.push(drawing);
+    }
+
+    /// Whether one was closed that is still in the project.
+    pub fn can_reopen(&self, stage: &Stage) -> bool {
+        self.closed.iter().any(|d| stage.has_prim(d))
+    }
+
+    /// The one that was closed last has a tab again.
+    pub fn reopen(&mut self, stage: &Stage) {
+        self.closed.retain(|d| stage.has_prim(d));
+        if let Some(last) = self.closed.last().cloned() {
+            self.show(last);
+        }
     }
 
     /// The layer new artwork goes into: the one chosen, else the topmost.
@@ -344,6 +375,37 @@ impl DrawState {
         self.later = None;
         self.there = None;
         self.selection = objects;
+        self.held.clear();
+    }
+
+    /// Selects those that are free; the others are only shown so.
+    pub fn select_with_held(
+        &mut self,
+        objects: Vec<PrimPath>,
+        is_free: impl Fn(&PrimPath) -> bool,
+    ) {
+        let (free, held) = objects.into_iter().partition(|o| is_free(o));
+        self.select(free);
+        self.held = held;
+    }
+
+    /// All that is shown as selected.
+    pub fn marked(&mut self, stage: &Stage) -> Vec<PrimPath> {
+        let mut all = self.selection(stage);
+        all.extend(self.held.iter().filter(|h| stage.has_prim(h)).cloned());
+        all
+    }
+
+    /// `path` and what is in it is not selected any more.
+    pub fn deselect_in(&mut self, stage: &Stage, path: &PrimPath) {
+        let mut all = self.marked(stage);
+        let held = std::mem::take(&mut self.held);
+        let before = all.len();
+        all.retain(|o| !path.is_prefix_of(o));
+        match all.len() == before {
+            true => self.held = held,
+            false => self.select_with_held(all, |o| !held.contains(o)),
+        }
     }
 
     /// Selects those with these names of prims after the command that is about to run.
@@ -375,6 +437,11 @@ impl DrawState {
 
     pub fn choose_layer(&mut self, layer: PrimPath) {
         self.layer = Some(layer);
+    }
+
+    /// The layer new artwork goes into, as it was when a panel last looked.
+    pub fn chosen_layer(&self) -> Option<&PrimPath> {
+        self.layer.as_ref()
     }
 }
 

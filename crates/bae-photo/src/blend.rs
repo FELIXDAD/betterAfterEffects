@@ -134,8 +134,16 @@ fn with_luma(c: Rgb, light: f32, levels: f32) -> Rgb {
     v
 }
 
+/// As near to black or white, a color is that. Where white is burnt with black a hair decides
+/// between the two, and a color that was put together of several is off by one: less than a step of
+/// 16 bits, more than what is lost on the way. (`screen.wgsl` has the same, or whole areas would be
+/// others on the graphics card.)
+const HAIR: f32 = 4e-6;
+/// And what lies in the middle of two steps is the upper one.
+const HALF: f32 = 0.502;
+
 fn burn(b: f32, s: f32) -> f32 {
-    match (b >= 1.0, s <= 0.0) {
+    match (b >= 1.0 - HAIR, s <= HAIR) {
         (true, _) => 1.0,
         (_, true) => 0.0,
         _ => 1.0 - ((1.0 - b) / s).min(1.0),
@@ -173,7 +181,7 @@ fn steps(levels: f32) -> f32 {
 fn tone(c: Rgb, levels: f32) -> f32 {
     let steps = steps(levels);
     match steps > 0.0 {
-        true => (luma(c) * steps + 0.5).floor(),
+        true => (luma(c) * steps + HALF).floor(),
         false => luma(c),
     }
 }
@@ -211,8 +219,8 @@ pub fn blend(mode: Mode, b: Rgb, s: Rgb, levels: f32) -> Rgb {
         Mode::HardLight => each(hard),
         // (Black on white is black here, and white on black white: other than Burn and Dodge.)
         Mode::VividLight => each(|b, s| match s {
-            _ if s <= 0.0 => 0.0,
-            _ if s >= 1.0 => 1.0,
+            _ if s <= HAIR => 0.0,
+            _ if s >= 1.0 - HAIR => 1.0,
             _ if s <= 0.5 => burn(b, 2.0 * s),
             _ => dodge(b, 2.0 * s - 1.0),
         }),
@@ -226,7 +234,7 @@ pub fn blend(mode: Mode, b: Rgb, s: Rgb, levels: f32) -> Rgb {
             let sum = |i: usize| {
                 let steps = steps(levels);
                 let [b, s] = [b[i], s[i]].map(|v| match steps > 0.0 {
-                    true => (v * steps).round() / steps,
+                    true => (v * steps + HALF).floor() / steps,
                     false => v,
                 });
                 let more = b + s - 1.0;
@@ -237,9 +245,9 @@ pub fn blend(mode: Mode, b: Rgb, s: Rgb, levels: f32) -> Rgb {
         Mode::Difference => each(|b, s| (b - s).abs()),
         Mode::Exclusion => each(|b, s| b + s - 2.0 * b * s),
         Mode::Subtract => each(|b, s| b - s),
-        Mode::Divide => each(|b, s| match s > 0.0 {
+        Mode::Divide => each(|b, s| match s > HAIR {
             true => b / s,
-            false => f32::from(u8::from(b > 0.0)),
+            false => f32::from(u8::from(b > HAIR)),
         }),
         Mode::Hue => with_luma(with_saturation(s, most(b) - least(b)), luma(b), levels),
         Mode::Saturation => with_luma(with_saturation(b, most(s) - least(s)), luma(b), levels),
@@ -262,11 +270,11 @@ pub fn blend_filled(mode: Mode, b: Rgb, s: Rgb, a: f32, levels: f32) -> Rgb {
     if a >= 1.0 || !mode.is_special(levels) {
         return blend(mode, b, s, levels);
     }
-    let darker = |b: f32, by: f32| match b >= 1.0 {
+    let darker = |b: f32, by: f32| match b >= 1.0 - HAIR {
         true => 1.0,
         false => 1.0 - (1.0 - b) / by.max(LEAST),
     };
-    let lighter = |b: f32, by: f32| match b <= 0.0 {
+    let lighter = |b: f32, by: f32| match b <= HAIR {
         true => 0.0,
         false => b / by.max(LEAST),
     };

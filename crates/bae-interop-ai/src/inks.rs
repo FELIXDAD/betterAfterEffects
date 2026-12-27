@@ -61,9 +61,50 @@ pub(crate) fn with_black([c, m, y, k]: [f64; 4], print: impl Fn([f64; 4]) -> [f6
     }
 }
 
+/// Inks that look like `rgb`: black for what is dark in all of it, the others until it is right.
+pub(crate) fn like(rgb: [f64; 3]) -> [f64; 4] {
+    const LIGHT: f64 = 0.3;
+    let rgb = rgb.map(|v| v.clamp(0.0, 1.0));
+    let dark = 1.0 - rgb.iter().copied().fold(0.0, f64::max);
+    let k = ((dark - LIGHT) / (1.0 - LIGHT)).max(0.0);
+    let mut inks = [0.0, 0.0, 0.0, k];
+    if k >= 1.0 {
+        return inks;
+    }
+    for _ in 0..40 {
+        let is = with_black(inks, printed);
+        for i in 0..3 {
+            inks[i] = (inks[i] + (is[i] - rgb[i]) / (1.0 - k).max(0.2)).clamp(0.0, 1.0);
+        }
+    }
+    // (In whole percents, as people say them.)
+    inks.map(|v| (v * 100.0).round() / 100.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// There and back: what is not too bright for inks looks the same again.
+    #[test]
+    fn inks_for_a_color_look_like_it() {
+        for rgb in [
+            [0.8, 0.3, 0.2],
+            [0.5, 0.5, 0.5],
+            [0.2, 0.35, 0.5],
+            [0.9, 0.8, 0.3],
+            [1.0, 1.0, 1.0],
+            [0.0, 0.0, 0.0],
+        ] {
+            let ink = like(rgb);
+            let again = with_black(ink, printed);
+            let off = again.iter().zip(&rgb).map(|(a, b)| (a - b).abs());
+            let off = off.fold(0.0, f64::max);
+            assert!(off < 0.02, "{rgb:?}: {ink:?} {again:?}");
+        }
+        assert_eq!(like([0.0; 3]), [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(like([1.0; 3]), [0.0; 4]);
+    }
 
     /// Beside what Illustrator says of the same inks.
     #[test]
