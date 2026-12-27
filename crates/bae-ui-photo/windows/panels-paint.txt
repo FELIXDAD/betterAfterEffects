@@ -211,6 +211,13 @@ panel ps.brushes "Brushes" "画笔"
     button new_preset "Create new brush" "创建新画笔" icon=new_layer bare
     button delete "Delete brush" "删除画笔" icon=Trash bare
 
+# What opens from the brush in the option bar; not measured, the ranges are those of the settings.
+panel ps.brush_picker "Brush Preset Picker" "画笔预设选取器"
+  number size "Size:" "大小：" 1..5000 in=px slider is=13
+  number hardness "Hardness:" "硬度：" 0..100 in=percent slider is=100
+  number angle "Angle:" "角度：" -180..180 in=angle is=0
+  number roundness "Roundness:" "圆度：" 0..100 in=percent is=100
+
 # The sections of docs/reference/ps/interaction/brush-settings.md; ranges and first values from it.
 panel ps.brush_settings "Brush Settings" "画笔设置"
   menu

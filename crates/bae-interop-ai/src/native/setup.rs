@@ -6,9 +6,11 @@ use std::hash::{BuildHasher as _, RandomState};
 use bae_draw::NewArtboard;
 use bae_draw::query;
 use bae_model::{PrimPath, Stage};
+use bae_vector::kurbo::Vec2;
 
 use super::write::{number, string};
 use super::{Boards, parts};
+use crate::doc::{AiDocument, AiLayer, Artboard};
 
 /// `%AI5_RulerUnits`, by the number there.
 const UNITS: [&str; 7] = ["in", "mm", "pt", "pc", "cm", "q", "px"];
@@ -391,6 +393,41 @@ impl Board {
     }
 }
 
+/// The data of a file with the artboards of `drawing`, and nothing on them.
+pub(crate) fn blank(stage: &Stage, drawing: &PrimPath) -> Vec<u8> {
+    let boards = query::artboards(stage, drawing);
+    let boards = boards.iter().filter_map(|b| query::artboard_info(stage, b));
+    let mut boards: Vec<Artboard> = boards
+        .map(|b| Artboard {
+            name: b.name,
+            origin: b.origin,
+            size: b.size,
+            layers: Vec::new(),
+        })
+        .collect();
+    // (There is a layer at least: that is where the head ends.)
+    if let Some(first) = boards.first_mut() {
+        first.layers.push(AiLayer::new(""));
+    }
+    let info = query::drawing_info(stage, drawing);
+    let cmyk = info.as_ref().is_some_and(|i| i.cmyk);
+    let data = super::write_native(&AiDocument {
+        name: info.map_or(String::new(), |i| i.name),
+        artboards: boards,
+        ..AiDocument::default()
+    });
+    let mut text = String::from_utf8_lossy(&data).into_owned();
+    if cmyk {
+        text = text.replacen("%AI9_ColorModel: 1", "%AI9_ColorModel: 2", 1);
+    }
+    // Document Raster Effects Settings, as a new document has them.
+    let list = "%_/Dictionary :\r%_16383 /Int (AIDocumentCanvasSize) ,\r";
+    let effects = "%_/Dictionary :\r%_300 /Int (dpi.) ,\r%_0 /Bool (spot) ,\r%_0 /Bool (mask) ,\r\
+                   %_36 /Real (padd) ,\r%_0 /Bool (alis) ,\r%_; (AI Auto Rasterize) ,\r";
+    text = text.replacen(list, &format!("{list}{effects}"), 1);
+    text.into_bytes()
+}
+
 /// `7891 8391 /RealPoint`, moved.
 fn ruler(line: &[u8], by: [f64; 2]) -> Option<String> {
     let line = std::str::from_utf8(line)
@@ -431,6 +468,25 @@ fn bare(line: &[u8]) -> &[u8] {
 /// How much deeper it is after a line: a fill ends with its own.
 fn deeper(line: &[u8]) -> i32 {
     parts::entered(line) - i32::from(line == b"/Def ;")
+}
+
+/// Where the origin of the page is on the canvas, by the first artboard. (Files without texts do not
+/// say it elsewhere.)
+pub(super) fn page(head: &[u8]) -> Option<Vec2> {
+    let lines: Vec<&[u8]> = head
+        .split_inclusive(|b| matches!(b, b'\r' | b'\n'))
+        .collect();
+    let (from, to) = array(&lines)?;
+    let board = *split(&lines[from + 1..to]).first()?;
+    // (What a point is comes after it.)
+    let before = |what: &[u8]| {
+        let at = board.iter().position(|l| bare(l) == what)?;
+        let line = std::str::from_utf8(bare(board.get(at.checked_sub(1)?)?)).ok()?;
+        super::look::list::<2>(line)
+    };
+    let [x, y] = before(b"(RulerOrigin) ,")?;
+    let [left, top] = before(b"(PositionPoint1) ,")?;
+    Some(Vec2::new(x - left, y + top))
 }
 
 /// The lines the artboards are between.

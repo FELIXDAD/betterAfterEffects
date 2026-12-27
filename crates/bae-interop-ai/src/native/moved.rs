@@ -67,7 +67,8 @@ impl Move {
         self.lines(&data[part.all.clone()])
     }
 
-    fn lines(&self, data: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
+    /// The same of some lines.
+    pub fn lines(&self, data: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
         let mut texts = Vec::new();
         let mut out = Vec::with_capacity(data.len() + data.len() / 8);
         // Where the dictionaries began that are open: what a live shape says of itself goes.

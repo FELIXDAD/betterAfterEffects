@@ -1,6 +1,7 @@
 //! The commands of photo documents (`docs/spec/photo-model.md` §11). None reads what is selected
 //! or which color is set: whoever calls one says so. A command is one step to undo.
 
+mod area;
 mod document;
 mod layer;
 mod mask;
@@ -60,7 +61,17 @@ pub fn register_commands(
     to.register(mask::DeleteMask)?;
     // Covers in part: `ps:tool/paintbrushTool`, `ps:tool/eraserTool`: the command only, no tool
     to.register(paint::PaintStroke(blocks.clone()))?;
-    to.register(paint::PutPixels(blocks.clone()))
+    to.register(paint::PutPixels(blocks.clone()))?;
+    // Covers in part: `ps:menu/edit-1042`: the command only, no dialog; colors only
+    to.register(area::Fill(blocks.clone()))?;
+    // Covers in part: `ps:menu/edit-106`: the command only, no menu item
+    to.register(area::Clear(blocks.clone()))?;
+    // Covers in part: `ps:tool/moveTool`: the command only, no tool; not what is selected of a layer
+    to.register(area::MoveLayers)?;
+    // Covers in part: `ps:menu/image-1031`: the command only, no dialog
+    to.register(area::SetCanvas(blocks.clone()))?;
+    // Covers in part: `ps:menu/select-1281`: the command only, no dialog
+    to.register(area::SaveSelection(blocks.clone()))
 }
 
 /// Publishes the commands to the app.

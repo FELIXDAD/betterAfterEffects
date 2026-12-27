@@ -152,6 +152,7 @@ pub struct AnimEvaluator {
     frame_reads: Option<bae_anim::FrameReads>,
     scalar_tracks: crate::parameter_track::TrackCache,
     attributes: AttributeCache,
+    drawings: crate::documents::Drawings,
     assets: AssetFiles,
     purpose: RenderPurpose,
     proxies: ProxyUse,
@@ -192,7 +193,7 @@ fn whole_frames(comp: &EvaluatedComp) -> Time {
     rate.snap(comp.duration.saturating_add(half))
 }
 
-fn font_revision() -> u64 {
+pub(crate) fn font_revision() -> u64 {
     FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -211,6 +212,7 @@ impl AnimEvaluator {
             frame_reads: None,
             scalar_tracks: Default::default(),
             attributes: AttributeCache::default(),
+            drawings: Default::default(),
             assets: AssetFiles::new(base_dir),
             purpose: RenderPurpose::Final,
             proxies: ProxyUse::None,
@@ -1212,6 +1214,28 @@ impl AnimEvaluator {
                     proxy_of: None,
                     color: crate::input::FootageColor::of(stage, asset),
                 }),
+                // A drawing of the project, or a part of one: drawn as that footage is.
+                "vector" if let Some(drawing) = &info.drawing => {
+                    let board = stage
+                        .prim(&l.path)
+                        .and_then(|v| v.value(bae_model::document::BOARD)?.as_prim_ref().cloned());
+                    let drawing = (self.drawings).get(stage, drawing, asset, board, &self.assets);
+                    let color = crate::input::FootageColor::of(stage, asset);
+                    let mut h = FxHasher::default();
+                    (crate::input::VECTOR_FOOTAGE_PROVIDER, &drawing, &color).hash(&mut h);
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::input::VECTOR_FOOTAGE_PROVIDER.to_owned(),
+                        prim: l.path.clone(),
+                        size: Some([info.width, info.height]),
+                        hash: h.finish(),
+                        data: Arc::new(crate::input::VectorFootageRef {
+                            asset: asset.clone(),
+                            file: None,
+                            color,
+                            drawing: Some(drawing),
+                        }),
+                    })
+                }
                 // Illustrator / PDF footage: vectors drawn by its provider.
                 "vector" => {
                     let file = match stage.prim(asset).map(|view| self.assets.file(&view)) {
@@ -1243,6 +1267,7 @@ impl AnimEvaluator {
                             asset: asset.clone(),
                             file,
                             color,
+                            drawing: None,
                         }),
                     })
                 }

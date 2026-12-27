@@ -9,6 +9,7 @@ use bae_model::{BlockName, TileFormat, Tiles};
 
 use crate::blend::{self, Mode};
 use crate::compose;
+use crate::query::ColorMode;
 
 /// What a stroke leaves where all is ink.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,6 +18,43 @@ pub enum Paint {
     Color(Vec<f32>, Mode),
     /// Nothing of what was there: the eraser.
     Nothing,
+}
+
+/// A color of the screen as [`Paint::Color`] in a document of this mode.
+pub fn ink(mode: ColorMode, [r, g, b]: [f64; 3]) -> Vec<f64> {
+    match mode {
+        ColorMode::Rgb => vec![r, g, b],
+        ColorMode::Cmyk => {
+            // (1 is no ink. As much black as all three have.)
+            let black = r.max(g).max(b);
+            let of = |v: f64| if black > 0.0 { v / black } else { 1.0 };
+            vec![of(r), of(g), of(b), black]
+        }
+        ColorMode::Lab => {
+            let line = [r, g, b].map(|v| match v <= 0.040_45 {
+                true => v / 12.92,
+                false => ((v + 0.055) / 1.055).powf(2.4),
+            });
+            let rows = [
+                [0.436_07, 0.385_15, 0.143_08],
+                [0.222_49, 0.716_87, 0.060_61],
+                [0.013_92, 0.097_08, 0.714_10],
+            ];
+            let white = [0.964_2, 1.0, 0.825_1];
+            let xyz: [f64; 3] = std::array::from_fn(|i| {
+                let v: f64 = (0..3).map(|c| rows[i][c] * line[c]).sum();
+                let v = v / white[i];
+                match v > (6.0f64 / 29.0).powi(3) {
+                    true => v.cbrt(),
+                    false => v / (3.0 * (6.0f64 / 29.0).powi(2)) + 4.0 / 29.0,
+                }
+            });
+            let [x, y, z] = xyz;
+            let (l, a, b) = (116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z));
+            vec![l / 100.0, (a + 128.0) / 255.0, (b + 128.0) / 255.0]
+        }
+        _ => vec![0.3 * r + 0.59 * g + 0.11 * b],
+    }
 }
 
 /// How ink counts.
@@ -104,6 +142,23 @@ fn under(
     let pixels = pixels.to_vec();
     let all = Record::new(tiles.format(), pixels.clone());
     Ok(all.map(|all| (blocks.put(all), pixels)))
+}
+
+/// What is to be seen in a place, as one block of the store: what several people painted there at
+/// the same time put together. `None`: nothing is there.
+pub fn flat(
+    blocks: &Blocks,
+    tiles: &Tiles,
+    at: [i32; 2],
+    alpha: bool,
+) -> Result<Option<BlockName>, NotHere> {
+    match tiles.stack(at) {
+        [one] => Ok(match one.content {
+            Content::Block(name) => Some(name),
+            Content::Nothing | Content::Beneath => None,
+        }),
+        _ => Ok(under(blocks, tiles, at, alpha)?.map(|(name, _)| name)),
+    }
 }
 
 /// The pixels of a tile with the stroke on them, and how much of each is new. `None`: none is.
@@ -240,4 +295,34 @@ fn pixels<L: Level>(
         some = true;
     }
     some
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ink_looks_like_the_color_it_is_of() {
+        for of in [
+            [1.0, 0.0, 0.0],
+            [0.2, 0.6, 0.4],
+            [0.0; 3],
+            [1.0; 3],
+            [0.1, 0.2, 0.9],
+        ] {
+            for mode in [ColorMode::Rgb, ColorMode::Cmyk, ColorMode::Lab] {
+                let ink = ink(mode, of);
+                let all = ink.iter().chain(&[1.0]);
+                let bytes: Vec<u8> = all.flat_map(|v| (*v as f32).to_le_bytes()).collect();
+                let [r, g, b, _] = compose::color(&bytes, mode, 4);
+                for (is, of) in [r, g, b].into_iter().zip(of) {
+                    assert!((f64::from(is) - of).abs() < 0.004, "{mode:?} {of} {is}");
+                }
+            }
+            let [gray] = ink(ColorMode::Gray, of)[..] else {
+                panic!("one channel");
+            };
+            assert!((0.0..=1.0).contains(&gray));
+        }
+    }
 }

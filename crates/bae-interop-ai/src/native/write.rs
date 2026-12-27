@@ -10,12 +10,13 @@ use std::fmt::Write as _;
 
 use bae_interop_ae::{IllustratorText, TextOnPath, illustrator_text_data};
 use bae_model::BezierPath;
-use bae_vector::kurbo::{self, Affine, BezPath, Point, Shape as _, Vec2};
+use bae_vector::kurbo::{Affine, BezPath, Shape as _, Vec2};
 use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, StrokeStyle,
 };
 
 use super::look::{BLENDS, UP};
+use super::ramps;
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiLayer, AiMask, AiPath, AiText, Artboard};
 use crate::flat::{self, Look};
 
@@ -165,7 +166,7 @@ pub(super) fn artboard(
     );
 }
 
-fn texts(out: &mut String, texts: &[IllustratorText], ruler: [f64; 2]) {
+pub(super) fn texts(out: &mut String, texts: &[IllustratorText], ruler: [f64; 2]) {
     // (There is nothing in a text that it refuses.)
     let Ok(data) = illustrator_text_data(texts) else {
         return;
@@ -448,10 +449,6 @@ impl Art {
     }
 
     /// What lays the gradient `g` on `subpaths`, or on their stroke.
-    ///
-    /// Illustrator says it by what it is on, as that is before a matrix: a straight one by how far
-    /// that reaches in its direction, a round one by how far its middle is from the right and the
-    /// lower side of the box around it. (What it drew comes after that, and is not looked at.)
     fn gradient(
         &mut self,
         g: &Gradient,
@@ -459,8 +456,6 @@ impl Art {
         stroke: Option<&StrokeStyle>,
     ) -> Vec<String> {
         let name = self.ramp(g);
-        let mut lines = vec![if stroke.is_some() { "1 Bb" } else { "Bb" }.to_owned()];
-        let list = |m: Affine| m.as_coeffs().map(number).join(" ");
         // From the unit vector, or circle, to the page, y up in both.
         let to_page = Affine::translate((self.board.x, -self.board.y)) * UP;
         let mut on = BezPath::new();
@@ -468,72 +463,10 @@ impl Art {
             bae_vector::path::append_bezier(path, &mut on);
         }
         if let Some(style) = stroke {
-            let options = kurbo::StrokeOpts::default();
-            on = kurbo::stroke(on.iter(), &style.to_kurbo(), &options, 0.01);
+            on = ramps::stroked(&on, style);
         }
-        match g.kind {
-            GradientKind::Linear => {
-                let (start, end) = g.linear_ends();
-                let along = end - start;
-                let level = Affine::rotate(-along.atan2());
-                let area = (level * &on).bounding_box();
-                let long = area.width().max(1e-3);
-                let from = ((level * start).x - area.x0) / long;
-                // (Angles go round the other way, y up.)
-                let angle = (-along.y).atan2(along.x).to_degrees();
-                let [from, angle, length] = [from, angle, along.hypot() / long].map(number);
-                lines.push(format!(
-                    "1 ({name}) {from} 0 {angle} {length} 1 0 0 1 0 0 1 Bg"
-                ));
-                let (start, end) = (to_page * start, to_page * end);
-                let along = end - start;
-                let vector = Affine::new([along.x, along.y, along.y, -along.x, start.x, start.y]);
-                lines.push(format!("{} Xm", list(vector)));
-                lines.push(format!("{} Bm", list(vector)));
-            }
-            GradientKind::Radial {
-                highlight_length,
-                highlight_angle,
-            } => {
-                let to_end = g.end - g.start;
-                let radius = to_end.hypot();
-                let turn = Affine::rotate(highlight_angle.to_radians());
-                let light = turn * (to_end * (highlight_length / 100.0)).to_point();
-                let place = |p: Point| to_page * g.transform * p;
-                let light = place(g.start + light.to_vec2()) - place(g.start);
-                let angle = number(light.y.atan2(light.x).to_degrees());
-                let length = number(highlight_length.abs() / 100.0);
-                let [x, y] = [light.x, light.y].map(number);
-                lines.push(format!("{x} {y} {angle} {length} Bh"));
-                let area = (g.transform.inverse() * &on).bounding_box();
-                let mut middle = g.start;
-                let far = |p: Point| {
-                    let to_corner = Point::new(area.x1, area.y1) - p;
-                    to_corner.hypot() / std::f64::consts::SQRT_2
-                };
-                // (In a corner there is nothing to measure it by.)
-                if far(middle) < 1e-3 {
-                    middle.x += 0.01;
-                }
-                let at = middle - area.center();
-                let [x, y, size] = [
-                    at.x / area.width().max(1e-3),
-                    at.y / area.height().max(1e-3),
-                    radius / far(middle),
-                ]
-                .map(number);
-                let canvas = Affine::translate(self.ruler + self.board);
-                let matrix = list(canvas * g.transform * canvas.inverse());
-                lines.push(format!("1 ({name}) {x} {y} 0 {size} {matrix} 1 Bg"));
-                let circle = to_page
-                    * g.transform
-                    * Affine::translate(g.start.to_vec2())
-                    * Affine::scale(radius)
-                    * UP;
-                lines.push(format!("{} Bm", list(circle)));
-            }
-        }
-        lines
+        let to_canvas = Affine::translate(self.ruler + self.board);
+        ramps::laid(g, &name, &on, stroke.is_some(), to_page, to_canvas)
     }
 
     /// The name of the gradient with the colours of `g`.
@@ -603,30 +536,12 @@ impl Art {
             return;
         }
         let to_page = Affine::translate((self.board.x, -self.board.y)) * UP;
-        let [a, b, c, d, x, y] = (to_page * image.to_board).as_coeffs();
-        let place = [a, b, -c, -d, x, y].map(number).join(" ");
         let (blend, opacity) = (blend_number(image.blend), number(image.opacity));
         self.line(&format!("{blend} {opacity} 0 0 0 Xy"));
-        self.line("%AI5_File:");
-        self.line("%AI5_BeginRaster");
         let name = image.name.as_deref().unwrap_or("Image");
-        self.line(&format!("({}.png) 1 XG", string(name)));
-        self.line("/DeviceRGB XN");
-        self.line(&format!("[ {place} ] {w} {h} 0 Xh"));
-        self.line(&format!(
-            "[ {place} ] 0 0 {w} {h} {w} {h} 8 3 1 17 1 0 4 4 0 0"
-        ));
-        // (The operator and the end of its line are counted, the opacities are not.)
-        self.line(&format!("%%BeginData: {}", w * h * 3 + 3));
-        self.line("XI");
-        let all = pixels.as_chunks::<4>().0;
-        self.out.reserve(w * h * 4);
-        self.out.extend(all.iter().flat_map(|p| [p[0], p[1], p[2]]));
-        self.out.extend(all.iter().map(|p| p[3]));
-        self.out.push(b'\r');
-        self.line("%%EndData");
-        self.line("%AI5_EndRaster");
-        self.line("N");
+        let to_page = to_page * image.to_board;
+        self.out
+            .extend(raster(name, image.size, pixels.as_slice(), to_page));
         self.dictionary(Some(name), None);
     }
 
@@ -666,6 +581,27 @@ impl Art {
         self.line(&format!("{begin};"));
         self.line(begin);
     }
+}
+
+/// A picture in the data: straight RGBA, from the top left. `to_page`: from its pixels.
+pub(super) fn raster(name: &str, [w, h]: [u32; 2], pixels: &[u8], to_page: Affine) -> Vec<u8> {
+    let count = w as usize * h as usize;
+    let [a, b, c, d, x, y] = to_page.as_coeffs();
+    let place = [a, b, -c, -d, x, y].map(number).join(" ");
+    // (The operator and the end of its line are counted, the opacities are not.)
+    let long = count * 3 + 3;
+    let head = format!(
+        "%AI5_File:\r%AI5_BeginRaster\r({}.png) 1 XG\r/DeviceRGB XN\r[ {place} ] {w} {h} 0 Xh\r\
+         [ {place} ] 0 0 {w} {h} {w} {h} 8 3 1 17 1 0 4 4 0 0\r%%BeginData: {long}\rXI\r",
+        string(name)
+    );
+    let mut out = head.into_bytes();
+    let all = pixels.as_chunks::<4>().0;
+    out.reserve(count * 4 + 100);
+    out.extend(all.iter().flat_map(|p| [p[0], p[1], p[2]]));
+    out.extend(all.iter().map(|p| p[3]));
+    out.extend_from_slice(b"\r%%EndData\r%AI5_EndRaster\rN\r");
+    out
 }
 
 /// The names of a document's objects as Illustrator writes them, names of XML: each only once.

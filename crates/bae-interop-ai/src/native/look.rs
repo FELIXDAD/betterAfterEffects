@@ -38,7 +38,7 @@ pub(super) struct Stop {
 /// A gradient of the document's list.
 #[derive(Debug, Default)]
 pub(super) struct Ramp {
-    radial: bool,
+    pub radial: bool,
     pub stops: Vec<Stop>,
 }
 
@@ -494,6 +494,14 @@ impl Setup {
         } else if let Some(scale) = line.strip_prefix("AI24_LargeCanvasScale: ") {
             self.large = scale.trim() != "1";
         }
+    }
+
+    /// The gradients of the document's list, by name.
+    pub fn take_ramps(&mut self) -> Vec<(String, Ramp)> {
+        let all = std::mem::take(&mut self.ramps).into_iter();
+        let mut all: Vec<_> = all.filter_map(|(name, ramp)| Some((name, ramp?))).collect();
+        all.cold_sort_by(|a, b| a.0.cmp(&b.0));
+        all
     }
 
     /// Reads a CMYK document's profile out of its data, `text`.

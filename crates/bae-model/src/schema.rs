@@ -371,7 +371,8 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
 const LAYER: &[AttrDef] = &[
     string("name").doc("Display name (may repeat or contain any character)."),
     choice("kind", "solid", LAYER_KINDS).doc("Layer kind; required."),
-    prim_ref("source").doc("Comp (pre-comp) or Asset (footage, solid) providing the pixels/audio."),
+    prim_ref("source").doc("Comp (pre-comp) or Asset (footage, solid) providing the pixels/audio; or a drawing, artboard or art layer."),
+    prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
     int("label", 1),
     string("comment"),
     time("start_time", 0).doc("Comp time of layer time 0."),
@@ -1472,6 +1473,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         attrs: &[
             string("name"),
             prim_ref("source").doc("An asset, a comp, a sequence, a storyboard panel, or a drawing, artboard or art layer."),
+            prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
             time("anchor", 0).doc("Sequence time."),
             time("anchor_source", 0).doc("The source time shown at the anchor; may be negative."),
             time("head", 0).doc("From the anchor to where the clip begins."),

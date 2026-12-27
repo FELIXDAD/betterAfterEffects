@@ -401,17 +401,22 @@ M6 Mac mini，4K 文档占满窗口，2000 像素的软笔（软边算进去，�
 | `photo.layer_from_background` | 背景变成普通图层。编组、加蒙版时自动变 |
 | `photo.reorder`、`photo.group`、`photo.ungroup`、`photo.clip` | 次序、编组、剪贴。离开剪贴组的不再剪贴，夹进去的算剪贴（PS-CLIP-001 到 009） |
 | `photo.create_mask`、`photo.update_mask`、`photo.delete_mask` | 图层蒙版：显示全部、隐藏全部，停用、链接、浓度、羽化 |
+| `photo.stroke` | 画一笔、擦一笔：笔、走法、往哪画。界面、脚本、agent 都用它；还不收选区 |
+| `photo.put_pixels` | 把算好的块放进去：界面画完的一笔，以后的滤镜、粘贴 |
+| `photo.fill`、`photo.clear` | 填一种颜色、清除，按选区 |
+| `photo.move` | 挪图层，带着编组里的、链接的蒙版和链接的图层 |
+| `photo.set_canvas` | 画布大小、裁剪；图层不动，画布外面的还在 |
+| `photo.save_selection` | 选区存成通道 |
 
 **接下来的：**
 
 | 命令 | 做什么 |
 |---|---|
-| `photo.set_canvas` | 画布大小、裁剪 |
-| `photo.stroke` | 画一笔：笔、走法、往哪画、选区。界面、脚本、agent 都用它 |
-| `photo.put_pixels` | 把算好的块放进去：界面画完的一笔、滤镜、粘贴 |
-| `photo.fill`、`photo.clear` | 填充、清除，按选区 |
-| `photo.move` | 挪图层；带选区时挪里面的像素 |
-| `photo.save_selection` | 选区存成通道，或者变成蒙版；删蒙版时应用上去 |
+| `photo.stroke` 收选区 | 只画在选中的地方 |
+| 按选区挪像素 | 挪一层里选中的那一部分 |
+| 选区变成蒙版，删蒙版时应用上去 | |
+
+选区写成几个部分，一个接一个：矩形、椭圆、多边形或者像素，每个说是加、减还是交叉，羽化多少，边缘硬不硬（`bae-photo/src/select.rs`）。
 
 界面画一笔时，墨已经在画的过程中算好了，松手时走 `photo.put_pixels`，不再算一遍。
 

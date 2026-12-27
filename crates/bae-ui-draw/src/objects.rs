@@ -1,12 +1,15 @@
 //! What the Edit, Object and Select menus do with the selected objects.
 
+use std::collections::BTreeMap;
+
 use bae_app::Resources;
 use bae_draw::commands::new_name;
 use bae_draw::{pick, query};
 use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_ui::PanelContext;
-use serde_json::json;
+use serde_json::{Value as Json, json};
 
+use crate::same;
 use crate::state;
 use crate::tools::Tool;
 
@@ -48,13 +51,88 @@ pub const ITEMS: &[Item] = &[
     item("draw.make_mask", true),
     // Covers in part: `ai:menu/releaseMask`: undo has another name
     item("draw.release_mask", true),
+    // Covers in part: `ai:menu/join`: not of texts, not compared in a window yet
+    item("draw.join", true),
+    // Covers in part: `ai:menu/Reverse Path Direction`: not compared in a window yet
+    item("draw.reverse_path", true),
+    // Covers in part: `ai:menu/Add Anchor Points2`: not compared in a window yet
+    item("draw.add_anchors", true),
+    // Covers in part: `ai:menu/Remove Anchor Points menu`: not compared in a window yet
+    item("draw.remove_anchors", true),
+    // Covers in part: `ai:menu/Knife Tool2`: not of texts and pictures, not compared in a window yet
+    item("draw.divide_below", true),
+    // Covers in part: `ai:menu/OffsetPath v22`: not of texts, not compared in a window yet
+    item("draw.outline_stroke", true),
+    // Covers in part: `ai:menu/compoundPath`: not compared in a window yet
+    item("draw.compound_make", true),
+    // Covers in part: `ai:menu/noCompoundPath`: not compared in a window yet
+    item("draw.compound_release", true),
     // Covers in part: `ai:menu/selectall`: not compared in a window yet
     item("draw.select_all", false),
     // Covers in part: `ai:menu/deselectall`: not compared in a window yet
     item("draw.deselect", true),
     // Covers in part: `ai:menu/Inverse menu item`: not compared in a window yet
     item("draw.inverse", false),
+    // Covers in part: `ai:menu/Find Fill Color menu item`: not of the letters of a text apart
+    item("draw.same_fill", true),
+    // Covers in part: `ai:menu/Find Stroke Color menu item`: not of the letters of a text apart
+    item("draw.same_stroke", true),
+    // Covers in part: `ai:menu/Find Stroke Weight menu item`: not compared in a window yet
+    item("draw.same_weight", true),
+    // Covers in part: `ai:menu/Find Fill & Stroke menu item`: not of the letters of a text apart
+    item("draw.same_paint", true),
+    // Covers in part: `ai:menu/Find Opacity menu item`: not compared in a window yet
+    item("draw.same_opacity", true),
+    // Covers in part: `ai:menu/Find Blending Mode menu item`: not compared in a window yet
+    item("draw.same_blend", true),
+    // Covers in part: `ai:menu/Find Appearance menu item`: not compared in a window yet
+    item("draw.same_look", true),
+    // Covers in part: `ai:menu/Selection Hat 8`: not compared in a window yet
+    item("draw.next_above", true),
+    // Covers in part: `ai:menu/Selection Hat 9`: not compared in a window yet
+    item("draw.next_below", true),
+    // Covers in part: `ai:menu/selectallinartboard`: not compared in a window yet
+    item("draw.select_artboard", false),
+    // Covers in part: `ai:menu/Selection Hat 3`: not compared in a window yet
+    item("draw.select_layer", true),
+    // Covers in part: `ai:menu/Clipping Masks menu item`: not compared in a window yet
+    item("draw.select_masks", false),
+    // Covers in part: `ai:menu/Stray Points menu item`: not compared in a window yet
+    item("draw.select_stray", false),
+    // Covers in part: `ai:menu/Text Objects menu item`: not compared in a window yet
+    item("draw.select_text", false),
+    // Covers in part: `ai:menu/Point Text Objects menu item`: not compared in a window yet
+    item("draw.select_point_text", false),
+    // Covers in part: `ai:menu/Area Text Objects menu item`: not compared in a window yet
+    item("draw.select_area_text", false),
+    // Covers in part: `ai:menu/Find Reselect menu item`: not compared in a window yet
+    item("draw.reselect", false),
 ];
+
+/// `art.average`'s `points`: some anchors, by the paths they are of.
+pub fn points(anchors: &[(PrimPath, usize, usize)]) -> Json {
+    let mut of: BTreeMap<&PrimPath, Vec<[usize; 2]>> = BTreeMap::new();
+    for (path, contour, anchor) in anchors {
+        of.entry(path).or_default().push([*contour, *anchor]);
+    }
+    let one = |(path, anchors)| json!({"path": path, "anchors": anchors});
+    of.into_iter().map(one).collect()
+}
+
+/// `art.join`'s `ends`, if two ends of open paths are all that is selected.
+fn ends(stage: &Stage, anchors: &[(PrimPath, usize, usize)]) -> Option<Json> {
+    let [_, _] = anchors else { return None };
+    let end = |(path, contour, anchor): &(PrimPath, usize, usize)| {
+        let outline = bae_draw::shape::outline(&stage.prim(path)?)?;
+        let [one] = outline.contours.as_slice() else {
+            return None;
+        };
+        let last = one.anchors.len().checked_sub(1)?;
+        let is_end = !one.closed && *contour == 0 && (*anchor == 0 || *anchor == last);
+        is_end.then(|| json!([path, *anchor == last]))
+    };
+    anchors.iter().map(end).collect()
+}
 
 pub fn has_selection(stage: &Stage, resources: &Resources) -> bool {
     !state::of(resources).lock().selection(stage).is_empty()
@@ -72,11 +150,32 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     };
     let selection = state.selection(cx.stage);
     let stage = cx.stage;
+    // (Reselect: the last of these again.)
+    let id = match (id, state.last_choice) {
+        ("draw.reselect", Some(last)) => last,
+        _ => id,
+    };
+    let of_kind = id.starts_with("draw.select_") && id != "draw.select_all";
+    if of_kind || id.starts_with("draw.same_") {
+        state.last_choice = ITEMS.iter().map(|i| i.id).find(|i| *i == id);
+    }
     let mut run = |command: &str, params| cx.invoke_with(command, params);
     let to = |to: &str| json!({"objects": selection, "to": to});
     match id {
         "draw.select_all" => state.select(all(stage, &drawing)),
         "draw.deselect" => state.select(Vec::new()),
+        "draw.reselect" => {}
+        "draw.next_above" | "draw.next_below" => {
+            let next = same::next(&all(stage, &drawing), &selection, id == "draw.next_above");
+            if let Some(next) = next {
+                state.select(vec![next]);
+            }
+        }
+        _ if of_kind => {
+            let board = state.board(stage);
+            let found = same::of_kind(stage, &drawing, &selection, board.as_ref(), id);
+            state.select(found);
+        }
         "draw.inverse" => {
             let mut rest = all(stage, &drawing);
             rest.retain(|o| !selection.contains(o));
@@ -107,6 +206,45 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         "draw.clear" => {
             state.select(Vec::new());
             run("art.delete", json!({ "objects": selection }));
+        }
+        "draw.join" => {
+            let ends = ends(stage, &state.anchors).filter(|_| state.partly);
+            let mut params = json!({"objects": selection});
+            if let Some(ends) = ends {
+                params["ends"] = ends;
+            }
+            run("art.join", params);
+        }
+        "draw.reverse_path" => run("art.reverse", json!({"objects": selection})),
+        "draw.add_anchors" => run("art.add_anchors", json!({"objects": selection})),
+        "draw.remove_anchors" => match state.partly {
+            true => run(
+                "art.remove_anchors",
+                json!({"points": points(&state.anchors)}),
+            ),
+            // (All of its anchors: nothing is left.)
+            false => {
+                state.select(Vec::new());
+                run("art.delete", json!({"objects": selection}));
+            }
+        },
+        "draw.divide_below" => {
+            if let [one] = selection.as_slice() {
+                state.select_new_after(stage);
+                run("art.divide_below", json!({"path": one}));
+            }
+        }
+        "draw.outline_stroke" => {
+            state.select_new_after(stage);
+            run("art.outline_stroke", json!({"objects": selection}));
+        }
+        "draw.compound_make" => run("art.make_compound", json!({"objects": selection})),
+        "draw.compound_release" => {
+            state.select_new_after(stage);
+            run("art.release_compound", json!({"objects": selection}));
+        }
+        id if id.starts_with("draw.same_") => {
+            state.select(same::like(stage, &drawing, &selection, id));
         }
         "draw.to_front" => run("art.reorder", to("front")),
         "draw.forward" => run("art.reorder", to("forward")),
