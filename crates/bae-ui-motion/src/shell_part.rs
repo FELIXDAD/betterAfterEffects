@@ -70,10 +70,6 @@ impl ShellPart for MotionPart {
         crate::display_color::set_extended_display(space);
     }
 
-    fn fonts_changed(&self) {
-        crate::ae_panels::character::fonts_changed();
-    }
-
     fn read_from_ae(&self, app: &App, report: &dyn Any) -> bool {
         let (Some(report), Some(dialogs)) = (
             report.downcast_ref::<ImportReport>(),

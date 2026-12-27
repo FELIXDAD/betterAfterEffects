@@ -1,0 +1,899 @@
+# The menu bar, in the order of Photoshop 27.3.1 (docs/reference/ps/interaction/menu-*.md). Without what
+# only Adobe's servers can (tools/packs/left_out.txt).
+
+menubar ps.menus "Menu Bar" "菜单栏"
+  menu file "File" "文件"
+    item new "New..." "新建..." key=Cmd+N opens=ps.new_document
+    item open "Open..." "打开..." key=Cmd+O runs=file.open
+    item open_as "Open As..." "打开为..." key=Cmd+Alt+Shift+O
+    item open_as_smart_object "Open as Smart Object..." "打开为智能对象..."
+    menu open_recent_menu "Open Recent" "最近打开文件"
+    line
+    item close "Close" "关闭" key=Cmd+W runs=window.close_panel
+    item close_all "Close All" "关闭全部" key=Cmd+Alt+W
+    item close_others "Close Others" "关闭其它" key=Cmd+Alt+P
+    item save "Save" "存储" key=Cmd+S runs=file.save
+    item save_as "Save As..." "存储为..." key=Cmd+Shift+S runs=file.save_as
+    item save_a_copy "Save a Copy..." "存储副本..." key=Cmd+Alt+S runs=file.save_a_copy
+    item revert "Revert" "恢复" key=F12 runs=file.revert
+    line
+    menu export_menu "Export" "导出"
+      item quick_export_as_png "Quick Export as PNG" "快速导出为 PNG"
+      item export_as "Export As..." "导出为..." key=Cmd+Alt+Shift+W opens=ps.export_as
+      line
+      item export_preferences "Export Preferences..." "导出首选项..." opens=ps.preferences
+      line
+      item save_for_web "Save for Web..." "存储为 Web 所用格式..." key=Cmd+Alt+Shift+S opens=ps.save_for_web
+      line
+      item artboards_to_files "Artboards to Files..." "画板至文件..." opens=ps.artboards_to_files
+      item artboards_to_pdf "Artboards to PDF..." "将画板导出到 PDF..." opens=ps.artboards_to_pdf
+      item layers_to_files "Layers to Files..." "将图层导出到文件..." opens=ps.export_layers
+      item layer_comps_to_pdf "Layer Comps to PDF..." "将图层复合导出到 PDF..." opens=ps.comps_to_pdf
+      item layer_comps_to_files "Layer Comps to Files..." "图层复合导出到文件..." opens=ps.comps_to_files
+      item color_lookup_tables "Color Lookup Tables..." "颜色查找表..." opens=ps.export_lookup
+      line
+      item data_sets_as_files "Data Sets as Files..." "数据组作为文件..." opens=ps.data_sets_to_files
+      item paths_to_illustrator "Paths to Illustrator..." "路径到 Illustrator..." opens=ps.paths_to_illustrator
+      item render_video "Render Video..." "渲染视频..." opens=ps.render_video
+    line
+    item place_embedded "Place Embedded..." "置入嵌入对象..."
+    item place_linked "Place Linked..." "置入链接的智能对象..."
+    item package "Package..." "打包..."
+    line
+    menu automate_menu "Automate" "自动"
+      item batch "Batch..." "批处理..." opens=ps.batch
+      item pdf_presentation "PDF Presentation..." "PDF 演示文稿..." opens=ps.pdf_presentation
+      item create_droplet "Create Droplet..." "创建快捷批处理..." opens=ps.create_droplet
+      menu generator_plugins_menu "Generator Plugins" "生成器插件"
+      line
+      item crop_and_straighten_photos "Crop and Straighten Photos" "裁剪并拉直照片"
+      line
+      item contact_sheet_ii "Contact Sheet II..." "联系表 II..." opens=ps.contact_sheet
+      line
+      item photomerge "Photomerge..." "Photomerge..." opens=ps.photomerge
+      item merge_to_hdr_pro "Merge to HDR Pro..." "合并到 HDR Pro..." opens=ps.merge_hdr
+      item lens_correction "Lens Correction..." "镜头校正..." opens=ps.auto_lens_correction
+      item conditional_mode_change "Conditional Mode Change..." "条件模式更改..." opens=ps.conditional_mode_change
+      item fit_image "Fit Image..." "限制图像..." opens=ps.fit_image
+    menu scripts_menu "Scripts" "脚本"
+      item image_processor "Image Processor..." "图像处理器..." opens=ps.image_processor
+      line
+      item delete_all_empty_layers "Delete All Empty Layers" "删除所有空图层"
+      line
+      item flatten_all_masks "Flatten All Masks" "拼合所有蒙版"
+      item flatten_all_layer_effects "Flatten All Layer Effects" "拼合所有图层效果"
+      line
+      item script_events_manager "Script Events Manager..." "脚本事件管理器..." opens=ps.script_events
+      line
+      item load_files_into_stack "Load Files into Stack..." "将文件载入堆栈..." opens=ps.load_stack
+      item statistics "Statistics..." "统计..." opens=ps.statistics
+      item load_multiple_dicom_files "Load Multiple DICOM Files..." "载入多个 DICOM 文件..."
+      line
+      item browse "Browse..." "浏览..."
+    menu import_menu "Import" "导入"
+      item variable_data_sets "Variable Data Sets..." "变量数据组..." opens=ps.import_data_sets
+      item video_frames_to_layers "Video Frames to Layers..." "视频帧到图层..."
+      item notes "Notes..." "注释..."
+      item wia_support "WIA Support..." "WIA 支持..."
+    line
+    item file_info "File Info..." "文件简介..." key=Cmd+Alt+Shift+I opens=ps.file_info
+    line
+    item print "Print..." "打印..." key=Cmd+P opens=ps.print
+    item print_one_copy "Print One Copy" "打印一份" key=Cmd+Alt+Shift+P
+    line
+    item exit "Exit" "退出" key=Cmd+Q runs=app.quit on=windows
+  menu edit "Edit" "编辑"
+    item undo "Undo" "还原" key=Cmd+Z runs=edit.undo
+    item redo "Redo" "重做" key=Cmd+Shift+Z runs=edit.redo
+    item toggle_last_state "Toggle Last State" "切换最终状态" key=Cmd+Alt+Z
+    line
+    item fade "Fade..." "渐隐..." key=Cmd+Shift+F opens=ps.fade
+    line
+    item cut "Cut" "剪切" key=Cmd+X runs=edit.cut
+    item copy "Copy" "拷贝" key=Cmd+C runs=edit.copy
+    item copy_merged "Copy Merged" "合并拷贝" key=Cmd+Shift+C
+    item paste "Paste" "粘贴" key=Cmd+V runs=edit.paste
+    menu paste_special_menu "Paste Special" "选择性粘贴"
+    item clear "Clear" "清除"
+    line
+    item search "Search" "搜索" key=Cmd+F
+    item check_spelling "Check Spelling..." "拼写检查..." opens=ps.spell_check
+    item find_and_replace_text "Find and Replace Text..." "查找和替换文本..." opens=ps.find_replace_text
+    line
+    item fill "Fill..." "填充..." key=Shift+F5 opens=ps.fill
+    item stroke "Stroke..." "描边..." opens=ps.stroke
+    item content_aware_fill "Content-Aware Fill..." "内容识别填充..." opens=ps.content_aware_fill
+    line
+    item content_aware_scale "Content-Aware Scale" "内容识别缩放" key=Cmd+Alt+Shift+C
+    item puppet_warp "Puppet Warp" "操控变形"
+    item perspective_warp "Perspective Warp" "透视变形"
+    item free_transform "Free Transform" "自由变换" key=Cmd+T
+    menu transform_menu "Transform" "变换"
+      item again "Again" "再次" key=Cmd+Shift+T
+      line
+      item scale "Scale" "缩放"
+      item rotate "Rotate" "旋转"
+      item skew "Skew" "斜切"
+      item distort "Distort" "扭曲"
+      item perspective "Perspective" "透视"
+      line
+      item warp "Warp" "变形"
+      item split_warp_horizontally "Split Warp Horizontally" "水平拆分变形"
+      item split_warp_vertically "Split Warp Vertically" "垂直拆分变形"
+      item split_warp_crosswise "Split Warp Crosswise" "交叉拆分变形"
+      item remove_warp_split "Remove Warp Split" "移去变形拆分"
+      line
+      item convert_warp_anchor_point "Convert warp anchor point" "转换变形锚点"
+      line
+      item toggle_guides "Toggle Guides" "切换参考线"
+      line
+      item rotate_180 "Rotate 180°" "旋转 180 度(1)"
+      item rotate_90_clockwise "Rotate 90° Clockwise" "顺时针旋转 90 度(9)"
+      item rotate_90_counter_clockwise "Rotate 90° Counter Clockwise" "逆时针旋转 90 度(0)"
+      line
+      item flip_horizontal "Flip Horizontal" "水平翻转"
+      item flip_vertical "Flip Vertical" "垂直翻转"
+    item rotate_object "Rotate object" "旋转对象"
+    item auto_align_layers "Auto-Align Layers..." "自动对齐图层..." opens=ps.auto_align
+    item auto_blend_layers "Auto-Blend Layers..." "自动混合图层..." opens=ps.auto_blend
+    item sky_replacement "Sky Replacement..." "天空替换..."
+    line
+    item define_brush_preset "Define Brush Preset..." "定义画笔预设..." opens=ps.define_brush
+    item define_pattern "Define Pattern..." "定义图案..." opens=ps.define_pattern
+    item define_custom_shape "Define Custom Shape..." "定义自定形状..." opens=ps.define_shape
+    line
+    menu purge_menu "Purge" "清理"
+      item clipboard "Clipboard" "剪贴板"
+      item histories "Histories" "历史记录"
+      item all "All" "全部"
+      line
+      item video_cache "Video Cache" "视频高速缓存"
+    line
+    item adobe_pdf_presets "Adobe PDF Presets..." "Adobe PDF 预设..." opens=ps.pdf_presets
+    menu presets_menu "Presets" "预设"
+      item preset_manager "Preset Manager..." "预设管理器..." opens=ps.preset_manager
+      item migrate_presets "Migrate Presets" "迁移预设"
+    item remote_connections "Remote Connections..." "远程连接..."
+    line
+    item color_settings "Color Settings..." "颜色设置..." key=Cmd+Shift+K opens=ps.color_settings
+    item opencolorio_settings "OpenColorIO Settings..." "OpenColorIO 设置..." opens=ps.ocio_settings
+    item assign_profile "Assign Profile..." "指定配置文件..." opens=ps.assign_profile
+    item convert_to_profile "Convert to Profile..." "转换为配置文件..." opens=ps.convert_profile
+    line
+    item keyboard_shortcuts "Keyboard Shortcuts..." "键盘快捷键..." key=Cmd+Alt+Shift+K opens=ps.keyboard_shortcuts
+    item menus "Menus..." "菜单..." key=Cmd+Alt+Shift+M opens=ps.keyboard_shortcuts
+    item toolbar "Toolbar..." "工具栏..." opens=ps.customize_toolbar
+    menu preferences_menu "Preferences" "首选项"
+      item general "General..." "常规..." key=Cmd+K opens=ps.preferences
+      line
+      item interface "Interface..." "界面..." opens=ps.preferences
+      item workspace "Workspace..." "工作区..." opens=ps.preferences
+      item notifications "Notifications..." "通知..." opens=ps.preferences
+      item tools "Tools..." "工具..." opens=ps.preferences
+      item history "History..." "历史记录..." opens=ps.preferences
+      item file_handling "File Handling..." "文件处理..." opens=ps.preferences
+      item export "Export..." "导出..." opens=ps.preferences
+      item performance "Performance..." "性能..." opens=ps.preferences
+      item image_processing "Image Processing..." "图像处理..." opens=ps.preferences
+      item scratch_disks "Scratch Disks..." "暂存盘..." opens=ps.preferences
+      item cursors "Cursors..." "光标..." opens=ps.preferences
+      item transparency_and_gamut "Transparency & Gamut..." "透明度与色域..." opens=ps.preferences
+      item units_and_rulers "Units & Rulers..." "单位与标尺..." opens=ps.preferences
+      item guides_grid_and_slices "Guides, Grid & Slices..." "参考线、网格和切片..." opens=ps.preferences
+      item plugins "Plugins..." "增效工具..." opens=ps.preferences
+      item type "Type..." "文字..." opens=ps.preferences
+      item enhanced_controls "Enhanced Controls..." "增强型控件..."
+      item technology_previews "Technology Previews..." "技术预览..." opens=ps.preferences
+      line
+      item camera_raw "Camera Raw..." "Camera Raw..." opens=ps.camera_raw_preferences
+  menu image "Image" "图像"
+    menu mode_menu "Mode" "模式"
+      item bitmap "Bitmap" "位图" opens=ps.bitmap
+      item grayscale "Grayscale" "灰度"
+      item duotone "Duotone" "双色调" opens=ps.duotone
+      item indexed_color "Indexed Color..." "索引颜色..." opens=ps.indexed_color
+      item rgb_color "RGB Color" "RGB 颜色"
+      item cmyk_color "CMYK Color" "CMYK 颜色"
+      item lab_color "Lab Color" "Lab 颜色"
+      item multichannel "Multichannel" "多通道"
+      line
+      item mode_8_bits_channel "8 Bits/Channel" "8 位/通道"
+      item mode_16_bits_channel "16 Bits/Channel" "16 位/通道" opens=ps.hdr_conversion
+      item mode_32_bits_channel "32 Bits/Channel" "32 位/通道"
+      line
+      item color_table "Color Table..." "颜色表..." opens=ps.color_table
+    line
+    menu adjustments_menu "Adjustments" "调整"
+      item brightness_contrast "Brightness/Contrast..." "亮度/对比度..." opens=ps.brightness_contrast
+      item levels "Levels..." "色阶..." key=Cmd+L opens=ps.levels
+      item curves "Curves..." "曲线..." key=Cmd+M opens=ps.curves
+      item exposure "Exposure..." "曝光度..." opens=ps.exposure
+      line
+      item vibrance "Vibrance..." "自然饱和度..." opens=ps.vibrance
+      item hue_saturation "Hue/Saturation..." "色相/饱和度..." key=Cmd+U opens=ps.hue_saturation
+      item color_balance "Color Balance..." "色彩平衡..." key=Cmd+B opens=ps.color_balance
+      item black_and_white "Black & White..." "黑白..." key=Cmd+Alt+Shift+B opens=ps.black_white
+      item photo_filter "Photo Filter..." "照片滤镜..." opens=ps.photo_filter
+      item channel_mixer "Channel Mixer..." "通道混合器..." opens=ps.channel_mixer
+      item color_lookup "Color Lookup..." "颜色查找..." opens=ps.color_lookup
+      line
+      item invert "Invert" "反相" key=Cmd+I
+      item posterize "Posterize..." "色调分离..." opens=ps.posterize
+      item threshold "Threshold..." "阈值..." opens=ps.threshold
+      item gradient_map "Gradient Map..." "渐变映射..." opens=ps.gradient_map
+      item selective_color "Selective Color..." "可选颜色..." opens=ps.selective_color
+      line
+      item shadows_highlights "Shadows/Highlights..." "阴影/高光..." opens=ps.shadows_highlights
+      item hdr_toning "HDR Toning..." "HDR 色调..." opens=ps.hdr_toning
+      line
+      item desaturate "Desaturate" "去色" key=Cmd+Shift+U
+      item match_color "Match Color..." "匹配颜色..." opens=ps.match_color
+      item replace_color "Replace Color..." "替换颜色..." opens=ps.replace_color
+      item equalize "Equalize" "色调均化" opens=ps.equalize
+    line
+    item auto_tone "Auto Tone" "自动色调" key=Cmd+Shift+L
+    item auto_contrast "Auto Contrast" "自动对比度" key=Cmd+Alt+Shift+L
+    item auto_color "Auto Color" "自动颜色" key=Cmd+Shift+B
+    line
+    item image_size "Image Size..." "图像大小..." key=Cmd+Alt+I opens=ps.image_size
+    item canvas_size "Canvas Size..." "画布大小..." key=Cmd+Alt+C opens=ps.canvas_size
+    menu image_rotation_menu "Image Rotation" "图像旋转"
+      item image_rotation_180 "180°" "180 度(1)"
+      item image_rotation_90_clockwise "90° Clockwise" "顺时针 90 度(9)"
+      item image_rotation_90_counter_clockwise "90° Counter Clockwise" "逆时针 90 度(0)"
+      item arbitrary "Arbitrary..." "任意角度..." opens=ps.rotate_canvas
+      line
+      item flip_canvas_horizontal "Flip Canvas Horizontal" "水平翻转画布"
+      item flip_canvas_vertical "Flip Canvas Vertical" "垂直翻转画布"
+    item crop "Crop" "裁剪"
+    item trim "Trim..." "裁切..." opens=ps.trim
+    item reveal_all "Reveal All" "显示全部"
+    line
+    item duplicate "Duplicate..." "复制..." opens=ps.duplicate_image
+    item apply_image "Apply Image..." "应用图像..." opens=ps.apply_image
+    item calculations "Calculations..." "计算..." opens=ps.calculations
+    line
+    menu variables_menu "Variables" "变量"
+      item define "Define..." "定义..." opens=ps.variables
+      item data_sets "Data Sets..." "数据组..." opens=ps.data_sets
+    item apply_data_set "Apply Data Set..." "应用数据组..." opens=ps.apply_data_set
+    line
+    item trap "Trap..." "陷印..." opens=ps.trap
+    line
+    menu analysis_menu "Analysis" "分析"
+      menu set_measurement_scale_menu "Set Measurement Scale" "设置测量比例"
+        item default "Default" "默认值"
+        item custom "Custom..." "自定..." opens=ps.measurement_scale
+      menu select_data_points_menu "Select Data Points" "选择数据点"
+        item select_data_points_custom "Custom..." "自定..." opens=ps.measurement_points
+      item record_measurements "Record Measurements" "记录测量"
+      line
+      item ruler_tool "Ruler Tool" "标尺工具"
+      item count_tool "Count Tool" "计数工具"
+      line
+      item place_scale_marker "Place Scale Marker..." "置入比例标记..." opens=ps.scale_marker
+  menu layer "Layer" "图层"
+    menu new_menu "New" "新建"
+      item new_layer "Layer..." "图层..." key=Cmd+Shift+N opens=ps.new_layer
+      item layer_from_background "Layer from Background..." "背景图层..." opens=ps.layer_from_background
+      item group "Group..." "组..." opens=ps.new_group
+      item group_from_layers "Group from Layers..." "从图层建立组..." opens=ps.group_from_layers
+      item artboard "Artboard..." "画板..." opens=ps.new_artboard
+      item artboard_from_group "Artboard from Group" "来自图层组的画板"
+      item artboard_from_layers "Artboard from Layers..." "来自图层的画板..." opens=ps.artboard_from_layers
+      item frame_from_layers "Frame from Layers..." "来自图层的画框..." opens=ps.frame_from_layers
+      item convert_to_frame "Convert to Frame" "转换为图框"
+      line
+      item layer_via_copy "Layer Via Copy" "通过拷贝的图层" key=Cmd+J
+      item layer_via_cut "Layer Via Cut" "通过剪切的图层" key=Cmd+Shift+J
+    item copy_css "Copy CSS" "复制 CSS"
+    item copy_svg "Copy SVG" "复制 SVG"
+    item duplicate_layer "Duplicate Layer..." "复制图层..." opens=ps.duplicate_layer
+    menu delete_menu "Delete" "删除"
+      item delete_layer "Layer" "图层"
+      item hidden_layers "Hidden Layers" "隐藏图层"
+    line
+    item layer_quick_export_as_png "Quick Export As PNG" "快速导出为 PNG" key=Cmd+Shift+'
+    item layer_export_as "Export As..." "导出为..." key=Cmd+Alt+Shift+' opens=ps.export_as
+    line
+    item rename_layer "Rename Layer..." "重命名图层..." opens=ps.rename_layer
+    menu layer_style_menu "Layer Style" "图层样式"
+      item blending_options "Blending Options..." "混合选项..." opens=ps.layer_style
+      line
+      item bevel_and_emboss "Bevel & Emboss..." "斜面和浮雕..." opens=ps.layer_style
+      item layer_style_stroke "Stroke..." "描边..." opens=ps.layer_style
+      item inner_shadow "Inner Shadow..." "内阴影..." opens=ps.layer_style
+      item inner_glow "Inner Glow..." "内发光..." opens=ps.layer_style
+      item satin "Satin..." "光泽..." opens=ps.layer_style
+      item color_overlay "Color Overlay..." "颜色叠加..." opens=ps.layer_style
+      item gradient_overlay "Gradient Overlay..." "渐变叠加..." opens=ps.layer_style
+      item pattern_overlay "Pattern Overlay..." "图案叠加..." opens=ps.layer_style
+      item outer_glow "Outer Glow..." "外发光..." opens=ps.layer_style
+      item drop_shadow "Drop Shadow..." "投影..." opens=ps.layer_style
+      line
+      item copy_layer_style "Copy Layer Style" "拷贝图层样式"
+      item paste_layer_style "Paste Layer Style" "粘贴图层样式"
+      item clear_layer_style "Clear Layer Style" "清除图层样式"
+      line
+      item global_light "Global Light..." "全局光..." opens=ps.global_light
+      item create_layers "Create Layers" "创建图层"
+      item hide_all_effects "Hide All Effects" "隐藏所有效果"
+      item scale_effects "Scale Effects..." "缩放效果..." opens=ps.scale_effects
+    menu smart_filter_menu "Smart Filter" "智能滤镜"
+      item disable_smart_filters "Disable Smart Filters" "停用智能滤镜"
+      line
+      item delete_filter_mask "Delete Filter Mask" "删除滤镜蒙版"
+      item disable_filter_mask "Disable Filter Mask" "停用滤镜蒙版"
+      line
+      item clear_smart_filters "Clear Smart Filters" "清除智能滤镜"
+    line
+    menu new_fill_layer_menu "New Fill Layer" "新建填充图层"
+      item solid_color "Solid Color..." "纯色..." opens=ps.fill_solid
+      item gradient "Gradient..." "渐变..." opens=ps.fill_gradient
+      item pattern "Pattern..." "图案..." opens=ps.fill_pattern
+    menu new_adjustment_layer_menu "New Adjustment Layer" "新建调整图层"
+      item color_and_vibrance "Color and vibrance..." "颜色和自然饱和度..." opens=ps.new_adjustment
+      item clarity_and_dehaze "Clarity and dehaze..." "清晰度和去除薄雾..." opens=ps.new_adjustment
+      item grain "Grain..." "颗粒..." opens=ps.new_adjustment
+      line
+      item new_adjustment_layer_brightness_contrast "Brightness/Contrast..." "亮度/对比度..." opens=ps.new_adjustment
+      item new_adjustment_layer_levels "Levels..." "色阶..." opens=ps.new_adjustment
+      item new_adjustment_layer_curves "Curves..." "曲线..." opens=ps.new_adjustment
+      item new_adjustment_layer_exposure "Exposure..." "曝光度..." opens=ps.new_adjustment
+      line
+      item new_adjustment_layer_hue_saturation "Hue/Saturation..." "色相/饱和度..." opens=ps.new_adjustment
+      item new_adjustment_layer_color_balance "Color Balance..." "色彩平衡..." opens=ps.new_adjustment
+      item new_adjustment_layer_black_and_white "Black & White..." "黑白..." opens=ps.new_adjustment
+      item new_adjustment_layer_photo_filter "Photo Filter..." "照片滤镜..." opens=ps.new_adjustment
+      item new_adjustment_layer_channel_mixer "Channel Mixer..." "通道混合器..." opens=ps.new_adjustment
+      item new_adjustment_layer_color_lookup "Color Lookup..." "颜色查找..." opens=ps.new_adjustment
+      item new_adjustment_layer_selective_color "Selective Color..." "可选颜色..." opens=ps.new_adjustment
+      line
+      item new_adjustment_layer_invert "Invert..." "反相..." opens=ps.new_adjustment
+      item new_adjustment_layer_posterize "Posterize..." "色调分离..." opens=ps.new_adjustment
+      item new_adjustment_layer_threshold "Threshold..." "阈值..." opens=ps.new_adjustment
+      item new_adjustment_layer_gradient_map "Gradient Map..." "渐变映射..." opens=ps.new_adjustment
+    item harmonize "Harmonize" "协调"
+    item layer_content_options "Layer Content Options..." "图层内容选项..."
+    line
+    menu layer_mask_menu "Layer Mask" "图层蒙版"
+      item layer_mask_reveal_all "Reveal All" "显示全部"
+      item hide_all "Hide All" "隐藏全部"
+      item reveal_selection "Reveal Selection" "显示选区" opens=ps.decontaminate
+      item hide_selection "Hide Selection" "隐藏选区"
+      item from_transparency "From Transparency" "从透明区域"
+      line
+      item delete "Delete" "删除"
+      item apply "Apply" "应用"
+      line
+      item enable "Enable" "启用"
+      item link "Link" "链接"
+    menu vector_mask_menu "Vector Mask" "矢量蒙版"
+      item vector_mask_reveal_all "Reveal All" "显示全部"
+      item vector_mask_hide_all "Hide All" "隐藏全部"
+      item current_path "Current Path" "当前路径"
+      line
+      item vector_mask_delete "Delete" "删除"
+      line
+      item vector_mask_enable "Enable" "启用"
+      item vector_mask_link "Link" "链接"
+    item create_clipping_mask "Create Clipping Mask" "创建剪贴蒙版" key=Cmd+Alt+G
+    item mask_all_objects "Mask All Objects" "遮住所有对象"
+    line
+    menu smart_objects_menu "Smart Objects" "智能对象"
+      item convert_to_smart_object "Convert to Smart Object" "转换为智能对象" opens=ps.properties_smart_object
+      item new_smart_object_via_copy "New Smart Object via Copy" "通过拷贝新建智能对象"
+      line
+      item reveal_in_explorer "Reveal in Explorer" "在资源管理器中显示"
+      line
+      item update_modified_content "Update Modified Content" "更新修改的内容"
+      item update_all_modified_content "Update All Modified Content" "更新所有修改的内容"
+      line
+      item edit_contents "Edit Contents" "编辑内容"
+      item reset_transform "Reset Transform" "复位变换"
+      item relink_to_file "Relink to File..." "重新链接到文件..."
+      item replace_contents "Replace Contents..." "替换内容..."
+      item export_contents "Export Contents..." "导出内容..."
+      line
+      item embed_linked "Embed Linked" "嵌入链接的智能对象"
+      item embed_all_linked "Embed All Linked" "嵌入所有链接的智能对象"
+      item convert_to_linked "Convert to Linked..." "转换为链接对象..."
+      item convert_to_layers "Convert to Layers" "转换为图层"
+      line
+      menu stack_mode_menu "Stack Mode" "堆栈模式"
+        item none "None" "无"
+        line
+        item standard_deviation "Standard Deviation" "标准偏差"
+        item range "Range" "范围"
+        item variance "Variance" "方差"
+        item kurtosis "Kurtosis" "峰度"
+        item skewness "Skewness" "偏度"
+        item mean "Mean" "平均值"
+        item entropy "Entropy" "熵"
+        item median "Median" "中间值"
+        item summation "Summation" "总和"
+        item maximum "Maximum" "最大值"
+        item minimum "Minimum" "最小值"
+      item rasterize "Rasterize" "栅格化"
+    menu video_layers_menu "Video Layers" "视频图层"
+      item new_video_layer_from_file "New Video Layer from File..." "从文件新建视频图层..."
+      line
+      item new_blank_video_layer "New Blank Video Layer" "新建空白视频图层"
+      item insert_blank_frame "Insert Blank Frame" "插入空白帧"
+      item duplicate_frame "Duplicate Frame" "复制帧"
+      item delete_frame "Delete Frame" "删除帧"
+      line
+      item replace_footage "Replace Footage..." "替换素材..."
+      item interpret_footage "Interpret Footage..." "解释素材..." opens=ps.interpret_footage
+      line
+      item show_altered_video "Show Altered Video" "显示已改变的视频"
+      line
+      item restore_frame "Restore Frame" "恢复帧"
+      item restore_all_frames "Restore All Frames" "恢复所有帧"
+      line
+      item reload_frame "Reload Frame" "重新载入帧"
+      line
+      item video_layers_rasterize "Rasterize" "栅格化"
+    menu rasterize_menu "Rasterize" "栅格化"
+      item rasterize_type "Type" "文字"
+      item shape "Shape" "形状"
+      item fill_content "Fill Content" "填充内容"
+      item vector_mask "Vector Mask" "矢量蒙版"
+      item smart_object "Smart Object" "智能对象"
+      item video "Video" "视频"
+      item rasterize_3d "3D" "3D(3)"
+      item layer_style "Layer Style" "图层样式"
+      line
+      item rasterize_layer "Layer" "图层"
+      item all_layers "All Layers" "所有图层"
+    line
+    item new_layer_based_slice "New Layer Based Slice" "新建基于图层的切片"
+    line
+    item group_layers "Group Layers" "图层编组" key=Cmd+G
+    item ungroup_layers "Ungroup Layers" "取消图层编组" key=Cmd+Shift+G
+    item hide_layers "Hide Layers" "隐藏图层" key=Cmd+,
+    line
+    menu arrange_menu "Arrange" "排列"
+      item bring_to_front "Bring to Front" "置为顶层" key=Cmd+Shift+]
+      item bring_forward "Bring Forward" "前移一层" key=Cmd+]
+      item send_backward "Send Backward" "后移一层" key=Cmd+[
+      item send_to_back "Send to Back" "置为底层" key=Cmd+Shift+[
+      item reverse "Reverse" "反向"
+    menu combine_shapes_menu "Combine Shapes" "合并形状"
+      item unite_shapes "Unite Shapes" "统一形状"
+      item subtract_front_shape "Subtract Front Shape" "减去顶层形状"
+      item unite_shapes_at_overlap "Unite Shapes at Overlap" "统一重叠处形状"
+      item subtract_shapes_at_overlap "Subtract Shapes at Overlap" "减去重叠处形状"
+    line
+    menu align_menu "Align" "对齐"
+      item top_edges "Top Edges" "顶边"
+      item vertical_centers "Vertical Centers" "垂直居中"
+      item bottom_edges "Bottom Edges" "底边"
+      line
+      item left_edges "Left Edges" "左边"
+      item horizontal_centers "Horizontal Centers" "水平居中"
+      item right_edges "Right Edges" "右边"
+    menu distribute_menu "Distribute" "分布"
+      item distribute_top_edges "Top Edges" "顶边"
+      item distribute_vertical_centers "Vertical Centers" "垂直居中"
+      item distribute_bottom_edges "Bottom Edges" "底边"
+      line
+      item distribute_left_edges "Left Edges" "左边"
+      item distribute_horizontal_centers "Horizontal Centers" "水平居中"
+      item distribute_right_edges "Right Edges" "右边"
+      line
+      item horizontally "Horizontally" "水平"
+      item vertically "Vertically" "垂直"
+    line
+    item lock_layers "Lock Layers..." "锁定图层..." key=Cmd+/
+    line
+    item link_layers "Link Layers" "链接图层"
+    item select_linked_layers "Select Linked Layers" "选择链接图层"
+    line
+    item merge_layers "Merge Layers" "合并图层" key=Cmd+E
+    item merge_visible "Merge Visible" "合并可见图层" key=Cmd+Shift+E
+    item flatten_image "Flatten Image" "拼合图像"
+    line
+    menu matting_menu "Matting" "修边"
+      item color_decontaminate "Color Decontaminate..." "颜色净化..." opens=ps.decontaminate
+      item defringe "Defringe..." "去边..." opens=ps.defringe
+      item remove_black_matte "Remove Black Matte" "移去黑色杂边"
+      item remove_white_matte "Remove White Matte" "移去白色杂边"
+  menu type "Type" "文字"
+    menu panels_menu "Panels" "面板"
+      item character_panel "Character Panel" "字符面板"
+      item paragraph_panel "Paragraph Panel" "段落面板"
+      line
+      item glyphs_panel "Glyphs Panel" "字形面板"
+      line
+      item character_styles_panel "Character Styles Panel" "字符样式面板"
+      item paragraph_styles_panel "Paragraph Styles Panel" "段落样式面板"
+    line
+    menu anti_alias_menu "Anti-Alias" "消除锯齿"
+      item anti_alias_none "None" "无"
+      item sharp "Sharp" "锐利"
+      item crisp "Crisp" "犀利"
+      item strong "Strong" "浑厚"
+      item smooth "Smooth" "平滑"
+      line
+      item windows_lcd "Windows LCD" "Windows LCD"
+      item windows "Windows" "Windows"
+    line
+    menu orientation_menu "Orientation" "文本排列方向"
+      item horizontal "Horizontal" "横排"
+      item vertical "Vertical" "竖排"
+    menu opentype_menu "OpenType" "OpenType"
+      item standard_ligatures "Standard Ligatures" "标准连字"
+      item contextual_alternates "Contextual Alternates" "上下文替代字"
+      item discretionary_ligatures "Discretionary Ligatures" "自由连字"
+      item swash "Swash" "花饰字"
+      item oldstyle "Oldstyle" "旧样式"
+      item stylistic_alternates "Stylistic Alternates" "文体替代字"
+      item titling_alternates "Titling Alternates" "标题替代字"
+      item ornaments "Ornaments" "装饰字"
+      item ordinals "Ordinals" "序数字"
+      item fractions "Fractions" "分数字"
+      item justification_alternates "Justification Alternates" "对齐替代字"
+      line
+      item japanese_78 "Japanese 78" "日语 78"
+      item japanese_expert "Japanese Expert" "日语专家"
+      item japanese_traditional "Japanese Traditional" "传统日语"
+      item proportional_metrics "Proportional Metrics" "等比公制字"
+      item kana "Kana" "假名"
+      item roman_italics "Roman Italics" "罗马斜体字"
+    line
+    item create_work_path "Create Work Path" "创建工作路径"
+    item convert_to_shape "Convert to Shape" "转换为形状"
+    line
+    item rasterize_type_layer "Rasterize Type Layer" "栅格化文字图层"
+    item convert_text_shape_type "Convert Text Shape Type" "转换文本形状类型"
+    menu convert_to_dynamic_text_menu "Convert to Dynamic Text" "转换为动态文本"
+      item block "Block" "块"
+    item warp_text "Warp Text..." "文字变形..." opens=ps.warp_text
+    item match_font "Match Font..." "匹配字体..."
+    line
+    menu font_preview_size_menu "Font Preview Size" "字体预览大小"
+      item font_preview_size_none "None" "无"
+      item small "Small" "小"
+      item medium "Medium" "中"
+      item large "Large" "大"
+      item extra_large "Extra Large" "特大"
+      item huge "Huge" "超大"
+    line
+    menu language_options_menu "Language Options" "语言选项"
+      item default_features "Default Features" "默认功能"
+      item east_asian_features "East Asian Features" "东亚语言功能"
+      item middle_eastern_features "Middle Eastern Features" "中东语言功能"
+      line
+      item standard_vertical_roman_alignment "Standard Vertical Roman Alignment" "标准垂直罗马对齐方式"
+      item tate_chu_yoko "Tate-chu-yoko" "直排内横排"
+      line
+      item top_to_top_leading "Top-to-Top Leading" "顶到顶行距"
+      item bottom_to_bottom_leading "Bottom-to-Bottom Leading" "底到底行距"
+      line
+      item ltr_arabic_digits_123 "LTR Arabic Digits - 123%" "阿拉伯语数字 (从左到右) - 123%"
+      item rtl_arabic_digits_123 "RTL Arabic Digits - %123" "阿拉伯语数字 (从右到左) - %123"
+      item hindi_digits "Hindi Digits" "印地语数字"
+      item farsi_digits "Farsi Digits" "波斯语数字"
+      line
+      item kashidas "Kashidas" "Kashidas"
+      line
+      item default_direction "Default Direction" "默认方向"
+      item left_to_right_character_direction "Left-to-Right Character Direction" "自左向右字符方向"
+      item right_to_left_character_direction "Right-to-Left Character Direction" "自右向左字符方向"
+    line
+    item update_all_text_layers "Update All Text Layers" "更新所有文字图层"
+    item manage_missing_fonts "Manage Missing Fonts" "管理缺失字体"
+    line
+    item paste_lorem_ipsum "Paste Lorem Ipsum" "粘贴 Lorem Ipsum"
+    line
+    item load_default_type_styles "Load Default Type Styles" "载入默认文字样式"
+    item save_default_type_styles "Save Default Type Styles" "存储默认文字样式"
+  menu select "Select" "选择"
+    item select_all "All" "全部" key=Cmd+A
+    item deselect "Deselect" "取消选择" key=Cmd+D
+    item reselect "Reselect" "重新选择" key=Cmd+Shift+D
+    item inverse "Inverse" "反选" key=Cmd+Shift+I
+    line
+    item select_all_layers "All Layers" "所有图层" key=Cmd+Alt+A
+    item deselect_layers "Deselect Layers" "取消选择图层"
+    item find_layers "Find Layers" "查找图层" key=Cmd+Alt+Shift+F
+    item isolate_layers "Isolate Layers" "隔离图层"
+    line
+    item color_range "Color Range..." "颜色范围..." opens=ps.color_range
+    item focus_area "Focus Area..." "焦点区域..." opens=ps.focus_area
+    item subject "Subject" "主体"
+    item sky "Sky" "天空"
+    line
+    item select_and_mask "Select and Mask..." "选择并遮住..." key=Cmd+Alt+R opens=ps.select_and_mask
+    menu modify_menu "Modify" "修改"
+      item border "Border..." "边界..." opens=ps.border
+      item modify_smooth "Smooth..." "平滑..." opens=ps.smooth
+      item expand "Expand..." "扩展..." opens=ps.expand
+      item contract "Contract..." "收缩..." opens=ps.contract
+      item feather "Feather..." "羽化..." key=Shift+F6 opens=ps.feather
+    line
+    item grow "Grow" "扩大选取"
+    item similar "Similar" "选取相似"
+    line
+    item transform_selection "Transform Selection" "变换选区"
+    line
+    item edit_in_quick_mask_mode "Edit in Quick Mask Mode" "在快速蒙版模式下编辑"
+    line
+    item load_selection "Load Selection..." "载入选区..." opens=ps.load_selection
+    item save_selection "Save Selection..." "存储选区..." opens=ps.save_selection
+  menu filter "Filter" "滤镜"
+    item last_filter "Last Filter" "上次滤镜操作" key=Cmd+Alt+F
+    line
+    item convert_for_smart_filters "Convert for Smart Filters" "转换为智能滤镜"
+    line
+    item filter_gallery "Filter Gallery..." "滤镜库..." opens=ps.filter_gallery
+    item adaptive_wide_angle "Adaptive Wide Angle..." "自适应广角..." key=Cmd+Alt+Shift+A opens=ps.adaptive_wide_angle
+    item camera_raw_filter "Camera Raw Filter..." "Camera Raw 滤镜..." key=Cmd+Shift+A opens=ps.camera_raw_filter
+    item filter_lens_correction "Lens Correction..." "镜头校正..." key=Cmd+Shift+R opens=ps.lens_correction
+    item liquify "Liquify..." "液化..." key=Cmd+Shift+X opens=ps.liquify
+    item vanishing_point "Vanishing Point..." "消失点..." key=Cmd+Alt+V opens=ps.vanishing_point
+    line
+    menu stylize_menu "Stylize" "风格化"
+      item find_edges "Find Edges" "查找边缘"
+      item trace_contour "Trace Contour..." "等高线..." opens=ps.trace_contour
+      item wind "Wind..." "风..." opens=ps.wind
+      item emboss "Emboss..." "浮雕效果..." opens=ps.emboss
+      item diffuse "Diffuse..." "扩散..." opens=ps.diffuse
+      item tiles "Tiles..." "拼贴..." opens=ps.tiles
+      item solarize "Solarize" "曝光过度"
+      item extrude "Extrude..." "凸出..." opens=ps.extrude
+      item oil_paint "Oil Paint..." "油画..." opens=ps.oil_paint
+    menu blur_menu "Blur" "模糊"
+      item surface_blur "Surface Blur..." "表面模糊..." opens=ps.surface_blur
+      item motion_blur "Motion Blur..." "动感模糊..." opens=ps.motion_blur
+      item box_blur "Box Blur..." "方框模糊..." opens=ps.box_blur
+      item gaussian_blur "Gaussian Blur..." "高斯模糊..." opens=ps.gaussian_blur
+      item blur_more "Blur More" "进一步模糊"
+      item radial_blur "Radial Blur..." "径向模糊..." opens=ps.radial_blur
+      item lens_blur "Lens Blur..." "镜头模糊..." opens=ps.lens_blur
+      item blur "Blur" "模糊"
+      item average "Average" "平均"
+      item smart_blur "Smart Blur..." "特殊模糊..." opens=ps.smart_blur
+      item shape_blur "Shape Blur..." "形状模糊..." opens=ps.shape_blur
+    menu blur_gallery_menu "Blur Gallery" "模糊画廊"
+      item field_blur "Field Blur..." "场景模糊..." opens=ps.field_blur
+      item iris_blur "Iris Blur..." "光圈模糊..." opens=ps.field_blur
+      item tilt_shift "Tilt-Shift..." "移轴模糊..." opens=ps.field_blur
+      item path_blur "Path Blur..." "路径模糊..." opens=ps.field_blur
+      item spin_blur "Spin Blur..." "旋转模糊..." opens=ps.field_blur
+    menu distort_menu "Distort" "扭曲"
+      item wave "Wave..." "波浪..." opens=ps.wave
+      item ripple "Ripple..." "波纹..." opens=ps.ripple
+      item polar_coordinates "Polar Coordinates..." "极坐标..." opens=ps.polar_coordinates
+      item pinch "Pinch..." "挤压..." opens=ps.pinch
+      item shear "Shear..." "切变..." opens=ps.shear
+      item spherize "Spherize..." "球面化..." opens=ps.spherize
+      item zigzag "ZigZag..." "水波..." opens=ps.zigzag
+      item twirl "Twirl..." "旋转扭曲..." opens=ps.twirl
+      item displace "Displace..." "置换..." opens=ps.displace
+    menu sharpen_menu "Sharpen" "锐化"
+      item unsharp_mask "Unsharp Mask..." "USM 锐化..." opens=ps.unsharp_mask
+      item sharpen_more "Sharpen More" "进一步锐化"
+      item sharpen "Sharpen" "锐化"
+      item sharpen_edges "Sharpen Edges" "锐化边缘"
+      item smart_sharpen "Smart Sharpen..." "智能锐化..." opens=ps.smart_sharpen
+    menu video_menu "Video" "视频"
+      item ntsc_colors "NTSC Colors" "NTSC 颜色"
+      item de_interlace "De-Interlace..." "逐行..." opens=ps.de_interlace
+    menu pixelate_menu "Pixelate" "像素化"
+      item facet "Facet" "彩块化"
+      item color_halftone "Color Halftone..." "彩色半调..." opens=ps.color_halftone
+      item pointillize "Pointillize..." "点状化..." opens=ps.pointillize
+      item crystallize "Crystallize..." "晶格化..." opens=ps.crystallize
+      item mosaic "Mosaic..." "马赛克..." opens=ps.mosaic
+      item fragment "Fragment" "碎片"
+      item mezzotint "Mezzotint..." "铜版雕刻..." opens=ps.mezzotint
+    menu render_menu "Render" "渲染"
+      item flame "Flame..." "火焰..."
+      item picture_frame "Picture Frame..." "图片框..."
+      item tree "Tree..." "树..."
+      line
+      item difference_clouds "Difference Clouds" "分层云彩"
+      item lens_flare "Lens Flare..." "镜头光晕..." opens=ps.lens_flare
+      item fibers "Fibers..." "纤维..." opens=ps.fibers
+      item clouds "Clouds" "云彩"
+    menu noise_menu "Noise" "杂色"
+      item reduce_noise "Reduce Noise..." "减少杂色..." opens=ps.reduce_noise
+      item dust_and_scratches "Dust & Scratches..." "蒙尘与划痕..." opens=ps.dust_scratches
+      item despeckle "Despeckle" "去斑"
+      item add_noise "Add Noise..." "添加杂色..." opens=ps.add_noise
+      item noise_median "Median..." "中间值..." opens=ps.median
+    menu other_menu "Other" "其它"
+      item hsb_hsl "HSB/HSL" "HSB/HSL" opens=ps.hsb_hsl
+      item high_pass "High Pass..." "高反差保留..." opens=ps.high_pass
+      item offset "Offset..." "位移..." opens=ps.offset
+      item other_custom "Custom..." "自定..." opens=ps.custom_filter
+      item other_maximum "Maximum..." "最大值..." opens=ps.maximum
+      item other_minimum "Minimum..." "最小值..." opens=ps.minimum
+  menu view "View" "视图"
+    menu proof_setup_menu "Proof Setup" "校样设置"
+      item proof_setup_custom "Custom..." "自定..." opens=ps.custom_proof
+      line
+      item cmyk "CMYK" "工作中的 CMYK"
+      item cyan_plate "Cyan Plate" "工作中的青版"
+      item magenta_plate "Magenta Plate" "工作中的洋红版"
+      item yellow_plate "Yellow Plate" "工作中的黄版"
+      item black_plate "Black Plate" "工作中的黑版"
+      item cmy_plates "CMY Plates" "工作中的 CMY 版"
+      line
+      item legacy_macintosh_rgb_gamma_1_8 "Legacy Macintosh RGB (Gamma 1.8)" "旧版 Macintosh RGB (Gamma 1.8)"
+      item internet_standard_rgb_srgb "Internet Standard RGB (sRGB)" "Internet 标准 RGB (sRGB)"
+      item monitor_rgb "Monitor RGB" "显示器 RGB"
+      line
+      item color_blindness_protanopia_type "Color Blindness - Protanopia-type" "色盲 - 红色盲型"
+      item color_blindness_deuteranopia_type "Color Blindness - Deuteranopia-type" "色盲 - 绿色盲型"
+    item proof_colors "Proof Colors" "校样颜色" key=Cmd+Y
+    item gamut_warning "Gamut Warning" "色域警告" key=Cmd+Shift+Y
+    menu pixel_aspect_ratio_menu "Pixel Aspect Ratio" "像素长宽比"
+      item custom_pixel_aspect_ratio "Custom Pixel Aspect Ratio..." "自定像素长宽比..." opens=ps.custom_aspect
+      item delete_pixel_aspect_ratio "Delete Pixel Aspect Ratio..." "删除像素长宽比..."
+      item reset_pixel_aspect_ratios "Reset Pixel Aspect Ratios..." "复位像素长宽比..."
+      line
+      item square "Square" "方形"
+      item d1_dv_ntsc_0_91 "D1/DV NTSC (0.91)" "D1/DV NTSC(0.91)"
+      item d1_dv_pal_1_09 "D1/DV PAL (1.09)" "D1/DV PAL(1.09)"
+      item d1_dv_ntsc_widescreen_1_21 "D1/DV NTSC Widescreen (1.21)" "D1/DV NTSC 宽银幕(1.21)"
+      item hdv_1080_dvcpro_hd_720_1_33 "HDV 1080/DVCPRO HD 720 (1.33)" "HDV 1080/DVCPRO HD 720(1.33)"
+      item d1_dv_pal_widescreen_1_46 "D1/DV PAL Widescreen (1.46)" "D1/DV PAL 宽银幕(1.46)"
+      item anamorphic_2_1_2 "Anamorphic 2:1 (2)" "变形 2:1(2)"
+      item dvcpro_hd_1080_1_5 "DVCPRO HD 1080 (1.5)" "DVCPRO HD 1080(1.5)"
+    item pixel_aspect_ratio_correction "Pixel Aspect Ratio Correction" "像素长宽比校正"
+    item view_32_bit_preview_options "32-bit Preview Options..." "32 位预览选项..." opens=ps.preview_32bit
+    line
+    item zoom_in "Zoom In" "放大" key=Cmd++
+    item zoom_out "Zoom Out" "缩小" key=Cmd+-
+    item fit_on_screen "Fit on Screen" "按屏幕大小缩放" key=Cmd+0
+    item fit_layer_s_on_screen "Fit Layer(s) on Screen" "按屏幕大小缩放图层"
+    item fit_artboard_on_screen "Fit Artboard on Screen" "按屏幕大小缩放画板"
+    item view_100 "100%" "100%" key=Cmd+1
+    item view_200 "200%" "200%"
+    item print_size "Print Size" "打印尺寸"
+    item actual_size "Actual Size" "实际大小"
+    item view_flip_horizontal "Flip Horizontal" "水平翻转"
+    item pattern_preview "Pattern Preview" "图案预览"
+    line
+    menu screen_mode_menu "Screen Mode" "屏幕模式"
+      item standard_screen_mode "Standard Screen Mode" "标准屏幕模式"
+      item full_screen_mode_with_menu_bar "Full Screen Mode With Menu Bar" "带有菜单栏的全屏模式"
+      item full_screen_mode "Full Screen Mode" "全屏模式"
+    line
+    item extras "Extras" "显示额外内容" key=Cmd+H
+    menu show_menu "Show" "显示"
+      item layer_edges "Layer Edges" "图层边缘"
+      item selection_edges "Selection Edges" "选区边缘"
+      item target_path "Target Path" "目标路径" key=Cmd+Shift+H
+      item grid "Grid" "网格" key=Cmd+'
+      item guides "Guides" "参考线" key=Cmd+;
+      item canvas_guides "Canvas Guides" "画布参考线"
+      item artboard_guides "Artboard Guides" "画板参考线"
+      item artboard_names "Artboard Names" "画板名称"
+      item count "Count" "数量"
+      item smart_guides "Smart Guides" "智能参考线"
+      item slices "Slices" "切片"
+      item show_notes "Notes" "注释"
+      item pixel_grid "Pixel Grid" "像素网格"
+      item pattern_preview_tile_bounds "Pattern Preview Tile Bounds" "图案预览拼贴边界"
+      line
+      item mesh "Mesh" "网格"
+      item edit_pins "Edit Pins" "编辑图钉"
+      line
+      item show_all "All" "全部"
+      item show_none "None" "无"
+      line
+      item show_extras_options "Show Extras Options..." "显示额外选项..." opens=ps.show_extras
+    line
+    item rulers "Rulers" "标尺" key=Cmd+R
+    line
+    item snap "Snap" "对齐" key=Cmd+Shift+;
+    menu snap_to_menu "Snap To" "对齐到"
+      item snap_to_guides "Guides" "参考线"
+      item snap_to_grid "Grid" "网格"
+      item layers "Layers" "图层"
+      item snap_to_slices "Slices" "切片"
+      item document_bounds "Document Bounds" "文档边界"
+      line
+      item snap_to_all "All" "全部"
+      item snap_to_none "None" "无"
+    line
+    menu guides_menu "Guides" "参考线"
+      item edit_selected_guides "Edit Selected Guides" "编辑所选参考线"
+      item lock_guides "Lock Guides" "锁定参考线" key=Cmd+Alt+;
+      item clear_guides "Clear Guides" "清除参考线"
+      item clear_selected_guides "Clear Selected Guides" "清除所选参考线"
+      item clear_selected_artboard_guides "Clear Selected Artboard Guides" "清除所选画板参考线"
+      item clear_canvas_guides "Clear Canvas Guides" "清除画布参考线"
+      item new_guide "New Guide..." "新建参考线..." opens=ps.new_guide
+      item new_guide_layout "New Guide Layout..." "新建参考线版面..." opens=ps.new_guide_layout
+      item new_guides_from_shape "New Guides From Shape" "通过形状新建参考线"
+    line
+    item lock_slices "Lock Slices" "锁定切片"
+    item clear_slices "Clear Slices" "清除切片"
+  menu plugins "Plugins" "增效工具"
+    menu third_party_extension_menu "Third-party extension" "第三方扩展（略）"
+  menu window "Window" "窗口"
+    menu window_arrange_menu "Arrange" "排列"
+      item tile_all_vertically "Tile All Vertically" "全部垂直拼贴"
+      item tile_all_horizontally "Tile All Horizontally" "全部水平拼贴"
+      item arrange_2_up_horizontal "2-up Horizontal" "双联水平"
+      item arrange_2_up_vertical "2-up Vertical" "双联垂直"
+      item arrange_3_up_horizontal "3-up Horizontal" "三联水平"
+      item arrange_3_up_vertical "3-up Vertical" "三联垂直"
+      item arrange_3_up_stacked "3-up Stacked" "三联堆积"
+      item arrange_4_up "4-up" "四联"
+      item arrange_6_up "6-up" "六联"
+      item consolidate_all_to_tabs "Consolidate All to Tabs" "将所有内容合并到选项卡中"
+      line
+      item cascade "Cascade" "层叠"
+      item tile "Tile" "平铺"
+      item float_in_window "Float in Window" "在窗口中浮动"
+      item float_all_in_windows "Float All in Windows" "使所有内容在窗口中浮动"
+      line
+      item match_zoom "Match Zoom" "匹配缩放"
+      item match_location "Match Location" "匹配位置"
+      item match_rotation "Match Rotation" "匹配旋转"
+      item match_all "Match All" "全部匹配"
+    menu workspace_menu "Workspace" "工作区"
+      item essentials_default "Essentials (Default)" "基本功能（默认）"
+      item graphic_and_web "Graphic and Web" "图形和 Web"
+      item motion "Motion" "动感"
+      item painting "Painting" "绘画"
+      item photography "Photography" "摄影"
+      line
+      item new_workspace "New Workspace..." "新建工作区..." opens=ps.new_workspace
+      item delete_workspace "Delete Workspace..." "删除工作区..."
+      line
+      item keyboard_shortcuts_and_menus "Keyboard Shortcuts & Menus..." "键盘快捷键和菜单..." opens=ps.keyboard_shortcuts
+      item lock_workspace "Lock Workspace" "锁定工作区"
+    line
+    menu extensions_legacy_menu "Extensions (legacy)" "扩展（旧版）"
+    line
+    item materials "Materials" "材质"
+    item measurement_log "Measurement Log" "测量记录" opens=ps.measurement_log
+    item navigator "Navigator" "导航器" opens=ps.navigator
+    item adjustments "Adjustments" "调整" opens=ps.adjustments
+    item actions "Actions" "动作" key=Alt+F9 opens=ps.actions
+    item paragraph "Paragraph" "段落" opens=ps.paragraph
+    item paragraph_styles "Paragraph Styles" "段落样式" opens=ps.paragraph_styles
+    item clone_source "Clone Source" "仿制源" opens=ps.clone_source
+    item tool_presets "Tool Presets" "工具预设" opens=ps.tool_presets
+    item brushes "Brushes" "画笔" opens=ps.brushes
+    item brush_settings "Brush Settings" "画笔设置" key=F5 opens=ps.brush_settings
+    item canvas_hud "Canvas HUD" "画布 HUD"
+    item gradients "Gradients" "渐变" opens=ps.gradients
+    item window_history "History" "历史记录" opens=panel:history
+    item paths "Paths" "路径" opens=ps.paths
+    item swatches "Swatches" "色板" opens=ps.swatches
+    item timeline "Timeline" "时间轴" opens=ps.timeline
+    item properties "Properties" "属性" opens=ps.properties
+    item channels "Channels" "通道" opens=ps.channels
+    item patterns "Patterns" "图案" opens=ps.patterns
+    item window_layers "Layers" "图层" key=F7 opens=ps.layers
+    item layer_comps "Layer Comps" "图层复合" opens=ps.layer_comps
+    item info "Info" "信息" key=F8 opens=ps.info
+    item shapes "Shapes" "形状" opens=ps.shapes
+    item color "Color" "颜色" key=F6 opens=ps.color
+    item styles "Styles" "样式" opens=ps.styles
+    item histogram "Histogram" "直方图" opens=ps.histogram
+    item window_notes "Notes" "注释" opens=ps.notes
+    item character "Character" "字符" opens=ps.character
+    item character_styles "Character Styles" "字符样式" opens=ps.character_styles
+    item glyphs "Glyphs" "字形" opens=ps.glyphs
+    line
+    item options "Options" "选项"
+    item window_tools "Tools" "工具" opens=ps.tools
+    item contextual_task_bar "Contextual Task Bar" "上下文任务栏"
+  menu help "Help" "帮助"
+    item help_2 "BPS Help..." "BPS 帮助..." runs=help.docs
+    item what_s_new "What's New..." "新增功能..."
+    item about "About BPS..." "关于 BPS..." runs=app.about on=windows
+    menu about_plugins_menu "About Plugins" "关于增效工具"
+      item about_plugins_camera_raw "Camera Raw..." "Camera Raw..."
+    line
+    item system_info "System Info..." "系统信息..."
+    item gpu_compatibility "GPU Compatibility..." "GPU 兼容性..." opens=ps.gpu_compatibility

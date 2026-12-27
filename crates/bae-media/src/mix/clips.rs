@@ -6,7 +6,7 @@
 use bae_anim::{Curve, LayerTiming};
 use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{Timeline, level};
-use bae_model::{PrimPath, PrimView, Stage, Time, Value};
+use bae_model::{AttrSpec, PrimPath, PrimView, Stage, Time, Value};
 
 use super::live::{Parts, Whose};
 use super::loudness::{Fade, Loudness, Shape};
@@ -71,7 +71,13 @@ fn heard<'t>(track: &'t bae_edit::Track) -> Vec<Heard<'t>> {
 
 /// A level in dB as what goes evenly from key to key ([`bae_edit::level`]).
 fn even(view: &PrimView<'_>, attr: &str) -> Option<Curve> {
-    let mut spec = view.attr(attr)?.clone();
+    level_curve(view, attr, view.attr(attr)?)
+}
+
+/// The keyframes of `spec` as what goes evenly from one to the next ([`bae_edit::level::even`]).
+/// `None`: it has none.
+pub fn level_curve(view: &PrimView<'_>, attr: &str, spec: &AttrSpec) -> Option<Curve> {
+    let mut spec = spec.clone();
     for key in spec.keyframes.values_mut() {
         let decibels = key.value.as_f64()?;
         key.value = Value::Float(level::even(decibels));

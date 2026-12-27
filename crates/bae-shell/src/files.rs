@@ -16,9 +16,9 @@ use bae_ui::action::ids;
 use crate::document::{AeRefused, Document};
 use crate::i18n::tr;
 pub use bae_host::files::{
-    SHARED_TARGET, is_ae_project, is_bae_project_dir, is_foreign_folder, is_premiere_project,
-    left_out_text, open_error, opens_as_ae, opens_as_premiere, place_for_script, save_error,
-    save_target, with_project_extension,
+    SHARED_TARGET, is_ae_project, is_bae_project_dir, is_foreign_folder, left_out_text, open_error,
+    opens_as_ae, opens_as_premiere, opens_on_drop, place_for_script, save_error, save_target,
+    with_project_extension,
 };
 
 /// The answer to "Save changes before closing?".
@@ -811,11 +811,6 @@ pub fn read_project(
     }
 }
 
-/// Whether `path`, dropped where no panel takes it, is opened (it is no footage).
-pub fn opens_on_drop(path: &Path) -> bool {
-    opens_as_ae(path) || bae_model::project::is_named_project_or_package(path)
-}
-
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
     let path = prefs.str("project.project_template");
     (prefs.bool("project.new_project_loads_template") && !path.is_empty()).then(|| Path::new(path))
@@ -1265,7 +1260,8 @@ mod tests {
     fn a_premiere_project_opens_untitled_with_its_sequences() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../bae-interop-edit/tests/data/premiere_sample.prproj");
-        assert!(is_premiere_project(&file) && !opens_as_premiere(&file));
+        let premiere = bae_host::files::is_premiere_project(&file);
+        assert!(premiere && !opens_as_premiere(&file));
         let (opened, report) = Document::load_premiere(&file, &|_| None).unwrap();
         assert!(!report.sequences.is_empty());
         let mut doc = Document::new(None);

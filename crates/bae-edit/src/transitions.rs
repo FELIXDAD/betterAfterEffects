@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::{TrimEnd, child, sequence_with};
 use crate::draft::{Edge, Refused, refuse};
-use crate::place::Place;
+use crate::place::{Place, nearest_frame};
 use crate::query::{self, Clip, TRANSITION_IN, TRANSITION_OUT};
 use crate::timeline::Timeline;
 use crate::write::{create, delete, set};
@@ -165,6 +165,71 @@ pub fn lay(
     })
 }
 
+/// `transition` when its ends go `by` further from the cut (nearer, where it is negative): both the
+/// same way (PR-TIMELINE-056 and 057), and only as far as both have room, for they do not push the
+/// next transition away (PR-TIMELINE-064 and 065). One that is all on one side of the cut has only
+/// one end that goes. `None`: nothing changes.
+pub fn grown(t: &Timeline, transition: &PrimPath, by: Time) -> Option<Laid> {
+    let (track, own) = t.clip(&transition.parent()?)?;
+    let comes = transition.name() == TRANSITION_IN;
+    let is = match comes {
+        true => own.transition_in.as_ref()?,
+        false => own.transition_out.as_ref()?,
+    };
+    let clips = t.tracks[track].clips();
+    let before = match comes {
+        true => clips.iter().find(|c| c.place.end() == own.place.start()),
+        false => Some(own),
+    };
+    let after = comes.then_some(own);
+    let room = |c: Option<&Clip>, comes: bool| {
+        c.map_or(Time::ZERO, |c| c.place.duration() - taken(clips, c, comes))
+    };
+    let none = Time::ZERO;
+    let (has_before, has_after) = (is.before > none, is.after > none);
+    // (How far each end can go out, and how far in.)
+    let out = [
+        has_before.then(|| room(before, false) - is.before),
+        has_after.then(|| room(after, true) - is.after),
+    ];
+    let most = out.into_iter().flatten().min()?.max(none);
+    let long = is.before + is.after;
+    let frame = t.sequence.frame_rate.frame_duration();
+    // (A frame of it stays.)
+    let least = match has_before && has_after {
+        true if is.before == is.after => is.before - frame,
+        true => is.before.min(is.after),
+        false => long - frame,
+    };
+    let by = nearest_frame(t.sequence.frame_rate, by).clamp(-least.max(none), most);
+    (by != none).then(|| Laid {
+        clip: own.path.clone(),
+        comes,
+        both: is.both,
+        before: if has_before { is.before + by } else { none },
+        after: if has_after { is.after + by } else { none },
+        repeats: false,
+    })
+}
+
+impl Timeline {
+    /// The same with a transition that is another way.
+    pub fn with_transition(&self, laid: &Laid) -> Self {
+        let Some((track, clip)) = self.place_of(&laid.clip) else {
+            return self.clone();
+        };
+        let mut clips = self.tracks[track].clips().to_vec();
+        let own = match laid.comes {
+            true => &mut clips[clip].transition_in,
+            false => &mut clips[clip].transition_out,
+        };
+        if let Some(own) = own {
+            (own.before, own.after, own.both) = (laid.before, laid.after, laid.both);
+        }
+        self.with_tracks(BTreeMap::from([(track, clips)]))
+    }
+}
+
 /// How much of a clip a transition at its other end has: where it goes, seen from where it
 /// `comes`.
 fn taken(clips: &[Clip], clip: &Clip, comes: bool) -> Time {
@@ -303,6 +368,9 @@ pub struct SetTransitionParams {
     pub align: Option<Align>,
     #[serde(default)]
     pub when_short: WhenShort,
+    /// Both of its ends go this much further from the cut, or nearer (negative), as far as both
+    /// have room.
+    pub grow: Option<Time>,
     /// In percent, how far it is where it begins and where it ends.
     pub start_percent: Option<f64>,
     pub end_percent: Option<f64>,
@@ -348,6 +416,9 @@ impl Command for SetTransition {
             // (Without itself: it does not stand in its own way.)
             let edge = if comes { Edge::In } else { Edge::Out };
             let laid = lay(tx.stage(), &t, &clip, edge, &wish)?;
+            lengths(tx, path, &laid)?;
+        }
+        if let Some(laid) = p.grow.and_then(|by| grown(&t, path, by)) {
             lengths(tx, path, &laid)?;
         }
         let percent = |v: f64| Value::Float(v.clamp(0.0, 100.0));

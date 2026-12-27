@@ -15,10 +15,12 @@ const RANGES: [f32; 6] = [120.0, 96.0, 72.0, 60.0, 48.0, 24.0];
 /// How fast a bar falls, in dB a second, and how long its peak stays.
 const FALLS: f32 = 26.0;
 const STAYS: f64 = 1.5;
-/// The colours, from which level on.
-const STOPS: [(f32, Color32); 4] = [
-    (LOW, Color32::from_rgb(0x2f, 0xa8, 0x4f)),
-    (-18.0, Color32::from_rgb(0x2f, 0xa8, 0x4f)),
+/// The colours, from which level on: up to -30 dB as they were measured (PR-AUDIO-METERS-108 to
+/// 112), on to -18 the same way; above that not measured.
+const STOPS: [(f32, Color32); 5] = [
+    (LOW, Color32::from_rgb(0x37, 0x8c, 0x46)),
+    (-60.0, Color32::from_rgb(0x37, 0x8c, 0x46)),
+    (-18.0, Color32::from_rgb(0x37, 0xeb, 0x46)),
     (-9.0, Color32::from_rgb(0xd8, 0xc0, 0x3a)),
     (0.0, Color32::from_rgb(0xd8, 0x4a, 0x3a)),
 ];
@@ -54,6 +56,14 @@ impl Levels {
             if db >= top || (!still && now - since > STAYS) {
                 self.peak[i] = (db, now);
             }
+        }
+    }
+
+    /// It plays no more: the bars are down at once (PR-AUDIO-METERS-113).
+    pub fn rest(&mut self, still: bool) {
+        self.level = [LOW; 2];
+        if !still {
+            self.peak = [(LOW, 0.0); 2];
         }
     }
 
@@ -252,7 +262,10 @@ impl Panel for MetersPanel {
         let plays = session.plays().is_some();
         drop(session);
         let (now, gone) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
-        self.follow(peaks, now, gone);
+        match plays {
+            true => self.follow(peaks, now, gone),
+            false => self.levels.rest(self.still),
+        }
         if plays || self.levels.moves() {
             ui.ctx().request_repaint();
         }
@@ -371,5 +384,9 @@ mod tests {
         assert!((m.levels.peak[1].0 + 6.02).abs() < 0.01 && m.levels.over[0]);
         m.reset();
         assert_eq!((m.levels.peak[1].0, m.levels.over), (LOW, [false; 2]));
+        // Stopped they are down at once.
+        m.follow([0.5, 0.5], 10.0, 0.016);
+        m.levels.rest(false);
+        assert!(!m.levels.moves() && m.levels.peak[0].0 == LOW);
     }
 }

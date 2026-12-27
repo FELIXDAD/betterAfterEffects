@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color;
-use bae_ui::{Invocation, PanelContext, drag, tr, widgets};
+use bae_ui::{Accessible as _, Invocation, PanelContext, drag, tr, widgets};
 use egui::{Align, Button, Layout, Rect, Response, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 
 use crate::effects::{EffectDrag, What};
@@ -436,11 +436,12 @@ impl Catalog {
                 true => (ui.available_width() - beside).max(40.0),
                 false => f32::INFINITY,
             };
-            ui.add(
+            let field = ui.add(
                 egui::TextEdit::singleline(&mut self.search)
                     .hint_text(tr("Search"))
                     .desired_width(width),
             );
+            field.labeled_value(egui::WidgetType::TextEdit, tr("Search"), &self.search);
             if beside > 0.0 {
                 side.beside(ui, cx);
             }

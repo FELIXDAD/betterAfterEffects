@@ -82,7 +82,9 @@ dialog pr.preferences "Preferences" "首选项" wide=880
         - 96000 "96000 Hz"
       line
       button settings "Settings..." "设置..." wide=90
-      own mapping "Output Mapping" "输出映射" high=120
+      list mapping "Output Mapping" "输出映射" high=120
+        - to "Output" "输出"
+        - channel "Channel" "声道" wide=160
     tab "Auto Save" "自动保存"
       group "Local" "本地"
         check auto_save "Automatically save projects" "自动保存项目" is=on
@@ -95,7 +97,9 @@ dialog pr.preferences "Preferences" "首选项" wide=880
         check extended_range "Extended Dynamic Range Monitoring (when available)" "扩展动态范围监控（如可用）"
       note "More is on the Settings page of the Lumetri Color panel." "其他参数在“Lumetri 颜色”面板的“设置”页。"
     tab "Control Surface" "操纵面板"
-      own devices "Device Class" "设备类型" high=260
+      list devices "Devices" "设备" high=260
+        - name "Name" "名称"
+        - kind "Device Class" "设备类型" wide=180
       row
         button edit_device "Edit..." "编辑..." wide=80
         button add_device "Add..." "添加..." wide=80
@@ -220,7 +224,11 @@ dialog pr.preferences "Preferences" "首选项" wide=880
       choice audio_device "Audio Device:" "音频设备:" wide=240
         - system "System Default Output" "系统默认输出"
       number audio_offset "Offset (ms):" "偏移 (ms):" -1000..1000 is=0 wide=70
-      own video_devices "Device, Video, Offset, Audio, Setup" "设备、视频、偏移、音频、设置" high=140 when=transmit
+      list video_devices "Video Device" "视频设备" high=140 when=transmit
+        - name "Video Device" "视频设备"
+        - on "Video" "视频" wide=60
+        - offset "Offset" "偏移" wide=70
+        - setup "Setup" "设置" wide=70
       check background "Disable video output when in the background" "在后台时禁用视频输出" is=on
     tab "Plugins" "增效工具"
       group "UXP Plugins" "UXP 增效工具"

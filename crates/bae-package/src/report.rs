@@ -191,7 +191,8 @@ impl PackageReport {
 
     /// Whether the package is complete: nothing missing, nothing outside it.
     pub fn is_self_contained(&self) -> bool {
-        let pixels = (self.warnings.iter()).all(|w| w.code != WarningCode::MissingPixels);
+        let lacks = [WarningCode::MissingPixels, WarningCode::MissingOriginals];
+        let pixels = (self.warnings.iter()).all(|w| !lacks.contains(&w.code));
         self.stats.missing == 0
             && self.stats.excluded == 0
             && self.external_projects.is_empty()
@@ -230,6 +231,8 @@ pub enum WarningCode {
     TrimNotSmaller,
     /// Pixels of photo documents are nowhere to be found, or damaged.
     MissingPixels,
+    /// Files that documents were opened from (`.psd`, `.ai`) are nowhere to be found.
+    MissingOriginals,
 }
 
 impl Warning {

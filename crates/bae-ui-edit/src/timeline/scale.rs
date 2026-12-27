@@ -131,6 +131,19 @@ impl Rows {
         all.min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
+    /// The half where `y` is beyond all of its tracks.
+    pub fn beyond(&self, y: f32) -> Option<usize> {
+        let half = (0..2).find(|h| self.halves[*h].y_range().contains(y))?;
+        let own = self.all.iter().filter(|r| r.half == half).map(|r| r.rect);
+        let last = own.reduce(|a, b| a.union(b))?;
+        let off = if half == 0 {
+            last.top() - y
+        } else {
+            y - last.bottom()
+        };
+        (off > 4.0).then_some(half)
+    }
+
     /// How far each half can be scrolled.
     pub fn over(&self) -> [f32; 2] {
         [0, 1].map(|half| (self.tall[half] - self.halves[half].height()).max(0.0))

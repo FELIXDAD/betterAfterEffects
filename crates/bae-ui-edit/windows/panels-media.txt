@@ -12,8 +12,11 @@ panel pr.media_browser "Media Browser" "媒体浏览器"
     button kinds "File Types Displayed" "已显示文件类型"
     text search "Search" "搜索" bare wide=120
   row
-    own tree "Favorites, Local Drives, Network Drives" "收藏夹、本地驱动器、网络驱动器" high=300 wide=205
-    own files "Files" "文件" high=300
+    list tree "Favorites, Local Drives, Network Drives" "收藏夹、本地驱动器、网络驱动器" wide=205
+      - name "Name" "名称" bare
+    list files "Files" "文件"
+      - name "Name" "名称"
+      - long "Media Duration" "媒体持续时间" wide=96
   row
     toggle list "List View" "列表视图" icon=PaneSwitches
     toggle icons_view "Thumbnail View" "缩略图视图" icon=CompButton is=on
@@ -33,21 +36,32 @@ panel pr.metadata "Metadata" "元数据"
     button previous "Previous" "上一个" icon=TriangleLeft
     button next "Next" "下一个" icon=TriangleRight
   fold "Clip" "剪辑"
-    own clip "Property, Value" "属性、值" high=180
+    list clip "Property, Value" "属性、值" high=180
+      - property "Property" "属性" wide=150 bare
+      - value "Value" "值" bare
   fold "File" "文件"
-    own file "Property, Value" "属性、值" high=300
+    list file "Property, Value" "属性、值" high=300
+      - property "Property" "属性" wide=150 bare
+      - value "Value" "值" bare
   menu more "Menu" "菜单"
     item display "Metadata Display..." "元数据显示..." opens=pr.metadata_display
     item link "Link New Metadata Properties on Import..." "导入时链接新元数据属性..."
 
 panel pr.events "Events" "事件"
-  own events "Type, Time, Event" "类型、时间、事件" high=0
+  list events "Events" "事件"
+    - type "Type" "类型" wide=71
+    - time "Time" "时间" wide=145
+    - event "Event" "事件"
   row
     button details "Details..." "详细信息..." wide=84
     button clear_all "Clear All" "清除全部" wide=84
 
 panel pr.progress "Progress" "进度"
-  own tasks "Tasks" "任务" high=0
+  # Premiere has a card for each: what it does, and how far it is.
+  list tasks "Tasks" "任务"
+    - done "Completed" "已完成" wide=30 icon=Checkmark bare
+    - name "Task" "任务" bare
+    - state "State" "状态" wide=90 bare
   row
     button clear_done "Clear Completed" "清除完成项" wide=111
     button cancel_all "Cancel All" "全部取消" wide=88
@@ -62,4 +76,7 @@ panel pr.search "Search" "搜索"
     text query "Search" "搜索" bare wide=190
     button filter "Filter" "筛选"
     button sort "Sort by" "排序方式" icon=SortUp
-  own found "Results" "结果" high=0
+  list found "Results" "结果"
+    - name "Name" "名称"
+    - where "Where" "位置" wide=110
+    - time "Time" "时间" wide=84

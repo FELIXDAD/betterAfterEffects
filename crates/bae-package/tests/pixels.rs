@@ -144,3 +144,46 @@ fn pixels_that_are_nowhere_are_reported() {
     );
     check(&out);
 }
+
+/// The file that a drawing was opened from goes along, too; one that is nowhere is reported.
+#[test]
+fn originals_go_along() {
+    let dir = tempfile::tempdir().unwrap();
+    let to = |path: &str| dir.path().join(path);
+    let blocks = Blocks::new(&to("cache"), None);
+    let mut project = Project::new();
+    let drawing = PrimPath::new("/drawing").unwrap();
+    let make = |tx: &mut bae_model::Transaction<'_>| {
+        tx.apply(Op::CreatePrim {
+            path: drawing.clone(),
+            specifier: Default::default(),
+            prim_type: Some(PrimType::DRAWING),
+            index: None,
+        })?;
+        tx.apply(Op::SetValue {
+            path: drawing.clone(),
+            attr: "ai:of".into(),
+            value: Some(Value::String("abc123".into())),
+        })
+        .map(|_| ())
+    };
+    let me = AuthorId::new("user:me").unwrap();
+    let made = project.stage.transact::<_, ModelError>(&me, "open", make);
+    made.unwrap();
+    let source = PackSource::project(&project).with_blocks(Some(&blocks));
+    let options = PackOptions::default();
+    let report = pack(&source, &to("a.baez"), &options, WriteOptions::default()).unwrap();
+    let codes: Vec<_> = report.warnings.iter().map(|w| w.code).collect();
+    assert_eq!(codes, [WarningCode::MissingOriginals]);
+    assert!(!report.is_self_contained());
+    blocks.originals().put("abc123", "ai", b"the file").unwrap();
+    let source = PackSource::project(&project).with_blocks(Some(&blocks));
+    let report = pack(&source, &to("b.baez"), &options, WriteOptions::default()).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    unpack(&to("b.baez"), &to("received/b.bae")).unwrap();
+    for file in ["b.baez", "received/b.bae"] {
+        let elsewhere = Blocks::new(&to("elsewhere/blocks"), Some(&to(file)));
+        let read = elsewhere.originals().read_all("abc123.ai").unwrap();
+        assert_eq!(read, b"the file", "{file}");
+    }
+}

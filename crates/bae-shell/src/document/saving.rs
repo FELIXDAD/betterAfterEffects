@@ -18,12 +18,12 @@ use anyhow::Context as _;
 use bae_model::asset::Place;
 use bae_model::loro::VersionVector;
 use bae_model::project::{Saved, sublayer_file};
-use bae_model::{BlockName, ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
+use bae_model::{ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
 use bae_package::embed::{self, Carried, Footage, Preparation};
 use bae_package::{AssetLocator, LeftOut, PackSource};
 use bae_sync::{DocKey, Line, ProjectDocs};
 
-use super::blocks::TakeIn;
+use super::blocks::{Needs, TakeIn};
 use super::{
     Document, SavePoint, SharingNotice, StorageNotice, fault, is_baez, put_in_place, sibling,
 };
@@ -64,7 +64,7 @@ pub(super) struct Job {
     left_out: Option<LeftOut>,
     /// The pixels of its photo documents ([`super::blocks`]), and which of them are nowhere.
     blocks: Option<TakeIn>,
-    missing: Vec<BlockName>,
+    missing: Needs,
     progress: Arc<Progress>,
 }
 
@@ -123,7 +123,7 @@ pub(super) struct Written {
     /// For a project that carries its footage: what is not in it.
     left_out: Option<LeftOut>,
     /// Pixels that are not in it.
-    missing: Vec<BlockName>,
+    missing: Needs,
 }
 
 /// How far a [`Job`] got on its thread.
@@ -801,7 +801,7 @@ impl Document {
             found: Preparation::default(),
             left_out: None,
             blocks: blocks.clone(),
-            missing: Vec::new(),
+            missing: Needs::default(),
             progress: Arc::default(),
         };
         let begun = Begun {

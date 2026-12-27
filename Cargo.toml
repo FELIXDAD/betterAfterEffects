@@ -91,6 +91,7 @@ bae-shell = { path = "crates/bae-shell" }
 bae-ui-draw = { path = "crates/bae-ui-draw" }
 bae-ui-edit = { path = "crates/bae-ui-edit" }
 bae-ui-panels = { path = "crates/bae-ui-panels" }
+bae-ui-photo = { path = "crates/bae-ui-photo" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
@@ -364,11 +365,16 @@ strip = true
 [profile.release.package.bpr]
 opt-level = 2
 strip = true
+[profile.release.package.bps]
+opt-level = 2
+strip = true
 [profile.release.package.bae-ui]
 opt-level = "s"
 [profile.release.package.bae-ui-draw]
 opt-level = "s"
 [profile.release.package.bae-ui-edit]
+opt-level = "s"
+[profile.release.package.bae-ui-photo]
 opt-level = "s"
 [profile.release.package.bae-agent]
 opt-level = "s"

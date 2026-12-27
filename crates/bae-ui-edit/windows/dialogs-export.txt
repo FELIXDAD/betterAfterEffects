@@ -115,7 +115,8 @@ dialog pr.export_graphic "Export as Motion Graphics Template" "导出为动态�
     check fonts "Warn me if fonts used in this Motion Graphics Template aren't available" "如果此动态图形模板使用的字体不可用，请提醒我"
     check effects "Warn me if this Motion Graphics Template has effects that need other programs" "如果此动态图形模板有需要其他程序的效果，请提醒我"
   group "Keywords" "关键字"
-    own keywords "Keywords" "关键字" high=100
+    list keywords "Keywords" "关键字" high=100
+      - word "Keyword" "关键字" bare
 
 # It is shown while the file is written.
 dialog pr.encoding "Encoding" "编码" wide=340

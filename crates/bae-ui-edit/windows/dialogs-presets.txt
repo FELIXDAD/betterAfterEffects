@@ -5,7 +5,8 @@ dialog pr.save_workspace "New Workspace" "新建工作区" wide=246
   text name "Name:" "名称:" is=Workspace wide=203
 
 dialog pr.edit_workspaces "Edit Workspaces" "编辑工作区" wide=470
-  own workspaces "Workspaces" "工作区" high=390
+  list workspaces "Workspaces" "工作区" high=390
+    - name "Name" "名称" bare
   row
     note "Drag to change the order." "拖动可以调整顺序。"
     button delete "Delete" "删除" wide=60
@@ -24,7 +25,10 @@ dialog pr.save_track_heights "Save Track Height Preset" "保存轨道高度预�
     - none "None" "无"
 
 dialog pr.manage_track_heights "Manage Track Height Presets" "管理轨道高度预设" wide=410
-  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+  list presets "Presets" "预设" high=240
+    - name "Preset Name" "预设名称"
+    - key "Keyboard Shortcut" "键盘快捷键" wide=130
+    - delete "Delete" "删除" wide=60 icon=Trash
 
 dialog pr.save_sources "Save Source Assignment Preset" "保存源分配预设" wide=270
   text name "Name:" "名称:" wide=201
@@ -32,7 +36,10 @@ dialog pr.save_sources "Save Source Assignment Preset" "保存源分配预设" w
     - none "None" "无"
 
 dialog pr.manage_sources "Manage Source Assignment Presets" "管理源分配预设" wide=410
-  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+  list presets "Presets" "预设" high=240
+    - name "Preset Name" "预设名称"
+    - key "Keyboard Shortcut" "键盘快捷键" wide=130
+    - delete "Delete" "删除" wide=60 icon=Trash
 
 dialog pr.save_timecode "Save Timecode Preset" "保存时间码预设" wide=270
   text name "Name:" "名称:" wide=203
@@ -40,7 +47,10 @@ dialog pr.save_timecode "Save Timecode Preset" "保存时间码预设" wide=270
     - none "None" "无"
 
 dialog pr.manage_timecode "Manage Timecode Presets" "管理时间码预设" wide=410
-  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+  list presets "Presets" "预设" high=240
+    - name "Preset Name" "预设名称"
+    - key "Keyboard Shortcut" "键盘快捷键" wide=130
+    - delete "Delete" "删除" wide=60 icon=Trash
 
 dialog pr.save_overlay "Save Overlay Preset As" "将叠加预设另存为" wide=290
   text name "Overlay Preset Name:" "叠加预设名称:" wide=199
@@ -48,7 +58,9 @@ dialog pr.save_overlay "Save Overlay Preset As" "将叠加预设另存为" wide=
 dialog pr.metadata_display "Metadata Display" "元数据显示" wide=682
   text search "Search" "搜索" bare wide=682
   row
-    own schemas "Schemas and their properties" "架构和它们的属性" high=300 wide=500
+    list schemas "Schemas and their properties" "架构和它们的属性" high=300 wide=500
+      - on "Shown" "显示" wide=28 bare
+      - name "Name" "名称" bare
     column wide=170
       choice settings "Settings" "设置" bare wide=170
         - custom "Custom" "自定义"
@@ -104,7 +116,8 @@ dialog pr.save_guides "Save Guide Template" "保存参考线模板" wide=246
   text name "Name:" "名称:" wide=203
 
 dialog pr.manage_guides "Manage Guide Templates" "管理参考线模板" wide=400
-  own templates "Name" "名称" high=190
+  list templates "Templates" "模板" high=190
+    - name "Name" "名称"
   row
     button delete "Delete" "删除" wide=80
     button import "Import..." "导入..." wide=80
@@ -162,7 +175,10 @@ dialog pr.graphics_properties "Graphics Properties" "图形属性" wide=228
       - each "Per Line" "每行"
 
 dialog pr.replace_fonts "Replace Fonts in Project" "替换项目中的字体" wide=500
-  own fonts "Font, Usage, Replacement Font" "字体、用法、替换字体" high=200
+  list fonts "Fonts" "字体" high=200
+    - font "Font" "字体"
+    - usage "Usage" "用法" wide=60
+    - to "Replacement Font" "替换字体" wide=180
   group "Replacement Font" "替换字体"
     row
       choice font "Replacement Font" "替换字体" bare wide=426
@@ -183,7 +199,9 @@ dialog pr.spelling_settings "Spelling" "拼写检查" wide=260
 
 dialog pr.show_tracks "Show/Hide Tracks" "显示/隐藏轨道" wide=392
   row
-    own tracks "Tracks" "轨道" high=200 wide=298
+    list tracks "Tracks" "轨道" high=200 wide=298
+      - on "Shown" "显示" wide=28 icon=Eye bare
+      - name "Name" "名称" bare
     column wide=73
       button show_all "Show All" "全部显示" wide=73
       button hide_all "Hide All" "全部隐藏" wide=73
@@ -194,7 +212,8 @@ dialog pr.audio_plugins "Audio Plug-In Manager" "音频增效工具管理器" wi
     button add "Add" "添加" wide=60
     button remove "Remove" "移除" wide=60
     button default "Default" "默认" wide=60
-  own folders "VST Plug-In Folders" "VST 增效工具文件夹" high=90
+  list folders "VST Plug-In Folders" "VST 增效工具文件夹" high=90
+    - path "Path" "路径" bare
   note "Available Plug-Ins" "可用增效工具"
   row
     button scan "Scan for Plug-Ins" "扫描增效工具" wide=110
@@ -202,14 +221,24 @@ dialog pr.audio_plugins "Audio Plug-In Manager" "音频增效工具管理器" wi
     button enable_all "Enable All" "全部启用" wide=81
     button disable_all "Disable All" "全部禁用" wide=81
     text filter "Filter" "过滤" bare wide=263
-  own plugins "On, Name, Type, Status, Version, Path" "启用、名称、类型、状态、版本、路径" high=170
+  list plugins "Available Plug-Ins" "可用增效工具" high=170
+    - on "Enabled" "启用" wide=52
+    - name "Name" "名称" wide=150
+    - type "Type" "类型" wide=60
+    - state "Status" "状态" wide=70
+    - version "Version" "版本" wide=60
+    - path "Path" "路径"
 
 dialog pr.video_effects_manager "Video Effects Manager" "视频效果管理器" wide=769
   row
     text search "Search" "搜索" bare wide=605
     button enable_all "Enable All" "启用全部" wide=71
     button disable_all "Disable All" "全部禁用" wide=71
-  own effects "On, Name, Category, File Path" "启用、名称、类别、文件路径" high=440
+  list effects "Effects" "效果" high=440
+    - on "Enabled" "启用" wide=52
+    - name "Name" "名称" wide=170
+    - category "Category" "类别" wide=130
+    - path "File Path" "文件路径"
 
 # The Button Editors of the track headers are drawn like the monitors' (src/monitor/buttons.rs).
 dialog pr.video_header "Button Editor" "按钮编辑器" wide=388

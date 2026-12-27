@@ -1,0 +1,760 @@
+# Filters. First values and units as Photoshop 27.3.1 has them (docs/reference/ps/interaction).
+# Not measured: how far a number goes (as the handbook says) and what a menu has beside what it
+# is at first.
+
+dialog ps.fade "Fade" "渐隐" runs=photo.fade preview wide=280
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+  # What it is at first was not to be read. The order is that of the layers' blending.
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+
+# Blur
+
+dialog ps.box_blur "Box Blur" "方框模糊" runs=photo.box_blur preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 1..2000 in=px is=10 slider
+
+dialog ps.gaussian_blur "Gaussian Blur" "高斯模糊" runs=photo.gaussian_blur preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 0.1..1000 in=px decimals=1 is=1 slider
+
+dialog ps.motion_blur "Motion Blur" "动感模糊" runs=photo.motion_blur preview wide=300
+  own view "Image" "图像" high=208
+  number angle "Angle:" "角度：" -360..360 in=angle is=0
+  number distance "Distance:" "距离：" 1..2000 in=px is=10 slider
+
+dialog ps.radial_blur "Radial Blur" "径向模糊" runs=photo.radial_blur wide=260
+  number amount "Amount:" "数量：" 1..100 is=10 slider
+  radio method "Blur Method:" "模糊方法：" down
+    - spin "Spin" "旋转"
+    - zoom "Zoom" "缩放"
+  # What is on at first was not to be read.
+  radio quality "Quality:" "品质：" down
+    - draft "Draft" "草图"
+    - good "Good" "好"
+    - best "Best" "最好"
+  own center "Blur Center" "中心模糊" high=100
+
+dialog ps.shape_blur "Shape Blur" "形状模糊" runs=photo.shape_blur preview wide=340
+  row
+    own view "Image" "图像" high=208 wide=210
+    own shape "Shape" "形状" high=80
+  number radius "Radius:" "半径：" 5..1000 in=px is=10 slider
+  own shapes "Shapes" "形状列表" high=120
+
+dialog ps.smart_blur "Smart Blur" "特殊模糊" runs=photo.smart_blur wide=390
+  own view "Image" "图像" high=208
+  number radius "Radius" "半径" 0.1..100 decimals=1 is=3 slider
+  number threshold "Threshold" "阈值" 0.1..100 decimals=1 is=25 slider
+  choice quality "Quality:" "品质："
+    - low "Low" "低"
+    - medium "Medium" "中"
+    - high "High" "高"
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - edge_only "Edge Only" "仅限边缘"
+    - overlay_edge "Overlay Edge" "叠加边缘"
+
+dialog ps.surface_blur "Surface Blur" "表面模糊" runs=photo.surface_blur preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 1..100 in=px is=5 slider
+  number threshold "Threshold (levels):" "阈值（色阶）：" 2..255 is=15 slider
+
+dialog ps.lens_blur "Lens Blur" "镜头模糊" runs=photo.lens_blur preview wide=1000
+  column
+    own view "Image" "图像" high=620
+  column wide=280
+    radio speed "Preview" "预览方式" bare
+      - faster "Faster" "更快"
+      - accurate "More Accurate" "更加准确"
+    group "Depth Map" "深度映射"
+      choice depth_source "Source:" "源："
+        - none "None" "无"
+        - transparency "Transparency" "透明度"
+        - mask "Layer Mask" "图层蒙版"
+      number focus "Blur Focal Distance" "模糊焦距" 0..255 is=0 slider when=depth_source:transparency|mask
+      check invert "Invert" "反相" when=depth_source:transparency|mask
+    group "Iris" "光圈"
+      choice iris "Shape:" "形状：" is=6
+        - 3 "Triangle (3)" "三角形（3）"
+        - 4 "Square (4)" "方形（4）"
+        - 5 "Pentagon (5)" "五边形（5）"
+        - 6 "Hexagon (6)" "六边形"
+        - 7 "Heptagon (7)" "七边形（7）"
+        - 8 "Octagon (8)" "八边形（8）"
+      number radius "Radius" "半径" 0..100 is=15 slider
+      number curvature "Blade Curvature" "叶片弯度" 0..100 is=0 slider
+      number rotation "Rotation" "旋转" 0..360 is=0 slider
+    group "Specular Highlights" "镜面高光"
+      number brightness "Brightness" "亮度" 0..100 is=0 slider
+      number threshold "Threshold" "阈值" 0..255 is=255 slider
+    group "Noise" "杂色"
+      number noise "Amount" "数量" 0..100 is=0 slider
+      radio distribution "Distribution" "分布" bare down
+        - uniform "Uniform" "平均"
+        - gaussian "Gaussian" "高斯分布"
+      check monochrome "Monochromatic" "单色"
+
+# Blur gallery: one window, whose five blurs lie over each other.
+
+dialog ps.field_blur "Blur Gallery" "模糊画廊" runs=photo.blur_gallery preview wide=1100
+  row
+    number bleed "Selection Bleed:" "选区出血：" 0..100 in=percent is=0
+    number focus "Focus:" "聚焦：" 0..100 in=percent is=100
+    check save_mask "Save Mask to Channels" "将蒙版存储到通道"
+    check high_quality "High Quality" "高品质"
+    space
+    # What the big preview is shown at.
+    number zoom "Zoom" "视图缩放" 1..3200 in=percent is=100 bare
+  row
+    column
+      own view "Image" "图像" high=600
+    column wide=280
+      tabs blur
+        tab "Field Blur" "场景模糊"
+          number field "Blur:" "模糊：" 0..500 in=px is=15 slider
+        tab "Iris Blur" "光圈模糊"
+          number iris "Blur:" "模糊：" 0..500 in=px is=15 slider
+        tab "Tilt-Shift" "倾斜偏移"
+          number tilt "Blur:" "模糊：" 0..500 in=px is=15 slider
+          number distortion "Distortion:" "扭曲度：" -100..100 in=percent is=0 slider
+          check symmetric "Symmetric Distortion" "对称扭曲"
+        tab "Path Blur" "路径模糊"
+          choice path_kind "Blur Type" "模糊类型" bare
+            - basic "Basic Blur" "基本模糊"
+            - rear_sync "Rear Sync Flash" "后帘同步闪光"
+          number speed "Speed:" "速度：" 0..500 in=percent is=50 slider
+          number taper "Taper:" "锥度：" 0..100 in=percent is=0 slider
+          check centered "Centered Blur" "居中模糊" is=on
+          number end_speed "End Point Speed:" "终点速度：" 0..2000 in=px is=0 slider
+          check edit_shapes "Edit Blur Shapes" "编辑模糊形状"
+        tab "Spin Blur" "旋转模糊"
+          number angle "Blur Angle:" "模糊角度：" 0..360 in=angle is=30 slider
+      line
+      tabs effects
+        tab "Effects" "效果"
+          # A line in each language says what they are for.
+          group "Bokeh" "散景"
+            number bokeh "Light Bokeh:" "光源散景：" 0..100 in=percent is=0 slider
+            number bokeh_color "Bokeh Color:" "散景颜色：" 0..100 in=percent is=0 slider
+            row "Light Range:" "光照范围："
+              number light_from "From" "范围下限" 0..255 is=191 bare
+              number light_to "To" "范围上限" 0..255 is=255 bare
+        tab "Motion Effects" "动感效果"
+          note "Only for Path Blur and Spin Blur" "仅适用于路径模糊和旋转模糊"
+          number strobe "Strobe Strength:" "闪光灯强度：" 0..100 in=percent is=0 slider
+          number flashes "Strobe Flashes:" "闪光灯闪光：" 1..100 is=4 slider
+        tab "Noise" "杂色"
+          choice grain "Noise Type" "杂色类型" bare
+            - grain "Grain" "颗粒"
+            - uniform "Uniform" "平均"
+            - gaussian "Gaussian" "高斯分布"
+          number noise "Amount:" "数量：" 0..100 in=percent decimals=2 is=0 slider
+          number noise_size "Size:" "大小：" 0..100 in=percent is=25 slider
+          number roughness "Roughness:" "粗糙度：" 0..100 in=percent is=50 slider
+          number noise_color "Color:" "颜色：" 0..100 in=percent is=0 slider
+          number highlights "Highlights:" "高光：" 0..100 in=percent is=100 slider
+
+# Distort
+
+dialog ps.displace "Displace" "置换" runs=photo.displace wide=310
+  number horizontal "Horizontal Scale" "水平比例" -999..999 is=10
+  number vertical "Vertical Scale" "垂直比例" -999..999 is=10
+  radio map "Displacement Map:" "置换图：" down
+    - stretch "Stretch To Fit" "伸展以适合"
+    - tile "Tile" "拼贴"
+  radio edges "Undefined Areas:" "未定义区域：" down
+    - wrap "Wrap Around" "折回"
+    - repeat "Repeat Edge Pixels" "重复边缘像素"
+
+dialog ps.pinch "Pinch" "挤压" runs=photo.pinch wide=440
+  row
+    own view "Image" "图像" high=208 wide=210
+    own mesh "Shape" "形状" high=130
+  number amount "Amount" "数量" -100..100 in=percent is=50 slider
+
+dialog ps.polar_coordinates "Polar Coordinates" "极坐标" runs=photo.polar_coordinates wide=380
+  own view "Image" "图像" high=208
+  radio way "Way" "方向" bare down
+    - to_polar "Rectangular to Polar" "平面坐标到极坐标"
+    - to_rectangular "Polar to Rectangular" "极坐标到平面坐标"
+
+dialog ps.ripple "Ripple" "波纹" runs=photo.ripple wide=380
+  own view "Image" "图像" high=208
+  number amount "Amount" "数量" -999..999 in=percent is=100 slider
+  choice size "Size" "大小" is=medium
+    - small "Small" "小"
+    - medium "Medium" "中"
+    - large "Large" "大"
+
+dialog ps.shear "Shear" "切变" runs=photo.shear wide=300
+  row
+    own curve "Curve" "曲线" high=130 wide=130
+    own view "Image" "图像" high=130
+  radio edges "Undefined Areas:" "未定义区域：" down
+    - wrap "Wrap Around" "折回"
+    - repeat "Repeat Edge Pixels" "重复边缘像素"
+  button reset "Defaults" "默认"
+
+dialog ps.spherize "Spherize" "球面化" runs=photo.spherize wide=410
+  row
+    own view "Image" "图像" high=208 wide=210
+    own mesh "Shape" "形状" high=130
+  number amount "Amount" "数量" -100..100 in=percent is=100 slider
+  choice mode "Mode" "模式"
+    - normal "Normal" "正常"
+    - horizontal "Horizontal only" "水平优先"
+    - vertical "Vertical only" "垂直优先"
+
+dialog ps.twirl "Twirl" "旋转扭曲" runs=photo.twirl wide=410
+  row
+    own view "Image" "图像" high=208 wide=210
+    own mesh "Shape" "形状" high=130
+  number angle "Angle" "角度" -999..999 in=angle is=50 slider
+
+dialog ps.wave "Wave" "波浪" runs=photo.wave wide=590
+  row
+    column
+      number generators "Number of Generators:" "生成器数：" 1..999 is=5 slider
+      row "Wavelength:" "波长："
+        number wave_from "Min." "最小波长" 1..999 is=10
+        number wave_to "Max." "最大波长" 1..999 is=120
+      row "Amplitude:" "波幅："
+        number high_from "Min." "最小波幅" 1..999 is=5
+        number high_to "Max." "最大波幅" 1..999 is=35
+      row "Scale:" "比例："
+        number horizontal "Horiz." "水平比例" 1..100 in=percent is=100
+        number vertical "Vert." "垂直比例" 1..100 in=percent is=100
+    column wide=200
+      own view "Image" "图像" high=150
+      radio kind "Type:" "类型：" down
+        - sine "Sine" "正弦"
+        - triangle "Triangle" "三角形"
+        - square "Square" "方形"
+      button randomize "Randomize" "随机化"
+  radio edges "Undefined Areas:" "未定义区域：" down
+    - wrap "Wrap Around" "折回"
+    - repeat "Repeat Edge Pixels" "重复边缘像素"
+
+dialog ps.zigzag "ZigZag" "水波" runs=photo.zigzag wide=410
+  row
+    own view "Image" "图像" high=208 wide=210
+    own mesh "Shape" "形状" high=130
+  number amount "Amount" "数量" -100..100 is=10 slider
+  number ridges "Ridges" "起伏" 0..20 is=5 slider
+  choice style "Style" "样式" is=pond
+    - around "Around center" "围绕中心"
+    - out "Out from center" "从中心向外"
+    - pond "Pond ripples" "水池波纹"
+
+# Noise
+
+dialog ps.add_noise "Add Noise" "添加杂色" runs=photo.add_noise preview wide=300
+  own view "Image" "图像" high=208
+  number amount "Amount:" "数量：" 0.1..400 in=percent decimals=2 is=12.5 slider
+  radio distribution "Distribution" "分布" down
+    - uniform "Uniform" "平均分布"
+    - gaussian "Gaussian" "高斯分布"
+  check monochrome "Monochromatic" "单色"
+
+dialog ps.dust_scratches "Dust & Scratches" "蒙尘与划痕" runs=photo.dust_scratches preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 1..500 in=px is=1 slider
+  number threshold "Threshold (levels):" "阈值（色阶）：" 0..255 is=0 slider
+
+dialog ps.median "Median" "中间值" runs=photo.median preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 1..500 in=px is=1 slider
+
+dialog ps.reduce_noise "Reduce Noise" "减少杂色" runs=photo.reduce_noise preview wide=780
+  row
+    column
+      own view "Image" "图像" high=460
+    column wide=300
+      radio level "Level" "层级" bare
+        - basic "Basic" "基本"
+        - advanced "Advanced" "高级"
+      choice settings "Settings:" "设置："
+        - default "Default" "默认值"
+      number strength "Strength:" "强度：" 0..10 is=6 slider
+      number details "Preserve Details:" "保留细节：" 0..100 in=percent is=60 slider
+      number color_noise "Reduce Color Noise:" "减少杂色：" 0..100 in=percent is=45 slider
+      number sharpen "Sharpen Details:" "锐化细节：" 0..100 in=percent is=25 slider
+      check jpeg "Remove JPEG Artifact" "移去 JPEG 不自然感"
+
+# Pixelate
+
+dialog ps.color_halftone "Color Halftone" "彩色半调" runs=photo.color_halftone wide=350
+  number radius "Max. Radius:" "最大半径：" 4..127 in=px is=8
+  group "Screen Angles (Degrees):" "网角（度）："
+    number angle1 "Channel 1:" "通道 1：" -360..360 is=108
+    number angle2 "Channel 2:" "通道 2：" -360..360 is=162
+    number angle3 "Channel 3:" "通道 3：" -360..360 is=90
+    number angle4 "Channel 4:" "通道 4：" -360..360 is=45
+  button reset "Defaults" "默认"
+
+dialog ps.crystallize "Crystallize" "晶格化" runs=photo.crystallize wide=430
+  own view "Image" "图像" high=230
+  number cell "Cell Size" "单元格大小" 3..300 is=10 slider
+
+dialog ps.mezzotint "Mezzotint" "铜版雕刻" runs=photo.mezzotint wide=380
+  own view "Image" "图像" high=230
+  choice kind "Type" "类型"
+    - fine_dots "Fine Dots" "精细点"
+    - medium_dots "Medium Dots" "中等点"
+    - grainy_dots "Grainy Dots" "粒状点"
+    - coarse_dots "Coarse Dots" "粗网点"
+    - short_lines "Short Lines" "短直线"
+    - medium_lines "Medium Lines" "中长直线"
+    - long_lines "Long Lines" "长直线"
+    - short_strokes "Short Strokes" "短描边"
+    - medium_strokes "Medium Strokes" "中长描边"
+    - long_strokes "Long Strokes" "长边"
+
+dialog ps.mosaic "Mosaic" "马赛克" runs=photo.mosaic preview wide=300
+  own view "Image" "图像" high=208
+  number cell "Cell Size (square):" "单元格大小（方形）：" 2..200 is=8 slider
+
+dialog ps.pointillize "Pointillize" "点状化" runs=photo.pointillize wide=430
+  own view "Image" "图像" high=230
+  number cell "Cell Size" "单元格大小" 3..300 is=5 slider
+
+# Render
+
+dialog ps.fibers "Fibers" "纤维" runs=photo.fibers wide=420
+  own view "Image" "图像" high=260
+  number variance "Variance" "差异" 1..64 is=16 slider
+  number strength "Strength" "强度" 1..64 is=4 slider
+  button randomize "Randomize" "随机化"
+
+dialog ps.lens_flare "Lens Flare" "镜头光晕" runs=photo.lens_flare wide=410
+  own view "Image" "图像" high=240
+  number brightness "Brightness" "亮度" 10..300 in=percent is=100 slider
+  radio lens "Lens Type" "镜头类型" down
+    - zoom "50-300mm Zoom" "50-300 毫米变焦"
+    - 35mm "35mm Prime" "35 毫米聚焦"
+    - 105mm "105mm Prime" "105 毫米聚焦"
+    - movie "Movie Prime" "电影镜头"
+
+# Sharpen
+
+dialog ps.smart_sharpen "Smart Sharpen" "智能锐化" runs=photo.smart_sharpen preview wide=690
+  row
+    column
+      own view "Image" "图像" high=230
+    column wide=320
+      choice preset "Preset:" "预设："
+        - default "Default" "默认值"
+        - custom "Custom" "自定"
+      number amount "Amount:" "数量：" 1..500 in=percent is=200 slider
+      number radius "Radius:" "半径：" 0.1..64 in=px decimals=1 is=1 slider
+      number noise "Reduce Noise:" "减少杂色：" 0..100 in=percent is=10 slider
+      choice remove "Remove:" "移去：" is=lens
+        - gaussian "Gaussian Blur" "高斯模糊"
+        - lens "Lens Blur" "镜头模糊"
+        - motion "Motion Blur" "动感模糊"
+      number angle "Angle:" "角度：" -360..360 in=angle is=0 when=remove:motion
+      # First values of these two were not measured: they are folded in.
+      fold "Shadows" "阴影" closed
+        number shadow_fade "Fade Amount:" "渐隐量：" 0..100 in=percent is=0 slider
+        number shadow_width "Tonal Width:" "色调宽度：" 0..100 in=percent is=50 slider
+        number shadow_radius "Radius:" "半径：" 1..100 in=px is=1 slider
+      fold "Highlights" "高光" closed
+        number light_fade "Fade Amount:" "渐隐量：" 0..100 in=percent is=0 slider
+        number light_width "Tonal Width:" "色调宽度：" 0..100 in=percent is=50 slider
+        number light_radius "Radius:" "半径：" 1..100 in=px is=1 slider
+
+dialog ps.unsharp_mask "Unsharp Mask" "USM 锐化" runs=photo.unsharp_mask preview wide=300
+  own view "Image" "图像" high=208
+  number amount "Amount:" "数量：" 1..500 in=percent is=50 slider
+  number radius "Radius:" "半径：" 0.1..1000 in=px decimals=1 is=1 slider
+  number threshold "Threshold (levels):" "阈值（色阶）：" 0..255 is=0 slider
+
+# Stylize
+
+dialog ps.diffuse "Diffuse" "扩散" runs=photo.diffuse preview wide=300
+  own view "Image" "图像" high=208
+  radio mode "Mode" "模式" down
+    - normal "Normal" "正常"
+    - darken "Darken Only" "变暗优先"
+    - lighten "Lighten Only" "变亮优先"
+    - anisotropic "Anisotropic" "各向异性"
+
+dialog ps.emboss "Emboss" "浮雕效果" runs=photo.emboss preview wide=300
+  own view "Image" "图像" high=208
+  number angle "Angle:" "角度：" -360..360 in=angle is=135
+  number height "Height:" "高度：" 1..100 in=px is=3 slider
+  number amount "Amount:" "数量：" 1..500 in=percent is=100 slider
+
+dialog ps.extrude "Extrude" "凸出" runs=photo.extrude wide=410
+  radio kind "Type:" "类型："
+    - blocks "Blocks" "块"
+    - pyramids "Pyramids" "金字塔"
+  number size "Size:" "大小：" 2..255 in=px is=30
+  number depth "Depth:" "深度：" 1..255 is=30
+  radio depth_by "Depth" "深度方式" bare
+    - random "Random" "随机"
+    - level "Level-based" "基于色阶"
+  check faces "Solid Front Faces" "立方体正面"
+  check incomplete "Mask Incomplete Blocks" "蒙版不完整块"
+
+dialog ps.oil_paint "Oil Paint" "油画" runs=photo.oil_paint preview wide=300
+  own view "Image" "图像" high=208
+  group "Brush" "画笔"
+    number stylization "Stylization:" "描边样式：" 0.1..10 decimals=1 is=4 slider
+    number cleanliness "Cleanliness:" "描边清洁度：" 0..10 decimals=1 is=2.3 slider
+    number scale "Scale:" "缩放：" 0.1..10 decimals=1 is=0.8 slider
+    number bristle "Bristle Detail:" "硬毛刷细节：" 0..10 decimals=1 is=10 slider
+  check lighting "Lighting" "光照" is=on
+  number angle "Angle:" "角度：" -360..360 in=angle is=-60 when=lighting
+  number shine "Shine:" "闪亮：" 0..10 decimals=1 is=1.3 slider when=lighting
+
+dialog ps.tiles "Tiles" "拼贴" runs=photo.tiles wide=270
+  number tiles "Number Of Tiles:" "拼贴数：" 1..99 is=10
+  number offset "Maximum Offset:" "最大位移：" 1..99 in=percent is=10
+  radio fill "Fill Empty Area With:" "填充空白区域用：" down
+    - background "Background Color" "背景色"
+    - foreground "Foreground Color" "前景颜色"
+    - inverse "Inverse Image" "反向图像"
+    - unaltered "Unaltered Image" "未改变的图像"
+
+dialog ps.trace_contour "Trace Contour" "等高线" runs=photo.trace_contour preview wide=300
+  own view "Image" "图像" high=208
+  number level "Level:" "色阶：" 0..255 is=128 slider
+  radio edge "Edge" "边缘" down
+    - lower "Lower" "较低"
+    - upper "Upper" "较高"
+
+dialog ps.wind "Wind" "风" runs=photo.wind wide=380
+  own view "Image" "图像" high=230
+  radio method "Method" "方法" down
+    - wind "Wind" "风"
+    - blast "Blast" "大风"
+    - stagger "Stagger" "飓风"
+  radio direction "Direction" "方向" down
+    - right "From the Right" "从右"
+    - left "From the Left" "从左"
+
+# Video
+
+dialog ps.de_interlace "De-Interlace" "逐行" runs=photo.de_interlace wide=250
+  radio eliminate "Eliminate:" "消除：" down
+    - odd "Odd Fields" "奇数行"
+    - even "Even Fields" "偶数行"
+  # What is on at first was not to be read.
+  radio create "Create New Fields by:" "创建新场方式：" is=interpolation down
+    - duplication "Duplication" "复制"
+    - interpolation "Interpolation" "插值"
+
+# Other
+
+dialog ps.custom_filter "Custom" "自定" runs=photo.custom_filter preview wide=640
+  row
+    column
+      own view "Image" "图像" high=208
+    column wide=370
+      row
+        number m11 "Row 1, column 1" "矩阵 1 行 1 列" -999..999 bare
+        number m12 "Row 1, column 2" "矩阵 1 行 2 列" -999..999 bare
+        number m13 "Row 1, column 3" "矩阵 1 行 3 列" -999..999 bare
+        number m14 "Row 1, column 4" "矩阵 1 行 4 列" -999..999 bare
+        number m15 "Row 1, column 5" "矩阵 1 行 5 列" -999..999 bare
+      row
+        number m21 "Row 2, column 1" "矩阵 2 行 1 列" -999..999 bare
+        number m22 "Row 2, column 2" "矩阵 2 行 2 列" -999..999 bare
+        number m23 "Row 2, column 3" "矩阵 2 行 3 列" -999..999 is=-1 bare
+        number m24 "Row 2, column 4" "矩阵 2 行 4 列" -999..999 bare
+        number m25 "Row 2, column 5" "矩阵 2 行 5 列" -999..999 bare
+      row
+        number m31 "Row 3, column 1" "矩阵 3 行 1 列" -999..999 bare
+        number m32 "Row 3, column 2" "矩阵 3 行 2 列" -999..999 is=-1 bare
+        number m33 "Row 3, column 3" "矩阵 3 行 3 列" -999..999 is=5 bare
+        number m34 "Row 3, column 4" "矩阵 3 行 4 列" -999..999 is=-1 bare
+        number m35 "Row 3, column 5" "矩阵 3 行 5 列" -999..999 bare
+      row
+        number m41 "Row 4, column 1" "矩阵 4 行 1 列" -999..999 bare
+        number m42 "Row 4, column 2" "矩阵 4 行 2 列" -999..999 bare
+        number m43 "Row 4, column 3" "矩阵 4 行 3 列" -999..999 is=-1 bare
+        number m44 "Row 4, column 4" "矩阵 4 行 4 列" -999..999 bare
+        number m45 "Row 4, column 5" "矩阵 4 行 5 列" -999..999 bare
+      row
+        number m51 "Row 5, column 1" "矩阵 5 行 1 列" -999..999 bare
+        number m52 "Row 5, column 2" "矩阵 5 行 2 列" -999..999 bare
+        number m53 "Row 5, column 3" "矩阵 5 行 3 列" -999..999 bare
+        number m54 "Row 5, column 4" "矩阵 5 行 4 列" -999..999 bare
+        number m55 "Row 5, column 5" "矩阵 5 行 5 列" -999..999 bare
+      row
+        number scale "Scale:" "缩放：" 1..9999 is=1
+        number offset "Offset:" "位移：" -9999..9999
+      row
+        button load "Load..." "载入..."
+        button save "Save..." "存储..."
+
+dialog ps.high_pass "High Pass" "高反差保留" runs=photo.high_pass preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 0.1..1000 in=px decimals=1 is=10 slider
+
+dialog ps.hsb_hsl "HSB/HSL" "HSB/HSL 参数" runs=photo.hsb_hsl wide=300
+  # What is on at first was not to be read.
+  radio input "Input Mode" "输入模式" down
+    - rgb "RGB" "RGB"
+    - hsb "HSB" "HSB"
+    - hsl "HSL" "HSL"
+  radio order "Row Order" "行序" is=hsb down
+    - rgb "RGB" "RGB"
+    - hsb "HSB" "HSB"
+    - hsl "HSL" "HSL"
+
+dialog ps.maximum "Maximum" "最大值" runs=photo.maximum preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 0.2..500 in=px decimals=1 is=1 slider
+  choice preserve "Preserve:" "保留："
+    - squareness "Squareness" "方形"
+    - roundness "Roundness" "圆度"
+
+dialog ps.minimum "Minimum" "最小值" runs=photo.minimum preview wide=300
+  own view "Image" "图像" high=208
+  number radius "Radius:" "半径：" 0.2..500 in=px decimals=1 is=1 slider
+  choice preserve "Preserve:" "保留："
+    - squareness "Squareness" "方形"
+    - roundness "Roundness" "圆度"
+
+dialog ps.offset "Offset" "位移" runs=photo.offset preview wide=290
+  number horizontal "Horizontal (right):" "水平（像素右移）：" -30000..30000 in=px is=0
+  number vertical "Vertical (down):" "垂直（像素下移）：" -30000..30000 in=px is=0
+  radio edges "Undefined Areas" "未定义区域" is=wrap down
+    - background "Set to Background" "设置为背景"
+    - repeat "Repeat Edge Pixels" "重复边缘像素"
+    - wrap "Wrap Around" "折回"
+
+# In windows as large as the screen
+
+dialog ps.adaptive_wide_angle "Adaptive Wide Angle" "自适应广角" runs=photo.adaptive_wide_angle wide=1100
+  row
+    column wide=34
+      icons tool "Tool" "工具" bare
+        - constraint "Constraint Tool" "约束工具" icon=line
+        - polygon "Polygon Constraint Tool" "多边形约束工具" icon=lasso_polygon
+        - move "Move Tool" "移动工具" icon=move
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      own view "Image" "图像" high=600
+      row
+        check preview "Preview" "预览" is=on
+        check constraints "Show Constraints" "显示约束" is=on
+        check mesh "Show Mesh" "显示网格"
+    column wide=260
+      choice correction "Correction:" "校正："
+        - fisheye "Fisheye" "鱼眼"
+        - perspective "Perspective" "透视"
+        - auto "Auto" "自动"
+        - spherical "Full Spherical" "完整球面"
+      number scale "Scale:" "缩放：" 50..150 in=percent is=100 slider
+      number focal "Focal Length:" "焦距：" 0.1..500 decimals=2 is=15 slider
+      number crop "Crop Factor:" "裁剪因子：" 0.1..10 decimals=2 is=1 slider
+      check as_shot "As Shot" "原照设置"
+      own detail "Detail" "细节" high=200
+
+dialog ps.lens_correction "Lens Correction" "镜头校正" runs=photo.lens_correction preview wide=1100
+  row
+    column wide=34
+      icons tool "Tool" "工具" bare
+        - distortion "Remove Distortion Tool" "移去扭曲工具" icon=lens_mesh
+        - straighten "Straighten Tool" "拉直工具" icon=line
+        - grid "Move Grid Tool" "移动网格工具" icon=TransparencyGrid
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      own view "Image" "图像" high=600
+      row
+        check show_grid "Show Grid" "显示网格"
+        number grid_size "Size:" "网格大小：" 8..64 is=64 when=show_grid
+        color grid_color "Color:" "颜色：" when=show_grid
+    column wide=280
+      tabs page
+        tab "Auto Correction" "自动校正"
+          group "Correction" "校正"
+            check geometric "Geometric Distortion" "几何扭曲"
+            check chromatic "Chromatic Aberration" "色差"
+            check vignette "Vignette" "晕影"
+            check scale_image "Auto Scale Image" "自动缩放图像" is=on
+            choice edge "Edge:" "边缘：" is=transparency
+              - extension "Edge Extension" "边缘扩展"
+              - transparency "Transparency" "透明度"
+              - black "Black Color" "黑色"
+              - white "White Color" "白色"
+          group "Search Criteria" "搜索条件"
+            # Makers and lenses come from the profiles that are there.
+            choice maker "Camera Make:" "相机制造商："
+              - any "Choose a Camera Make" "选择制造商"
+            choice model "Camera Model:" "相机型号："
+              - any "Choose a Camera Model" "选择型号"
+            choice lens "Lens Model:" "镜头型号："
+              - any "Choose a Lens Model" "选择镜头型号"
+          own profiles "Lens Profiles" "镜头配置文件" high=120
+        # First values of this page were not measured.
+        tab "Custom" "自定"
+          number remove "Remove Distortion:" "移去扭曲：" -100..100 decimals=2 is=0 slider
+          group "Chromatic Aberration" "色差"
+            number red_cyan "Fix Red/Cyan Fringe:" "修复红/青边：" -100..100 decimals=2 is=0 slider
+            number green_magenta "Fix Green/Magenta Fringe:" "修复绿/洋红边：" -100..100 decimals=2 is=0 slider
+            number blue_yellow "Fix Blue/Yellow Fringe:" "修复蓝/黄边：" -100..100 decimals=2 is=0 slider
+          group "Vignette" "晕影"
+            number vignette_amount "Amount:" "数量：" -100..100 is=0 slider
+            number midpoint "Midpoint:" "中点：" 0..100 is=50 slider
+          group "Transform" "变换"
+            number vertical "Vertical Perspective:" "垂直透视：" -100..100 is=0 slider
+            number horizontal "Horizontal Perspective:" "水平透视：" -100..100 is=0 slider
+            number angle "Angle:" "角度：" -360..360 in=angle decimals=2 is=0
+            number scale "Scale:" "比例：" 50..150 in=percent is=100 slider
+
+dialog ps.liquify "Liquify" "液化" runs=photo.liquify preview wide=1100
+  row
+    column wide=34
+      icons tool "Tool" "工具" bare
+        - forward "Forward Warp Tool" "向前变形工具" icon=warp_forward
+        - reconstruct "Reconstruct Tool" "重建工具" icon=warp_reconstruct
+        - smooth "Smooth Tool" "平滑工具" icon=warp_smooth
+        - twirl "Twirl Clockwise Tool" "顺时针旋转扭曲工具" icon=warp_twirl
+        - pucker "Pucker Tool" "褶皱工具" icon=warp_pucker
+        - bloat "Bloat Tool" "膨胀工具" icon=warp_bloat
+        - push "Push Left Tool" "左推工具" icon=warp_push
+        - freeze "Freeze Mask Tool" "冻结蒙版工具" icon=warp_freeze
+        - thaw "Thaw Mask Tool" "解冻蒙版工具" icon=warp_thaw
+        - face "Face Tool" "脸部工具" icon=face
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      own view "Image" "图像" high=640
+    column wide=280
+      fold "Brush Tool Options" "画笔工具选项"
+        number size "Size:" "大小：" 1..15000 is=100 slider
+        number density "Density:" "密度：" 0..100 is=50 slider
+        number pressure "Pressure:" "压力：" 1..100 is=100 slider
+        number rate "Rate:" "速率：" 0..100 is=0 slider when=tool:reconstruct|twirl|pucker|bloat
+        check stylus "Stylus Pressure" "光笔压力"
+        check pin_edges "Pin Edges" "固定边缘"
+      # Folded in as it opens: its values were not measured. All start at 0 (handbook).
+      fold "Face-Aware Liquify" "人脸识别液化" closed
+        choice face "Select Face:" "选择脸部："
+        fold "Eyes" "眼睛" closed
+          number eye_size "Eye Size:" "眼睛大小：" -100..100 is=0 slider
+          number eye_height "Eye Height:" "眼睛高度：" -100..100 is=0 slider
+          number eye_width "Eye Width:" "眼睛宽度：" -100..100 is=0 slider
+          number eye_tilt "Eye Tilt:" "眼睛斜度：" -100..100 is=0 slider
+          number eye_distance "Eye Distance:" "眼睛距离：" -100..100 is=0 slider
+        fold "Nose" "鼻子" closed
+          number nose_height "Nose Height:" "鼻子高度：" -100..100 is=0 slider
+          number nose_width "Nose Width:" "鼻子宽度：" -100..100 is=0 slider
+        fold "Mouth" "嘴唇" closed
+          number smile "Smile:" "微笑：" -100..100 is=0 slider
+          number upper_lip "Upper Lip:" "上嘴唇：" -100..100 is=0 slider
+          number lower_lip "Lower Lip:" "下嘴唇：" -100..100 is=0 slider
+          number mouth_width "Mouth Width:" "嘴唇宽度：" -100..100 is=0 slider
+          number mouth_height "Mouth Height:" "嘴唇高度：" -100..100 is=0 slider
+        fold "Face Shape" "脸部形状" closed
+          number forehead "Forehead:" "前额：" -100..100 is=0 slider
+          number chin "Chin Height:" "下巴高度：" -100..100 is=0 slider
+          number jaw "Jawline:" "下颌：" -100..100 is=0 slider
+          number face_width "Face Width:" "脸部宽度：" -100..100 is=0 slider
+      fold "Load Mesh Options" "载入网格选项" closed
+        row
+          button load_mesh "Load Mesh..." "载入网格..."
+          button load_last "Load Last Mesh" "载入上次网格"
+          button save_mesh "Save Mesh..." "存储网格..."
+      fold "Mask Options" "蒙版选项" closed
+        row
+          button mask_none "None" "无"
+          button mask_all "Mask All" "全部蒙住"
+          button mask_invert "Invert All" "全部反相"
+      fold "View Options" "视图选项"
+        check guides "Show Guides" "显示参考线"
+        check face_overlay "Show Face Overlay" "显示面部叠加"
+        check show_image "Show Image" "显示图像" is=on
+        check show_mesh "Show Mesh" "显示网格"
+        choice mesh_size "Mesh Size:" "网格大小：" is=medium when=show_mesh
+          - small "Small" "小"
+          - medium "Medium" "中"
+          - large "Large" "大"
+        choice mesh_color "Mesh Color:" "网格颜色：" is=gray when=show_mesh
+          - red "Red" "红色"
+          - yellow "Yellow" "黄色"
+          - green "Green" "绿色"
+          - cyan "Cyan" "青色"
+          - blue "Blue" "蓝色"
+          - magenta "Magenta" "洋红"
+          - gray "Gray" "灰色"
+        check show_mask "Show Mask" "显示蒙版" is=on
+        choice mask_color "Mask Color:" "蒙版颜色：" when=show_mask
+          - red "Red" "红色"
+          - yellow "Yellow" "黄色"
+          - green "Green" "绿色"
+          - cyan "Cyan" "青色"
+          - blue "Blue" "蓝色"
+          - magenta "Magenta" "洋红"
+          - gray "Gray" "灰色"
+        check backdrop "Show Backdrop" "显示背景"
+        choice backdrop_use "Use:" "使用：" when=backdrop
+          - all "All Layers" "所有图层"
+          - background "Background" "背景"
+        choice backdrop_mode "Mode:" "模式：" when=backdrop
+          - front "In Front" "前面"
+          - behind "Behind" "背后"
+          - blend "Blend" "混合"
+        number backdrop_opacity "Opacity:" "背景不透明度：" 0..100 is=50 slider when=backdrop
+      fold "Brush Reconstruct Options" "画笔重建选项"
+        row
+          button reconstruct "Reconstruct..." "重建..."
+          button restore "Restore All" "恢复全部"
+
+dialog ps.vanishing_point "Vanishing Point" "消失点" runs=photo.vanishing_point wide=1100
+  row
+    column wide=34
+      icons tool "Tool" "工具" bare is=plane
+        - edit "Edit Plane Tool" "编辑平面工具" icon=Selection
+        - plane "Create Plane Tool" "创建平面工具" icon=plane_grid
+        - marquee "Marquee Tool" "选框工具" icon=marquee
+        - stamp "Stamp Tool" "图章工具" icon=CloneStamp
+        - brush "Brush Tool" "画笔工具" icon=Brush
+        - transform "Transform Tool" "变换工具" icon=transform_box
+        - eyedropper "Eyedropper Tool" "吸管工具" icon=Eyedropper
+        - measure "Measure Tool" "测量工具" icon=ruler
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      row
+        number grid "Grid Size:" "网格大小：" 10..1000 is=100
+        number angle "Angle:" "角度：" 0..360 is=0
+      own view "Image" "图像" high=620

@@ -25,7 +25,7 @@ use crate::size::Budgets;
 use crate::util::{self, AEX_RUNNER_BIN, APPS, App, BuildArgs, Target, Verdict, Workspace};
 
 const USAGE: &str = "\
-Usage: cargo xtask dist [--app bae|bai|bpr] [--target <triple>] [--no-build]
+Usage: cargo xtask dist [--app bae|bai|bpr|bps] [--target <triple>] [--no-build]
 
 Builds `bae` (or the pack named, as a program of its own) in release mode and packages it
 into <target-dir>/dist/:
@@ -54,6 +54,11 @@ const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
     ("assets/skins/NOTICE", "UI-Skins/NOTICE"),
     // The FBX reader (its choice of the MIT license or the public domain).
     ("assets/licenses/ufbx.txt", "ufbx.txt"),
+    // The configurations of OCIO color management (crates/bae-color/configs).
+    (
+        "assets/licenses/OpenColorIO-Configs.txt",
+        "OpenColorIO-Configs.txt",
+    ),
 ];
 
 fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
@@ -668,7 +673,7 @@ fn imported_types<'a>(others: &'a [(&'a App, String)]) -> Vec<Plist<'a>> {
         .collect()
 }
 
-/// [`info_plist`] of BAI and BPR: their own files, and those of the other programs. What
+/// [`info_plist`] of BAI, BPR and BPS: their own files, and those of the other programs. What
 /// is After Effects' (its projects, footage dropped on the Dock) is BAE's.
 fn pack_info_plist(app: &App, version: &str, built: u64) -> String {
     use Plist::{Array, Bool, String as Str};
@@ -1232,6 +1237,7 @@ mod tests {
                 "Scripts/ScriptUI Panels/",
                 "ThirdPartyNotices/",
                 "ThirdPartyNotices/FFmpeg.txt",
+                "ThirdPartyNotices/OpenColorIO-Configs.txt",
                 "ThirdPartyNotices/Spectrum-Icons/",
                 "ThirdPartyNotices/Spectrum-Icons/COPYRIGHT",
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",

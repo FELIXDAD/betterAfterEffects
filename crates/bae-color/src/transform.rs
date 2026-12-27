@@ -14,11 +14,12 @@
 //! * consecutive clamps intersect.
 
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHasher;
 
 use crate::ColorError;
+use crate::aces::AcesOp;
 use crate::lut::{Lut1d, Lut3d};
 use crate::math::Affine;
 use crate::ops::{CdlOp, LogOp, LuminanceGammaOp, MoncurveOp, PowerOp, hash3};
@@ -62,6 +63,8 @@ pub enum ColorOp {
     Cdl(CdlOp),
     /// A gamma of the luminance (HLG's system gamma).
     LuminanceGamma(LuminanceGammaOp),
+    /// A step of the Academy's output transforms.
+    Aces(AcesOp),
 }
 
 impl ColorOp {
@@ -80,6 +83,7 @@ impl ColorOp {
             ColorOp::Log(l) => l.apply(rgb),
             ColorOp::Cdl(c) => c.apply(rgb),
             ColorOp::LuminanceGamma(l) => l.apply(rgb),
+            ColorOp::Aces(a) => a.apply(rgb),
         }
     }
 
@@ -104,6 +108,7 @@ impl ColorOp {
             ColorOp::Log(l) => ColorOp::Log(l.inverse()),
             ColorOp::Cdl(c) => ColorOp::Cdl(c.inverse()),
             ColorOp::LuminanceGamma(l) => ColorOp::LuminanceGamma(l.inverse()),
+            ColorOp::Aces(_) => return Err(ColorError::NotInvertible("ACES output transform")),
         })
     }
 
@@ -118,6 +123,7 @@ impl ColorOp {
             ColorOp::Moncurve(m) => (m.negative, m.inverse).hash(h),
             ColorOp::Log(l) => (l.lin_break.is_some(), l.inverse).hash(h),
             ColorOp::Cdl(c) => (c.clamp, c.inverse).hash(h),
+            ColorOp::Aces(a) => a.hash(h),
             ColorOp::Matrix(_)
             | ColorOp::Lut1d(_)
             | ColorOp::Lut1dInverse(_)
@@ -170,6 +176,7 @@ impl ColorOp {
                 hash3(&l.weights, h);
                 l.gamma.to_bits().hash(h);
             }
+            ColorOp::Aces(_) => {}
         }
     }
 
@@ -185,6 +192,7 @@ impl ColorOp {
             | ColorOp::Moncurve(_)
             | ColorOp::Log(_)
             | ColorOp::LuminanceGamma(_)
+            | ColorOp::Aces(_)
             | ColorOp::Cdl(_) => false,
         }
     }
@@ -230,15 +238,27 @@ fn merge(a: &ColorOp, b: &ColorOp) -> Option<Option<ColorOp>> {
 }
 
 /// An optimized chain of colour ops. Cheap to clone (LUTs are shared).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct ColorTransform {
     ops: Vec<ColorOp>,
+    /// [`Self::content_hash`], once asked for: a frame asks for it over and over, and a table
+    /// has a quarter of a million points.
+    hash: OnceLock<u64>,
+}
+
+impl PartialEq for ColorTransform {
+    fn eq(&self, other: &Self) -> bool {
+        self.ops == other.ops
+    }
 }
 
 impl ColorTransform {
     /// The identity transform.
     pub const fn identity() -> Self {
-        ColorTransform { ops: Vec::new() }
+        ColorTransform {
+            ops: Vec::new(),
+            hash: OnceLock::new(),
+        }
     }
 
     /// Builds a transform from ops (optimized).
@@ -265,6 +285,7 @@ impl ColorTransform {
         if op.is_noop() {
             return;
         }
+        self.hash.take();
         let mut pending = Some(op);
         while let Some(op) = pending.take() {
             match self.ops.last().and_then(|last| merge(last, &op)) {
@@ -367,12 +388,14 @@ impl ColorTransform {
 
     /// Hash of everything that affects the output pixels (frame cache keys).
     pub fn content_hash(&self) -> u64 {
-        let mut h = FxHasher::default();
-        self.ops.len().hash(&mut h);
-        for op in &self.ops {
-            op.hash_content(&mut h);
-        }
-        h.finish()
+        *self.hash.get_or_init(|| {
+            let mut h = FxHasher::default();
+            self.ops.len().hash(&mut h);
+            for op in &self.ops {
+                op.hash_content(&mut h);
+            }
+            h.finish()
+        })
     }
 }
 

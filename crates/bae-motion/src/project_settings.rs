@@ -3,6 +3,7 @@
 //! gamma, time display style, expression engine. `project.set_settings`
 //! changes any of them in one undo step (creating `/project` the first time).
 
+use bae_color::ocio::{self, Management, named_in};
 use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -60,6 +61,46 @@ pub fn working_gamma(stage: &Stage) -> f64 {
         Some(2.2) => 2.2,
         _ => 2.4,
     }
+}
+
+/// How the project's colours are managed, in After Effects' JSON ([`Management`]).
+const COLORS: &str = "ae:colorManagement";
+/// What the composition is seen through with OCIO, in After Effects' JSON.
+const DISPLAY: &str = "ae:displayColorSpace";
+/// After Effects' own words for the working space ([`COLORS`] and the name are what BAE goes by).
+const PROFILE: &str = "ae:color_profile";
+
+fn text(stage: &Stage, attr: &str) -> Option<String> {
+    let project = PrimPath::new(PROJECT).ok().and_then(|p| stage.prim(&p))?;
+    let value = crate::query::static_value(&project, attr)?;
+    value.as_str().map(str::to_owned)
+}
+
+/// Which engine manages the project's colours, and with what configuration.
+pub fn management(stage: &Stage) -> Management {
+    text(stage, COLORS).map_or_else(Management::default, |json| Management::of(&json))
+}
+
+/// The names a project's working space can have: [`WORKING_SPACES`], or with OCIO the
+/// configuration's color spaces, by themselves and after their family.
+pub fn working_spaces(stage: &Stage) -> Vec<String> {
+    let colors = management(stage);
+    if !colors.is_ocio() {
+        return WORKING_SPACES.map(str::to_owned).to_vec();
+    }
+    let mut out = vec![String::new()];
+    if let Ok(config) = ocio::config(colors.configuration()) {
+        for space in &config.colorspaces {
+            out.extend([config.label(&space.name), space.name.clone()]);
+        }
+    }
+    out
+}
+
+/// The display and view (`display/view`) the composition is seen through with OCIO; empty: none.
+pub fn display_color_space(stage: &Stage) -> String {
+    let json = text(stage, DISPLAY);
+    json.and_then(|json| named_in(&json)).unwrap_or_default()
 }
 
 /// Which GPU After Effects is to use, in its own words.
@@ -122,9 +163,25 @@ pub struct ProjectSettingsParams {
     /// Bits per channel: `8`, `16` or `32`.
     #[serde(default)]
     pub bit_depth: Option<String>,
-    /// Working color space name; empty = none.
+    /// What manages colors: `adobe` or `ocio`. Another one than before: the working space (and
+    /// with OCIO the display) are what a new project has with it, unless they are given.
+    #[serde(default)]
+    pub color_engine: Option<String>,
+    /// With OCIO: `ACES 1.2`, `ACES 1.3 CG v1.0`, `ACES 1.3 Studio v1.0` or the path of an
+    /// `.ocio` file. The working space and the display stay where it has them by their names.
+    #[serde(default)]
+    pub ocio_configuration: Option<String>,
+    /// Read the `.ocio` file again.
+    #[serde(default)]
+    pub ocio_reload: bool,
+    /// Working color space name; empty = none. With OCIO one of the configuration's, as After
+    /// Effects lists it: `ACES/ACES - ACEScg`, or the name alone.
     #[serde(default)]
     pub working_space: Option<String>,
+    /// With OCIO, what the viewer shows the composition through: `display/view`, such as
+    /// `ACES/sRGB`; empty = none. Exports do not have it.
+    #[serde(default)]
+    pub display_color_space: Option<String>,
     /// Without a working color space, the gamma linear light is reckoned with:
     /// `2.2` or `2.4`.
     #[serde(default)]
@@ -150,9 +207,9 @@ impl Command for SetProjectSettings {
     type Output = ();
     const ID: &'static str = "project.set_settings";
     const TITLE: &'static str = "Project Settings";
-    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), working space, working gamma (2.2/2.4), linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine, GPU acceleration or Mercury Software Only.";
+    const DESCRIPTION: &'static str = "Change the project settings (AE File > Project Settings): color depth (8/16/32), color engine (Adobe or OCIO, its configuration and display), working space, working gamma (2.2/2.4), linearize, blend colors using 1.0 gamma, time display style (timecode/frames), expression engine, GPU acceleration or Mercury Software Only.";
 
-    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+    fn run(&self, tx: &mut Transaction<'_>, mut p: Self::Params) -> Result<(), CommandError> {
         let path = PrimPath::new(PROJECT).map_err(|e| fail(e.to_string()))?;
         let choice = |v: &Option<String>, options: &[&str], name: &str| match v {
             Some(s) if !options.contains(&s.as_str()) => Err(fail(format!(
@@ -168,10 +225,12 @@ impl Command for SetProjectSettings {
             &["javascript", "extendscript"],
             "expression_engine",
         )?;
+        choice(&p.color_engine, &["adobe", "ocio"], "color_engine")?;
+        let colors = self::colors(tx.stage(), &mut p)?;
         // (One an AE project brought stays, whatever it is.)
-        let brought = tx.stage().prim(&path);
-        let brought = brought.and_then(|v| crate::query::static_value(&v, "working_space"));
-        if p.working_space.is_none() || brought != p.working_space.clone().map(Value::String) {
+        let brought = text(tx.stage(), "working_space");
+        let is_new = p.working_space.is_some() && brought != p.working_space;
+        if is_new && !colors.now.is_ocio() {
             choice(&p.working_space, &WORKING_SPACES, "working_space")?;
         }
         if let Some(g) = p.working_gamma.filter(|g| ![2.2, 2.4].contains(g)) {
@@ -180,7 +239,9 @@ impl Command for SetProjectSettings {
         if !tx.stage().has_prim(&path) {
             create(tx, &path, PrimType::PROJECT, None)?;
         }
-        let edits: [(&str, Option<Value>); 7] = [
+        let edits: [(&str, Option<Value>); 9] = [
+            (COLORS, colors.json.map(Value::String)),
+            (DISPLAY, colors.display.map(Value::String)),
             ("bit_depth", p.bit_depth.map(Value::Enum)),
             ("working_space", p.working_space.map(Value::String)),
             (GAMMA, p.working_gamma.map(Value::Float)),
@@ -197,6 +258,18 @@ impl Command for SetProjectSettings {
                 set(tx, &path, attr, v)?;
             }
         }
+        if colors.other {
+            spaces_of_files(tx, &colors.now)?;
+        }
+        // (Of the space before.)
+        if is_new
+            && tx
+                .stage()
+                .prim(&path)
+                .is_some_and(|v| v.value(PROFILE).is_some())
+        {
+            tx.clear_attr(&path, PROFILE)?;
+        }
         match p.gpu_acceleration {
             Some(false) => set(tx, &path, GPU, Value::String("software".into()))?,
             // Which GPU is for AE to say: the one it said stays.
@@ -205,6 +278,124 @@ impl Command for SetProjectSettings {
         }
         Ok(())
     }
+}
+
+/// What [`SetProjectSettings`] makes of the colour engine.
+struct Colors {
+    /// What the project then has.
+    now: Management,
+    /// Another engine or configuration than before.
+    other: bool,
+    /// [`COLORS`] and [`DISPLAY`], where they change.
+    json: Option<String>,
+    display: Option<String>,
+}
+
+/// Color spaces that were chosen for files and are not of `now` are given up.
+fn spaces_of_files(tx: &mut Transaction<'_>, now: &Management) -> Result<(), CommandError> {
+    let config = match now.is_ocio() {
+        true => ocio::config(now.configuration()).ok(),
+        false => None,
+    };
+    let stage = tx.stage();
+    let gone = |path: &PrimPath| {
+        let view = stage.prim(path);
+        let space = view.as_ref().and_then(|v| v.value("color_space")?.as_str());
+        let space = space.filter(|s| !s.is_empty());
+        space.is_some_and(|s| config.as_ref().is_none_or(|c| c.labelled(s).is_none()))
+    };
+    let files: Vec<PrimPath> = stage.traverse().into_iter().filter(gone).collect();
+    for file in files {
+        tx.clear_attr(&file, "color_space")?;
+    }
+    Ok(())
+}
+
+/// Checks the engine, the configuration and its spaces, and fills in what an engine or a
+/// configuration begins with.
+fn colors(stage: &Stage, p: &mut ProjectSettingsParams) -> Result<Colors, CommandError> {
+    let before = management(stage);
+    let mut now = before.clone();
+    if let Some(engine) = &p.color_engine {
+        now.set_ocio(engine == "ocio");
+    }
+    if let Some(name) = &p.ocio_configuration {
+        now.set_configuration(name);
+    }
+    if p.ocio_reload {
+        ocio::forget(now.configuration());
+    }
+    let mut display = p.display_color_space.take();
+    let other = now.is_ocio() != before.is_ocio()
+        || now.is_ocio() && now.configuration() != before.configuration();
+    if now.is_ocio() && (other || p.working_space.is_some() || display.is_some()) {
+        // (Settings are changed without it as well: a project keeps what it says.)
+        let said = |space: &Option<String>, had: Option<String>| *space == had;
+        let same = !other
+            && (p.working_space.is_none() || said(&p.working_space, text(stage, "working_space")))
+            && (display.is_none() || said(&display, Some(display_color_space(stage))));
+        let config = match ocio::config(now.configuration()) {
+            Ok(config) => config,
+            Err(_) if same => {
+                return Ok(Colors {
+                    now,
+                    other,
+                    json: None,
+                    display: None,
+                });
+            }
+            Err(e) => {
+                let name = now.configuration();
+                return Err(fail(format!(
+                    "the OCIO configuration {name} cannot be read: {e}"
+                )));
+            }
+        };
+        // (What the configuration before had and this one knows by the name stays.)
+        let was = before.is_ocio();
+        let space = text(stage, "working_space").unwrap_or_default();
+        let stays = was && (space.is_empty() || config.labelled(&space).is_some());
+        if other && !stays && p.working_space.is_none() {
+            let start = config.start_working_space();
+            p.working_space = Some(start.unwrap_or_default().to_owned());
+        }
+        let view = display_color_space(stage);
+        let stays = was && (view.is_empty() || config.view_called(&view).is_some());
+        if other && !stays && display.is_none() {
+            let start = config.start_view();
+            display = Some(start.map_or_else(String::new, |(d, v)| format!("{d}/{v}")));
+        }
+        if let Some(space) = p.working_space.as_ref().filter(|s| !s.is_empty())
+            && config.labelled(space).is_none()
+        {
+            return Err(fail(format!(
+                "the OCIO configuration has no color space {space}"
+            )));
+        }
+        display = match display {
+            Some(view) if view.is_empty() => Some("{}".to_owned()),
+            Some(view) => Some(config.view_json(&view).ok_or_else(|| {
+                fail(format!(
+                    "the OCIO configuration has no display and view {view}"
+                ))
+            })?),
+            None => None,
+        };
+    } else if display.as_ref().is_some_and(|d| !d.is_empty()) {
+        return Err(fail(
+            "display_color_space is for projects OCIO manages the colors of",
+        ));
+    } else if other {
+        p.working_space.get_or_insert_default();
+        display = Some("{}".to_owned());
+    }
+    let json = (now != before).then(|| now.json());
+    Ok(Colors {
+        now,
+        other,
+        json,
+        display,
+    })
 }
 
 #[cfg(test)]
@@ -254,6 +445,48 @@ mod tests {
             assert_eq!(working_gamma(&stage), gamma);
         }
         assert!(stage.can_undo(&author));
+
+        // OCIO: what a project begins with, and what it does not take.
+        let text = |stage: &Stage, attr: &str| super::text(stage, attr).unwrap_or_default();
+        let run = |stage: &mut Stage, settings: serde_json::Value| {
+            reg.execute(stage, &author, "project.set_settings", settings)
+        };
+        run(&mut stage, json!({"color_engine": "ocio"})).unwrap();
+        assert!(management(&stage).is_ocio());
+        assert_eq!(management(&stage).configuration(), "ACES 1.2");
+        assert_eq!(text(&stage, "working_space"), "ACES - ACEScg");
+        assert_eq!(display_color_space(&stage), "ACES/sRGB");
+        for wrong in [
+            json!({"working_space": "sRGB IEC61966-2.1"}),
+            json!({"display_color_space": "ACES/Nowhere"}),
+            json!({"ocio_configuration": "/nowhere/config.ocio"}),
+        ] {
+            assert!(run(&mut stage, wrong).is_err());
+        }
+        let studio = json!({"ocio_configuration": "ACES 1.3 Studio v1.0"});
+        run(&mut stage, studio).unwrap();
+        // Known there by the same name; the display is not.
+        assert_eq!(text(&stage, "working_space"), "ACES - ACEScg");
+        assert_eq!(
+            display_color_space(&stage),
+            "sRGB - Display/ACES 1.0 - SDR Video"
+        );
+        let none = json!({"display_color_space": "", "working_space": ""});
+        run(&mut stage, none).unwrap();
+        let back = json!({"ocio_configuration": "ACES 1.2"});
+        run(&mut stage, back).unwrap();
+        assert_eq!(
+            text(&stage, "working_space") + &display_color_space(&stage),
+            ""
+        );
+        // Back, in one step.
+        run(&mut stage, json!({"color_engine": "adobe"})).unwrap();
+        assert!(!management(&stage).is_ocio());
+        assert_eq!(
+            text(&stage, "working_space") + &display_color_space(&stage),
+            ""
+        );
+
         assert!(!software_only(&stage));
         for gpu in [false, true, true, false] {
             let choice = json!({"gpu_acceleration": gpu});

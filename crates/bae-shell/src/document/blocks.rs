@@ -1,13 +1,14 @@
-//! The pixels of the project's photo documents (`docs/spec/blocks.md`): from here a save, an
-//! auto-saved copy, whoever else has the project open, and its closing take them along.
+//! The pixels of the project's photo documents, and the files that photo documents and drawings
+//! were opened from (`docs/spec/blocks.md`): from here a save, an auto-saved copy, whoever else has
+//! the project open, and its closing take them along.
 //!
-//! A project without photo documents: nothing is made, read or asked.
+//! A project without such documents: nothing is made, read or asked.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use bae_blocks::{Blocks, OpenBlocks, in_event, in_history, needed, places_of};
+use bae_blocks::{Blocks, OpenBlocks, in_event, in_history, needed, originals_in, places_of};
 use bae_model::project::team_folder;
 use bae_model::{
     BaezAsset, BlockName, Change, EventOrigin, PrimType, ProjectContents, ProjectError, Stage,
@@ -29,16 +30,20 @@ pub struct Pixels {
     open: OpenBlocks,
     /// What named versions and the other branches need: it may be in no project that is saved.
     pinned: Mutex<BTreeSet<BlockName>>,
+    /// The same of originals.
+    pinned_originals: Mutex<BTreeSet<String>>,
     /// The local edits since [`Document::say_blocks`].
     edits: Arc<Mutex<Vec<StageEvent>>>,
     /// Others have it open, and they are told.
     team: Team,
     /// What was looked for in the background when the project was opened.
-    absent: Arc<Mutex<Vec<BlockName>>>,
+    absent: Arc<Mutex<Needs>>,
     /// The user knows that they cannot be written.
     told: bool,
     /// What was painted since the last save goes with the project: the user said so.
     given_up: bool,
+    /// The project had documents since it was opened: its file may have what was theirs.
+    had: bool,
 }
 
 #[derive(Default)]
@@ -58,17 +63,40 @@ impl Default for Pixels {
             root,
             open: OpenBlocks::default(),
             pinned: Mutex::default(),
+            pinned_originals: Mutex::default(),
             edits: Arc::default(),
             team: Team::default(),
             absent: Arc::default(),
             told: false,
             given_up: false,
+            had: false,
         }
     }
 }
 
 fn has_photos(stage: &Stage) -> bool {
     !stage.prims_of(&PrimType::PHOTO).is_empty()
+}
+
+/// Documents that can have blocks, or be from a file.
+fn has_documents(stage: &Stage) -> bool {
+    has_photos(stage) || !stage.prims_of(&PrimType::DRAWING).is_empty()
+}
+
+/// What a project says that it has; or what of that is nowhere.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Needs {
+    pub blocks: Vec<BlockName>,
+    pub originals: Vec<String>,
+}
+
+impl Needs {
+    fn of(stage: &Stage) -> Self {
+        Needs {
+            blocks: needed(stage),
+            originals: originals_in(stage, false),
+        }
+    }
 }
 
 fn in_background(name: &str, run: impl FnOnce() + Send + 'static) {
@@ -81,7 +109,7 @@ fn in_background(name: &str, run: impl FnOnce() + Send + 'static) {
 #[derive(Clone)]
 pub(super) struct TakeIn {
     blocks: Blocks,
-    pinned: Vec<BlockName>,
+    pinned: Needs,
     /// Nothing but the project needs what is in its file.
     tidy: bool,
 }
@@ -89,14 +117,22 @@ pub(super) struct TakeIn {
 impl TakeIn {
     /// `contents` with the blocks that it says it has; and those that are nowhere. Its documents
     /// stand still first: whoever goes on painting changes others.
-    pub fn save(
-        &self,
-        contents: ProjectContents,
-    ) -> anyhow::Result<(ProjectContents, Vec<BlockName>)> {
+    pub fn save(&self, contents: ProjectContents) -> anyhow::Result<(ProjectContents, Needs)> {
         let (contents, names) = standing_still(contents)?;
-        let names = names.into_iter().chain(self.pinned.iter().copied());
-        let save = self.blocks.for_save(names, self.tidy)?;
-        Ok((contents.also(save.embed, save.forget), save.missing))
+        let blocks = names.blocks.into_iter();
+        let blocks = blocks.chain(self.pinned.blocks.iter().copied());
+        let save = self.blocks.for_save(blocks, self.tidy)?;
+        let mut originals = names.originals;
+        originals.extend(self.pinned.originals.iter().cloned());
+        originals.sort_unstable();
+        originals.dedup();
+        let also = self.blocks.originals().for_save(&originals, self.tidy)?;
+        let contents = contents.also(save.embed, save.forget);
+        let missing = Needs {
+            blocks: save.missing,
+            originals: also.missing,
+        };
+        Ok((contents.also(also.embed, also.forget), missing))
     }
 
     /// The save is over, however it went: the project is at `path`.
@@ -105,12 +141,10 @@ impl TakeIn {
     }
 }
 
-fn standing_still(
-    contents: ProjectContents,
-) -> Result<(ProjectContents, Vec<BlockName>), ProjectError> {
-    let mut names = Vec::new();
+fn standing_still(contents: ProjectContents) -> Result<(ProjectContents, Needs), ProjectError> {
+    let mut names = Needs::default();
     let contents = contents.edited(|stage| {
-        names = needed(stage);
+        names = Needs::of(stage);
         Ok::<_, ProjectError>(())
     })?;
     Ok((contents, names))
@@ -131,7 +165,8 @@ impl ForCopy {
             return Ok((contents, OwnFiles(Vec::new())));
         };
         let (contents, names) = standing_still(contents)?;
-        let copy = blocks.for_autosave(names)?;
+        // (The originals are in the cache; the copy says where the project is, which has them.)
+        let copy = blocks.for_autosave(names.blocks)?;
         let files = OwnFiles(copy.embed.clone());
         Ok((contents.also(copy.embed, Vec::new()), files))
     }
@@ -165,7 +200,7 @@ impl Closing {
 /// away.
 pub(super) struct Leaving {
     blocks: Blocks,
-    names: Vec<BlockName>,
+    names: Needs,
     team: PathBuf,
     who: String,
 }
@@ -173,9 +208,17 @@ pub(super) struct Leaving {
 impl Leaving {
     pub fn write(self) {
         self.blocks.share(Some((&self.team, &self.who)));
-        self.blocks.send(self.names);
+        self.blocks.send(self.names.blocks);
+        send_originals(&self.blocks, &self.names.originals);
         self.blocks.flush();
         self.blocks.share(None);
+    }
+}
+
+/// To the others, or to whoever closes the project last. On a thread that may wait.
+fn send_originals(blocks: &Blocks, names: &[String]) {
+    if let Err(error) = blocks.originals().send(names) {
+        tracing::warn!("an original file did not get to the team folder: {error}");
     }
 }
 
@@ -187,7 +230,7 @@ impl Document {
             return;
         }
         self.pixels.root.clone_from(&root);
-        if self.location().is_none() && !has_photos(self.stage()) {
+        if self.location().is_none() && !has_documents(self.stage()) {
             self.renew_blocks(false);
         }
         in_background("bae-blocks-clean", move || Blocks::clean(&root));
@@ -217,23 +260,30 @@ impl Document {
         };
         in_background("bae-blocks-close", move || old.close());
         self.pixels.pinned.lock().unwrap().clear();
+        self.pixels.pinned_originals.lock().unwrap().clear();
         self.pixels.edits.lock().unwrap().clear();
         self.pixels.team = Team::default();
         self.pixels.absent = Arc::default();
         self.pixels.told = false;
         self.pixels.given_up = false;
         let copy_of = self.project.manifest.extra.remove(COPY_OF);
-        if !has_photos(&self.project.stage) {
+        self.pixels.had = has_documents(&self.project.stage);
+        if !self.pixels.had {
             return;
         }
         if let Some(of) = copy_of.as_ref().and_then(serde_json::Value::as_str) {
             new.also_in(Path::new(of));
         }
-        let names = needed(&self.project.stage);
+        let names = Needs::of(&self.project.stage);
         let absent = self.pixels.absent.clone();
         let wake = self.saves.wake.clone();
         in_background("bae-blocks-look", move || {
-            *absent.lock().unwrap() = new.absent(names);
+            let mut originals = names.originals;
+            originals.retain(|name| new.originals().is_gone(name));
+            *absent.lock().unwrap() = Needs {
+                blocks: new.absent(names.blocks),
+                originals,
+            };
             if let Some(wake) = wake {
                 wake();
             }
@@ -271,6 +321,18 @@ impl Document {
     pub(super) fn say_blocks(&self) {
         let edits = std::mem::take(&mut *self.pixels.edits.lock().unwrap());
         let stage = &self.project.stage;
+        let opened = |event: &StageEvent| {
+            let new = event.changes.iter().filter_map(|change| match change {
+                Change::PrimCreated { path } | Change::Resynced { path } => stage.prim(path),
+                _ => None,
+            });
+            let kinds = [PrimType::DRAWING, PrimType::PHOTO];
+            new.into_iter()
+                .any(|v| kinds.iter().any(|kind| v.is_a(kind)))
+        };
+        if self.pixels.team.here && edits.iter().any(opened) {
+            self.send_originals();
+        }
         for event in &edits {
             let names = in_event(stage, event);
             if !names.is_empty() {
@@ -282,27 +344,37 @@ impl Document {
     /// What is on screen now is needed after it is painted over, too: a version was made of it, or
     /// another branch is edited.
     pub(super) fn pin_blocks(&self) {
-        if has_photos(&self.project.stage) {
-            let names = needed(&self.project.stage);
-            self.pixels.pinned.lock().unwrap().extend(names);
+        if has_documents(&self.project.stage) {
+            let names = Needs::of(&self.project.stage);
+            self.pixels.pinned.lock().unwrap().extend(names.blocks);
+            let mut originals = self.pixels.pinned_originals.lock().unwrap();
+            originals.extend(names.originals);
         }
     }
 
     /// For a save; `None`: there are none. `alone`: nobody else has the project open.
-    pub(super) fn blocks_to_save(&self, alone: bool) -> Option<TakeIn> {
+    pub(super) fn blocks_to_save(&mut self, alone: bool) -> Option<TakeIn> {
         self.say_blocks();
+        self.pixels.had |= has_documents(self.main_stage());
         let stage = self.main_stage();
         let pinned = self.pixels.pinned.lock().unwrap();
-        let mut pinned: Vec<BlockName> = pinned.iter().copied().collect();
-        if !has_photos(stage) && pinned.is_empty() {
+        let originals = self.pixels.pinned_originals.lock().unwrap();
+        let mut pinned = Needs {
+            blocks: pinned.iter().copied().collect(),
+            originals: originals.iter().cloned().collect(),
+        };
+        let none = pinned.blocks.is_empty() && pinned.originals.is_empty();
+        if !self.pixels.had && none {
             return None;
         }
         // (The branch that is edited is not the project that is saved.)
         if !std::ptr::eq(stage, &raw const self.project.stage) {
-            pinned.extend(needed(&self.project.stage));
+            let shown = Needs::of(&self.project.stage);
+            pinned.blocks.extend(shown.blocks);
+            pinned.originals.extend(shown.originals);
         }
         let versions = self.versions.lock();
-        let plain = super::Named::of(&versions.history).is_empty() && pinned.is_empty();
+        let plain = super::Named::of(&versions.history).is_empty() && none;
         drop(versions);
         Some(TakeIn {
             blocks: self.pixels.blocks.clone(),
@@ -326,7 +398,7 @@ impl Document {
 
     /// The project was saved: the user is told what is not in it, and what the disk does not need
     /// to hold any more goes.
-    pub(super) fn blocks_saved(&mut self, missing: &[BlockName]) {
+    pub(super) fn blocks_saved(&mut self, missing: &Needs) {
         self.tell_missing(missing, true);
         let blocks = self.pixels.blocks.clone();
         let in_use = self.blocks_in_use();
@@ -337,8 +409,12 @@ impl Document {
         });
     }
 
-    fn tell_missing(&mut self, names: &[BlockName], saved: bool) {
-        let places = places_of(self.main_stage(), names);
+    fn tell_missing(&mut self, names: &Needs, saved: bool) {
+        if !names.originals.is_empty() {
+            let count = names.originals.len();
+            self.notices.push(SharingNotice::MissingOriginals { count });
+        }
+        let places = places_of(self.main_stage(), &names.blocks);
         let mut layers: Vec<String> = Vec::new();
         for (path, ..) in &places {
             let view = self.main_stage().prim(path);
@@ -360,7 +436,7 @@ impl Document {
     /// For a copy of the project that is written beside it; it knows from then on where the
     /// project is.
     pub(super) fn blocks_for_copy(&self, contents: &mut ProjectContents) -> ForCopy {
-        if !has_photos(self.main_stage()) {
+        if !has_documents(self.main_stage()) {
             return ForCopy(None);
         }
         note_original(contents.manifest_mut(), self.project.location());
@@ -370,7 +446,7 @@ impl Document {
     /// As [`Document::blocks_for_copy`], for the copy of a crash, which has none: they are where
     /// they were put, and in the project's file.
     pub(super) fn note_copy_of(&self, manifest: &mut bae_model::ProjectManifest) {
-        if has_photos(self.main_stage()) {
+        if has_documents(self.main_stage()) {
             note_original(manifest, self.project.location());
         }
     }
@@ -398,9 +474,10 @@ impl Document {
         if self.pixels.team.ready.swap(false, Ordering::AcqRel) {
             // (Counted after they were there: what is painted since goes by itself.)
             self.pixels.blocks.send(needed(&self.project.stage));
+            self.send_originals();
         }
-        let here =
-            has_photos(&self.project.stage) && self.sharing.as_ref().is_some_and(|s| s.others_here);
+        let here = has_documents(&self.project.stage)
+            && self.sharing.as_ref().is_some_and(|s| s.others_here);
         if here == self.pixels.team.here {
             return;
         }
@@ -428,6 +505,15 @@ impl Document {
         });
     }
 
+    /// The others get the files that documents here are from.
+    fn send_originals(&self) {
+        let names = originals_in(&self.project.stage, false);
+        if !names.is_empty() {
+            let blocks = self.pixels.blocks.clone();
+            in_background("bae-originals", move || send_originals(&blocks, &names));
+        }
+    }
+
     /// The team folder of the project that is edited together, and who we are there.
     fn blocks_team(&self) -> Option<(PathBuf, String)> {
         let sharing = self.sharing.as_ref()?;
@@ -442,13 +528,13 @@ impl Document {
     /// their pixels there.
     pub(super) fn blocks_to_leave(&self) -> Option<Leaving> {
         self.say_blocks();
-        if !has_photos(&self.project.stage) {
+        if !has_documents(&self.project.stage) {
             return None;
         }
         let (team, who) = self.blocks_team()?;
         Some(Leaving {
             blocks: self.pixels.blocks.clone(),
-            names: needed(&self.project.stage),
+            names: Needs::of(&self.project.stage),
             team,
             who,
         })

@@ -16,6 +16,7 @@ use super::buttons::Buttons;
 use crate::markers;
 use crate::session::{Deck, EditSession};
 use crate::timecode::{field, timecode};
+use crate::windows::{self, State};
 
 pub(super) const HEIGHT: f32 = 134.0;
 /// The middle of each row, up from the lower edge.
@@ -28,7 +29,7 @@ const LEFT: f32 = 22.0;
 const RIGHT: f32 = 14.0;
 
 /// Of the picture, in percent; 0: as large as fits.
-const ZOOMS: [u32; 9] = [0, 10, 25, 50, 75, 100, 150, 200, 400];
+const ZOOMS: [u32; 11] = [0, 10, 25, 50, 75, 100, 150, 200, 400, 800, 1600];
 /// Every how many pixels one is drawn, and what that is called.
 const STEPS: [(u32, &str); 5] = [
     (1, "Full"),
@@ -38,9 +39,15 @@ const STEPS: [(u32, &str); 5] = [
     (16, "1/16"),
 ];
 
+/// What `monitor.show` turns on and off: the safe areas, and what is written over the picture.
+pub(super) const SAFE: u32 = 1;
+pub(super) const OVERLAYS: u32 = 2;
+
 pub(super) struct Below {
     zoom: usize,
     step: usize,
+    /// [`SAFE`] and [`OVERLAYS`].
+    shows: u32,
     /// The part of the time that the ruler shows.
     seen: Seen,
     marks: Option<markers::Dragged>,
@@ -54,6 +61,9 @@ impl Below {
         Below {
             zoom: 0,
             step: 0,
+            shows: saved
+                .and_then(|s| s.get("shows")?.as_u64())
+                .unwrap_or_default() as u32,
             seen: (0.0, 1.0),
             marks: None,
             buttons: Buttons::new(session, buttons),
@@ -61,7 +71,7 @@ impl Below {
     }
 
     pub fn save(&self) -> Value {
-        json!({ "buttons": self.buttons.save() })
+        json!({ "buttons": self.buttons.save(), "shows": self.shows })
     }
 
     pub fn zoom(&self) -> u32 {
@@ -70,6 +80,24 @@ impl Below {
 
     pub fn step(&self) -> u32 {
         STEPS[self.step].0
+    }
+
+    /// `monitor.zoom` and `monitor.step`: how large the picture is, how fine. How it is now where
+    /// `to` is only asked for.
+    pub fn is(&self, what: &str, to: u32) -> bool {
+        match what {
+            "monitor.zoom" => self.zoom() == to,
+            "monitor.show" => self.shows & to != 0,
+            _ => self.step() == to,
+        }
+    }
+
+    pub fn set(&mut self, what: &str, to: u32) {
+        match what {
+            "monitor.zoom" => self.zoom = ZOOMS.iter().position(|z| *z == to).unwrap_or(0),
+            "monitor.show" => self.shows ^= to,
+            _ => self.step = STEPS.iter().position(|(s, _)| *s == to).unwrap_or(0),
+        }
     }
 
     /// The button that was pressed.
@@ -139,6 +167,8 @@ impl Below {
             let shown = items[at].clone().unwrap_or_default();
             ui.scope_builder(at_place, |ui| {
                 ui.set_clip_rect(ui.clip_rect().intersect(row));
+                // (As high as the row, so that it is on one line with the times.)
+                ui.spacing_mut().interact_size.y = place.height();
                 let id = ui.id().with(name);
                 list_dropdown(ui, id, &shown, Some(at), items, place.width(), tr(label))
             })
@@ -201,6 +231,16 @@ impl Below {
             row.left() + row.width() * (part - from) / wide
         };
         let r = ui.interact(row, ui.id().with("ruler"), Sense::click_and_drag());
+        let menu = match session.deck {
+            Deck::Program => "program_ruler",
+            Deck::Source => "source_ruler",
+        };
+        let state = |_: &str, _: &serde_json::Value| State::default();
+        let shown = egui::Popup::context_menu(&r)
+            .show(|ui| windows::menu(ui, cx, (session.habits, menu), &state));
+        if let Some(done) = shown.and_then(|r| r.inner) {
+            cx.invoke_with(&done.id, done.params);
+        }
         if let Some(at) = r
             .interact_pointer_pos()
             .filter(|_| r.is_pointer_button_down_on())

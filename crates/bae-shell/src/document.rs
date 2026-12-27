@@ -270,6 +270,9 @@ pub enum SharingNotice {
         layers: Vec<String>,
         saved: bool,
     },
+    /// Files that documents were opened from are nowhere to be found: what only they have cannot
+    /// be saved in their format again.
+    MissingOriginals { count: usize },
     /// What is painted cannot be written on this computer: it is only in memory.
     PixelsNotWritten { why: String },
 }

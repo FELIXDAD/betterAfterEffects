@@ -110,6 +110,26 @@ fn a_source_on_the_tracks() {
     assert_eq!(picture(&t), ["v1: 2-6@1", "a1: 2-6@1"]);
     let own = t.clip(&p(&names(&t, "v1")[0])).unwrap().1.path.clone();
     assert_eq!(t.linked(&own).len(), 2);
+    // Its picture on a new track, and then moved to one more.
+    let new = json!({"video": null, "new_tracks": ["video"], "at": s(9.0), "source_out": s(1.0)});
+    let done = put(&mut stage, new).unwrap();
+    let kinds = |stage: &Stage| read(stage).tracks.len();
+    let tracks = kinds(&stage);
+    let new = p(done["clips"][0].as_str().unwrap());
+    let number = |stage: &Stage| {
+        let t = read(stage);
+        let all = t.clips().filter(|(_, c)| c.place.start() == s(9.0));
+        let info = all.map(|(i, _)| &t.tracks[i].info);
+        info.map(|i| (i.kind.as_str(), i.number))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(number(&stage), [("video", 3), ("audio", 1)]);
+    let up = json!({"clips": [new], "up": 1, "linked": false, "new_tracks": true});
+    run(&mut stage, "clip.move", up);
+    assert_eq!(number(&stage)[0], ("video", 4));
+    assert_eq!(kinds(&stage), tracks + 1);
+    let author = AuthorId::new("user:test").unwrap();
+    assert!(stage.undo(&author).is_some() && stage.undo(&author).is_some());
     // Over the middle: what goes on behind it goes on as it did.
     let still = json!({"source": "/still", "at": s(3.0), "source_out": s(1.0), "audio": null});
     put(&mut stage, still).unwrap();
@@ -520,6 +540,42 @@ fn linking() {
     let t = read(&stage);
     assert_eq!(t.linked(&p(&clip("a1/a1_1"))).len(), 2);
     assert_eq!(t.linked(&p(&clip("v1/v1_1"))).len(), 1);
+}
+
+/// Two pairs are a group, each pair stays linked, and taken apart they are as before: from
+/// PR-TIMELINE-152 to 158. A copy of them is a group of its own.
+#[test]
+fn grouping() {
+    let mut stage = film(&[(0.0, 3.0), (4.0, 6.0), (7.0, 9.0)]);
+    let pair = |n: usize| [clip(&format!("v1/v1_{n}")), clip(&format!("a1/a1_{n}"))];
+    let all = [pair(0), pair(2)].concat();
+    run(&mut stage, "clip.group", json!({"clips": all, "on": true}));
+    let grouped = |stage: &Stage, of: &str| read(stage).grouped(&p(of)).len();
+    assert_eq!(grouped(&stage, &pair(0)[0]), 4);
+    assert_eq!(grouped(&stage, &pair(1)[0]), 1);
+    assert_eq!(read(&stage).linked(&p(&pair(0)[0])).len(), 2);
+    let away = json!({"clips": all, "by": s(20.0), "copy": true, "linked": false});
+    let done = run(&mut stage, "clip.move", away);
+    let copy = done["clips"][0].as_str().unwrap();
+    assert_eq!((grouped(&stage, copy), grouped(&stage, &all[0])), (4, 4));
+    // Who takes one of them apart means its group.
+    let one = json!({"clips": [all[0]], "on": false});
+    run(&mut stage, "clip.group", one);
+    assert_eq!((grouped(&stage, copy), grouped(&stage, &all[0])), (4, 1));
+}
+
+/// A picture that goes on alone: PR-TIMELINE-185.
+#[test]
+fn what_is_out_of_sync() {
+    let mut stage = film(&[(0.0, 3.0), (4.0, 6.0)]);
+    assert!(read(&stage).out_of_sync().is_empty());
+    let frame = Time(s(1.0).0 / 25);
+    let alone = json!({"clips": [clip("v1/v1_1")], "by": frame, "linked": false});
+    run(&mut stage, "clip.move", alone);
+    let off = read(&stage).out_of_sync();
+    let of = |name: &str| off.get(&p(&clip(name))).copied();
+    assert_eq!((of("v1/v1_1"), of("a1/a1_1")), (Some(1), Some(-1)));
+    assert_eq!(off.len(), 2);
 }
 
 /// Premiere 26.0.2: what is put over the end of a transition makes it shorter,

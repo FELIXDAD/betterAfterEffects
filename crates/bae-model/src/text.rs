@@ -570,6 +570,21 @@ impl TextDocument {
         }
     }
 
+    /// The text after it was typed in: `edits` one after the other, and `text` as it is in the end.
+    /// Where the edits do not lead there (they were made on what an expression made of it) the
+    /// typing is a change of the whole text instead of being dropped.
+    pub fn retyped(&self, text: &str, edits: &[TextReplacement]) -> Self {
+        let mut out = self.clone();
+        for edit in edits {
+            out.replace_range(edit.range.clone(), &edit.text);
+        }
+        if out.text != text {
+            out.clone_from(self);
+            out.set_text(text);
+        }
+        out
+    }
+
     /// For controls which supply a whole string, retain the common prefix and suffix.
     pub fn set_text(&mut self, value: &str) {
         if self.text == value {

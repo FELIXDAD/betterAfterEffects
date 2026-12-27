@@ -14,7 +14,7 @@ dialog ai.raster_settings "Document Raster Effects Settings" "文档栅格效果
     - 300 "High (300 ppi)" "高（300 ppi）"
     - other "Other" "其它"
   number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
-  radio background "Background:" "背景："
+  radio background "Background:" "背景：" down
     - white "White" "白色"
     - transparent "Transparent" "透明"
   check antialias "Anti-alias" "消除锯齿"
@@ -39,7 +39,7 @@ dialog ai.fx.warp "Warp Options" "变形选项" runs=art.add_effect preview
     - inflate "Inflate" "膨胀"
     - squeeze "Squeeze" "挤压"
     - twist "Twist" "扭转"
-  radio axis "Axis:" "轴："
+  radio axis "Axis:" "轴：" down
     - horizontal "Horizontal" "水平"
     - vertical "Vertical" "垂直"
   number bend "Bend:" "弯曲：" -100..100 in=percent slider is=50
@@ -71,7 +71,7 @@ dialog ai.fx.tweak "Tweak" "扭拧" runs=art.add_effect preview
   group "Amount" "数量"
     number horizontal "Horizontal:" "水平：" 0..100 decimals=1 slider is=10
     number vertical "Vertical:" "垂直：" 0..100 decimals=1 slider is=10
-    radio measure "Amount:" "数量："
+    radio measure "Amount:" "数量：" down
       - relative "Relative" "相对"
       - absolute "Absolute" "绝对"
   group "Modify" "修改"
@@ -91,7 +91,7 @@ dialog ai.fx.pucker_bloat "Pucker & Bloat" "收缩和膨胀" runs=art.add_effect
 dialog ai.fx.zig_zag "Zig Zag" "波纹效果" runs=art.add_effect preview
   group "Options" "选项"
     number size "Size:" "大小：" 0..100 in=length decimals=2 slider is=10
-    radio measure "Size:" "大小：" is=absolute
+    radio measure "Size:" "大小：" is=absolute down
       - relative "Relative" "相对"
       - absolute "Absolute" "绝对"
     number ridges "Ridges per segment:" "每段的隆起数：" 0..100 slider is=4
@@ -103,7 +103,7 @@ dialog ai.fx.zig_zag "Zig Zag" "波纹效果" runs=art.add_effect preview
 dialog ai.fx.roughen "Roughen" "粗糙化" runs=art.add_effect preview
   group "Options" "选项"
     number size "Size:" "大小：" 0..100 decimals=2 slider is=5
-    radio measure "Size:" "大小："
+    radio measure "Size:" "大小：" down
       - relative "Relative" "相对"
       - absolute "Absolute" "绝对"
     number detail "Detail:" "细节：" 0..100 slider is=10
@@ -302,7 +302,7 @@ dialog ai.fx.rasterize "Rasterize" "栅格化" runs=art.add_effect preview
     - document "Use Document Raster Effects Resolution" "使用文档栅格效果分辨率"
     - other "Other" "其它"
   number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
-  radio background "Background:" "背景："
+  radio background "Background:" "背景：" down
     - white "White" "白色"
     - transparent "Transparent" "透明"
   choice antialias "Anti-aliasing:" "消除锯齿："

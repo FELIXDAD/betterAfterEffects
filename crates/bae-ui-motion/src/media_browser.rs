@@ -5,16 +5,13 @@
 //! (as File ▸ Import does).
 
 use bae_model::ColdSort as _;
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
-
-mod thumbnails;
-use thumbnails::{ResultImage, Thumbnails};
+use std::sync::Arc;
 
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, tr};
+use bae_ui_panels::thumbnails::{self, Thumbnails};
 use egui::{Align2, Color32, Rect, Sense, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
 
@@ -41,9 +38,7 @@ struct State {
 /// Registers the panel and its Chinese strings (`MotionUiModule::build`).
 pub(crate) fn register(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
-    let worker = Arc::new(Thumbnails::default());
-    let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.media/browser-thumbnails", worker.clone());
-    app.insert_resource(worker);
+    thumbnails::register(app);
     crate::register_panel(
         app,
         "media_browser",
@@ -64,9 +59,6 @@ pub struct MediaBrowserPanel {
     /// The listing of `state.folder` (read when the folder changes).
     listing: Option<(PathBuf, Vec<Entry>)>,
     extensions: Vec<String>,
-    previews: HashMap<PathBuf, Option<egui::TextureHandle>>,
-    pending: HashSet<PathBuf>,
-    replies: Option<(mpsc::Sender<ResultImage>, mpsc::Receiver<ResultImage>)>,
 }
 
 impl MediaBrowserPanel {
@@ -102,9 +94,6 @@ impl MediaBrowserPanel {
     fn entries(&mut self) -> Vec<Entry> {
         let folder = self.folder();
         if self.listing.as_ref().map(|(f, _)| f) != Some(&folder) {
-            self.previews.clear();
-            self.pending.clear();
-            self.replies = None;
             if self.extensions.is_empty() {
                 self.extensions = bae_media::builtin_formats()
                     .iter()
@@ -341,16 +330,7 @@ impl MediaBrowserPanel {
 
     fn grid(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, r: Rect) {
         let entries = self.entries();
-        let (tx, rx) = self.replies.get_or_insert_with(mpsc::channel);
-        for (path, image) in rx.try_iter() {
-            self.pending.remove(&path);
-            let texture = image.map(|i| {
-                ui.ctx()
-                    .load_texture("media thumbnail", i, egui::TextureOptions::LINEAR)
-            });
-            self.previews.insert(path, texture);
-        }
-        let worker = cx.resources.get::<Arc<Thumbnails>>();
+        let pictures = cx.resources.get::<Arc<Thumbnails>>();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
         let columns = ((r.width() - 12.0) / 110.0).floor().max(1.0) as usize;
         let mut open = None;
@@ -363,8 +343,6 @@ impl MediaBrowserPanel {
                 |ui, rows| {
                     let visible =
                         &entries[rows.start * columns..(rows.end * columns).min(entries.len())];
-                    self.previews
-                        .retain(|path, _| visible.iter().any(|e| &e.path == path));
                     for row in visible.chunks(columns) {
                         ui.horizontal(|ui| {
                             for e in row {
@@ -375,7 +353,9 @@ impl MediaBrowserPanel {
                                     p.rect_filled(rect, 1.0, color::ACCENT_DIM);
                                 }
                                 let center = pos2(rect.center().x, rect.top() + 34.0);
-                                if let Some(Some(texture)) = self.previews.get(&e.path) {
+                                let picture = pictures.filter(|_| !e.folder);
+                                let picture = picture.and_then(|p| p.first(ui.ctx(), &e.path));
+                                if let Some(texture) = picture {
                                     p.image(
                                         texture.id(),
                                         Rect::from_center_size(center, texture.size_vec2()),
@@ -393,13 +373,6 @@ impl MediaBrowserPanel {
                                         },
                                         color::ICON,
                                     );
-                                    if !e.folder
-                                        && !self.previews.contains_key(&e.path)
-                                        && !self.pending.contains(&e.path)
-                                        && worker.is_some_and(|w| w.request(&e.path, tx, ui.ctx()))
-                                    {
-                                        self.pending.insert(e.path.clone());
-                                    }
                                 }
                                 p.text(
                                     pos2(rect.center().x, rect.bottom() - 4.0),
@@ -477,3 +450,21 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Movies", "影片"),
     ("Pictures", "图片"),
 ];
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn browser_and_import_read_the_same_media_and_its_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        std::fs::write(&path, crate::tests::PNG_1X1).unwrap();
+        std::fs::write(path.with_extension("xmp"), r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description><dc:title><rdf:Alt><rdf:li>Still</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF>"#).unwrap();
+        let image = bae_ui_panels::thumbnails::read(&path).expect("decoded thumbnail");
+        assert_eq!(image.size, [1, 1]);
+        let result = crate::import::probe(&[path], &Default::default());
+        assert_eq!(
+            result.files[0].attrs["dc:title"],
+            bae_model::Value::String("Still".into())
+        );
+    }
+}

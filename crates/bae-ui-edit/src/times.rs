@@ -10,6 +10,7 @@ use egui::{Align, Align2, FontId, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::actions;
 use crate::session::SharedEdit;
 use crate::timecode::{field, timecode};
+use crate::windows::{self, State};
 
 /// Beside the numbers; from the name of a row to them, and from them to the next row.
 const LEFT: f32 = 14.7;
@@ -35,6 +36,14 @@ impl Panel for TimesPanel {
         let Some(t) = session.timeline().cloned() else {
             return;
         };
+        let back = ui.interact(whole, ui.id().with("menu"), Sense::click());
+        let habits = session.habits;
+        let state = |_: &str, _: &serde_json::Value| State::default();
+        let shown = egui::Popup::context_menu(&back)
+            .show(|ui| windows::menu(ui, cx, (habits, "times"), &state));
+        if let Some(done) = shown.and_then(|r| r.inner) {
+            cx.invoke_with(&done.id, done.params);
+        }
         let rate = t.sequence.frame_rate;
         let marked = session.marked().map_or(Time::ZERO, |m| m.end - m.start);
         let area = egui::ScrollArea::vertical().auto_shrink(false);

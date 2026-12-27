@@ -922,3 +922,69 @@ fn how_long_a_drag_of_ten_thousand_takes() {
         );
     }
 }
+
+#[test]
+fn what_is_typed_is_a_text_and_one_step() {
+    bae_ui_panels::fonts::read();
+    let mut hand = hand(Tool::Type);
+    let count = hand.count();
+    let text = |hand: &Hand| {
+        let stage = &hand.desk.stage;
+        let all = hand.desk.state.lock().selection(stage);
+        assert_eq!(all.len(), 1);
+        let Some(Value::TextDocument(doc)) = stage.prim(&all[0]).unwrap().value("text:source")
+        else {
+            panic!("no text")
+        };
+        (all[0].clone(), (**doc).clone())
+    };
+    let typed = |hand: &mut Hand, what: &str| {
+        for letter in what.split_inclusive(' ') {
+            hand.frame(vec![Event::Text(letter.into())]);
+        }
+        hand.frame(Vec::new());
+    };
+    hand.click([100.0, 560.0], NONE);
+    typed(&mut hand, "Two words");
+    // It is seen while it is typed; Esc is done with it.
+    hand.key(Key::Escape, NONE);
+    let (path, doc) = text(&hand);
+    assert_eq!((doc.text.as_str(), doc.box_size), ("Two words", None));
+    let at = place::in_drawing(&hand.desk.stage, &path).translation();
+    assert_eq!([at.x, at.y], [100.0, 560.0]);
+    assert_eq!(hand.desk.state.lock().tool, Tool::Selection);
+    // Two clicks go into it; the caret is where they were.
+    hand.click([90.0, 40.0], NONE);
+    hand.time += 1.0;
+    hand.to([101.0, 556.0]);
+    for pressed in [true, false, true, false] {
+        hand.button(pressed);
+    }
+    hand.frame(Vec::new());
+    assert_eq!(hand.desk.state.lock().tool, Tool::Type);
+    hand.key(Key::Home, NONE);
+    typed(&mut hand, "The ");
+    hand.desk.state.lock().tool = Tool::Selection;
+    hand.frame(Vec::new());
+    assert_eq!(text(&hand).1.text, "The Two words");
+    hand.desk.undo();
+    assert_eq!(text(&hand).1.text, "Two words");
+    hand.desk.undo();
+    assert!(
+        hand.desk
+            .state
+            .lock()
+            .selection(&hand.desk.stage)
+            .is_empty()
+    );
+    // Nothing typed is nothing; a drag is a box.
+    hand.desk.state.lock().tool = Tool::Type;
+    hand.click([100.0, 560.0], NONE);
+    hand.drag([300.0, 520.0], [420.0, 600.0], NONE);
+    typed(&mut hand, "In a box");
+    hand.key(Key::Escape, NONE);
+    let (_, doc) = text(&hand);
+    assert_eq!(doc.box_size, Some([120.0, 80.0]));
+    assert_eq!(doc.text, "In a box");
+    assert_eq!(hand.count(), count);
+}
